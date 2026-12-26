@@ -15,3 +15,13 @@ export function putBack(presets: readonly Preset[], removed: Removed): Preset[] 
   const at = Math.min(removed.at, presets.length);
   return [...presets.slice(0, at), removed.preset, ...presets.slice(at)];
 }
+
+/** A name for each length that stays with it when another is taken off; two that are alike are told apart by which comes first. */
+export function lengthKeys(presets: readonly Preset[]): string[] {
+  const seen = new Map<string, number>();
+  return presets.map((p) => {
+    const name = `${p.title} ${p.minutes}`, n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return `${name} ${n}`;
+  });
+}

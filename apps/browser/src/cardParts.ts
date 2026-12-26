@@ -75,7 +75,7 @@ async function askAgent(p: PartsPicking): Promise<AskedCard | null> {
 /** The parts are picked: open the card made of them, chosen by the agent when the person said what they want. */
 export async function makeCard(): Promise<MadeOutcome> {
   const p = partsPicking.peek();
-  if (!p || !p.parts.length) return "none";
+  if (!p?.parts.length) return "none";
   if (p.asking) return "busy";
   const mine = ++turn;
   pick?.stop(); pick = null;

@@ -6,6 +6,7 @@ import { Button } from "@mini/kit";
 import { doWords, opensWords } from "../state/nextThing";
 import { doNextThing, notNowNextThing, shownNextThing, useSuggestionUp } from "../state/nextThingStore";
 import { appName } from "../state/sidebar";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 
 /** When the card goes after an answer, keep the keyboard in the empty pane (its first app button), not on the page body. */
@@ -17,9 +18,10 @@ export const keepHomeFocus = () => setTimeout(() => {
 export function NextThingCard() {
   const t = shownNextThing.value;
   useSuggestionUp(t !== null);
+  useHomeCard("next", t && `${t.kind} ${t.title}`);
   if (!t) return null;
   return (
-    <section class="next-thing" aria-labelledby="next-thing-title" aria-describedby="next-thing-because" data-next={t.kind}>
+    <section class="next-thing" data-home-card="next" aria-labelledby="next-thing-title" aria-describedby="next-thing-because" data-next={t.kind}>
       <p class="next-thing-label">The next thing</p>
       <h2 class="next-thing-title" id="next-thing-title">{t.title}</h2>
       <p class="next-thing-because" id="next-thing-because">{t.because}</p>

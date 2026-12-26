@@ -1,9 +1,12 @@
 //! What `net.fetch` asks the person about, one exact thing at a time (CONTRACT § 3):
 //!
 //! * **an address on their own network** the app did not list (`askLocal`): once for each app and host:port;
-//! * **sending a saved key or password** (`attach`): once for each app, vault item and origin (scheme, host and port).
+//! * **sending a saved key or password** (`attach`): once for each app, vault item and origin (scheme, host and port);
+//! * **one source of website data** (`web.data`, `webdata.rs`): once for each app, source and the sites its rows come from;
+//! * **a website API** (`web.api`, `webapi.rs`): reading with it once for each app and API, and each call that changes something every time,
+//!   unless the person says "always" to that one call.
 //!
-//! A lasting yes is a grant of its own capability name ([`LOCAL`], [`SEND`]) whose constraints name that one thing. The names
+//! A lasting yes is a grant of its own capability name ([`LOCAL`], [`SEND`], [`SOURCE`], [`API_READ`], [`API_CHANGE`]) whose constraints name that one thing. The names
 //! are not in `CAPABILITIES`: no app can declare or call them, `grants_for(app, "vault")` and `grants_for(app, "net.fetch")`
 //! never return them, and they never return for each other. So a yes to list or fill saved items says nothing about sending
 //! one, and the other way round. They are listed, struck and put back in the Trust ledger and on the app's page like any other
@@ -27,11 +30,18 @@ pub const LOCAL: &str = "net.fetch.local";
 /// Send one saved item to one origin. Under `vault.`, so a rule that blocks `cap:vault.*` blocks this too.
 pub const SEND: &str = "vault.send";
 
+/// Read one source of website data.
+pub const SOURCE: &str = "web.data.source";
+/// Read with one website API, as the person.
+pub const API_READ: &str = "web.api.read";
+/// Make one call of a website API that changes something there, as the person.
+pub const API_CHANGE: &str = "web.api.change";
+
 const WAIT_MS: u64 = 120_000;
 
 /// Is this one of this module's grants or requests?
 pub fn is_ours(capability: &str) -> bool {
-    matches!(capability, LOCAL | SEND)
+    matches!(capability, LOCAL | SEND | SOURCE | API_READ | API_CHANGE)
 }
 pub fn asked_here(r: &ApprovalRequest) -> bool {
     r.capability.as_deref().is_some_and(is_ours)
@@ -42,7 +52,8 @@ pub fn asked_here(r: &ApprovalRequest) -> bool {
 pub fn kept_by_update(g: &Grant, next: &mini_contract::Manifest) -> bool {
     let asks_local = next.declares("net.fetch").is_some_and(|c| c.constraints.get("askLocal").and_then(Value::as_bool) == Some(true));
     let sends = next.declares("net.fetch").is_some() && next.declares("vault").is_some();
-    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends))
+    // An old "always allow" for one kind of vault use (caps.rs `vault_yes_op`) is kept beside the install's answer, never as it.
+    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == SOURCE && next.declares("web.data").is_some()) || (matches!(g.capability.as_str(), API_READ | API_CHANGE) && next.declares("web.api").is_some()) || (g.capability == "vault" && next.declares("vault").is_some()))
 }
 
 /// The place a grant is for, as a person reads it: `10.0.0.5:8080`, `api.stripe.com (“Stripe test”)`.
@@ -55,6 +66,13 @@ pub fn place_of(g: &Grant) -> Option<String> {
             Some(match text("item") {
                 Some(item) => format!("{} (“{item}”)", origin_words(origin)),
                 None => origin_words(origin),
+            })
+        }
+        SOURCE | API_READ | API_CHANGE => {
+            let site = text("site")?;
+            Some(match text("name") {
+                Some(name) => format!("{site} (“{name}”)"),
+                None => site.to_string(),
             })
         }
         _ => None,
@@ -117,24 +135,28 @@ impl Queues {
     }
 }
 
-struct Question {
-    capability: &'static str,
-    kind: RequestKind,
+pub(crate) struct Question {
+    pub capability: &'static str,
+    pub kind: RequestKind,
     /// The one thing asked about, exactly as the grant will hold it. `same` compares what identifies it.
-    constraints: Value,
-    same: &'static [&'static str],
-    host: String,
+    pub constraints: Value,
+    pub same: &'static [&'static str],
+    pub host: String,
     /// Named on the card's Where.
-    place: String,
-    summary: String,
-    what: String,
-    where_sub: String,
-    undo_sub: &'static str,
-    title: String,
+    pub place: String,
+    pub summary: String,
+    pub what: String,
+    /// What it is done with, in full: what a change would send.
+    pub what_sub: Option<String>,
+    /// What would be sent, by name, whole: the card shows all of it, or says how much of it there is no room for.
+    pub sends: Vec<(String, String)>,
+    pub where_sub: String,
+    pub undo_sub: &'static str,
+    pub title: String,
 }
 
 /// Already said yes to for good, or asked now. `Ok` means go ahead.
-async fn allowed(state: &S, actor: &Actor, app: &InstalledApp, ctx: &Context, q: Question) -> MiniResult<()> {
+pub(crate) async fn allowed(state: &S, actor: &Actor, app: &InstalledApp, ctx: &Context, q: Question) -> MiniResult<()> {
     let action = format!("cap:{}", q.capability);
     let kinds: &[&str] = match actor {
         Actor::App { .. } => &["app", "any"],
@@ -146,9 +168,7 @@ async fn allowed(state: &S, actor: &Actor, app: &InstalledApp, ctx: &Context, q:
         return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {action}.")).with_detail(json!({ "rule": r.id })));
     }
     let same = |c: &Value| q.same.iter().all(|k| c[*k] == q.constraints[*k]);
-    let said_yes = || -> MiniResult<Option<String>> {
-        Ok(state.store.grants_for(&app.id, q.capability)?.into_iter().find(|g| g.decision == RuleDecision::Allow && g.granted_by == GRANTED_BY_REQUEST && same(&g.constraints)).map(|g| g.id))
-    };
+    let said_yes = || said_yes(state, app, q.capability, &same);
     let used = |id: String| crate::trust::note_use(state, &format!("grant:{id}"), &action);
     if let Some(id) = said_yes()? {
         used(id);
@@ -172,8 +192,14 @@ async fn allowed(state: &S, actor: &Actor, app: &InstalledApp, ctx: &Context, q:
     answer
 }
 
+/// The lasting yes to this one thing, if the person gave it.
+pub(crate) fn said_yes(state: &S, app: &InstalledApp, capability: &str, same: &dyn Fn(&Value) -> bool) -> MiniResult<Option<String>> {
+    Ok(state.store.grants_for(&app.id, capability)?.into_iter().find(|g| g.decision == RuleDecision::Allow && g.granted_by == GRANTED_BY_REQUEST && same(&g.constraints)).map(|g| g.id))
+}
+
 async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Question) -> MiniResult<()> {
-    let risk = if q.capability == SEND { Risk::High } else { Risk::Medium };
+    // Data that anyone can see, read where nobody is signed in, is the least of them. What is done on a site as the person is the most.
+    let risk = match q.capability { SEND | API_CHANGE => Risk::High, SOURCE => Risk::Low, _ => Risk::Medium };
     let mut req = dispatch::new_request(
         q.kind,
         actor,
@@ -182,7 +208,7 @@ async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Que
         Some(q.capability),
         q.summary.clone(),
         // `constraints` is what a lasting yes keeps (dispatch::decide_from_seen), so it names the exact thing and nothing else.
-        json!({ "appName": app.manifest.name, "where": q.place, "whereKind": "address", "constraints": q.constraints }),
+        json!({ "appName": app.manifest.name, "where": q.place, "whereKind": if q.capability.starts_with("web.") { "site" } else { "address" }, "constraints": q.constraints }),
         risk,
         None,
     );
@@ -204,21 +230,39 @@ async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Que
     }
 }
 
+/// What is sent stands in its cell of the card up to this many characters, and below the card from there on.
+const SENDS_SHORT: usize = 240;
+const SENDS_MAX: usize = 12_000;
+
 /// The host's card in the words of this question. Always is offered although sending a key is high risk: it names one item
 /// and one server, so its reach is bounded by what the person reads here.
 fn shape(c: &mut ApprovalCard, q: &Question) {
     use mini_contract::card::CellSource;
     let cut = |s: &str, max: usize| crate::trust_model::middle_ellipsis(&card::safe_text(s), max);
     c.title = cut(&q.title, 80);
-    (c.what.text, c.what.sub, c.what.unknown, c.what.source) = (cut(&q.what, 60), None, None, CellSource::Mini);
+    (c.what.text, c.what.sub, c.what.unknown, c.what.source) = (cut(&q.what, 60), q.what_sub.as_deref().map(|s| cut(s, 300)), None, CellSource::Mini);
     (c.r#where.text, c.r#where.sub, c.r#where.unknown) = (cut(&q.place, 60), Some(cut(&q.where_sub, 80)), None);
+    if !q.sends.is_empty() {
+        // Each value by itself: one that looks like a secret hides itself and nothing else, and none can pass for the next one.
+        let each: Vec<String> = q.sends.iter().map(|(name, v)| if v.trim().is_empty() { format!("{name}: nothing") } else { format!("{name}: “{}”", card::safe_text(v)) }).collect();
+        let line = each.join(" · ");
+        if line.chars().count() <= SENDS_SHORT {
+            c.what.sub = Some(card::words_up_to(&line, SENDS_SHORT).text);
+        } else {
+            c.what.sub = Some("All that is sent is below".into());
+            c.preview = Some(card::words_up_to(&each.join("\n"), SENDS_MAX));
+        }
+    }
     if card::is_mixed_script(&q.host) && !c.flags.contains(&CardFlag::MixedScript) {
         c.flags.push(CardFlag::MixedScript);
     }
     (c.undo.sub, c.undo.unknown) = (Some(q.undo_sub.into()), None);
+    if matches!(q.capability, SOURCE | API_READ) {
+        (c.undo.text, c.undo.state) = ("Read only".into(), mini_contract::card::UndoState::Readonly);
+    }
     let offer = |id, decision, label: &str, primary: bool| Offer { id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None };
-    // An address on their own network is asked about once, so the lasting yes leads there; a key leads with once.
-    let lasting_first = q.capability == LOCAL;
+    // An address on their own network and a source of data are asked about once, so the lasting yes leads there; a key and a change on a site lead with once.
+    let lasting_first = !matches!(q.capability, SEND | API_CHANGE);
     c.offers = vec![
         offer(OfferId::Deny, Decision::Deny, "Don't allow", false),
         offer(OfferId::Once, Decision::AllowOnce, "Allow once", !lasting_first),
@@ -260,6 +304,8 @@ pub(crate) async fn local_reach(state: &S, ask: LocalReach) -> MiniResult<()> {
         host: ask.host,
         summary: format!("{name} wants to reach {place} on your own network"),
         what: "Send requests and read the answers".into(),
+        what_sub: None,
+        sends: Vec::new(),
         where_sub: "On your own network".into(),
         undo_sub: "What was sent stays sent",
         title: format!("Reach {place} on your own network"),
@@ -299,6 +345,8 @@ pub(crate) async fn secret_for_request(state: &S, ask: SecretSend) -> MiniResult
         place: server.clone(),
         summary: format!("{} wants to send {named} to {server}", app.manifest.name),
         what: format!("Send {named}"),
+        what_sub: None,
+        sends: Vec::new(),
         where_sub: match &item.site {
             Some(site) if !on_site(&ask_host, site) => format!("Saved for {site}. The app never sees it"),
             _ => "The app never sees it".into(),

@@ -17,9 +17,10 @@ import { commands, type Command, type CommandContext, type Registry } from "./co
 import { hintText } from "./CommandMenu";
 import { FILL_LABEL } from "./review";
 import { kindName } from "./kinds";
+import { isLocked } from "./layerFlags";
 import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
-import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 import { FRAME_LABEL, LINE } from "./textLayout";
 
 /** The Canvas's own `labsDroplet` setting. */
@@ -28,6 +29,7 @@ export const dropletLab = (settings: unknown): boolean =>
 
 /** The icon each selection command shows on its drop. A command without one still runs from More. */
 export const COMMAND_ICON: Readonly<Record<string, string>> = {
+  "style.open": "sliders",
   "edit.duplicate": "copy",
   "order.front": "up",
   "order.back": "down",
@@ -45,7 +47,7 @@ export const COMMAND_ICON: Readonly<Record<string, string>> = {
 };
 
 /** Before anything is used: the commands most people reach for first, in the order their drops sit. */
-const USUAL = ["edit.duplicate", "order.front", "link.selection", "link.frame", "diagram.children", "present.start", "frame.clip", "frame.unclip", "order.back", "mindmap.copy", "mermaid.copy", "edit.delete"];
+const USUAL = ["style.open", "edit.duplicate", "order.front", "link.selection", "link.frame", "diagram.children", "present.start", "frame.clip", "frame.unclip", "order.back", "mindmap.copy", "mermaid.copy", "edit.delete"];
 
 /** How many commands get a drop of their own; the rest are under More. */
 export const QUICK_DROPS = 3;
@@ -128,10 +130,11 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   const stage = p.stageRef.current;
   if (p.off || !ids.length || !stage) return null;
   const sel = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
-  if (!sel) return null;
+  if (!sel || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
 
   const items: DropItem[] = [];
-  const tinted = p.readOnly ? [] : ids.filter((id) => colourable(p.doc.get(id)));
+  // A locked shape keeps its colour, as in the colour bar.
+  const tinted = p.readOnly ? [] : ids.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
   if (tinted.length) {
     const now = currentColour(p.doc, tinted);
     const pick = (fill: BarFill) => {
@@ -160,7 +163,7 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   items.push({ id: "done", label: "Done", text: "Done", gather: true, run: p.clear });
 
   const touch = fingerSized();
-  const w = stage.clientWidth, h = stage.clientHeight;
+  const w = stage.clientWidth, h = stage.clientHeight - dockRoom(stage);
   const at = placeBar(overNames(sel, ids, p), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
   return (
     <Droplet class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}

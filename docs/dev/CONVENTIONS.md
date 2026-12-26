@@ -25,6 +25,7 @@ The rules we hold ourselves to. Most of them exist because breaking them once co
 * **Workers** are one file with no `import` at run time (the Vite preset bundles them) and no browser or Node globals.
 * **Keep dependencies small.** Add to your own `package.json` only (`pnpm --filter <pkg> add <dep>`) and say why.
 * **An app's widgets move with the app.** A change that alters what an app shows (its data, its views, its storage, what is private) updates its `widgets[]`, the previews and the widget data action, and their tests, in the same change; the tests check every preview and every widget output with `checkWidgetData` from `@mini/sdk` (what each app offers today: `docs/design/widget-audit.md`).
+* **A day is asked for with `DateField`, `Field type="date"` or `DateInput`** from the kit, never with a raw `<input type="date">`: the browser writes that one in the order of the computer's language, so 3/4 typed in India on an American computer was kept as the 4th of March. The kit's box follows "Where you are"; its value is `YYYY-MM-DD` either way.
 
 ### Hover, selection and drop states (kit `tokens.css`)
 
@@ -64,7 +65,13 @@ Rules:
 2. **Write the message as a sentence to a person**, in the same voice as the UI (see [Words](#copy-and-ux-writing)): what happened and, if there is one, what to do. "Add a model in Settings > Models first." not "model provider is None".
 3. **Never put a secret, a token or file contents in a message or `detail`.**
 4. **Put machine-readable reasons in `detail`** (`{ "reason": "app_id_taken", "existing": ... }`) rather than parsing messages.
-5. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
+5. **A wrong request is never a fault of the app.** A plain `throw new Error("…")` in a worker reaches the caller as
+   `worker_error`, which the agent reads as "this app is broken", so it gives up or tries the same again. Say which it is:
+   `Object.assign(new Error("…"), { code: "invalid_input" })`, `not_found`, `conflict` or, for a no that must hold, `forbidden`.
+   An unknown code counts as none. Name the field and what it takes ("energy must be one of Low, Medium, High"), and for an id
+   that was not found, nothing more: the agent is told where to look it up. `tools/e2e/action-errors.e2e.mjs` calls every action
+   wrongly in about ten seconds and fails on a `worker_error`.
+6. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
 
 ## Security rules
 
@@ -74,13 +81,14 @@ Mini runs other people's code next to a person's data. These are not optional.
 
 * Tokens are **random 32-byte values** and are **stored hashed** wherever they persist (`docs/AGENTS.md`); a token you can read back from a database is a bug.
 * **The actor comes from the token, never from the body or a header the caller controls.** The one header that changes the actor, `x-mini-as-agent`, is honoured only on the CLI token (`mini call --as-agent`) and makes the caller an external agent, which is a downgrade, never an upgrade.
-* App tokens last **24 hours** and are renewed by the shell about an hour before expiry. Do not lengthen them; do not log them.
+* App tokens last **24 hours** and are renewed by the shell about an hour before expiry, by the clock on the wall: a timer stands still while the computer sleeps (`ui/shell/src/frame/frameToken.ts`). Do not lengthen them; do not log them.
 * `runtime.json` is mode `0600`. Tokens are never in a URL except where a protocol forces it (a WebSocket upgrade's `?token=`), and then the host strips it before forwarding.
 * **Never log a token, a secret, a cookie or the contents of a person's files.** Log ids, counts and codes.
 
 **CSP and sandbox.**
 
-* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets. The shell leaves `allow-popups` out for an app that did not come with Mini (`frameSandbox`), so its websites go through `open.url`, which asks.
+* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets. The shell leaves `allow-popups` out for an app that did not come with Mini (`frameSandbox`), so its websites go through `open.url`, which asks, and gives it no `fullscreen`
+  (`frameAllow`), so it can't draw over Mini's own bars.
 * A link that leaves Mini is `<a href target="_blank" rel="noopener noreferrer">`: a web link opens in the system browser, and
   `mailto:`, `tel:` and `sms:` in the app the system keeps for them (`validate_contact_url` in `crates/mini-desktop/src/ops.rs`: no
   attachments, no dial codes, not from another computer's shell). `@mini/types/newWindowLinks` opens it with `window.open` on a real

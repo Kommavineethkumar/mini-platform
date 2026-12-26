@@ -22,6 +22,14 @@ describe("dates in a note's words", () => {
     expect(more).toEqual([]); expect(f?.text).toBe(words); expect(isDay(must(f), DAY)).toBe(true);
     expect(styleOf(must(f), DAY, L)).toBe(style); expect(writeDay(style, NEXT, L)).toBe(next);
   });
+  it("leaves the point that ends a sentence out of a date, and keeps the one of a short name", () => {
+    const first = (words: string, l = L) => must(findDates(words, l)[0]).text;
+    expect(first("We ship on 14 January. Ben has the copy.")).toBe("14 January"); expect(first("On January 14. Then we rest.")).toBe("January 14"); expect(first("It is 3 May.")).toBe("3 May");
+    expect(first("It was 14 Jan. or so")).toBe("14 Jan."); expect(first("január 14. délután", ["hu"])).toBe("január 14.");
+    expect(made("# Plan\n\nWe ship on 14 January. Ben has the copy.")).toMatch(/ship on \{[^}]+\}\. Ben/);
+    // One that was kept with the point in it is still written.
+    expect(writeDay("5 December.", NEXT, L)).toBe("4 March.");
+  });
   it("reads a day and a month in numbers both ways round, and keeps to the one that fits", () => {
     const f = must(findDates("5/12/2026", ["en-GB"])[0]);
     expect(isDay(f, { y: 2026, m: 12, d: 5 })).toBe(true); expect(isDay(f, { y: 2026, m: 5, d: 12 })).toBe(true);

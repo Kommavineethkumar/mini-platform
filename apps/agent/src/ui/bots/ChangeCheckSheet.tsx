@@ -1,6 +1,6 @@
 // "Check this change": what it would run and cost, one button, then a row for each input with the two answers side by side
 // (changeCheck.ts). It has no Save: that is the tab's own button, under this sheet.
-import { Button, Dialog, ErrorNote, Icon, Spinner, textPx } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import type { CheckSide, CheckVerdict } from "../../core/check-side";
 import { stampText } from "../bot";
@@ -8,7 +8,7 @@ import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost, sidesUsd } from "../Che
 import { kTokens } from "../common";
 import type { ChangeCheck, ChangeCheckEdit, ChangeCheckPlan, ChangeCheckRow } from "./changeCheck";
 
-const small = { fontSize: textPx(12.5) };
+const small = { fontSize: "var(--fs-sm)" };
 
 /** What will run, how often and for how much. */
 export function planWords(plan: ChangeCheckPlan, title: string): string {
@@ -70,7 +70,7 @@ export function ChangeCheckSheet({ check, title, edit, onClose }: { check: Chang
           ? <div class="bsx-verdict warn" role="status"><Icon name="warn" size={14} /><span>Out of date. {title} or your edit has changed since this check on {stampText(result.at)}.</span></div>
           : <div role="status" style={small}>{result.stopped ? "Stopped before all of them finished. " : "Finished. "}Nothing was saved. To keep your change, close this and save.</div>)}
         {sums.length > 0 && <ul aria-label="Totals" style={{ margin: 0, padding: 0, listStyle: "none", ...small }}>{sums.map((x) => <li key={x}>{x}</li>)}</ul>}
-        {result && <div class="muted" style={{ fontSize: textPx(11.5) }}>{CHECK_CAVEAT} Better and worse count problems only: it failed, gave no answer or went in circles.</div>}
+        {result && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{CHECK_CAVEAT} Better and worse count problems only: it failed, gave no answer or went in circles.</div>}
         {rows.length > 0 && <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{rows.map((r) => (result || r.skipped ? <Row key={r.id} r={r} busy={checking} /> : <li key={r.id} style={small}>{nameOf(r)}</li>))}</ul>}
       </div>
     </Dialog>

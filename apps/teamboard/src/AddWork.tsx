@@ -6,7 +6,7 @@ import { assigneeName, missingRequired } from "./core";
 import type { Column, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import { ALREADY, WORK_PER_TASK } from "./linkedWork";
-import { ONLY_YOU, TEAM_SEES, faceOf, isPrivate, keyOf } from "./privateWork";
+import { ONLY_YOU, TEAM_SEES, TEAM_SEES_EVENT, eventOf, faceOf, isPrivate, keyOf } from "./privateWork";
 import type { AnyLinksByTask, AnyWork, AppNames } from "./privateWork";
 import { searchTasks } from "./triage";
 import { WorkIcon } from "./WorkLinks";
@@ -38,7 +38,7 @@ export interface AddWorkProps {
 export function AddWork(p: AddWorkProps) {
   const { work } = p, face = faceOf(work, p.names);
   // Who will see it, where that is not plain. A personal board is all on this device, so there is nothing to say.
-  const seen = p.personal ? "" : isPrivate(work) ? ONLY_YOU : face.site ? TEAM_SEES : "";
+  const seen = p.personal ? "" : isPrivate(work) ? ONLY_YOU : face.site ? TEAM_SEES : eventOf(work) ? TEAM_SEES_EVENT : "";
   const [query, setQuery] = useState("");
   const [making, setMaking] = useState(false);
   // The team reads a task's title, so the name of a thing only this person has is not put there for them.
@@ -126,9 +126,11 @@ export function AddWork(p: AddWorkProps) {
     const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
     (to < 0 ? find.current : all[Math.min(to, all.length - 1)])?.focus();
   };
+  // Beside a list to pick from it is the other way, on the left; with nothing to pick from it is what the dialog is for.
+  const other = p.canMake && <Button kind={open.length ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>;
   return (
     <Dialog title="Add to a task" width={480} onClose={p.onClose}
-      footer={<><Button onClick={p.onClose}>Cancel</Button><span class="grow" />{p.canMake && <Button kind={open.length ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>}</>}>
+      footer={open.length ? <>{other}<span class="grow" /><Button onClick={p.onClose}>Cancel</Button></> : <><Button onClick={p.onClose}>Cancel</Button>{other}</>}>
       <div class="work-add">
         {thing}
         {open.length > 0 && <span class="tb-ctl dep-find">

@@ -23,6 +23,7 @@
 
 /* The docked sidebar: a floating panel (the slide-over sheet keeps its painted material, Sidebar.tsx). Its first row
    is shortened by the inset so the workspace switcher stays level with the traffic lights. */
+:root[data-material="liquid"] .shell[data-stage="launcher-strip"] .sidebar:not(.sheet) { box-shadow: none; }
 :root[data-material="liquid"] .shell:not([data-stage="launcher-strip"]):not([data-stage="full-skin"]) > .sidebar:not(.sheet) {
   top: var(--lg-gap); bottom: var(--lg-gap); left: var(--lg-gap); width: calc(var(--sb-full-w, var(--sbw)) + var(--safe-left) - var(--lg-gap));
   border-radius: var(--lg-r);
@@ -31,7 +32,6 @@
   min-height: calc(max(var(--band-h, 48px), calc(var(--hit, 28px) + 8px)) - 2 * var(--lg-gap));
 }
 :root[data-material="liquid"] .shell > .sidebar:not(.sheet)::before { display: none; }
-:root[data-material="liquid"] .shell[data-stage="launcher-strip"] .sidebar:not(.sheet) { box-shadow: none; }
 
 /* The band: no surface of its own, three capsules on the backdrop. */
 :root[data-material="liquid"] .topband { --band-pad: var(--lg-gap); --lead-gap: var(--sp-05); --isl-h: max(32px, var(--hit)); padding-left: var(--lg-gap); padding-right: var(--lg-gap); }

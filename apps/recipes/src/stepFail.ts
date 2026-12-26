@@ -14,7 +14,7 @@
 // nothing was read, and the rest does not use it (`goesOn`). A no to anything that would change something stops the run.
 // A step no installed app provides is gone past too. In a ready-made recipe that is quiet: it was made to do without the app.
 //
-// A run is one call with a time limit, and one cut off by it leaves no record at all. So a try starts only while there is
+// A run is one call with a time limit, and one cut off by it is kept as one that did not finish (cutOff.ts). So a try starts only while there is
 // room for the wait and for a try as slow as the last one (`roomFor`).
 // Pure: the clock and the calls stay in worker.ts.
 import { type OnFail, type Recipe, type RecipeStep, type SideEffect, type StepResult, noResult } from "./core";
@@ -46,9 +46,6 @@ export function refused(code: string, detail: Readonly<Record<string, unknown>> 
 
 /** May a run go on without a step that failed like this? Past a no only when the step just reads. */
 export const goesOn = (side: SideEffect | "unknown" | undefined, code: string, detail?: Readonly<Record<string, unknown>>): boolean => side === "none" || !refused(code, detail);
-/** Said of a step whose app is not here, in a recipe that does without it. */
-export const NOT_HERE = "its app is not installed";
-
 /** Can the recipe do its work without this app: do all of the app's steps say to go on without them, with no agent part? */
 export const doesWithout = (r: Pick<Recipe, "prompt" | "steps">, appId: string): boolean => {
   const its = r.steps.filter((s) => `dev.mini.${s.action.split(".")[0]}` === appId);

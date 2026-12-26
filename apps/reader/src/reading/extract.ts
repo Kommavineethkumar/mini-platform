@@ -41,7 +41,7 @@ async function loadFonts(doc: PdfDocument, page: PdfPage, ids: Set<string>): Pro
   if (still.length) await waitForFonts(page, still);
   for (const id of still) {
     if (hasFont(page, id)) continue;
-    if (!known) unresolvable.set(doc, (known = new Set()));
+    if (!known) { known = new Set(); unresolvable.set(doc, known); }
     known.add(id);
   }
 }
@@ -122,9 +122,9 @@ export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}):
   const preview = !!opts.onPreview && doc.numPages >= PREVIEW_MIN_PAGES;
   for (let i = 0; i < order.length; i++) {
     if (opts.isCancelled?.()) return null;
-    const read = await readPage(doc, order[i]!, labels);
-    have.set(order[i]!, read.input);
-    opts.onItems?.(order[i]!, read.items);
+    const read = await readPage(doc, order[i], labels);
+    have.set(order[i], read.input);
+    opts.onItems?.(order[i], read.items);
     opts.onProgress?.(i + 1, doc.numPages);
     if (preview && i + 1 === PREVIEW_PAGES) opts.onPreview!(previewModel(have, doc.numPages, labels));
     if ((i + 1) % 4 === 0) await new Promise((r) => setTimeout(r, 0));

@@ -1,26 +1,13 @@
 // One place to choose files or drop them, for an import dialog. A drop anywhere on it counts; a dropped folder gives its files.
 import { FilePicker } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import "./drop.css";
+import { filesUnder } from "./folder";
 
-/** Most files taken from one drop of folders. */
-export const DROP_FILES_MAX = 5000;
+export { DROP_FILES_MAX } from "./folder";
 
 const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-
-const entriesIn = (dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> => {
-  const reader = dir.createReader(), all: FileSystemEntry[] = [];
-  // One read gives at most about a hundred; an empty answer is the end.
-  return new Promise((done) => {
-    const more = (): void => reader.readEntries((some) => {
-      all.push(...some);
-      if (some.length && all.length < DROP_FILES_MAX) more();
-      else done(all);
-    }, () => done(all));
-    more();
-  });
-};
 
 export interface BroughtFile {
   file: File;
@@ -32,20 +19,8 @@ export interface BroughtFile {
 export async function filesFromDrop(data: DataTransfer | null): Promise<BroughtFile[]> {
   if (!data) return [];
   const plain = Array.from(data.files, (file) => ({ file, path: file.name }));
-  const roots = Array.from(data.items ?? []).map((i) => i.webkitGetAsEntry?.() ?? null);
-  if (!roots.some((r) => r?.isDirectory)) return plain;
-  const out: BroughtFile[] = [];
-  const walk = async (entry: FileSystemEntry): Promise<void> => {
-    if (out.length >= DROP_FILES_MAX || entry.name.startsWith(".")) return;
-    if (entry.isFile) {
-      const file = await new Promise<File | null>((done) => (entry as FileSystemFileEntry).file(done, () => done(null)));
-      if (file) out.push({ file, path: entry.fullPath.replace(/^\/+/, "") || file.name });
-      return;
-    }
-    for (const child of await entriesIn(entry as FileSystemDirectoryEntry)) await walk(child);
-  };
-  for (const root of roots) if (root) await walk(root);
-  return out;
+  const roots = Array.from(data.items ?? []).flatMap((i) => i.webkitGetAsEntry?.() ?? []);
+  return roots.some((r) => r.isDirectory) ? filesUnder(roots) : plain;
 }
 
 export interface BringFilesProps {
@@ -64,6 +39,17 @@ export interface BringFilesProps {
 export function BringFiles(p: BringFilesProps) {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
+  // A file let go just beside this would open in place of the whole app. It does nothing instead, unless something there took it.
+  useEffect(() => {
+    const miss = (e: DragEvent): void => {
+      if (e.defaultPrevented || !carriesFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", miss);
+    window.addEventListener("drop", miss);
+    return () => { window.removeEventListener("dragover", miss); window.removeEventListener("drop", miss); };
+  }, []);
   const leave = (): void => {
     depth.current = 0;
     setOver(false);

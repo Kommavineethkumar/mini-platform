@@ -16,6 +16,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 'a>>;
 
 mod kinds;
+pub mod app_ids;
 pub mod schema;
 pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
@@ -41,6 +42,7 @@ pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod host_range; // how far one `net.fetch` `hosts` entry reaches (`*.com` is every site under .com)
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
@@ -48,7 +50,7 @@ pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule 
 pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
 pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
-pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, PrivateFact, PrivateNote, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -123,50 +125,152 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     glob_slice(&p, &t, '*', '?')
 }
 
-/// Key-sorted compact JSON serialization: equal JSON values produce identical strings regardless of key insertion order.
-pub fn canonical_json(v: &Value) -> String {
-    fn write(v: &Value, out: &mut String) {
-        match v {
-            Value::Object(m) => {
+#[inline]
+fn write_json_str<W: std::io::Write>(s: &str, out: &mut W) -> std::io::Result<()> {
+    if s.bytes().all(|b| b >= 0x20 && b != b'"' && b != b'\\') {
+        out.write_all(b"\"")?;
+        out.write_all(s.as_bytes())?;
+        out.write_all(b"\"")
+    } else {
+        serde_json::to_writer(out, s).map_err(std::io::Error::other)
+    }
+}
+
+/// Stream key-sorted compact JSON directly into any `io::Write` (e.g. `Sha256` hasher or a single output buffer)
+/// with zero intermediate `String` allocations per key or leaf value.
+pub fn write_canonical_json<W: std::io::Write>(v: &Value, out: &mut W) -> std::io::Result<()> {
+    match v {
+        Value::Null => out.write_all(b"null"),
+        Value::Bool(true) => out.write_all(b"true"),
+        Value::Bool(false) => out.write_all(b"false"),
+        Value::String(s) => write_json_str(s, out),
+        Value::Object(m) => {
+            out.write_all(b"{")?;
+            let sorted = m.keys().zip(m.keys().skip(1)).all(|(a, b)| a <= b);
+            if sorted {
+                for (i, (k, val)) in m.iter().enumerate() {
+                    if i > 0 {
+                        out.write_all(b",")?;
+                    }
+                    write_json_str(k, out)?;
+                    out.write_all(b":")?;
+                    write_canonical_json(val, out)?;
+                }
+            } else {
                 let mut keys: Vec<&String> = m.keys().collect();
-                keys.sort();
-                out.push('{');
+                keys.sort_unstable();
                 for (i, k) in keys.iter().enumerate() {
                     if i > 0 {
-                        out.push(',');
+                        out.write_all(b",")?;
                     }
-                    out.push_str(&serde_json::to_string(k).unwrap_or_default());
-                    out.push(':');
-                    write(&m[*k], out);
+                    write_json_str(k, out)?;
+                    out.write_all(b":")?;
+                    write_canonical_json(&m[*k], out)?;
                 }
-                out.push('}');
             }
-            Value::Array(a) => {
-                out.push('[');
-                for (i, x) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write(x, out);
-                }
-                out.push(']');
-            }
-            _ => out.push_str(&serde_json::to_string(v).unwrap_or_default()),
+            out.write_all(b"}")
         }
+        Value::Array(a) => {
+            out.write_all(b"[")?;
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.write_all(b",")?;
+                }
+                write_canonical_json(x, out)?;
+            }
+            out.write_all(b"]")
+        }
+        Value::Number(n) => serde_json::to_writer(out, n).map_err(std::io::Error::other),
     }
-    let mut out = String::new();
-    write(v, &mut out);
-    out
+}
+
+/// Key-sorted compact JSON serialization: equal JSON values produce identical strings regardless of key insertion order.
+pub fn canonical_json(v: &Value) -> String {
+    let mut buf = Vec::with_capacity(128);
+    let _ = write_canonical_json(v, &mut buf);
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 /// Whether an `agent.highRisk` rule's `appliesTo` specifier covers `role`.
+#[inline]
 pub fn policy_applies_to(spec: &str, role: Option<&str>) -> bool {
-    let s = spec.trim().to_ascii_lowercase();
-    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
+    let s = spec.trim();
+    if s.is_empty()
+        || s.eq_ignore_ascii_case("everyone")
+        || s.eq_ignore_ascii_case("all")
+        || s.eq_ignore_ascii_case("anyone")
+    {
         return true;
     }
-    let want = s.strip_suffix('s').unwrap_or(&s);
-    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
+    let want = s.strip_suffix(['s', 'S']).unwrap_or(s);
+    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(s))
+}
+
+#[inline]
+fn contains_ascii_ci(hay: &str, needle: &str) -> bool {
+    let nb = needle.as_bytes();
+    if nb.is_empty() {
+        return true;
+    }
+    let hb = hay.as_bytes();
+    if nb.len() > hb.len() {
+        return false;
+    }
+    let first = nb[0].to_ascii_lowercase();
+    let end = hb.len() - nb.len();
+    for i in 0..=end {
+        if hb[i].to_ascii_lowercase() == first && hb[i..i + nb.len()].eq_ignore_ascii_case(nb) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Check if `word` (case-insensitive) appears in `hay_lower` (already lowercase) or `id`, using
+/// `str::contains` (SIMD/two-way) with zero heap allocation for ASCII words.
+#[inline]
+fn word_in_lower_or_id(hay_lower: &str, id: &str, word: &str) -> bool {
+    if word.is_ascii() {
+        if !word.bytes().any(|b| b.is_ascii_uppercase()) {
+            return hay_lower.contains(word) || contains_ascii_ci(id, word);
+        }
+        if word.len() <= 64 {
+            let mut buf = [0u8; 64];
+            for (dst, &src) in buf.iter_mut().zip(word.as_bytes()) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if let Ok(low) = std::str::from_utf8(&buf[..word.len()]) {
+                return hay_lower.contains(low) || contains_ascii_ci(id, low);
+            }
+        }
+        return contains_ascii_ci(hay_lower, word) || contains_ascii_ci(id, word);
+    }
+    let w = word.to_lowercase();
+    hay_lower.contains(&w) || id.to_lowercase().contains(&w)
+}
+
+/// True iff `pat` (which contains no `*`) matches a prefix of `id` immediately followed by `.`.
+fn glob_dot_prefix(pat: &str, id: &str) -> bool {
+    if !pat.as_bytes().contains(&b'?') {
+        return id.len() > pat.len() && id.starts_with(pat) && id.as_bytes()[pat.len()] == b'.';
+    }
+    if pat.is_ascii() && id.is_ascii() {
+        let pb = pat.as_bytes();
+        let ib = id.as_bytes();
+        return ib.len() > pb.len()
+            && ib[pb.len()] == b'.'
+            && pb.iter().zip(&ib[..pb.len()]).all(|(&p, &t)| p == b'?' || p == t);
+    }
+    let mut id_chars = id.chars();
+    for pc in pat.chars() {
+        let Some(ic) = id_chars.next() else {
+            return false;
+        };
+        if pc != '?' && pc != ic {
+            return false;
+        }
+    }
+    id_chars.next() == Some('.')
 }
 
 /// Whether an `agent.highRisk` policy rule matches `(role, id, lowercase_canonical_input)`.
@@ -178,13 +282,18 @@ pub fn policy_rule_matches(rule: &Value, role: Option<&str>, id: &str, hay_lower
     let Some(pat) = words.next() else {
         return false;
     };
-    let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
+    let id_hit = if !pat.as_bytes().contains(&b'*') {
+        if !pat.as_bytes().contains(&b'?') {
+            id == pat || (id.len() > pat.len() && id.starts_with(pat) && id.as_bytes()[pat.len()] == b'.')
+        } else {
+            glob_match(pat, id) || glob_dot_prefix(pat, id)
+        }
+    } else {
+        glob_match(pat, id)
+    };
     id_hit
-        && words.all(|w| {
-            let w = w.to_ascii_lowercase();
-            hay_lower.contains(&w) || id.to_ascii_lowercase().contains(&w)
-        })
         && policy_applies_to(rule["appliesTo"].as_str().unwrap_or("Everyone"), role)
+        && words.all(|w| word_in_lower_or_id(hay_lower, id, w))
 }
 
 // ---------------------------------------------------------------- errors
@@ -723,6 +832,12 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// `"every-time"`: an agent's call asks the person before every single run, whatever a rule, a mode or an earlier yes says,
+    /// and only Mini's own Agent, in a chat with the person there, may ask at all (CONTRACT § 4.2). The app's worker says what
+    /// the call will do ([`DESCRIBE_CALL`]). Any other value counts as `"every-time"`: a word this host does not know is never a
+    /// way to run unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<ActionCardHint>,
@@ -754,6 +869,8 @@ struct ActionDefWire {
     #[serde(default)]
     reads: Option<String>,
     #[serde(default)]
+    asks: Option<String>,
+    #[serde(default)]
     card: Option<ActionCardHint>,
     #[serde(default)]
     preview: Option<Value>,
@@ -773,6 +890,7 @@ impl From<ActionDefWire> for ActionDef {
             timeout_ms: w.timeout_ms,
             view: w.view,
             reads: w.reads,
+            asks: w.asks,
             card: w.card,
             preview,
         }
@@ -893,7 +1011,11 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "shell.settings",
     "web.pdf",
+    "net.listen",
+    "web.data",
+    "web.api",
 ];
 
 /// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
@@ -913,7 +1035,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "vault" => "use the vault",
         "model" => "use AI models",
         "condense" => "shorten or translate text",
-        "actions.invoke" => "use other apps' actions",
+        "actions.invoke" => "use other apps",
         "notify" => "show notifications",
         "portal.api" => "use your organisation's portal",
         "shell.views" => "open other apps",
@@ -931,8 +1053,12 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "channels.send" => "send messages to your chats",
         "host.desktop" => "use other programs",
         "skills.write" => "save skills",
-        "shell.launcher" => "change the launcher",
+        "shell.launcher" => "change the command bar",
+        "shell.settings" => "change everyday settings",
         "web.pdf" => "save PDFs from the web",
+        "net.listen" => "answer other programs on this computer",
+        "web.data" => "read data from websites",
+        "web.api" => "use website APIs",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,
     })
@@ -1023,6 +1149,11 @@ impl Manifest {
             }
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
+            }
+            if let Some(asks) = &a.asks {
+                if asks != "every-time" || a.handler != Handler::Worker {
+                    return Err(MiniError::invalid(format!("action {}: asks takes \"every-time\", on an action with handler \"worker\"", a.id)));
+                }
             }
         }
         if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
@@ -1444,7 +1575,8 @@ impl Actor {
 pub struct InstalledApp {
     pub id: String,
     pub version: String,
-    pub manifest: Manifest,
+    /// Shared, not copied: a manifest is large (every action's schema), and most requests go through a copy of the whole app list.
+    pub manifest: Arc<Manifest>,
     pub scope: Scope,
     pub enabled: bool,
     /// Installed because an org/workspace template requires it.
@@ -1478,6 +1610,10 @@ pub struct InvokeRequest {
     /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stain: Option<Value>,
+    /// What the task read in the person's own apps and this call would show to others, `{ facts: [{ text, from }], more?, seenBy }`
+    /// (`PrivateNote::parse`). Counted only from Mini's own Agent; it can only add a question, never take one away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<Value>,
     /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
     /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1485,7 +1621,17 @@ pub struct InvokeRequest {
     /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The person is in the chat this call comes from and can answer (CONTRACT § 4.2). Counted only for Mini's own Agent calling
+    /// from its open view; every other way in clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attended: bool,
 }
+
+/// The worker handler an action with `asks: "every-time"` is described by. The host adds it to its own copy of the manifest for
+/// the one call, so it is no action: nobody can list it or call it.
+pub const DESCRIBE_CALL: &str = "describeCall";
+/// The input key the host puts what the person said yes to under, for the run it allows: `{ plan }`. No caller can send it.
+pub const ASKED_KEY: &str = "$asked";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
@@ -1816,6 +1962,17 @@ pub struct LocalTurn {
     pub conversation: Option<String>,
     /// The conversation's messages in order, each as its role and its text.
     pub messages: Vec<(String, String)>,
+    /// The project folder the person gave this conversation. `None` runs the agent in an empty folder of its own.
+    pub project: Option<LocalProject>,
+}
+
+/// A project folder a local agent works in for one conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProject {
+    /// The folder itself: found, not a link, and directly inside the workspace folder.
+    pub folder: PathBuf,
+    /// Whether the agent may change files in it without asking each time. Commands and everything outside it still ask.
+    pub edit: bool,
 }
 
 /// The document layouts that hosts can index from an app's sealed KV storage.
@@ -1937,6 +2094,20 @@ pub trait HostEnv: Send + Sync {
             }
         }
         Ok(out)
+    }
+    /// Non-blocking cache probe for `kv_get`. Returns `Some(val)` only when the host knows its
+    /// in-memory cache is fresh and holds `key` (present or absent), avoiding blocking-pool hops.
+    fn try_kv_get_cached(&self, _namespace: &str, _key: &str) -> Option<Option<Value>> {
+        None
+    }
+    /// Non-blocking cache probe for `kv_get_many`. Returns `Some(map)` only when the cache is
+    /// fresh and every requested key is resolved in memory.
+    fn try_kv_get_many_cached(
+        &self,
+        _namespace: &str,
+        _keys: &[&str],
+    ) -> Option<serde_json::Map<String, Value>> {
+        None
     }
     fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
         let keys = self.kv_list(namespace, prefix)?;
@@ -2069,6 +2240,12 @@ pub trait HostEnv: Send + Sync {
     /// Workers expose the result as `ctx.settings` (CR R2/H5).
     fn app_settings(&self, _app_id: &str, _context: &Context) -> MiniResult<Value> {
         Ok(Value::Null)
+    }
+
+    /// The country the person chose in Settings, General, "Where you are" (`general.region`), like `IN`. Workers read it
+    /// as `miniCountry` and write dates in its order, as the app's page does. `None` where nothing is chosen.
+    fn person_country(&self) -> Option<String> {
+        None
     }
 
     /// The published org policy that applies in `context`: `{<area>: {<key>: value}}`, `{}` outside an
@@ -2728,5 +2905,51 @@ mod tests {
         let mut ok = m.clone();
         ok.intro.as_mut().unwrap().notes[0].title = "é".repeat(INTRO_TITLE_MAX);
         ok.validate().unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_mini_contract_hot_paths() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let payload = serde_json::json!({
+            "z_key": "value with \"quotes\" and\nnewline",
+            "action": "mail.send.v1",
+            "nested": { "b": 42, "a": true, "list": [1, 2, 3, "four", { "x": "y", "k": null }] },
+            "to": ["alice@example.com", "bob@example.com"],
+            "amount": 125.50
+        });
+        let rule_hit = serde_json::json!({ "action": "mail.send external", "appliesTo": "Members" });
+        let rule_miss = serde_json::json!({ "action": "payments.wire", "appliesTo": "Everyone" });
+        let hay = canonical_json(&payload).to_ascii_lowercase();
+
+        let bench = |name: &str, iters: u64, mut f: Box<dyn FnMut()>| {
+            for _ in 0..iters.min(1000) {
+                f();
+            }
+            let t0 = Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            let ns = t0.elapsed().as_nanos() as f64 / iters as f64;
+            println!("BENCH {name:<36} {ns:>10.1} ns/op ({iters} iters)");
+        };
+
+        bench("contract::canonical_json", 50_000, Box::new(|| {
+            black_box(canonical_json(black_box(&payload)));
+        }));
+        bench("contract::policy_applies_to", 500_000, Box::new(|| {
+            black_box(policy_applies_to(black_box("Members"), black_box(Some("member"))));
+        }));
+        bench("contract::policy_rule_matches_miss", 200_000, Box::new(|| {
+            black_box(policy_rule_matches(black_box(&rule_miss), black_box(Some("member")), black_box("mail.send.v1"), black_box(&hay)));
+        }));
+        bench("contract::policy_rule_matches_hit", 200_000, Box::new(|| {
+            black_box(policy_rule_matches(black_box(&rule_hit), black_box(Some("member")), black_box("mail.send.v1"), black_box(&hay)));
+        }));
+        bench("contract::glob_match_prefix", 500_000, Box::new(|| {
+            black_box(glob_match(black_box("mail.*"), black_box("mail.send.v1")));
+        }));
     }
 }

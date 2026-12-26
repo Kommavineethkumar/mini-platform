@@ -1,6 +1,7 @@
 // Shapes returned by the portal API (docs/PORTAL_API.md). Field names are camelCase as on the wire.
 import type { BotLookInfo, TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
+import type { FoundBy } from "./profile";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
 export interface MeProject { id: string; name: string; slug?: string; role: string }
@@ -12,7 +13,7 @@ export interface Org { id: string; slug: string; name: string; logoSvg?: string 
 
 export type MemberStatus = "active" | "offboarding" | "removed";
 /** `title` and `managerUserId` come from portals with company structure, and never to guests. */
-export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; removedAt?: number; restoreUntil?: number; daysLeft?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
+export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; removedAt?: number; restoreUntil?: number; daysLeft?: number; transferTo?: string; title?: string | null; managerUserId?: string | null; /** What of their profile a search found, where their name and title do not say it. */ found?: FoundBy }
 
 /** A team (workspace) a person is in, as the people directory reports it. */
 export interface PersonTeam { workspaceId: string; name: string; role: string; lead: boolean }
@@ -59,6 +60,8 @@ export interface Listing {
   sha256?: string; size?: number; scan?: { ok?: boolean; findings?: ScanFinding[] } | null; capabilities?: any[];
   /** Set when the portal operator blocked this version everywhere (who did it is only in the audit log). */
   versionBlockedAt?: number | null;
+  /** The vibe check: what the place asks for and what was found (`readListingVibe`). */
+  vibe?: unknown;
 }
 export interface ScanFinding { level: "info" | "warn" | "block" | string; code: string; message: string }
 export interface PackageInfo { id: string; name: string; description?: string; category?: string; iconSvg?: string | null; publisherUserId?: string }

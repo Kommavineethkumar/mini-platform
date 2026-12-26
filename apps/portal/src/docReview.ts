@@ -2,17 +2,23 @@
 // revision, page and passage through the `open.review` intent. If no compatible reader can open the review in this context,
 // Portal shows the exact revision's available page text, or explains that the page has no text layer.
 
+import { andList } from "./touch";
+
 /** What a note's link carries: the review, the revision it was written on, the page and the passage. No file path. */
 export interface ReviewRef { reviewId: string; revision: number; page: number; quote?: string | null; commentId?: string }
 export interface OnLatest { revision: number; state: "current" | "same_page" | "moved" | "not_found" | "unknown"; pages: number[]; reason?: string }
 export interface ReviewNote {
-  id: string; revision: number; body: string; author: { name: string }; outdated: boolean;
+  id: string; revision: number; body: string; author: { id?: string; name: string }; createdAt?: number; outdated: boolean;
   anchor: { kind: "passage" | "page"; page: number; quote: string | null };
   onLatest: OnLatest; cites: { text: string }; reference: ReviewRef;
-  replies: { id: string; body: string; author: { name: string }; cites: { text: string } }[];
+  replies: { id: string; body: string; author: { id?: string; name: string }; createdAt?: number; cites: { text: string } }[];
 }
 export interface ReviewListing { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }
-export interface ReviewDetail { review: { id: string; projectId: string; title: string; latestRevision: number }; comments: ReviewNote[] }
+export interface ReviewDetail {
+  review: { id: string; projectId: string; title: string; latestRevision: number; canRevise?: boolean; createdBy?: { id: string; name: string } };
+  revisions?: { revision: number; sha256: string; createdAt: number; createdBy?: { id: string; name: string } }[];
+  comments: ReviewNote[];
+}
 export interface RevisionText { review: { id: string; projectId: string }; revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
 
 export interface SendResult { ok: boolean; status?: string }
@@ -43,12 +49,12 @@ export function fallbackFor(rev: RevisionText, ref: ReviewRef): { page: number; 
 
 /** Where a note stands, in words; the note itself always stays on the revision it was written on. */
 export function noteWhere(n: Pick<ReviewNote, "revision" | "anchor" | "onLatest">): string {
-  const at = `rev ${n.revision}, p. ${n.anchor.page}`;
-  const L = n.onLatest;
-  const list = (p: number[]) => (p.length === 1 ? `p. ${p[0]}` : `pp. ${p.join(", ")}`);
-  if (L.state === "current") return `On ${at}`;
-  if (L.state === "same_page") return `Points to ${at} · still on ${list(L.pages)} in rev ${L.revision}`;
-  if (L.state === "moved") return `Points to ${at} · now on ${list(L.pages)} in rev ${L.revision}`;
-  if (L.state === "not_found") return `Points to ${at} · not in rev ${L.revision}`;
-  return `Points to ${at} · cannot tell where it is in rev ${L.revision}${L.reason === "no_text_layer" ? " (no text layer)" : ""}`;
+  const { page } = n.anchor, L = n.onLatest;
+  const list = (p: number[]) => `page${p.length === 1 ? "" : "s"} ${andList(p.map(String))}`;
+  if (L.state === "current") return `Page ${page}`;
+  const at = `Page ${page} of revision ${n.revision}`;
+  if (L.state === "same_page") return `${at}, still on ${list(L.pages)}`;
+  if (L.state === "moved") return `${at}, now on ${list(L.pages)}`;
+  if (L.state === "not_found") return `${at}, no longer in revision ${L.revision}`;
+  return `${at}. Mini cannot tell where it is in revision ${L.revision}${L.reason === "no_text_layer" ? ", as that page has no text" : ""}`;
 }

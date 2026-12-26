@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AREAS, FIELDS, defaultValues, jsonToForm } from "./policy";
-import { direction, policyReadOn, readDraft, readPublished, sentencesFor, sentencesFromValues, sourceLine, tally } from "./policyRead";
+import { direction, policyReadOn, readDraft, readPublished, sentencesFor, sentencesFromValues, sourceLine, tally, unreadSites } from "./policyRead";
 
 describe("sentences", () => {
   it("writes every key of every area as a sentence, with no field title or raw value leaking through", () => {
@@ -38,12 +38,20 @@ describe("sentences", () => {
       highRisk: [{ action: "terminal.run git push", appliesTo: "Everyone", decision: "admin", routeTo: "admins", slaMinutes: 60 }, { action: "files.delete", appliesTo: "Guests", decision: "blocked" }],
     });
     const text = (id: string) => s.find((x) => x.id === id)?.text;
-    expect(text("agent.allowFull")).toBe("You can't use the agent's Full mode.");
+    expect(text("agent.allowFull")).toBe("You can't let the agent make changes without asking.");
     expect(text("agent.domains")).toBe("The agent may act only on *.acme.com and github.com.");
     expect(text("agent.highRisk:terminal.run git push")).toBe("When an agent wants to “terminal.run git push”, an admin must approve it first.");
     expect(s.find((x) => x.id === "agent.highRisk:terminal.run git push")?.forYou).toContain("within 1 hour");
     expect(text("agent.highRisk:files.delete")).toBe("Agents may never “files.delete” (for Guests).");
     expect(s.some((x) => x.id === "agent.highRisk")).toBe(false);
+  });
+
+  it("names the sites Mini can't read, which allow nothing", () => {
+    const said = (domains: unknown[]) => sentencesFor("agent", { domains }).find((x) => x.id === "agent.domains");
+    expect(said(["https://shop.example/", "docs.example:8443"])?.text).toBe("The agent may act only on https://shop.example/. Mini can't read “docs.example:8443”, so it allows nothing.");
+    expect(said(["not a site", 3])).toMatchObject({ text: "The agent may act on no site. Mini can't read “not a site” and “3”, so they allow nothing.", forYou: "You can still open any site yourself.", locks: true });
+    expect(said(["", " "])).toMatchObject({ text: "The agent may act on any site you let it.", isDefault: true });
+    expect(unreadSites(Array.from({ length: 7 }, (_, i) => `a ${i}`))).toBe("Mini can't read “a 0”, “a 1”, “a 2”, “a 3”, “a 4” and 2 more, so they allow nothing.");
   });
 
   it("text from web pages reads as who decides, and member is Mini's default", () => {
@@ -147,8 +155,8 @@ describe("the admin's draft, against the version in force", () => {
     const edited = { ...values, allowFull: true, allowRead: false };
     const diff = readDraft("agent", publishedJson, edited);
     const full = diff.find((d) => d.sentence.id === "agent.allowFull")!;
-    expect(full).toMatchObject({ change: "looser", was: "You can't use the agent's Full mode." });
-    expect(full.sentence.text).toBe("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.");
+    expect(full).toMatchObject({ change: "looser", was: "You can't let the agent make changes without asking." });
+    expect(full.sentence.text).toBe("You may let the agent make changes in Mini without asking. It still asks before anything leaves Mini or is deleted.");
     expect(diff.find((d) => d.sentence.id === "agent.allowRead")?.change).toBe("tighter");
     expect(tally(diff)).toEqual({ tighter: 1, looser: 1, changed: 0 });
   });

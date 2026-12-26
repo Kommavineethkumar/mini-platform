@@ -170,3 +170,22 @@ it("shows a viewer the same faces", async () => {
   await (await join(ASHA)).see({ selection: ["t1"] });
   expect(faces("t1")?.getAttribute("aria-label")).toBe("Asha has this open");
 });
+
+it("shows someone who can only read a task as having it open, not as editing it", async () => {
+  const seenBy = async (may: boolean) => {
+    write = may;
+    await mount();
+    const asha = await join(ASHA);
+    await act(async () => card("t1")?.click()); await settle();
+    const notes = await vi.waitFor(() => { const el = document.querySelector<HTMLTextAreaElement>("#ts-notes"); if (!el) throw new Error("no notes"); return el; });
+    await act(async () => { notes.blur(); notes.focus(); });
+    await vi.waitFor(() => expect(asha.room.presence()[0]?.selection).toEqual(["t1"]));
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    const editing = asha.room.presence()[0]?.editing ?? null;
+    asha.room.close();
+    await act(() => render(null, root));
+    return editing;
+  };
+  expect(await seenBy(true)).toBe("t1:ts-notes");
+  expect(await seenBy(false)).toBeNull();
+});

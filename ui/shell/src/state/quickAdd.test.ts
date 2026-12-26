@@ -62,6 +62,24 @@ describe("an event", () => {
   it("makes nothing of a day that is over, does not exist or is more than a year away", () => {
     for (const s of ["pay rent 1/1/2025 9am", "yoga 30/2 6pm", "trip 14 jan 2025 9am", "trip 29 feb 9am", "party 2026-01-05 9pm"]) expect(read(s), s).toBeNull();
   });
+  it("puts nothing on today for a day in words or figures it cannot use", () => {
+    for (const s of ["yoga 31 feb 6pm", "yoga feb 30 at 6pm", "yoga 31 april 6pm", "yoga 25.12.26 6pm", "yoga 25.12. 6pm", "we met yesterday 3pm", "we met last friday 3pm", "remind me to pay rent 31 feb 9am"]) expect(read(s), s).toBeNull();
+    // Without a time, the row still asks when.
+    expect(short(read("remind me to pay rent 31 feb"))).toBe("reminder Pay rent 31 feb | ?");
+    expect(short(read("test version 1.10.2 at 3pm"))).toContain("2026-12-24 15:00");
+  });
+  it("counts months ahead, to the last day of a shorter one", () => {
+    expect(say(event("dentist in 2 months 3pm").start)).toBe("2027-02-24 15:00");
+    expect(say(event("dentist in a month at 3pm", at(2027, 1, 31, 9)).start)).toBe("2027-02-28 15:00");
+  });
+  it("puts the hours after midnight of a night on the next day", () => {
+    expect(say(event("drinks tomorrow night at 1").start)).toBe("2026-12-26 01:00");
+    expect(say(event("drinks saturday night at 12:30").start)).toBe("2026-12-27 00:30");
+    expect(say(event("drinks saturday night at 1am").start)).toBe("2026-12-27 01:00");
+    // Said after midnight, tonight is the night that is going on.
+    expect(say(event("drinks tonight at 1", at(2027, 1, 1, 0, 20)).start)).toBe("2027-01-01 01:00");
+    expect(say(event("drinks saturday night at 9").start)).toBe("2026-12-26 21:00");
+  });
   it("says when the weekday and the date do not match, and which next Friday it took", () => {
     expect(event("dentist fri 14 jan 9am").notes[0]).toMatch(/do not match/);
     expect(event("dentist thu 14 jan 9am").notes).toEqual([]);
@@ -100,6 +118,11 @@ describe("a reminder", () => {
     ["remind me in 20 minutes to check the oven", "reminder Check the oven | 2026-12-24 11:41"],
     ["remind me in half an hour to stretch", "reminder Stretch | 2026-12-24 11:51"],
     ["remind me in 2 hours to stretch", "reminder Stretch | 2026-12-24 13:21"],
+    ["remind me in 1 hour 30 minutes to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 1h30 to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 1.5 hours to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in an hour and a half to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 2 months to renew the pass", "reminder Renew the pass | 2027-02-24 09:00"],
     ["remind me at 8 to take the bins out", "reminder Take the bins out | 2026-12-24 20:00"],
     ["remind me at 8am to take the bins out", "reminder Take the bins out | 2026-12-25 08:00"],
     ["remind me tomorrow to pay rent", "reminder Pay rent | 2026-12-25 09:00"],
@@ -205,6 +228,23 @@ describe("a reminder on days of the week", () => {
     ["remind me to rest on weekends at noon", "Rest", "12:00", [0, 6], "Sat Mar 07 2026"],
   ])("%s", (line, title, daily, days, at) => { expect(read(line)).toEqual({ title, repeat: { daily, days }, at, notes: [] }); });
 
+  it.each([
+    ["remind me to pay rent on the 1st of every month at 9am", "Pay rent", { repeats: "month", day: 1 }, "Wed Apr 01 2026"],
+    ["remind me to pay rent every month on the 5th", "Pay rent", { repeats: "month", day: 5 }, "Thu Mar 05 2026"],
+    ["remind me monthly on the 4th at 9am to check the meter", "Check the meter", { repeats: "month", day: 4 }, "Sat Apr 04 2026"],
+    ["remind me to send invoices on the last day of every month at 4pm", "Send invoices", { repeats: "month", day: 31 }, "Tue Mar 31 2026"],
+    ["remind me to back up every 15th at noon", "Back up", { repeats: "month", day: 15 }, "Sun Mar 15 2026"],
+    ["remind me to pay rent every month at 9am", "Pay rent", { repeats: "month", day: 4 }, "Sat Apr 04 2026"],
+    ["remind me every year on 12 june to call Asha", "Call Asha", { repeats: "year", day: 12 }, "Fri Jun 12 2026"],
+    ["remind me about the anniversary every march 3 at 8am", "The anniversary", { repeats: "year", day: 3 }, "Wed Mar 03 2027"],
+    ["remind me to water the plants every week at 8pm", "Water the plants", { daily: "20:00", days: [3] }, "Wed Mar 04 2026"],
+    ["remind me to plan weekly on friday at 9am", "Plan", { daily: "09:00", days: [5] }, "Fri Mar 06 2026"],
+  ])("%s", (line, title, repeat, at) => { expect(read(line)).toEqual({ title, repeat, at, notes: [] }); });
+
+  it("does not take a day's number for a month's", () => {
+    expect(read("remind me to stretch every 2nd day at 9am")).not.toMatchObject({ repeat: { repeats: "month" } });
+  });
+
   it("takes a part of the day, and seven days as every day", () => {
     expect(read("remind me to journal every sunday evening")).toMatchObject({ title: "Journal", repeat: { days: [0] } });
     expect(read("remind me to journal every mon to sun at 9pm")).toMatchObject({ repeat: { daily: "21:00" } });
@@ -213,7 +253,7 @@ describe("a reminder on days of the week", () => {
 
   it("leaves one Monday once, and says what cannot repeat", () => {
     expect(read("remind me to call Sam on monday at 9am")).toMatchObject({ title: "Call Sam", repeat: null, at: "Mon Mar 09 2026" });
-    expect(read("remind me to pay rent every month at 9am")).toMatchObject({ repeat: null, notes: expect.arrayContaining([expect.stringContaining("on days of the week")]) });
+    expect(read("remind me to pay rent every 3 months at 9am")).toMatchObject({ title: "Pay rent", repeat: null, notes: expect.arrayContaining([expect.stringContaining("every month or every year")]) });
     expect(read("remind me to swap every other monday at 9am")).toMatchObject({ repeat: null });
   });
 });

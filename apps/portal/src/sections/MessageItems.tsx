@@ -11,6 +11,7 @@ import { dueText, isBotTask, isMine, isOverdue, isoDay } from "../projects";
 import { useSession } from "../session";
 import type { OrgTask, ProjectSummary } from "../types";
 import { bare } from "../util";
+import { Rows } from "../moves";
 import { openBoard } from "./Projects";
 
 /** An item as its sender picked it: the name stays in their composer. */
@@ -172,12 +173,12 @@ export function ItemPicker({ taken, onPick, onClose }: { taken: readonly PickedI
 export function DraftItems({ items, onRemove }: { items: readonly PickedItem[]; onRemove: (i: PickedItem) => void }) {
   if (!items.length) return null;
   return (
-    <ul class="msg-draft-items" aria-label="In this message">
+    <Rows keys={items.map((i) => `${i.kind}:${i.id}`)} class="msg-draft-items" aria-label="In this message">
       {items.map((i) => <li key={`${i.kind}:${i.id}`} class="msg-chip">
         <Icon name={ITEM_ICON[i.kind]} size={12} /><span class="msg-draft-name">{i.label}</span>
         <button type="button" class="msg-chip-x" aria-label={`Take out ${i.label}`} title={`Take out ${i.label}`} onClick={() => onRemove(i)}><Icon name="x" size={12} /></button>
       </li>)}
-    </ul>
+    </Rows>
   );
 }
 export const itemsFull = (items: readonly MessageItem[]): boolean => items.length >= MAX_ITEMS;

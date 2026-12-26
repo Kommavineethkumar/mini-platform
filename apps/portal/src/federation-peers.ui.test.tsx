@@ -4,24 +4,29 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
+import { PortalError } from "./host";
 import { FederationSettings } from "./sections/FederationSettings";
 
-const world = vi.hoisted(() => ({ canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"], writes: [] as unknown[], reads: [] as unknown[][], hold: undefined as Promise<void> | undefined }));
+const world = vi.hoisted(() => ({ canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"], writes: [] as unknown[], puts: [] as string[], refuse: undefined as unknown, reads: [] as unknown[][], hold: undefined as Promise<void> | undefined }));
 vi.mock("./session", () => ({ useSession: () => ({ account: "acct", org: { id: "org", name: "Halcyon" }, me: { orgs: [] } }) }));
 vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string, body: unknown) => {
   if (method === "GET") world.reads.push([_a, method, path, body]);
   if (method === "PUT") {
     world.writes.push(body);
+    world.puts.push(path);
+    const refusal = world.refuse;
+    world.refuse = undefined;
+    if (refusal) throw refusal;
     await world.hold;
     if (world.hold && body && typeof body === "object" && "allow" in body && Array.isArray(body.allow)) world.allow = body.allow;
   }
-  if (path === "/orgs/org/federation") return { portal: { enabled: true, host: "halcyon.example" }, canEdit: world.canEdit, policy: { enabled: true, allow: world.allow, deny: world.deny } };
+  if (path.split("?")[0] === "/orgs/org/federation") return { portal: { enabled: true, host: "halcyon.example" }, canEdit: world.canEdit, policy: { enabled: true, allow: world.allow, deny: world.deny } };
   return {};
 } } } }));
 
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => clearPortalGetCache());
-afterEach(() => { render(null, root); world.writes.length = 0; world.reads.length = 0; world.hold = undefined; Object.assign(world, { canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"] }); });
+afterEach(() => { render(null, root); world.writes.length = 0; world.puts.length = 0; world.refuse = undefined; world.reads.length = 0; world.hold = undefined; Object.assign(world, { canEdit: true, allow: ["riverbend.example", "northshore.example"], deny: ["northshore.example"] }); });
 const table = () => root.querySelector('[aria-label="Federation peers"]');
 
 for (const canEdit of [true, false]) {
@@ -39,6 +44,16 @@ for (const canEdit of [true, false]) {
     expect(root.querySelector('input[type="search"]')).toBeNull();
   });
 }
+
+it("puts what a peer covers under its name in a narrow pane, with the policy still in view", async () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 440, height: 0, top: 0, left: 0, right: 440, bottom: 0, x: 0, y: 0 } as DOMRect);
+  try {
+    setAccount("acct");
+    await act(async () => { render(<FederationSettings />, root); });
+    await vi.waitFor(() => expect([...(table()?.querySelectorAll("th") ?? [])].map((h) => h.textContent)).toEqual(["Peer", "Policy"]));
+    expect(table()?.querySelector("tbody tr dd")?.textContent).toBe("Every organisation there");
+  } finally { box.mockRestore(); }
+});
 
 it("says there are no peers yet when nothing is allowed", async () => {
   world.allow = [];
@@ -96,6 +111,25 @@ it("keeps federation fields read-only while the reviewed policy is saving", asyn
   }
   await vi.waitFor(() => expect(allow.disabled).toBe(false));
   expect(allow.value).toBe("reviewed.example");
+});
+
+it("keeps typed entries when a teammate saved first, takes theirs for what was not touched, and saves on the second press", async () => {
+  setAccount("acct");
+  await act(() => render(<FederationSettings />, root));
+  await vi.waitFor(() => expect(table()).toBeTruthy());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  const [allow, deny] = root.querySelectorAll("textarea");
+  if (!allow || !deny) throw new Error("Missing federation peer fields");
+  const save = () => act(async () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save federation settings")?.click());
+  const theirs = { enabled: true, allow: ["riverbend.example"], deny: ["theirs.example"], updatedAt: 77 };
+  world.refuse = new PortalError("conflict", "Changed", 409, { reason: "field_conflict", field: "policy", current: theirs, conflicts: { policy: theirs } });
+  await act(() => { allow.value = "mine.example"; allow.dispatchEvent(new Event("input", { bubbles: true })); });
+  await save();
+  await vi.waitFor(() => expect(root.textContent).toContain("Deny: theirs.example"));
+  expect([allow.value, deny.value]).toEqual(["mine.example", "theirs.example"]);
+  await save();
+  expect(world.puts).toEqual(["/orgs/org/federation?expectedUpdatedAt=0", "/orgs/org/federation?expectedUpdatedAt=77"]);
+  expect(world.writes.at(-1)).toEqual({ enabled: true, allow: ["mine.example"], deny: ["theirs.example"] });
 });
 
 it.each([false, true])("finds only matching saved federation allow entries without a new request (editor: %s)", async canEdit => {

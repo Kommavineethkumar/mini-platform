@@ -40,7 +40,7 @@ function Shared({ refreshed }: { refreshed?: number }) {
   const note = team.offline.value ? "Offline. This is the list as you last saw it." : failed ? "This is the list as you last saw it." : "";
   if (!links.length) return writes
     ? <EmptyPanel size="compact" fill icon="users" title={`Keep the links everyone in ${team.place()} needs in one place.`} actions={<Button size="sm" kind="ghost" haspopup="dialog" onClick={() => edit(true)}>Add a link</Button>} />
-    : <EmptyPanel size="compact" fill icon="users" title="No team links yet." body="Members of the team can add them." />;
+    : <EmptyPanel size="compact" fill icon="users" title="No team links yet" body="Members of the team can add them." />;
   return (
     <div class="tl dash-scroll" ref={scroller}>
       <ul class="tl-all" aria-label="Team links">
@@ -48,7 +48,7 @@ function Shared({ refreshed }: { refreshed?: number }) {
           const where = goesTo(store, l);
           return (
             <li key={l.key}>
-              <button type="button" class="tl-link" title={`${l.title}\n${l.url ?? where}`} onClick={() => void openLink(store, l)}>
+              <button type="button" class="tl-link" data-link={l.key} title={`${l.title}\n${l.url ?? where}`} onClick={() => void openLink(store, l)}>
                 <span class="lk-ic"><Icon name={teamIcon(l)} size={14} /></span>
                 <span class="tl-tx"><span class="tl-t" dir="auto">{l.title}</span>{where !== l.title && <span class="tl-to" dir="ltr">{where}</span>}</span>
               </button>

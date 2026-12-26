@@ -174,7 +174,7 @@ export async function clearBotRunLedger(store: KvStore, botId: string): Promise<
 function percentile(sorted: number[], p: number): number {
   if (!sorted.length) return 0;
   const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[i]!;
+  return sorted[i];
 }
 
 /**

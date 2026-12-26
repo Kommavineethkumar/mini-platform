@@ -25,6 +25,8 @@ export interface Command<C = CommandContext> {
   keywords?: readonly string[];
   /** Left out of the menu when this says no. Absent means always. */
   enabled?: (ctx: C) => boolean;
+  /** One of many alike: it is found by what is typed (or used last), and does not fill the list that shows before that. */
+  searched?: boolean;
   run: (ctx: C) => void | Promise<void>;
 }
 
@@ -121,28 +123,44 @@ export function readRecents(stored: unknown, max = RECENT_MAX): string[] {
   return out.slice(0, Math.max(0, max));
 }
 
-export interface MenuRow<C = CommandContext> { command: Command<C>; recent: boolean }
+/** A row of the menu. `about`: it is about what is selected; `starts`: the first of its part of the list. */
+export interface MenuRow<C = CommandContext> { command: Command<C>; recent: boolean; about?: boolean; starts?: boolean }
+
+/** Which of these apply only because something is selected: gone from the list as soon as nothing is. */
+export function aboutSelection(registry: Registry<CommandContext>, ctx: CommandContext): ReadonlySet<string> {
+  if (!ctx.selection.length) return new Set();
+  const without = new Set(registry.available({ ...ctx, selection: [] }).map((c) => c.id));
+  return new Set(registry.available(ctx).filter((c) => !without.has(c.id)).map((c) => c.id));
+}
 
 /**
  * The rows of the menu for what was typed. Nothing typed: the recently used commands that apply now, newest first,
- * then the rest as registered. Something typed: the matches, best first; among equals a recent one leads, then the
+ * then those about what is selected (`about`), then the rest as registered. Something typed: the matches, best first; among equals a recent one leads, then the
  * order of registration. Labels are matched first, keywords count for a little less.
  */
-export function menuRows<C>(available: readonly Command<C>[], query: string, recents: readonly string[] = []): MenuRow<C>[] {
+export function menuRows<C>(available: readonly Command<C>[], query: string, recents: readonly string[] = [], about: ReadonlySet<string> = new Set()): MenuRow<C>[] {
   const age = (c: Command<C>): number => { const i = recents.indexOf(c.id); return i < 0 || i >= RECENT_MAX ? -1 : i; };
   if (!query.trim()) {
     const recent = available.filter((c) => age(c) >= 0).sort((a, b) => age(a) - age(b));
-    return [...recent.map((command) => ({ command, recent: true })), ...available.filter((c) => age(c) < 0).map((command) => ({ command, recent: false }))];
+    const rest = available.filter((c) => age(c) < 0 && !c.searched);
+    const parts: MenuRow<C>[][] = [
+      recent.map((command) => ({ command, recent: true })),
+      rest.filter((c) => about.has(c.id)).map((command) => ({ command, recent: false, about: true })),
+      rest.filter((c) => !about.has(c.id)).map((command) => ({ command, recent: false })),
+    ];
+    return parts.filter((p) => p.length).flatMap((p, i) => p.map((row, j) => (i > 0 && j === 0 ? { ...row, starts: true } : row)));
   }
-  const hits: { command: Command<C>; score: number; at: number }[] = [];
+  const hits: { command: Command<C>; score: number; at: number; late: boolean }[] = [];
   available.forEach((command, at) => {
     let score = fuzzyScore(query, command.label);
+    // One of many alike that only another word leads to comes after everything else, so Enter never takes it by surprise.
+    const late = !!command.searched && score === null;
     for (const k of command.keywords ?? []) {
       const s = fuzzyScore(query, k);
       if (s !== null && (score === null || s - 3 > score)) score = s - 3;
     }
-    if (score !== null) hits.push({ command, score, at });
+    if (score !== null) hits.push({ command, score, at, late });
   });
-  hits.sort((a, b) => b.score - a.score || (age(b.command) >= 0 ? 1 : 0) - (age(a.command) >= 0 ? 1 : 0) || a.at - b.at);
+  hits.sort((a, b) => Number(a.late) - Number(b.late) || b.score - a.score || (age(b.command) >= 0 ? 1 : 0) - (age(a.command) >= 0 ? 1 : 0) || a.at - b.at);
   return hits.map(({ command }) => ({ command, recent: age(command) >= 0 }));
 }

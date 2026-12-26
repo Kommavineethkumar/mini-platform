@@ -21,7 +21,7 @@ describe("what a file is", () => {
     expect(see("photo", PNG).kind).toBe("picture");
     expect(see("lunch.minipkg", ZIP).kind).toBe("package");
     expect(see("old.zip", ZIP).kind).toBe("other");
-    expect(see("sums.xlsx", ZIP).kind).toBe("sheet");
+    expect([see("sums.xlsx", ZIP), see("sums.xls", ZIP)]).toEqual([{ kind: "sheet" }, { kind: "sheet", old: true }]);
   });
   it("says so when a file does not hold what its name says, or holds nothing", () => {
     expect(see("paper.pdf", "hello")).toEqual({ kind: "broken", meant: "PDF" });

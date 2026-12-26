@@ -385,7 +385,10 @@ fn invite_preview_accept_memberships() {
     let pv = p.ok(p.call("GET", &format!("/invites/{token}/preview"), None, None));
     assert_eq!(pv["org"]["name"], "Acme");
     assert_eq!(pv["role"], "guest");
-    assert_eq!(pv["inviter"]["email"], "admin@acme.test");
+    assert_eq!(pv["inviter"], json!({"name": "Admin", "email": ""}), "a guest is told who invited them by name");
+    let member = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "mo@acme.test", "role": "member", "workspaceIds": [w.support]})));
+    let pv_member = p.ok(p.call("GET", &format!("/invites/{}/preview", member["token"].as_str().unwrap()), None, None));
+    assert_eq!(pv_member["inviter"]["email"], "admin@acme.test");
     assert_eq!(pv["workspaces"][0]["name"], "Support");
     assert_eq!(p.call("GET", "/invites/nope/preview", None, None).0, 404);
     // wrong account cannot accept

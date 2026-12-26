@@ -3,9 +3,11 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, IconButton } from "@mini/kit";
+import { StripFold } from "./StripFold";
 import { mini, type LiveSession } from "@mini/sdk";
 import { clockText, leftText } from "./round";
-import { LANES, type Kind } from "./model";
+import { useLanes } from "./lanesHere";
+import type { Kind } from "./model";
 import {
   answeredText, cloudOf, deal, endOf, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
   penOf, RESULT_LANE, resultBody, resultCardId, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
@@ -144,6 +146,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   onAgain?: () => void;
 }) {
   const live = useWarmLive(warm, answers);
+  const lanes = useLanes(kind);
   const now = useNow(live);
   // Pass the pen's clock is the turn's: each turn has its own 20 seconds.
   const pen = warm.game === "pen" ? penOf(warm, answers, now) : null;
@@ -154,7 +157,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   const mine = answers.find((a) => a.by.id === me);
   const others = withMe(answers, me);
   const can = live && !readonly;
-  const lane = LANES[kind].find((l) => l.id === RESULT_LANE[kind])?.title ?? "the first lane";
+  const lane = (lanes.find((l) => l.id === RESULT_LANE[kind]) ?? lanes[0])?.title ?? "the first lane";
   // The result lands on the board while this panel is showing: a copy of it drops towards the board.
   const [flying, setFlying] = useState(false);
   const wasLanded = useRef(warm.landed === true);
@@ -180,6 +183,12 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     chip.style.setProperty("--fly-x", `${Math.round(to.left + to.width / 2 - (from.left + from.width / 2))}px`);
     chip.style.setProperty("--fly-y", `${Math.round(to.top + to.height / 2 - (from.top + from.height / 2))}px`);
   }, [flying, warm.key]);
+  // Time is up and the answers are off: the browser would drop the keyboard with the one that had it. The panel takes it.
+  const panel = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (!can && at?.matches(":disabled") && panel.current?.contains(at)) panel.current.focus({ preventScroll: true });
+  }, [can]);
   const landedAt = () => { setFlying(false); setFolded(true); };
   // Without motion the copy never flies: fold once it would have landed.
   useEffect(() => {
@@ -188,7 +197,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     return () => clearTimeout(t);
   }, [flying]);
   return (
-    <section class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
+    <section ref={panel} tabIndex={-1} class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[warm.game]} size={13} />{GAME_NAME[warm.game]}</span>
         <span class="muted warm-count">{live ? countText(warm, answers, pen) : `Over · ${countText(warm, answers, pen)}`}</span>
@@ -199,7 +208,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
           <Button size="sm" kind="ghost" icon={GAME_ICON[warm.game]} onClick={onAgain}>Play again</Button>
         )}
         {!live && warm.landed && (
-          <IconButton icon={fold ? "down" : "up"} label={fold ? "Show the warm-up" : "Fold the warm-up"} expanded={!fold} onClick={() => setFolded(!fold)} />
+          <StripFold what="the warm-up" folded={fold} onFold={setFolded} />
         )}
         {!live && <IconButton icon="x" label="Close the warm-up" onClick={onClose} />}
       </header>
@@ -300,10 +309,19 @@ function WordBody({ answers, mine, can, onAnswer }: { answers: readonly WarmAnsw
   // Changing your word puts the keyboard back in the box, without the page-load focus an autofocus attribute would ask for.
   const sayBox = useRef<HTMLInputElement | null>(null);
   useEffect(() => { if (changing) sayBox.current?.focus(); }, [changing]);
+  // "Say it" takes the box and itself away once the word is in: the keyboard goes to "Change my word", which takes their place.
+  const said = useRef(false);
+  useLayoutEffect(() => {
+    if (!said.current || !mine || changing) return;
+    said.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.matches(":disabled")) document.querySelector<HTMLElement>(".creative-app .warm-change")?.focus({ preventScroll: true });
+  });
   const say = (e: Event) => {
     e.preventDefault();
     const w = word.trim();
     if (!w) return;
+    said.current = true;
     onAnswer({ word: w });
     setWord("");
     setChanging(false);

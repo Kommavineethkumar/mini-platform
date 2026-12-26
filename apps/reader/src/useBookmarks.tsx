@@ -2,7 +2,7 @@
 // on the list over the Contents, and takes it off again; a row's × takes it off too, with a way to put it back.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { IconButton } from "@mini/kit";
+import { IconButton, useListMotion } from "@mini/kit";
 import { bookmarksOf, setBookmark, type Shelf } from "./bookmarks";
 import type { PlaceKv } from "./filePlace";
 import type { ReaderSession } from "./session";
@@ -76,6 +76,7 @@ export interface BookmarkRow { page: number; label: string; words: string }
 /** The list over the Contents. Nothing without bookmarks. */
 export function BookmarkList({ rows, current, onPage, onRemove }: { rows: readonly BookmarkRow[]; current: number; onPage: (n: number) => void; onRemove: (n: number) => void }) {
   const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((r) => String(r.page)));
   if (!rows.length) return null;
   const remove = (page: number, at: number) => {
     // The row goes with the button that was pressed: the keyboard moves to the next one, or on to the panel's tab.
@@ -88,7 +89,7 @@ export function BookmarkList({ rows, current, onPage, onRemove }: { rows: readon
       <h2>Your bookmarks</h2>
       <ul class="outline" ref={list}>
         {rows.map(({ page, label, words }, i) => (
-          <li key={page}>
+          <li key={page} data-flip-key={page}>
             <button type="button" class={`bm-go${page === current ? " cur" : ""}`} aria-current={page === current ? "page" : undefined} onClick={() => onPage(page)}><span class="t">{words || `Page ${label}`}</span><span class="n">{label}</span></button>
             <span class="bm-x"><IconButton icon="x" size={12} label={`Remove the bookmark on page ${label}`} title="Remove bookmark" onClick={() => remove(page, i)} /></span>
           </li>

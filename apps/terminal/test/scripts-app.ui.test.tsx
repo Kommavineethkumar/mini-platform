@@ -128,7 +128,7 @@ it("with the lab off there is no row, no key, and not one file is asked for", as
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "J", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await pause(30);
   expect(picker()).toBeNull();
-  await expect(f.handlers.get("terminal.scripts.v1")?.({}, undefined)).rejects.toThrow("Settings › Labs");
+  await expect(f.handlers.get("terminal.scripts.v1")?.({}, undefined)).rejects.toThrow("Settings › Advanced › Labs");
   expect(f.asked).toEqual([]);
 });
 

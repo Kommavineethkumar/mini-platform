@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
@@ -9,7 +9,7 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
-import { offerFor, recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, refreshUpdatesIfStale, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updatesModel";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
@@ -76,7 +76,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const [checking, setChecking] = useState<string | undefined>();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const setNote = (id: string, text: string | undefined) => setNotes((n) => { const { [id]: _gone, ...rest } = n; return text ? { ...rest, [id]: text } : rest; });
-  useEffect(() => { void refreshUpdates(); }, []);
+  useEffect(() => { void refreshUpdatesIfStale(); }, []);
 
   const download = (e: EngineInfo) => act.run(async () => {
     setProgress((p) => ({ ...p, [e.id]: { id: e.id, phase: "downloading", received: 0, total: e.downloadBytes } }));
@@ -261,7 +261,7 @@ export function EngineRow(p: {
         <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
+            <span style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
             {stale && <span data-testid="engine-stale-pill"><Pill kind="warn">{stalePill(stale)}</Pill></span>}
           </div>
@@ -298,7 +298,7 @@ export function EngineRow(p: {
       )}
       {p.update && <UpdateNotes u={p.update} />}
       {p.update && !stale && p.update.state === "available" && <div><UpdateButton u={p.update} busy={p.busy} /></div>}
-      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-sm)" }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
@@ -308,7 +308,7 @@ export function EngineRow(p: {
           <div class="muted num" style={{ fontSize: "var(--fs-sm)", marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
         </div>
       )}
-      {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
+      {status === "error" && <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
         <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
           action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>

@@ -22,6 +22,8 @@ export function teamNet() {
     stored: (name: string) => Object.fromEntries([...at(name).entries].filter(([, e]) => !e.tomb).map(([id, e]) => [id, e.value])),
     /** Turn every write down with this code, until it is null again. */
     refuse(code: string | null) { refuse = code; },
+    /** Every device loses its connection to a room, or has it back. */
+    online(name: string, yes: boolean) { for (const m of [...at(name).members]) m.deliver({ k: "status", status: yes ? "live" : "offline" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const room = at(ctx.room);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
@@ -29,7 +31,7 @@ export function teamNet() {
       room.members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of [...room.members]) if (x !== me) x.deliver(m); };
       const by = ctx.scope.self?.id ?? "";
-      return {
+      const own: CollabDriver = {
         async load() {
           return { head: room.head, doc: { v: 1, room: ctx.room, head: room.head, arrangement: {},
             entries: Object.fromEntries([...room.entries].map(([id, e]) => [id, e.tomb ? { tomb: true as const, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }])) } };
@@ -53,6 +55,7 @@ export function teamNet() {
         listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
         close() { room.members.delete(me); others({ k: "bye", session: ctx.session }); },
       };
+      return { ...own, sendNow: (op) => own.send([op]) };
     },
   };
   return net;

@@ -10,7 +10,7 @@ type Meta = { id: string; kind: string; name: string; site?: string; username?: 
 const mock = vi.hoisted(() => ({
   items: [] as Meta[], locked: false, listFails: false, slot: "sidebar-panel", params: undefined as unknown,
   cap: vi.fn(), send: vi.fn(), openView: vi.fn(), setTitle: vi.fn(), create: vi.fn(), status: vi.fn(), remove: vi.fn(),
-  handlers: {} as Record<string, (value?: unknown) => void>,
+  handlers: {} as Record<string, (value?: unknown) => void>, kv: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
@@ -19,6 +19,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   ui: { setTitle: (...a: unknown[]) => mock.setTitle(...a), openView: (...a: unknown[]) => mock.openView(...a) },
   intents: { send: (...a: unknown[]) => mock.send(...a) },
   cap: (...a: unknown[]) => mock.cap(...a),
+  kv: { get: async (k: string) => mock.kv[k] ?? null, set: async (k: string, v: unknown) => { mock.kv[k] = v; }, delete: async (k: string) => { delete mock.kv[k]; } },
   vault: {
     listStatus: async () => { if (mock.listFails) throw new Error("no answer"); return { locked: mock.locked, items: mock.locked ? [] : mock.items }; },
     status: () => mock.status(),
@@ -53,7 +54,7 @@ beforeEach(() => {
   localStorage.clear();
   clip = ""; notes = {};
   vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => { clip = t; } } });
-  Object.assign(mock, { locked: false, listFails: false, slot: "sidebar-panel", params: undefined, handlers: {} });
+  Object.assign(mock, { locked: false, listFails: false, slot: "sidebar-panel", params: undefined, handlers: {}, kv: {} });
   mock.items = [
     { id: "v1", kind: "login", name: "Pear Mail", site: "https://pear.example/login", username: "ava", hasTotp: false, updatedAt: Date.now() - 430 * 86_400_000 },
     { id: "v2", kind: "login", name: "Garden", site: "garden.example", username: "ava", hasTotp: false, updatedAt: Date.now() },
@@ -146,7 +147,7 @@ it("does not offer a save that could reach another login, and says where to do i
   await copied("Garden");
   expect(text()).toContain("“Garden shared” has the same site and username, so saving here could change the wrong one.");
   expect(find("Save new password")).toBeUndefined();
-  await press("Open Settings, Vault");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   expect(mock.cap).not.toHaveBeenCalled();
 });
@@ -294,7 +295,7 @@ it("deletes the copy once the login has the password, and only then", async () =
   expect(text()).toContain(`a copy is in Vault: “${KEPT}”`);
   await press("Save new password");
   expect(mock.cap).toHaveBeenLastCalledWith("vault", "saveLogin", { site: "pear.example", username: "ava", password });
-  expect(mock.remove.mock.calls).toEqual([["n1"]]);
+  expect(mock.remove.mock.calls).toEqual([["n1", { forever: true }]]);
   expect(must(mock.cap.mock.invocationCallOrder.at(-1))).toBeLessThan(must(mock.remove.mock.invocationCallOrder[0]));
   expect(text()).toContain("Password changed");
   expect(names()).not.toContain(KEPT);
@@ -306,7 +307,7 @@ it("says plainly that the copy is still there when Mini does not allow its delet
   await press("Save new password");
   expect(text()).toContain("Vault now holds the new password for Pear Mail.");
   expect(alert()).toContain(`The extra copy is still in Vault: “${KEPT}”. You didn't allow that in Mini.`);
-  expect(alert()).toContain("in the list here, or in Settings, Vault, under Notes.");
+  expect(alert()).toContain("in the list here, or in Settings › Privacy and security › Vault, under Notes.");
   await press("Delete the extra copy");
   expect(names()).not.toContain(KEPT);
   expect(alert()).toBe("");
@@ -438,8 +439,8 @@ it("tells of a change left half way after Mini was closed, how to finish it, and
   expect(text()).toContain("The new password for Pear Mail is not saved on it yet. Vault kept a copy.");
   await press("Show how");
   expect(host.querySelector(".detail h3")?.textContent).toBe("Pear Mail");
-  expect(text()).toContain("in Settings, Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
-  await press("Open Settings, Vault");
+  expect(text()).toContain("in Settings › Privacy and security › Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   await press("Go to the copy");
   expect(host.querySelector(".detail h3")?.textContent).toBe(KEPT);
@@ -459,7 +460,7 @@ it("leaves the copy in the list when the login itself was deleted elsewhere mean
   await visible(true);
   expect(card()).toBeNull();
   await open(KEPT);
-  expect(text()).toContain("To read it, open Settings, Vault");
+  expect(text()).toContain("To read it, open Settings › Privacy and security › Vault");
   expect(notes[KEPT]).toBe(password);
 });
 
@@ -477,7 +478,7 @@ it("keeps an earlier copy through a second change, gives the new one its own nam
   const second = clip;
   expect(notes).toEqual({ [KEPT]: first, [KEPT2]: second });
   await press("Save new password");
-  expect(mock.remove.mock.calls).toEqual([["n2"]]);
+  expect(mock.remove.mock.calls).toEqual([["n2", { forever: true }]]);
   expect(names()).toContain(KEPT);
   expect(text()).toContain(`Vault also has a new password from an earlier try: “${KEPT}”. If you can sign in at pear.example with the one you just saved, you do not need it.`);
   mock.remove.mockRejectedValueOnce(denied());
@@ -507,7 +508,7 @@ it("deletes the copy of a login saved in Settings only when that login was chang
   must(mock.items.find(i => i.id === "v2")).updatedAt = Date.now() + 1000;
   await press("I saved it there");
   expect(text()).toContain("Garden was changed in Settings.");
-  expect(mock.remove.mock.calls).toEqual([["n1"]]);
+  expect(mock.remove.mock.calls).toEqual([["n1", { forever: true }]]);
 });
 
 it("keeps the new password out of messages, titles, params, storage and the page until Show is pressed", async () => {
@@ -551,18 +552,32 @@ it("sorts from the More menu, and shows the logins not changed in a year when th
   expect(names().at(-1)).toBe("Pear Mail");
   await press("More"); await press("Sort: oldest first");
   expect(names()[0]).toBe("Pear Mail");
-  await act(async () => must([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Not changed in a year"))).click()); await flush();
+  await act(async () => must([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Old passwords"))).click()); await flush();
   expect(names()).toEqual(["Pear Mail"]);
   act(() => render(null, host));
   mock.items = mock.items.slice(1);
   await start();
-  expect(text()).not.toContain("Not changed in a year");
+  expect(text()).not.toContain("Old passwords");
+});
+
+it("keeps the order that was chosen for the next time", async () => {
+  await start();
+  const first = () => host.querySelector(".item strong")?.textContent;
+  await press("More"); await press("Sort: recently changed");
+  expect(first()).not.toBe("Pear Mail");
+  act(() => render(null, host));
+  await start();
+  expect(first()).not.toBe("Pear Mail");
+  await press("More"); await press("Sort: name");
+  act(() => render(null, host));
+  await start();
+  expect(first()).toBe("Pear Mail");
 });
 
 it("opens Mini's own Vault page to edit an item", async () => {
   await start(); await open("Door code");
   expect(find("Change password")).toBeUndefined();
-  await press("Read or edit in Settings");
+  await press("Read in Settings");
   expect(mock.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
 

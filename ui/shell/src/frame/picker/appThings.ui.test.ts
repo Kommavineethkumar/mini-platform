@@ -6,10 +6,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen, paletteScoped, paletteSeed, toasts } from "../../state/store";
 import { protection } from "../../state/lock";
+import { launcherChanges } from "../../state/launcherUndo";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { paletteSession } from "../../state/desktopBridge";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
 import { Palette } from "../Palette";
+import { fewChanges, thingRows } from "./appThings";
 
 const ROW = "launch:dev.t.books/*";
 const M = {
@@ -27,14 +29,16 @@ const M = {
 const ACTIONS = M.actions.map((a) => ({ ...a, appId: M.id, appName: M.name, input: { type: "object", properties: { title: { type: "string" }, id: { type: "string" } } } }));
 let answer: (input: any) => unknown;
 const calls: { action: string; input: any }[] = [];
-let stored: Record<string, unknown> = {};
+/** The questions that still hold a connection to Mini. */
+const out = new Set<string>();
+let stored: Record<string, unknown> = {}, cantSave = false;
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
   return { ...m, api: {
     ...m.api, actions: async () => ACTIONS, iconUrl: () => "",
     coreSettings: async () => stored,
-    saveCoreSettings: async (s: Record<string, unknown>) => { stored = { ...stored, ...s }; },
-    invoke: async (r: { action: string; input: unknown }) => { calls.push({ action: r.action, input: r.input }); return { status: "ok", invocation: "i", output: r.action === "books.find.v1" ? await answer(r.input) : {} }; },
+    saveCoreSettings: async (s: Record<string, unknown>) => { if (cantSave) throw new Error("The disk is full."); stored = { ...stored, ...s }; },
+    invoke: async (r: { action: string; input: any }, init?: { signal: AbortSignal }) => { calls.push({ action: r.action, input: r.input }); if (r.input?.query) { out.add(r.input.query); init?.signal.addEventListener("abort", () => out.delete(r.input.query)); } return { status: "ok", invocation: "i", output: r.action === "books.find.v1" ? await answer(r.input) : {} }; },
   } };
 });
 
@@ -62,7 +66,7 @@ const dune = () => ({ screen: "list", search: "app", items: [
 
 beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  localStorage.clear(); calls.length = 0; stored = {}; toasts.value = [];
+  localStorage.clear(); calls.length = 0; out.clear(); stored = {}; toasts.value = [];
   launcherSettings.value = NO_LAUNCHER_SETTINGS;
   paletteSession.value = { shown: false, locked: false, seq: 0 };
   answer = dune;
@@ -81,6 +85,19 @@ describe("an app that came with Mini", () => {
     expect(titles(group("thing:dev.t.books")!)).toEqual(["Desert notes"]);
     expect(group("thing:dev.t.books")!.getAttribute("aria-label")).toBe("Books");
     expect(titles()).not.toContain("Look in Books for “dune”");
+  });
+
+  it("finds a thing but for a slip, only when nothing has the words, and says for which words", async () => {
+    answer = ({ query }) => (query ? { screen: "list", search: "app", items: [] } : { ...dune(), items: [...dune().items, { id: "3", title: "Passport", actions: [{ do: "open", title: "Open", view: "main" }] }] });
+    await typed("pasport"); await flush(60);
+    expect(finds()).toEqual([{ query: "pasport" }, { query: "" }]);
+    expect(titles()).toContain("Passport"); expect(titles()).not.toContain("Dune");
+    expect(root.textContent).toContain("Showing results for passport");
+    // An app that sends all it has is asked once; words that are there find nothing beside them.
+    answer = () => ({ screen: "list", items: [{ id: "3", title: "Passport" }, { id: "4", title: "Passage" }] });
+    calls.length = 0;
+    await typed("passage"); expect(titles()).toContain("Passage"); expect(titles()).not.toContain("Passport");
+    expect(finds()).toEqual([{ query: "passage" }]);
   });
 
   it("does the first action on a press, by the paths its own screen has, and stays when it says so", async () => {
@@ -156,6 +173,17 @@ describe("an app that came with Mini", () => {
     await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(10);
     expect(launcherSettings.value).toMatchObject({ hidden: [], shown: [] });
   });
+  it("keeps an Undo that did not work, so it can be tried again", async () => {
+    launcherChanges.value = [];
+    await typed("dune"); await point("Dune"); await key("k", { ctrlKey: true }); await press("Don't show things from Books here"); await flush(230);
+    expect(launcherChanges.value).toHaveLength(1);
+    cantSave = true;
+    await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(10);
+    cantSave = false;
+    expect([launcherSettings.value.hidden, launcherChanges.value.length]).toEqual([[ROW], 1]);
+    await act(async () => { await launcherChanges.value[0].back!(); });
+    expect([launcherSettings.value.hidden, launcherChanges.value]).toEqual([[], []]);
+  });
 });
 
 describe("any other app", () => {
@@ -203,6 +231,37 @@ describe("any other app", () => {
   });
 });
 
+describe("a row that adds what was typed", () => {
+  const add = (name: string) => ({ id: "quick:x", title: `Add to Books: ${name}`, subtitle: `Pages ${name}`, icon: "plus", actions: [{ do: "run", title: "Add a book", action: "books.add.v1", input: { title: name } }] });
+  beforeEach(async () => { install(undefined); await custom({ shown: [ROW] }); });
+
+  it("adds exactly what the row says, on a press, and never the words from before the last key", async () => {
+    answer = ({ query }) => ({ screen: "list", search: "app", items: [add(query)] });
+    await typed("Emma, 100");
+    expect(titles(group("thing:dev.t.books")!)).toEqual(["Add to Books: Emma, 100"]);
+    // One key back: the words of the old row still hold what is typed, and it is gone all the same until the app has answered.
+    await type("Emma, 10");
+    expect(titles().join()).not.toContain("Add to Books");
+    await flush(230);
+    await press("Add to Books: Emma, 10");
+    expect(calls.filter((c) => c.action === "books.add.v1")).toEqual([{ action: "books.add.v1", input: { title: "Emma, 10" } }]);
+    expect(paletteOpen.value).toBe(false);
+  });
+
+  it("stands under what was found, also when it holds every word that was typed", async () => {
+    answer = ({ query }) => ({ screen: "list", search: "app", items: [add(query), { id: "1", title: "Emma by Jane", actions: [{ do: "open", title: "Open", view: "main" }] }] });
+    await typed("Emma");
+    expect(titles().filter((t) => /Emma/.test(t ?? "")).slice(0, 2)).toEqual(["Emma by Jane", "Add to Books: Emma"]);
+    expect(selected()).toBe("Emma by Jane");
+  });
+
+  it("is one for an app and of two apps at most, the one that was named among them", () => {
+    const of = (appId: string, appName: string, ours = false) => thingRows({ appId, appName, label: appName, action: "a", asked: true, ours }, { screen: "list", search: "app", items: [{ id: "1", title: "Found", actions: [{ do: "open", title: "Open", view: "main" }] }, { ...add("a"), id: "2" }, { ...add("b"), id: "3" }] }, "x");
+    const rows = [...of("a", "Films"), ...of("b", "Plants"), ...of("c", "Books"), ...of("d", "Notes", true)];
+    expect(fewChanges(rows, "add Emma to books").map((r) => r.id)).toEqual(["thing:a:1", "thing:a:2", "thing:b:1", "thing:c:1", "thing:c:2", "thing:d:1", "thing:d:2", "thing:d:3"]);
+  });
+});
+
 describe("a command that takes what was typed", () => {
   it("runs with it, and one that deletes asks first", async () => {
     await typed("buy milk"); await press("Torch it: “buy milk”");
@@ -227,5 +286,15 @@ describe("a command that takes what was typed", () => {
     await typed("buy milk"); await press("Look up: “buy milk”");
     expect(shown()!.dataset.place).toBe("ask");
     expect(shown()!.textContent).toContain("Helper");
+  });
+});
+
+describe("an app that does not answer", () => {
+  it("holds one connection to Mini at a time, not one for each pause in the typing, and none once nobody waits", async () => {
+    answer = () => new Promise(() => {});
+    for (const text of ["de", "des", "dese", "deser"]) { await typed(text); expect([...out]).toEqual([text]); }
+    expect(finds()).toHaveLength(4);
+    act(() => render(null, root));
+    expect([...out]).toEqual([]);
   });
 });

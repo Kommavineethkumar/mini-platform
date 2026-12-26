@@ -33,7 +33,7 @@ const identity = (channel: Channel, account: ChannelAccount) =>
 /** What the channel keeps in the keystore, as a sentence names it: its one field ("bot token"), or "credentials". */
 const secret = (channel: Channel) => (channel.credentials.length === 1 ? (channel.credentials[0]?.label ?? "credential").toLowerCase() : "credentials");
 const helpText = { whiteSpace: "pre-line" } as const;
-const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: 1.5 } as const;
+const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: "var(--lh)" } as const;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
@@ -66,7 +66,9 @@ const waiting = (c: Channel) => !holds(c) && (!c.available || !c.hasToken);
 
 /** The one sentence for a platform that cannot run here. The host's reason is a phrase with no full stop. */
 export const unavailableText = (reason: string | undefined): string =>
-  reason === "Needs macOS" ? "Works only on a Mac." : `Not available on this computer${reason ? `: ${reason}` : ""}`;
+  reason === "Needs macOS" ? "Works only on a Mac."
+    : reason === "Sign in to a portal first" ? "Join an organisation first, in Settings › Accounts › Accounts and organisations."
+    : `Not available on this computer${reason ? `: ${reason}` : ""}`;
 
 function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: () => Promise<void>; blocked: boolean }) {
   const act = useAction();

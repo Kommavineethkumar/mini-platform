@@ -24,6 +24,7 @@ describe("what counts as something the person did", () => {
       invoke("You: Search notes", user, NOTES, "notes.search.v1", "none"),
       ev("retention.sweep", "Retention sweep", { kind: "system" }, 1),
       ev("worker.log", "Notes worker logged 1 line", user, 1),
+      ev("app.stopped", "Stopped Workouts", user, 1), // as every update of an app does
       sent("open.file", "dev.mini.files", "Files", "dev.mini.editor", "Editor"),
     ])).toEqual([]);
   });
@@ -51,6 +52,12 @@ describe("the names", () => {
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ title: "Order bunting, Print the map and 3 more", what: "Added 5 tasks to Board from Notes", app: BOARD, open: { app: BOARD, view: "main" } });
     expect(rows(log)).toEqual([["A task", "Added 5 tasks to Board from Notes"]]);
+  });
+  it("a finished task is told by the column the board finishes in, also when that is not its last one", () => {
+    const cols = [{ id: "todo", name: "To do" }, { id: "done", name: "Shipped" }, { id: "later", name: "Someday" }];
+    const task = (id: string, columnId: string) => ({ id, title: id, columnId, createdAt: NOW - 600 * MIN, updatedAt: NOW - 5 * MIN });
+    const out = taskThings({ board: { columns: cols, doneColumn: "done" }, tasks: [task("a", "done"), task("b", "later")] });
+    expect(out.map((t) => [t.title, t.what])).toEqual([["a", "In Shipped on Board"], ["b", "Added to Board"]]);
   });
   it("a thing an agent made is one row, and says who made it", () => {
     const things = noteThings({ items: [{ id: "n9", title: "Trip plan", time: NOW - 2 * MIN }] });
@@ -84,7 +91,7 @@ describe("what the apps list", () => {
     const things = noteThings({ items: Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, time: NOW - i * MIN })).concat({ id: "odd", title: "Odd clock", time: NOW + 86_400_000 }) });
     const out = recentRows([], things, new Map(), NOW);
     expect(out).toHaveLength(30);
-    expect(out[0]!.title).toBe("Note 0");
+    expect(out[0].title).toBe("Note 0");
   });
   it("isDone reads a row the host no longer explains as something done", () => expect(isDone({ id: "x", at: 1, kind: "rule.changed", summary: "You changed a rule", result: "ok", actorKind: "user" })).toBe(true));
 });

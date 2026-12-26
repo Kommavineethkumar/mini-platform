@@ -1,5 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { memo } from "preact/compat";
+import * as MINI from "@mini/types/appIds";
 import { browserKeyOnce, browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
@@ -14,7 +15,9 @@ import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
 import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
 import { runLabKey, wireLabKeys } from "./labKeys";
+import { wireAppKeys } from "./appKeys";
 import { wireRunKeys } from "./runKeys";
+import { wireTrailItems } from "./trailItem";
 import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
@@ -22,6 +25,8 @@ import { wireCairn } from "../state/cairnStore";
 import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireClipKeep } from "../state/clipKeepStore";
+import { wireUnsent } from "../state/unsent";
+import { wireWaitingComments } from "../state/waitingComments";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
 import { wireDeskTab } from "../state/deskTabStore";
@@ -29,17 +34,27 @@ import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wirePremendedPortal } from "./premendedPortal";
 import { wireClosedTabsBrowser } from "./closedTabsBrowser";
+import { wireOpenLinksApps } from "./openLinksApps";
 import { wireSitesWait } from "./sitesWait";
 import { wireSiteCardsBrowser } from "./siteCardsBrowser";
+import { wireFileCarry } from "../state/fileCarry";
+import { wirePiecesBrowser } from "./piecesBrowser";
+import { wireCarryBuilder } from "./carryBuilder";
 import { wirePlayerLab } from "../state/playerLab";
+import { wireProjectDeskFrames } from "./projectDeskFrames";
+import { wirePlaceCopy } from "./placeCopyFrames";
 import { wireProjectFrames } from "./projectFrames";
+import { wireWorkspaceNamesFrames } from "./workspaceNamesFrames";
 import { wireProjectEnvFrames } from "./projectEnvFrames";
+import { wireProjectKeepFrames } from "./projectKeepFrames";
 import { wireProjectNamesFrames } from "./projectNamesFrames";
 import { wireProjectPickFrames } from "./projectPickFrames";
+import { wireProjectSessionFrames } from "./projectSessionFrames";
 import { wireContactPickFrames } from "./contactPickFrames";
 import { wireOtherScheduleFrames } from "./otherScheduleFrames";
 import { wireTouchPortal } from "./touchPortal";
 import { wireKinNotes } from "./kinNotes";
+import { wireMakeApp } from "./makeApp";
 import { wireKinMoves } from "./kinMoves";
 import { wireStainRenames } from "./stainRenames";
 import { wireStainNotes } from "./stainNotes";
@@ -57,20 +72,25 @@ import { wireMaterials } from "../state/materialsStore";
 import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
 import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
-import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { wireChromeOnDemand } from "../state/chromeOnDemand";
+import { barAway, barLeaving, barPeek, calm, topBar, wireBars } from "../state/bars";
 import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
 import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
+import { setupIsIn } from "../state/setupDraft";
 import { effect } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
-import { Button, useExit } from "@mini/kit";
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import { Button, markActed, useExit } from "@mini/kit";
+import { focusNewFields } from "@mini/kit/src/fieldFocus";
+import { keepFocusInView } from "@mini/kit/src/focusInView";
 import { columns, sidePanelOf } from "../state/layout";
 import {
-  apps, dragging, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
+  apps, dragging, finishOnboarding, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
+import { usableAppActions } from "../state/teamWrites";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { onLinuxDesktop, setNativeTitle } from "../state/popWindows";
@@ -87,13 +107,13 @@ import "./native.css";
 import "./liquid.css";
 import { resolvePage } from "../state/pages";
 import { Overlays } from "./FrameOverlays";
-import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
+import { CALM_VIEW } from "../state/shortcutsModel";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { currentSlideW, isReducedMotion, sidebarGlidingOut, sidebarSliding, useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
@@ -107,12 +127,15 @@ import { registerToolsEnv, setToolsOpen, toolsOpen, toolsPlace, toolsResizing } 
 import { isRuntimeWindow as toolsRuntimeWindow, phoneMode as toolsPhone, winW as toolsWinW } from "../state/store";
 import { wireNarrowSheet } from "./narrowSheet";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
+import { installPageBack } from "./pageBack";
 import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
+import { NowLone } from "./NowBar";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
+import { RoomAbove } from "./RoomAbove";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
@@ -135,7 +158,7 @@ import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 import { settingsKey, settingsKeyFromFrame } from "./layoutEdit/pointGesture";
-import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
+import { keyShown, runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireGestures } from "../state/gestures";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
@@ -147,17 +170,19 @@ import { FirstHintMount } from "./FirstHint";
 import { fastUse, wireFirstHints } from "../state/firstHints";
 import { wireFirstWeek } from "../state/firstWeek";
 import { wireMoments } from "../state/moments";
+import { wireNextSteps } from "./nextSteps";
 import { runMoment } from "./momentActions";
 import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
 import { currentReaders } from "../state/movingStore";
 import "../state/elsewhereStore"; // answers `places.count`, `places.read` and `places.look`
-import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
+import "../state/besideViews"; // answers `beside.list` and keeps what each view has open (`beside.note`, `beside.item`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
+  markActed(); // Pressed in a frame or a page, it is a press here all the same: what it changes is followed by the eye.
   // The keys first-run hints teach (state/firstHints.ts): a person who presses one knows it, so its hint never shows.
   if (k === "Mod+K" || k === "Mod+Shift+K") fastUse("palette");
   else if (k === "Mod+\\") fastUse("sidebar");
@@ -197,7 +222,7 @@ function wireShellKeys() {
     if (msg.combo === "Mod+,") settingsKeyFromFrame(ctx, msg.point);
     else runShellKey(msg.combo);
   });
-  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() !== "off") return; markActed(); runForwardedHyper(msg.code); });
   // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
   handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
   // Escape or a press in a frame while Copy as call's ring is up (the frame says so only while asked): the ring goes.
@@ -272,7 +297,7 @@ function useGlobalKeys() {
       // The person's own keys and the Hyper layer (Settings › Shortcuts, state/shortcuts.ts): a moved key or a Hyper chord
       // runs here; a default key whose action moved away is left to the page. Not while the layout editor has the keyboard.
       if (layoutEditPhase.peek() === "off") {
-        const own = shortcutKey(e);
+        const own = shortcutKey(e, undefined, focused.peek()?.appId === MINI.browser);
         if (own !== "default") return;
       }
       // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.
@@ -328,7 +353,7 @@ function useGlobalKeys() {
       // The cue sheet's key (⌘⇧G / Ctrl+Shift+G; labs.cuesheet): open the sheet, then the next cue. By code, before the Browser's keys. With the lab off the key is left alone.
       if (e.code === "KeyG" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labCueSheet.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon(CUE_GO); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-      if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
+      if (focusedItem?.appId === MINI.browser && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         // Ctrl+Tab: the Browser's recent-tabs list, driven from here while the keyboard is not in the Browser's own window.
         if (recentsKeyDown(e)) { stop(); return; }
         const cmd = browserShortcutCommand(e, mod);
@@ -381,6 +406,9 @@ const FIRST_RUN_FOCUS_MS = 5000;
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
+  useEffect(() => installPageBack(), []);
+  useEffect(() => focusNewFields(), []);
+  useEffect(() => keepFocusInView(), []);
   // The first run opened the Agent: its frame takes keyboard focus once (the Agent then moves it into its message box), so a new
   // person can type straight away. A cold first load can take longer than a switch, so the wait is longer than the default.
   const focusAgent = firstRunFocusAgent.value;
@@ -388,10 +416,13 @@ export function Frame() {
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => wireSitesWait(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireSiteCardsBrowser(); wirePlayerLab(); wireProjectFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectPickFrames(); wireContactPickFrames(); wireClipKeep(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireAppKeys(); wireTrailItems(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireBars(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
+  useEffect(() => whenIdle(wireNextSteps), []);
+  // The history of settings changes (Settings › General › Changes) follows from the start, so a change made anywhere is on it.
+  useEffect(() => whenIdle(() => { void import("../pages/settings/settingsHistory").then((m) => { m.wireSettingsHistory(); }, () => {}); }), []);
   const lm = layoutMode.value;
   // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
   const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
@@ -445,8 +476,8 @@ export function Frame() {
   }, []);
   useEffect(() => {
     if (!desktop || !traffic) return;
-    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
-  }, [f?.id, f?.appId, apps.value]);
+    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, usableAppActions.value);
+  }, [f?.id, f?.appId, apps.value, usableAppActions.value]);
   // A full-window core page (Themes) stands over the whole shell: what it hides must not stay reachable by Tab or a screen reader.
   // That is every child of the shell but the stage, the frame layer (its pages are hidden by the layer itself), the toasts, the live
   // regions and the voice host (a live voice session stays): the sidebar and band, and whatever a theme frame draws around the stage
@@ -494,7 +525,7 @@ export function Frame() {
     // Glance-safe (Labs): the window title shows outside the window (Mission Control, the Window menu, a shared window), so it
     // gets the short line the sidebar gives a row whenever the sidebar would.
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
-    document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    document.title = [shown, activeLabel.value.project, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
     // Linux shows the title in the title bar, the taskbar and the window switcher: the desktop makes it "Notes - Mini".
     if (onLinuxDesktop()) setNativeTitle(shown);
   }), []);
@@ -508,10 +539,10 @@ export function Frame() {
   const slideW = sliding ? currentSlideW() : null;
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${sliding ? " sb-anim sb-live sb-sliding" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}${tools ? " has-tools" : ""}${toolsResizing.value ? " is-resizing" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
-      data-chrome={!def && bandSettled.value ? "seam" : undefined}
+      data-chrome={!def && barAway.value ? "seam" : undefined} data-bar-peek={def ? undefined : barPeek.value ? "" : barLeaving.value && barAway.value ? "out" : undefined} data-topbar={!def && topBar.value === "slim" && lm === "shell" ? "slim" : undefined}
       style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "var(--rail-w)" : "0px", "--rpw": tools ? `${toolsWidthNow()}px` : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
-      {def ? <><def.Chrome /><FrameInbox /></> : (
+      {def ? <><def.Chrome /><FrameInbox /><NowLone /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}
@@ -521,7 +552,7 @@ export function Frame() {
       )}
       {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
       <ChromeSeam band={!def} traffic={trafficRoom()} />
-      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><RoomAbove /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* The side panel as the right column (state/toolsPanel.ts): a view kept beside the work, or the tab that reopens it. */}
       {!def && <ToolsPanel />}
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
@@ -536,7 +567,7 @@ export function Frame() {
           </>
         )
       )}
-      {lm === "shell" && stage === "full-skin" && <SkinExit onExit={exitSkin} />}
+      {lm === "shell" && stage === "full-skin" && <SkinExit label={calm.value ? "Leave the calm view" : undefined} shortcut={calm.value ? keyShown(CALM_VIEW) : undefined} onExit={() => { exitSkin(); focusFrontView(); }} />}
       <StaticShellLayers />
     </div>
   );
@@ -639,7 +670,8 @@ const StaticShellLayers = memo(function StaticShellLayers() {
 });
 
 /** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
- *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
+ *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input until the last screen has
+ *  its apps in. Something opened there then, or from the command bar, is what the person wants: it ends setup. A bare band keeps
  *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch.
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
@@ -647,6 +679,11 @@ export function Gate() {
   // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
   // Frame has never been on screen to follow them.
   useEffect(() => { wireLabs(); }, []);
+  // Counted from the moment the sidebar can be used: joining an organisation on the way here brings a layout of its own.
+  const isIn = setupIsIn.value;
+  const before = useMemo(() => (isIn ? new Set(layout.peek().items.map((i) => i.id)) : null), [isIn]);
+  const opened = !!before && layout.value.items.some((i) => !before.has(i.id));
+  useEffect(() => { if (opened) { finishOnboarding(); focusFrontView(); } }, [opened]);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>

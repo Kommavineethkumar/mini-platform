@@ -12,7 +12,7 @@
 // what the person keeps may show the titles that wait (core/kept.ts). A private tab is refused in words: its address would outlive it.
 // While the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and the toast says so.
 import { signal } from "@preact/signals";
-import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
+import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterOver, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
 import { knownTitle } from "./core/knownTitle";
 import { isReadable, type Article } from "./core/reader";
 import { laterCopyOf, type LaterPlace } from "./core/laterCopy";
@@ -76,7 +76,7 @@ export function changeReadLater(fn: (s: LaterList) => LaterList): Promise<LaterL
       const cur = readLaterList(raw);
       if (!cur) throw new Error("The saved Read later list could not be read.");
       const next = fn(cur);
-      if (next !== cur && !await write(KV.readLater, raw, next)) continue;
+      if (next !== cur && !await write(KV.readLater, raw, laterOver(raw, next))) continue;
       same();
       readLater.value = next;
       readLaterStatus.value = "ready";
@@ -135,7 +135,7 @@ export function startReadLater(): () => void {
   load();
   void loadPrefs();
   const ws = workspaceNow();
-  void sweepLaterCopies(async () => readLaterList(await mini.kv.get<unknown>(KV.readLater, ws)), ws).catch(() => {});
+  void sweepLaterCopies(async () => { const raw = await mini.kv.get<unknown>(KV.readLater, ws), list = readLaterList(raw); return list && laterOver(raw, list); }, ws).catch(() => {});
   return () => { for (const stop of stops) stop?.(); offers = []; };
 }
 
@@ -161,7 +161,7 @@ const OFFER_MS = 60_000;
 const PAGE_WORDS_MAX = 9;
 const short = (name: string) => (name.length > PAGE_WORDS_MAX ? `${name.slice(0, PAGE_WORDS_MAX - 1).trimEnd()}…` : name);
 /** Said by the shell, not in the page's own corner: a native page would cover that, and the sidebar's row works with the Browser out of sight. */
-function say(text: string, button?: { words: (page?: string) => string; page: string; run(): void }) {
+export function say(text: string, button?: { words: (page?: string) => string; page: string; run(): void }) {
   if (!button) { mini.ui.toast(text); return; }
   const at = Date.now();
   offers = offers.filter((o) => at - o.at < OFFER_MS);
@@ -300,6 +300,8 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
     if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     const closed = await closeTabOutcome(t.id);
     const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
+    // A page that comes back again and again is only put away (tabActions.ts `closeTabOutcome`).
+    if (closed === "put-away") { say(wasWaiting(done) ? "Moved to the top of Read later. The tab still comes back at its next time." : "Saved to Read later. The tab still comes back at its next time."); return true; }
     if (closed !== "remembered") { say(words); return true; }
     say(words, { words: BUTTONS.reopen, page, run: () => { void undoSaveAndClose(t.id, done); } });
     return true;

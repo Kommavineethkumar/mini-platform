@@ -45,7 +45,7 @@ beforeEach(() => {
     visible: () => new Set(["n1", "c1"]),
     open: (app, params) => { opened.push({ app, ...(params ? { params } : {}) }); },
     installed: () => true,
-    nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a === BOARD ? "Team board" : a),
+    nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a === BOARD ? "Board" : a),
     toast: (t) => { toasts.push(t); },
     announce: () => {},
     now: () => clock,
@@ -307,7 +307,7 @@ describe("One surface, the store", () => {
     expect(saved).toBeNull();
   });
 
-  describe("forgetting links in the current window", () => {
+  describe("forgetting persisted links", () => {
     const diskBook = (id: string): SurfaceBook => ({
       v: 1,
       objects: [{
@@ -362,6 +362,58 @@ describe("One surface, the store", () => {
         try { expect(guard).not.toHaveBeenCalled(); } finally { guard.mockRestore(); }
       }
     };
+
+    it.each(["switch off", "start off"])("forgets links on store reload when removal throws but replacement works (%s)", (mode) => noFetch(() => {
+      const old = diskBook("obj_fixture");
+      const disk = new Map([[SURFACE_KEY, JSON.stringify(old)]]);
+      const removeItem = vi.fn(() => { throw new Error("Removal unavailable"); });
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => disk.get(key) ?? null,
+        removeItem,
+        setItem: (key: string, value: string) => disk.set(key, value),
+      });
+      try {
+        setSurfaceDepsForTest(null);
+        if (mode === "switch off") {
+          startupOn();
+          expect(surfaceBook.value).toEqual(old);
+          labSurface.value = false;
+        } else {
+          labsKnown.value = true;
+        }
+        expect(removeItem).toHaveBeenCalledWith(SURFACE_KEY);
+        labSurface.value = true;
+        expect(surfaceBook.value).toEqual(emptyBook());
+        resetSurfaceForTest();
+        wireSurface();
+        expect(surfaceBook.value).toEqual(emptyBook());
+        expect(disk.get(SURFACE_KEY)).toBe(JSON.stringify(emptyBook()));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }));
+
+    it("still fences the old book in this window if neither storage operation works", () => noFetch(() => {
+      const old = diskBook("obj_fixture");
+      const blocked = vi.fn(() => { throw new Error("Storage unavailable"); });
+      vi.stubGlobal("localStorage", {
+        getItem: () => JSON.stringify(old),
+        removeItem: blocked,
+        setItem: blocked,
+      });
+      try {
+        setSurfaceDepsForTest(null);
+        startupOn();
+        expect(surfaceBook.value).toEqual(old);
+        labSurface.value = false;
+        expect(blocked).toHaveBeenCalledTimes(2);
+        labSurface.value = true;
+        window.dispatchEvent(new StorageEvent("storage", { key: SURFACE_KEY }));
+        expect(surfaceBook.value).toEqual(emptyBook());
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }));
 
     it("does not revive forgotten links on re-enable if the local clear failed", () => noFetch(() => {
       const disk = storage(false);
@@ -472,7 +524,7 @@ describe("One surface, the store", () => {
   });
 });
 
-describe("One surface, the Team board as the third view", () => {
+describe("One surface, Board as the third view", () => {
   /** The note on the canvas, then on the board too. */
   async function onAllThree(): Promise<string> {
     const id = need(await linkedNote(), "linked object");
@@ -482,7 +534,7 @@ describe("One surface, the Team board as the third view", () => {
     return id;
   }
 
-  it("'Put on a board' asks an open Team board to take the same object, and waits long enough for the person to pick", async () => {
+  it("'Put on a board' asks an open Board to take the same object, and waits long enough for the person to pick", async () => {
     const id = await onAllThree();
     const ask = calls.filter((c) => c.name === "surface.take" && c.item === "t1");
     expect(ask).toHaveLength(1);
@@ -505,7 +557,7 @@ describe("One surface, the Team board as the third view", () => {
     let answer!: (r: FrameCommandReply) => void;
     setSurfaceDepsForTest({
       frame: (item) => frames.get(item), visible: () => new Set(["n1", "c1", "t1"]), installed: () => true, now: () => 10_000,
-      nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Team board"), toast: (t) => { toasts.push(t); }, announce: () => {},
+      nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Board"), toast: (t) => { toasts.push(t); }, announce: () => {},
       load: () => saved, save: () => false, open: () => {},
       call: (item, name, args) => {
         calls.push({ item, name, args });
@@ -538,7 +590,7 @@ describe("One surface, the Team board as the third view", () => {
   it("says why when the board refuses (a team board), and keeps the note and canvas linked", async () => {
     take = (item) => (item === "t1" ? { output: { refused: "This board is shared with your team." } } : { output: { place: sticky } });
     await onAllThree();
-    expect(toasts).toEqual(["Not put on Team board: This board is shared with your team."]);
+    expect(toasts).toEqual(["Not put on Board: This board is shared with your team."]);
     expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
   });
 
@@ -560,7 +612,7 @@ describe("One surface, the Team board as the third view", () => {
     expect(opened).toEqual([{ app: NOTES, params: { noteId: "n_1" } }, { app: BOARD, params: { taskId: "tsk_1" } }]);
   });
 
-  it("with the lab off a Team board view is told nothing and a put to it does nothing", async () => {
+  it("with the lab off a Board view is told nothing and a put to it does nothing", async () => {
     from("t1", { type: "surface.hello" });
     from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
     await flush();
@@ -593,4 +645,50 @@ describe("One surface, the Team board as the third view", () => {
     expect(calls.filter((c) => c.name === "surface.take").map((c) => c.item)).toEqual(["n1"]);
     expect(lastState("t1")?.objects[0]?.elsewhere).toEqual([{ app: NOTES, appName: "Notes", where: "Notes" }]);
   });
+});
+
+it.each(["timeout", "copy made"] as const)("handles an old %s after a fresh One surface visit linked the note", async (oldResult) => {
+  let finishOld: (r: FrameCommandReply) => void = () => {};
+  const oldReply = new Promise<FrameCommandReply>(resolve => { finishOld = resolve; });
+  let takes = 0;
+  const save = vi.fn((book: SurfaceBook | null) => { saved = book?.objects.length ? structuredClone(book) : null; return true; });
+  setSurfaceDepsForTest({
+    frame: (item) => frames.get(item),
+    call: async (item, name, args) => {
+      calls.push({ item, name, args });
+      if (name !== "surface.take") return { output: { ok: true } };
+      if (++takes === 1) return oldReply;
+      return { output: { place: sticky } };
+    },
+    visible: () => new Set(["n1", "c1"]),
+    open: vi.fn(), installed: () => true, nameOf: (app) => app === CANVAS ? "Canvas" : "Notes",
+    toast: (text) => { toasts.push(text); }, announce: vi.fn(), now: () => clock,
+    load: () => saved, save,
+  });
+  labSurface.value = true;
+  from("n1", { type: "surface.hello" });
+  from("c1", { type: "surface.hello" });
+  from("n1", { type: "surface.put", place, text: "Old fictional offer", to: CANVAS });
+  await flush();
+  const old = need(surfaceBook.peek().objects[0], "old pending offer");
+  expect(old.pending?.app).toBe(CANVAS);
+
+  labSurface.value = false;
+  clock += 1;
+  labSurface.value = true;
+  from("n1", { type: "surface.put", place, text: "New fictional offer", to: CANVAS });
+  await flush();
+  const current = need(surfaceBook.peek().objects[0], "new offer");
+  expect(current.id).not.toBe(old.id);
+  expect(current.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
+  expect(lastState("n1")?.objects[0]).toMatchObject({ id: current.id, text: "New fictional offer" });
+  expect(takes).toBe(2);
+
+  save.mockClear(); toasts.length = 0;
+  const detached = { ...sticky, item: "cd:2", params: { surfaceShape: "cd:2" } };
+  finishOld(oldResult === "timeout" ? { error: { code: "timeout", message: "Fixture only" } } : { output: { place: detached } });
+  await flush();
+  expect(surfaceBook.peek().objects).toEqual([current]);
+  expect(save).not.toHaveBeenCalled();
+  expect(toasts).toEqual(oldResult === "timeout" ? [] : ["Launch canvas keeps it as its own copy: it stopped being shared before it got there."]);
 });

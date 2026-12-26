@@ -1,5 +1,7 @@
 // Reader: a reading-progress line that follows the scroll, and the word count under the title.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -60,6 +62,24 @@ it("offers Back to top once the reader is more than a screen down", async () => 
   await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   expect(top()).toBeUndefined();
+});
+
+it("gives the pill a lane of its own width, a strip of the paper where the article leaves no margin", async () => {
+  await act(async () => { render(h(ReaderView, { article, prefs: DEFAULT_READER }), root); });
+  const el = root.querySelector(".reader") as HTMLElement;
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: 3000 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: 500 });
+  el.scrollTop = 900;
+  await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
+  expect(root.querySelector(".reader-progress > .reader-top-lane > .reader-top-row > .reader-top")).not.toBeNull();
+  const css = readFileSync(join(process.cwd(), "src/ui/ReaderProgress.css"), "utf8");
+  expect(css).toMatch(/\.reader-top-lane \{[^}]*container: reader-top \/ inline-size/);
+  expect(css).toMatch(/@container reader-top \(max-width: 1040px\) \{\s*\.reader-top-row \{ top: 0; left: 0; right: 0;[^}]*background: inherit/);
+});
+
+it("gives the highlights the article's width when they gather under it", () => {
+  const css = readFileSync(join(process.cwd(), "src/ui/styles.css"), "utf8");
+  expect(css).toMatch(/@container \(max-width: 900px\) \{[^@]*\.hl-rail \{ grid-column: 1; width: 100%;[^}]*max-width: 680px/);
 });
 
 it("uses Mini's current motion preference for Back to top, falling back to the system", async () => {

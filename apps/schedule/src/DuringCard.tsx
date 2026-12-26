@@ -14,8 +14,9 @@ import { writeProblem, wordsBack, type TalkRoomView } from "./TalkView";
 interface Writing { about: TalkPoint | null; was: Decided | null; text: string }
 const NEW: Writing = { about: null, was: null, text: "" };
 
-export function DuringCard({ title, meeting, points, during, talk, people, onOpenEvent }: {
+export function DuringCard({ title, meeting, points, during, talk, people, onOpenEvent, onBeside }: {
   title: string; meeting: Meeting; points: readonly TalkPoint[]; during: During; talk: TalkRoomView; /** Who can take a next step, the person first. */ people: readonly Person[]; onOpenEvent: () => void;
+  /** Keeps this card in the side panel, beside the call or the board. Left out there. */ onBeside?: (() => void) | undefined;
 }) {
   const id = useId(), box = useRef<HTMLDivElement>(null), alive = useRef(true), busy = useRef(false), was = useRef<string | null>(null);
   // Kept beside what the event's dialog keeps: leaving this page for a moment does not lose it.
@@ -85,6 +86,7 @@ export function DuringCard({ title, meeting, points, during, talk, people, onOpe
         ) : <div class="du-foot">
           <Button size="sm" kind="ghost" icon="plus" class="du-step" onClick={() => setStepping(true)}>Next step</Button>
           {during.kept && <Button size="sm" kind="ghost" label={`${during.kept} so far. Open the event`} onClick={onOpenEvent}>{during.kept}</Button>}
+          {onBeside && <Button size="sm" kind="ghost" icon="sidebar" onClick={onBeside} title="Stays in the side panel while you are in another app">Keep it beside</Button>}
         </div>}
       </>}
       {during.late && <p class="du-late" role="status">{during.late}</p>}

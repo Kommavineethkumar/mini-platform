@@ -50,7 +50,8 @@ it("says what an action did from a line that was there before it", async () => {
   await mount();
   const line = q("main > [role=status]");
   expect(line.textContent).toBe("");
-  await act(async () => { must([...host.querySelectorAll("button")].find((b) => b.textContent === "Copy diagnostics")).click(); await settle(); });
+  await act(() => { must(host.querySelector<HTMLElement>('button[aria-label="More"]')).click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent === "Copy diagnostics")).click(); await settle(); });
   expect(line.isConnected).toBe(true);
   expect(line.textContent).toMatch(/^Diagnostics copied/);
 });

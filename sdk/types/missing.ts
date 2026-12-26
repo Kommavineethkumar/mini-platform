@@ -9,7 +9,7 @@ export interface Missing { id: string; what: string; why: string }
 /** What a capability is, as it reads after "Needs". Any other one is named by its title from the capability table. */
 const WHAT: Readonly<Record<string, string>> = {
   "host.pty": "a terminal", "host.process": "to run other programs", "host.service": "to run a helper program", "host.webview": "web pages in their own window",
-  "host.desktop": "to work in other programs", "device.microphone": "a microphone", speech: "speech on this device", "host.git": "git", vault: "the vault",
+  "host.desktop": "to work in other programs", "device.microphone": "a microphone", speech: "speech on this device", "net.listen": "to answer other programs", "host.git": "git", vault: "the vault",
 };
 
 /** Why a capability is not offered here, from the host's reason code. A code this version does not know gets the general sentence. */

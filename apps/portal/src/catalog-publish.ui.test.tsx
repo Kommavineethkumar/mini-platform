@@ -184,6 +184,8 @@ it("says status and place as one sentence with counts in its choices, without as
   try {
     await act(async () => render(<Catalog />, root));
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const said = must(root.querySelector('.sr-only[role="status"]'), "line for what is found");
+    expect(said.textContent).toBe("");
     // Statuses nothing has are not offered, and "Sent back" is what the status pill calls it.
     expect(choices("Status")).toEqual(["All (3)", "Pending (1)", "Approved (1)", "Sent back (1)"]);
     expect(choices("For")).toEqual(["Anyone", "Everyone in Fixture", "Private"]);
@@ -198,9 +200,11 @@ it("says status and place as one sentence with counts in its choices, without as
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain("Pending listing");
     expect(fixture.listings).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(said.textContent).toBe("1 listing found"));
     const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "listing search");
     await act(() => { search.value = "rosa"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No listings match");
+    await vi.waitFor(() => expect(said.textContent).toBe("No listings match"));
     await act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Show all apps")?.click());
     expect(rows()).toHaveLength(3);
   } finally {
@@ -342,8 +346,11 @@ it("checks exact published onboarding sources in Catalog without changing the wo
     expect(fixture.publishedSettings).not.toHaveBeenCalled();
     await act(() => namedButton(root, "Required").click());
     const check = namedButton(root, "Check published onboarding settings");
+    // The answer comes into a line that was there before it, so it is read out.
+    const said = must(publishedPanel(root)?.querySelector('[role="status"]'), "line for the answer");
     await act(() => { check.click(); check.click(); });
     await vi.waitFor(() => expect(publishedPanel(root)?.textContent).toContain("Inherited Notes"));
+    expect(said.textContent).toContain("Inherited Notes");
     const rows = [...(publishedPanel(root)?.querySelectorAll("li") ?? [])].map(li => li.textContent);
     expect(rows).toEqual([
       "Inherited Notes · Organisation template", "Workspace Canvas · Workspace override",

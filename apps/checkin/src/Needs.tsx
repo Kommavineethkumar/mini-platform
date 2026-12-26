@@ -3,8 +3,10 @@
 // askHelp.ts and useNeeds.ts.
 import { useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, LinkButton, useListMotion } from "@mini/kit";
+import type { DaysAway } from "./away";
 import { notAsked, quoted, TEXT_MAX, waits } from "./askHelp";
 import { useFocusNext } from "./keepFocus";
+import { whereWords } from "./meet";
 import { helpWords, isLong, shortText } from "./openBlockers";
 import { PeoplePick } from "./PeoplePick";
 import { tidyWords } from "./questions";
@@ -18,7 +20,7 @@ const FOLD = 3;
 const once = (go: () => void) => (e: MouseEvent) => { if (e.detail < 2) go(); };
 
 /** `card`: on its own above the form, not inside the list. */
-export function Needs({ rows, way, card }: { rows: NeedRow[]; way: Way; card?: boolean }) {
+export function Needs({ rows, way, away, card }: { rows: NeedRow[]; way: Way; away: DaysAway; card?: boolean }) {
   const [said, setSaid] = useState<{ b: About; say: Answer } | null>(null), [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null), [all, setAll] = useState(false);
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), id = useId();
@@ -71,8 +73,8 @@ export function Needs({ rows, way, card }: { rows: NeedRow[]; way: Way; card?: b
   return <div ref={root} class={card ? "lab-card needs" : "needs"} {...(card ? { role: "region", "aria-label": "Waiting for you" } : {})}>
     {shown.length > 0 && <ul class="lab-list" ref={list}>{shown.map(r => {
       const { b, need, writing, over } = r, name = quoted(b.text), open = !!writing && !over;
-      const also = need ? need.others.filter(a => !a.helping).map(a => a.name) : [], helping = need ? helpWords(need.b.helpers) : "";
-      const meta = need ? [timeAgo(need.at), also.length ? `also asked ${listNames(also)}` : "", helping].filter(Boolean).join(" · ") : "";
+      const also = need ? need.others.filter(a => !a.helping).map(a => a.name) : [], helping = need ? helpWords(need.b.helpers) : "", next = need && way.where(need.b).ahead[0];
+      const meta = need ? [timeAgo(need.at), also.length ? `also asked ${listNames(also)}` : "", helping, next ? `to talk about in ${whereWords(next, Date.now())}` : ""].filter(Boolean).join(" · ") : "";
       return <li key={r.key} class="way-row need-row" data-row={r.key} data-flip-key={r.key}>
         <div class="lab-text way-words">
           <span id={`${id}-${r.key}`}><strong><bdi>{b.name}</bdi> needs you:</strong> <span dir="auto">{all ? b.text : shortText(b.text)}</span></span>
@@ -98,7 +100,7 @@ export function Needs({ rows, way, card }: { rows: NeedRow[]; way: Way; card?: b
     {done && <div class="need-said">
       <p class="muted lab-small way-undo"><span role="status">{words(done)}</span> <LinkButton onClick={() => void undo()}>Undo</LinkButton>
         {done.say.say === "no" && !done.say.instead && <LinkButton expanded={picking} onClick={() => { setPicking(!picking); if (!picking) focusOn(".pick button, .pick input"); }}>Say who can help</LinkButton>}</p>
-      {picking && done.say.say === "no" && <PeoplePick label="Who can help" place={way.place} none={`There is nobody else in ${way.place} to suggest.`} onPick={p => void suggest(p)}
+      {picking && done.say.say === "no" && <PeoplePick label="Who can help" place={way.place} none={`There is nobody else in ${way.place} to suggest.`} away={away} onPick={p => void suggest(p)}
         people={way.people && notAsked(way.people, [{ id: done.b.who }, ...way.asked(done.b)], way.open.find(b => b.key === done.b.key)?.helpers ?? [])} />}
     </div>}
     <ErrorNote error={problem} />

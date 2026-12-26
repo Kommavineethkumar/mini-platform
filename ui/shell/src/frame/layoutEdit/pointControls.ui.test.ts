@@ -2,7 +2,8 @@
 // "Change it by pointing": the live controls of a part's panel (pointControls.ts). Each belongs to a row the registry names (and Settings
 // search opens), shows a value it can name, writes the same signal its Settings row does, and Undo's capture puts back what was there.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allPartSettings, rowResolves } from "./partRegistry";
+import { allPartSettings } from "./partRegistry";
+import { rowResolves } from "./partRows";
 import { PART_CONTROLS, captureControl, controlFor, optionLabel } from "./pointControls";
 import { densityPref } from "../../state/appearance";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal } from "../../state/store";

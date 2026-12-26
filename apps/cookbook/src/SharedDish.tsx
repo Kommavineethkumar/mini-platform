@@ -7,8 +7,11 @@ import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import { About, copying, Ingredients, NewAmounts, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
+import { MeasuresLine, measuresItem, useMeasures } from "./MeasuresLine";
+import { inMeasures } from "./measures";
 import { More, Top, useEscape, Words } from "./parts";
 import { useOnShow } from "./told";
+import { useCook } from "./unfinished";
 import type { SharedDinners } from "./useDinners";
 import type { NotEaten } from "./useNotEaten";
 
@@ -16,6 +19,7 @@ export const servingsAsked = (n: number | null): number | undefined => (n !== nu
 
 /** What a shared dish needs and how it is made. `short`: said in place of steps that did not go along. */
 export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut; saved: number; asked: number | null; onAsked: (n: number | null) => void; short: string }) {
+  const [measures, setMeasures] = useMeasures(), shown = inMeasures(dish, measures);
   return (
     <div class="dish">
       <section class="dish-needs" aria-labelledby="needs">
@@ -25,12 +29,13 @@ export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut
           {dish.servings !== saved && <LinkButton onClick={() => onAsked(null)}>{`Back to ${saved}`}</LinkButton>}
         </div>
         <NewAmounts servings={dish.servings} />
-        {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down.</p>}
+        {dish.ingredients.length > 0 ? <Ingredients dish={shown} /> : <p class="muted">None written down.</p>}
         {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+        <MeasuresLine was={dish} now={shown} to={measures} onBack={() => setMeasures(null)} />
       </section>
       <section class="dish-steps" aria-labelledby="steps">
         <h2 id="steps">Steps</h2>
-        {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">{short || "None written down."}</p>}
+        {dish.steps.length > 0 ? <Steps steps={shown.steps} /> : <p class="muted">{short || "None written down."}</p>}
       </section>
     </div>
   );
@@ -44,6 +49,7 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = servingsAsked(asked);
   const there = shared?.plan ? shared.dish(id) : null, name = there?.dish.name;
+  const cook = useCook(`dinner ${id}`, desk.today), [measures, setMeasures] = useMeasures();
   useEscape(onBack);
   useOnShow(`dinner:${id}`, name);
 
@@ -62,12 +68,11 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
   return (
     <>
       <Top title={dish.name} back={back}>
-        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>Cook</Button>}
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>{cook}</Button>}
         <Button onClick={() => void keep()}>Save to your dishes</Button>
-        <More label="More" items={[{ label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) }]} />
+        <More label="More" items={[measuresItem(measures, setMeasures), { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(inMeasures(dish, measures)), `Copied ${dish.name}.`) }]} />
       </Top>
-      <p class="muted">{`Planned for ${dayInWords(there.date, desk.today)}`}</p>
-      <About dish={dish} copy={copy} />
+      <About dish={dish} first={`Planned for ${dayInWords(there.date, desk.today)}`} copy={copy} />
       <NotFor lines={eaters?.dinner(shared?.all.find((d) => d.id === id)) ?? []} />
       <DishBody dish={dish} saved={planned} asked={asked} onAsked={setAsked} short={there.short ? "They are too long to share. Ask whoever planned it." : ""} />
     </>

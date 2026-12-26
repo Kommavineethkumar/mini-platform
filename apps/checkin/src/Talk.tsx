@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
+import { Avatar, Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion, useTeamWords } from "@mini/kit";
 import { explain, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { timeAgo } from "./recent";
@@ -12,7 +12,7 @@ import { FULL, readTo, type Talk } from "./useTalk";
 const MENU_WIDTH = 280;
 
 /** `visible`: this app's view is on screen, so what is open here is being read. `stands`: where a blocker's task is now. */
-export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren }) {
+export function EntryTalk({ u, talk, visible, onNotice, stands, acts }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren; /** More to do with this check-in, after Reply (EntryHighlights.tsx). */ acts?: ComponentChildren }) {
   const { replies, tasks } = talk.thread(u.id), who = u.author?.name.trim() || "";
   const [open, setOpen] = useState(false), [writing, setWriting] = useState(false);
   /** Replies later than this stay marked while the thread is open, though they now count as read. */
@@ -20,6 +20,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
   const [problem, setProblem] = useState<string | null>(null), [undo, setUndo] = useState<{ id: string; value: ReplyValue } | null>(null);
   const [making, setMaking] = useState<string | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [heard, setHeard] = useState("");
+  const mark = useTeamWords(mini.words);
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null), busy = useRef(false), id = useId();
   useListMotion(list, replies.map(r => r.id));
 
@@ -45,11 +46,11 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
   }, [returned?.on, u.id]);
 
   const blockers = useMemo(() => blockersOf(u), [u]);
-  if (!talk.ready) return null;
+  if (!talk.ready) return acts ? <div class="talk"><div class="talk-row">{acts}</div></div> : null;
   const taken = new Set(tasks.map(t => t.key)), left = blockers.filter(b => !taken.has(b.key));
   // While this window makes a task its button stays where it is and says so; the row comes when the task is there.
   const rows = tasks.filter(t => t.key !== making), offer = talk.canWrite && (making !== null || left.length > 0);
-  if (!replies.length && !rows.length && !talk.canWrite) return null;
+  if (!replies.length && !rows.length && !talk.canWrite && !acts) return null;
 
   const draft = talk.draft(u.id), over = draft.trim().length - REPLY_MAX, box = writing && talk.canWrite;
   const close = () => { setWriting(false); setProblem(null); if (!replies.length) { setOpen(false); setUndo(null); } };
@@ -66,6 +67,8 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
     const failed = await talk.send(u.id, draft);
     busy.current = false;
     setProblem(failed);
+    // With Ctrl+Enter the keyboard stays in the box, and only the empty box said that it went.
+    if (!failed) setHeard(talk.offline ? "Your reply goes out when you are back online" : "Reply sent");
   };
   const remove = async (reply: string) => {
     setProblem(null);
@@ -106,6 +109,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
         <span><RollingTally value={replies.length} /> {replies.length === 1 ? "reply" : "replies"}{fresh > 0 && <span class="talk-new">{`, ${fresh} new`}</span>}</span>
       </LinkButton>}
       {talk.canWrite && <LinkButton tone="muted" class="talk-reply" label={`${draft.trim() && !box ? "Finish your reply" : "Reply"} to ${who || "this check-in"}`} expanded={box} onClick={reply}>{draft.trim() && !box ? "Finish your reply" : "Reply"}</LinkButton>}
+      {acts}
       {offer && <LinkButton tone="muted" busy={making !== null} haspopup={left.length > 1 ? "menu" : undefined} expanded={left.length > 1 ? !!menu : undefined}
         title="Adds a blocker to the project’s Board, where everyone in the project sees it"
         label={making === null && left.length === 1 ? `Make a task from “${left[0]?.text}”` : undefined}
@@ -122,15 +126,15 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
     <ErrorNote error={problem} />
     {open && <div class="talk-thread">
       {replies.length > 0 && <ol class="talk-list" ref={list} aria-label={`Replies to ${who || "this check-in"}`}>{replies.map(r => <li key={r.id} data-flip-key={r.id}>
-        <div class="talk-by"><strong class="talk-name">{r.name}</strong> <time class="muted" dateTime={new Date(r.at).toISOString()} title={new Date(r.at).toLocaleString()}>{timeAgo(r.at)}</time>
+        <div class="talk-by"><Avatar name={r.name} size={22} /><strong class="talk-name">{r.name}</strong> <time class="muted" dateTime={new Date(r.at).toISOString()} title={new Date(r.at).toLocaleString()}>{timeAgo(r.at)}</time>
           {isNew(r, from) && <span class="talk-new">New</span>}
           {r.waiting && talk.offline && <span class="muted">Not sent yet</span>}
           {r.mine && talk.canWrite && <span class="talk-delete"><IconButton icon="trash" label="Delete your reply" size={14} onClick={() => void remove(r.id)} /></span>}
         </div>
-        <p dir="auto">{r.text}</p>
+        <p dir="auto">{mark(r.text)}</p>
       </li>)}</ol>}
       {undo && talk.canWrite && <p class="talk-undo muted" role="status">Reply deleted. <LinkButton onClick={() => void putBack()}>Undo</LinkButton></p>}
-      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one.</p>}
+      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
       {box && (talk.full && !draft.trim() ? <p class="muted">{FULL}</p>
         // biome-ignore lint/a11y/noStaticElementInteractions: watches Escape and Ctrl/Cmd+Enter from the box and button inside, which stay the keyboard path
         : <div class="talk-box" onKeyDown={e => {

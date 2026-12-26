@@ -18,7 +18,6 @@
     "@mini/types": "workspace:*"
   },
   "devDependencies": {
-    "@preact/preset-vite": "2.10.6",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
     "fflate": "^0.8.3",
@@ -32,9 +31,21 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./dictation": {
+      "types": "./src/dictation.ts",
+      "default": "./src/dictation.ts"
+    },
+    "./dragging": {
+      "types": "./src/dragging.ts",
+      "default": "./src/dragging.ts"
+    },
     "./picture": {
       "types": "./src/picture.ts",
       "default": "./src/picture.ts"
+    },
+    "./passage": {
+      "types": "./src/passage.ts",
+      "default": "./src/passage.ts"
     },
     "./sendTo": {
       "types": "./src/sendTo.ts",
@@ -77,9 +88,17 @@
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"
     },
+    "./fileDrop": {
+      "types": "./src/fileDrop.ts",
+      "default": "./src/fileDrop.ts"
+    },
     "./routineEvents": {
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
+    },
+    "./wholeText": {
+      "types": "./src/wholeText.ts",
+      "default": "./src/wholeText.ts"
     },
     "./openItems": {
       "types": "./src/openItems.ts",
@@ -89,17 +108,61 @@
       "types": "./src/broughtFile.ts",
       "default": "./src/broughtFile.ts"
     },
+    "./startWith": {
+      "types": "./src/startWith.ts",
+      "default": "./src/startWith.ts"
+    },
+    "./firstDone": {
+      "types": "./src/firstDone.ts",
+      "default": "./src/firstDone.ts"
+    },
+    "./workspaceFolder": {
+      "types": "./src/workspaceFolder.ts",
+      "default": "./src/workspaceFolder.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
+    },
+    "./makeCards": {
+      "types": "./src/makeCards.ts",
+      "default": "./src/makeCards.ts"
+    },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
     },
     "./cite": {
       "types": "./src/cite.ts",
       "default": "./src/cite.ts"
     },
+    "./dailyReminder": {
+      "types": "./src/dailyReminder.ts",
+      "default": "./src/dailyReminder.ts"
+    },
+    "./teamCopy": {
+      "types": "./src/teamCopy.ts",
+      "default": "./src/teamCopy.ts"
+    },
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
+    },
+    "./besideItem": {
+      "types": "./src/besideItem.ts",
+      "default": "./src/besideItem.ts"
+    },
+    "./history": {
+      "types": "./src/history.ts",
+      "default": "./src/history.ts"
+    },
+    "./linked": {
+      "types": "./src/linked.ts",
+      "default": "./src/linked.ts"
+    },
+    "./page-links": {
+      "types": "./src/pageLinks.ts",
+      "default": "./src/pageLinks.ts"
     },
     "./seam": {
       "types": "./src/seam.ts",
@@ -133,6 +196,10 @@
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
     },
+    "./shown-values": {
+      "types": "./src/shownValues.ts",
+      "default": "./src/shownValues.ts"
+    },
     "./last-run": {
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
@@ -141,9 +208,37 @@
       "types": "./src/editorFront.ts",
       "default": "./src/editorFront.ts"
     },
+    "./editor-saved": {
+      "types": "./src/editorSaved.ts",
+      "default": "./src/editorSaved.ts"
+    },
+    "./came-in": {
+      "types": "./src/cameIn.ts",
+      "default": "./src/cameIn.ts"
+    },
+    "./coding-site": {
+      "types": "./src/codingSite.ts",
+      "default": "./src/codingSite.ts"
+    },
+    "./agent-changes": {
+      "types": "./src/agentChanges.ts",
+      "default": "./src/agentChanges.ts"
+    },
+    "./since-pass": {
+      "types": "./src/sincePass.ts",
+      "default": "./src/sincePass.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
+    },
+    "./page-look": {
+      "types": "./src/pageLook.ts",
+      "default": "./src/pageLook.ts"
+    },
+    "./site": {
+      "types": "./src/site.ts",
+      "default": "./src/site.ts"
     },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
@@ -187,13 +282,37 @@
       "types": "./src/recipeOffer.ts",
       "default": "./src/recipeOffer.ts"
     },
+    "./run-on-several": {
+      "types": "./src/runOnSeveral.ts",
+      "default": "./src/runOnSeveral.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingTable": {
+      "types": "./src/readingTable.ts",
+      "default": "./src/readingTable.ts"
+    },
+    "./readingNote": {
+      "types": "./src/readingNote.ts",
+      "default": "./src/readingNote.ts"
+    },
+    "./selection": {
+      "types": "./src/selection.ts",
+      "default": "./src/selection.ts"
+    },
     "./source": {
       "types": "./src/source.ts",
       "default": "./src/source.ts"
+    },
+    "./passages": {
+      "types": "./src/passages.ts",
+      "default": "./src/passages.ts"
+    },
+    "./onBoards": {
+      "types": "./src/onBoards.ts",
+      "default": "./src/onBoards.ts"
     },
     "./taskLink": {
       "types": "./src/taskLink.ts",
@@ -202,11 +321,26 @@
     "./showItem": {
       "types": "./src/showItem.ts",
       "default": "./src/showItem.ts"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./view-money": {
+      "types": "./src/viewMoney.ts",
+      "default": "./src/viewMoney.ts"
+    },
+    "./days": {
+      "types": "./src/days.ts",
+      "default": "./src/days.ts"
+    },
+    "./undo": {
+      "types": "./src/undo.ts",
+      "default": "./src/undo.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {
-    "@preact/preset-vite": "^2",
     "vite": "^7"
   }
 }

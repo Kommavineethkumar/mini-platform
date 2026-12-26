@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { FULL_TASK, WORK_PER_TASK, forTeam, linkOf, readLink, stored, type Work } from "../src/linkedWork";
 import type { KvStore } from "../src/personal";
-import { FULL_PRIVATE, PRIVATE_PER_BOARD, allLinks, appNames, changePrivate, faceOf, insidePath, isPrivate, keyOf, openAny, privateKey, privateLinkOf, readPrivate, withPrivate, type PrivateLink, type PrivateWork } from "../src/privateWork";
-import { UNREADABLE, readTaskLink, taskLinkParams, thingSent } from "../src/taskLinks";
+import { FULL_PRIVATE, PRIVATE_PER_BOARD, allLinks, appNames, changePrivate, faceOf, insidePath, isPrivate, keyOf, openAny, privateKey, privateLinkOf, readPrivate, sharedToo, withPrivate, type PrivateLink, type PrivateWork } from "../src/privateWork";
+import { UNREADABLE, readTaskLink, taskLinkParams, thingIn, thingSent } from "../src/taskLinks";
 import { readArrival } from "../src/arrive";
 
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Mini's name for the workspace folder
@@ -21,7 +21,7 @@ const store = (): KvStore & { raw: Map<string, unknown> } => {
 describe("what arrives", () => {
   it("reads what each known app opens, exactly, and keeps it private", () => {
     const good: [string, Record<string, unknown>][] = [
-      ["files", { path: "docs/plan.md" }], ["files", { folder: "docs" }], ["editor", { path: "src/a.ts" }], ["editor", { path: "src/a.ts", line: 12 }],
+      ["files", { path: "docs/plan.md" }], ["files", { folder: "docs" }], ["files", { ref: "f_0123456789abcdef" }], ["editor", { path: "src/a.ts" }], ["editor", { path: "src/a.ts", line: 12 }],
       ["reader", { path: "papers/One Two.PDF", page: 3 }], ["agent", { conversationId: "c_1" }], ["builder", { project: "p1" }], ["schedule", { eventId: "ev1", day: "2026-12-28" }],
     ];
     for (const [app, params] of good) expect(send(`dev.mini.${app}`, params), app).toEqual({ ok: true, work: { app: `dev.mini.${app}`, title: "Thing", back: { view: "main", params } } });
@@ -33,9 +33,20 @@ describe("what arrives", () => {
       .toEqual({ ok: true, work: { from: "browser", title: "Thing", back: { url: "https://example.com/a?v=2", quote: "some words" } } });
     expect(forTeam({ ...PAGE, back: { url: "https://example.com/a", quote: "some words" } })).toEqual(PAGE);
   });
+  it("never shares an event sent this way, however it comes: nothing here can tell whether it is an Only me event", () => {
+    const back = { view: "main", params: { eventId: "e1", day: "2026-12-28" } }, mine = { app: "dev.mini.schedule", title: "Dentist", back };
+    const read = readTaskLink({ intent: "task.link", from: "dev.mini.schedule", data: { title: "Dentist", back } });
+    expect(read).toEqual({ ok: true, work: mine });
+    expect(thingIn("dev.mini.schedule", back)).toEqual({ app: mine.app, back });
+    // The same when it came as words for a new task and the person puts it on one that is there.
+    expect(thingSent({ title: "Dentist", from: { app: "dev.mini.schedule", title: "Dentist", back } } as never)).toEqual(mine);
+    // A sender cannot make it shared by saying so.
+    expect(readTaskLink({ intent: "task.link", from: "dev.mini.schedule", data: { title: "Dentist", back, from: "schedule", shared: true } })).toEqual({ ok: true, work: mine });
+    expect(read.ok && isPrivate(read.work) && keyOf("t1", read.work)).toMatch(/^p:t1:/);
+  });
   it("refuses anything else from an app it knows", () => {
     const bad: [string, unknown][] = [
-      ["files", {}], ["files", { path: "a", folder: "b" }], ["files", { path: "a", tidy: true }], ["files", { folder: "" }],
+      ["files", {}], ["files", { path: "a", folder: "b" }], ["files", { path: "a", tidy: true }], ["files", { folder: "" }], ["files", { ref: "docs/plan.md" }], ["files", { ref: "f_0123456789abcdef", path: "docs/plan.md" }],
       ["editor", { path: "a.ts", line: 0 }], ["editor", { path: "a.ts", line: 1.5 }], ["editor", { path: "a.ts", review: {} }], ["editor", { draft: "x" }],
       ["reader", { path: "a.txt" }], ["reader", { path: "a.pdf", page: "2" }],
       ["agent", { conversationId: "c1", prompt: "do it", send: true }], ["agent", { prompt: "do it" }], ["agent", { conversationId: "a b" }],
@@ -137,4 +148,15 @@ it("shows both kinds oldest first, with each app's name as it is now and a page'
   expect(opened).toEqual([{ app: "dev.mini.files", view: "main", params: { path: "docs/plan.md" } }]);
   expect(await openAny({ ...FILE, app: "com.acme.tables" }, host([]))).toBe("The app this is in is not installed here. Install it from the Library, then try again.");
   expect(await openAny({ ...FILE, app: "com.acme.tables" }, host([{ id: "com.acme.tables", name: "Acme Tables", enabled: false }]))).toContain("Acme Tables is turned off.");
+});
+
+describe("an event that is on a task both ways", () => {
+  const shared = (task: string, eventId: string, at = 5) => { const l = linkOf(task, { from: "schedule", title: "Design review", back: { eventId, day: "2026-12-28" } }, at); if (!l) throw new Error("no link"); return l; };
+  const mine = (task: string, eventId: string, day = "2026-12-29") => link(task, { app: "dev.mini.schedule", title: "Design review", back: { view: "main", params: { eventId, day } } });
+  it("is one row, the shared one, on that task alone", () => {
+    const team = shared("t1", "e1"), other = mine("t1", "e2"), elsewhere = mine("t2", "e1");
+    expect([...allLinks(new Map([["t1", [team]]]), [mine("t1", "e1"), other, elsewhere])]).toEqual([["t1", [other, team]], ["t2", [elsewhere]]]);
+    expect(sharedToo(mine("t1", "e1"), [team])).toBe(true);
+    for (const [w, there] of [[mine("t1", "e2"), [team]], [mine("t1", "e1"), [mine("t1", "e1")]], [mine("t1", "e1"), undefined], [link("t1", { ...FILE, back: { view: "main", params: { path: "e1" } } }), [team]]] as const) expect(sharedToo(w, there)).toBe(false);
+  });
 });

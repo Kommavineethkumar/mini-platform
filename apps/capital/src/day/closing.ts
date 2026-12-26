@@ -1,4 +1,4 @@
-// Closing an hour with what the day already recorded: one short suggestion for "Actual activity". Pure.
+// Closing an hour with what the day already recorded: one short suggestion for "What happened". Pure.
 //
 // What each part rests on, so the words claim no more than the data shows:
 //   Focus     `focus.digest.list.v1`: blocks linked to this hour, or finished inside it, with the minutes Focus counted.
@@ -18,7 +18,7 @@ const unique = (titles: string[]) => [...new Set(titles)];
 const inline = (title: string) => title.replace(/[.;,\s]+$/, "");
 
 /** Focus blocks of the hour, one entry a title, its minutes added up. */
-function focusPart(out: unknown, id: string, start: number): string {
+function focusPart(out: unknown, id: string, start: number, own: string): string {
   const digests = rec(out)?.digests;
   if (!Array.isArray(digests)) return "";
   const minutes = new Map<string, number>();
@@ -28,6 +28,8 @@ function focusPart(out: unknown, id: string, start: number): string {
     const linked = typeof d.linkedHourId === "string" && d.linkedHourId ? d.linkedHourId === id : null;
     if (!(linked ?? (done > start && done <= start + HOUR_MS))) continue;
     const title = inline(line(d.title)) || "Untitled block";
+    // A block of this very hour says only how long it took, and that stands in the form's own field (work/).
+    if (linked && title === own) continue;
     const spent = typeof d.focusedMin === "number" && d.focusedMin > 0 ? Math.round(d.focusedMin) : 0;
     minutes.set(title, (minutes.get(title) ?? 0) + spent);
   }
@@ -46,7 +48,7 @@ export function hourSuggestion(hour: Row, answers: HourAnswers, now: number): st
   const board = readBoard(answers.board);
   const done = unique((board?.tasks ?? []).filter((t) => t.done && t.changed >= start && t.changed < end).map((t) => inline(line(t.title))));
   return [
-    focusPart(answers.focus, hour.id, start),
+    focusPart(answers.focus, hour.id, start, inline(line(hour.intention))),
     met.length ? `${met.length === 1 ? "Meeting" : "Meetings"}: ${listed(met)}.` : "",
     done.length ? `In ${board?.doneName}, changed in this hour: ${listed(done)}.` : "",
   ].filter(Boolean).join(" ");

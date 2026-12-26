@@ -6,8 +6,11 @@
 // read by the same reader quick add uses, so "next friday" is the same Friday in both.
 //
 // Free time goes by the Schedule's own rule (apps/schedule/src/freeTime.ts and lengths.ts `workDay`): Monday to Friday, 8 AM to
-// 6 PM on the clock, from the quarter hour on. An event that Schedule says is not the person's takes none of their time; one it
+// 6 PM on the clock, from the quarter hour on, or the person's own hours where they set them there ("My working hours", Labs). An event that Schedule says is not the person's takes none of their time; one it
 // cannot tell takes it, so a busy time is never offered as free.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "./headOf";
+import type { WorkingDays } from "@mini/kit";
 import { hitsFromTasks, type CrossHit } from "./crossSearch";
 import { callOf, eventsOf } from "./crossSources";
 import { addDays, atMinute, dayAlone, startOfDay, type Reading } from "./quickAdd";
@@ -65,10 +68,12 @@ export interface Known {
   incomplete: boolean;
   /** Events are known up to this day only: Schedule answers with so many at a time. */
   until: number;
+  /** The person's own working hours, by day; left out when they set none, and for a question that is not about free time. */
+  working?: WorkingDays;
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
-export const SCHEDULE_APP = "dev.mini.schedule";
+export const SCHEDULE_APP = MINI.schedule;
 export const DUE_DAYS = 7;
 /** How far back a to-do in a note still counts as late: a date in an old note is more often history than a promise. */
 export const TODO_BACK_DAYS = 30;
@@ -91,11 +96,14 @@ const LEAD = /^(?:my\s+day|(?:my\s+)?agenda|what(?:['’]?s|\s+is)\s+(?:on|due)|
 /** Three letters are as likely the start of another word ("sun", "mon"). */
 const SHORT = /^(?:mon|tue|wed|thu|fri|sat|sun)$/i;
 
-/** The days a phrase names: one day, or the rest of this week or all of the next. A week starts on Monday, as in quick add. */
-function daysOf(words: string, r: Reading): { from: number; to: number; week: "this" | "next" | null } | null {
-  const today = startOfDay(r.now), toSunday = (7 - new Date(today).getDay()) % 7;
-  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toSunday), week: "this" };
-  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toSunday + 1), to: addDays(today, toSunday + 7), week: "next" };
+/** How a question is read. `weekStart`: the first day of this person's week, 0 for Sunday, as finding by time has it (byTime.ts `readingAt`); Monday when left out. */
+export type GlanceReading = Reading & { weekStart?: number };
+
+/** The days a phrase names: one day, or the rest of this week or all of the next. */
+function daysOf(words: string, r: GlanceReading): { from: number; to: number; week: "this" | "next" | null } | null {
+  const today = startOfDay(r.now), toEnd = ((r.weekStart ?? 1) + 13 - new Date(today).getDay()) % 7;
+  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toEnd), week: "this" };
+  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toEnd + 1), to: addDays(today, toEnd + 7), week: "next" };
   // "3/4" is as well a sum.
   if (SHORT.test(words) || /^\d+\/\d+$/.test(words)) return null;
   const day = dayAlone(words, r);
@@ -103,7 +111,7 @@ function daysOf(words: string, r: Reading): { from: number; to: number; week: "t
 }
 
 /** What a typed line asks about the days ahead, or null when it is a search like any other. */
-export function readGlance(typed: string, r: Reading): Glance | null {
+export function readGlance(typed: string, r: GlanceReading): Glance | null {
   const line = typed.trim().replace(/\s+/g, " ").replace(/\s?\?$/, "");
   if (line.length < 3 || line.length > 60) return null;
   if (NEXT.test(line)) return { ask: "next" };
@@ -146,7 +154,7 @@ export function wantedKinds(g: Glance): ReadonlySet<ThingKind> {
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 const rowsOf = (out: unknown, key: string): Row[] => {
   const list = (out as Row | null | undefined)?.[key];
   return Array.isArray(list) ? list.filter((x): x is Row => !!x && typeof x === "object" && (x as Row).private !== true) : [];
@@ -280,22 +288,28 @@ const inOrder = (a: Thing, b: Thing): number =>
   a.day - b.day || Number(a.at !== null) - Number(b.at !== null) || (a.at ?? 0) - (b.at ?? 0) || ORDER[a.kind] - ORDER[b.kind] || a.title.localeCompare(b.title);
 
 export interface Gap extends Span { day: number }
+/** The stretches worked on a day, in minutes of its clock: the person's own, or the common hours. None on a day off. */
+export function worksOn(day: number, working?: WorkingDays): readonly { from: number; to: number }[] {
+  const own = working?.get(dayKey(day)), week = new Date(day).getDay();
+  return own ? own.parts : week === 0 || week === 6 ? [] : [WORK];
+}
 /** The free stretches of a day's working hours, an hour or longer, from now on. */
-export function gapsOn(day: number, busy: readonly Span[], now: number): Gap[] {
-  const week = new Date(day).getDay();
-  if (week === 0 || week === 6) return [];
-  const to = atMinute(day, WORK.to), quarter = (t: number): number => {
+export function gapsOn(day: number, busy: readonly Span[], now: number, working?: WorkingDays): Gap[] {
+  const quarter = (t: number): number => {
     const d = new Date(t), over = d.getSeconds() > 0 || d.getMilliseconds() > 0 ? 1 : 0;
     return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil((d.getMinutes() + over) / STEP) * STEP).getTime();
   };
   const out: Gap[] = [];
-  let at = Math.max(atMinute(day, WORK.from), now);
-  const add = (end: number) => { const start = quarter(at); if (end - start >= FREE_LEAST_MS) out.push({ day, start, end }); };
-  for (const b of busy.filter((s) => s.end > at && s.start < to).sort((a, c) => a.start - c.start)) {
-    add(b.start);
-    at = Math.max(at, b.end);
+  for (const part of worksOn(day, working)) {
+    const to = atMinute(day, part.to);
+    let at = Math.max(atMinute(day, part.from), now);
+    const add = (end: number) => { const start = quarter(at); if (end - start >= FREE_LEAST_MS) out.push({ day, start, end }); };
+    for (const b of busy.filter((s) => s.end > at && s.start < to).sort((a, c) => a.start - c.start)) {
+      add(b.start);
+      at = Math.max(at, b.end);
+    }
+    add(to);
   }
-  add(to);
   return out;
 }
 
@@ -333,10 +347,10 @@ export function lookAt(g: Glance, known: Known, now: number): Look {
   if (g.ask !== "free") return { ...look, late: g.from <= today ? late : [], things: between(g.from, g.to), after, others: others(g.from, g.to) };
   const gaps: Gap[] = [];
   let afterGap: Gap | null = null;
-  for (let day = g.from; day <= g.to && day < known.until && !(g.loose && gaps.length); day = addDays(day, 1)) gaps.push(...gapsOn(day, known.busy, now));
+  for (let day = g.from; day <= g.to && day < known.until && !(g.loose && gaps.length); day = addDays(day, 1)) gaps.push(...gapsOn(day, known.busy, now, known.working));
   for (let i = 1; !gaps.length && !g.loose && !afterGap && i <= FREE_AHEAD_DAYS; i++) {
     const day = addDays(g.to, i);
-    if (day < known.until) afterGap = gapsOn(day, known.busy, now)[0] ?? null;
+    if (day < known.until) afterGap = gapsOn(day, known.busy, now, known.working)[0] ?? null;
   }
   // No day was named: the events shown beside the free time are those of the day that has it.
   const day = g.loose ? gaps[0]?.day ?? today : null;

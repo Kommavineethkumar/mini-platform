@@ -49,7 +49,7 @@ export function ThisAppSection() {
     const n = k === "Home" ? 0 : k === "End" ? items.length - 1 : k === "ArrowRight" || k === "ArrowDown" ? (i + 1) % items.length : k === "ArrowLeft" || k === "ArrowUp" ? (i - 1 + items.length) % items.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    pickAccent(items[n]!.value);
+    pickAccent(items[n].value);
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
   return (

@@ -3,13 +3,16 @@
 // package; the shell shows it, so an app cannot share itself: nothing leaves before the person's press here.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select } from "@mini/kit";
+import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select, useMakesRoom, VibeLines } from "@mini/kit";
 import { explain } from "../../api/client";
-import { tellBuilderSent } from "../../state/builderHook";
+import { builderInstalled, fixVibeInBuilder, tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
+import { SaidWhenSettled } from "../common/said";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
+import type { VibeResult } from "@mini/types/vibe";
+import { checkPackage, myWord, type PlaceAsks, placeAsks, whoLooks } from "./vibeModel";
 import "./share.css";
 
 /** With more people than this, the list has a search. */
@@ -43,7 +46,10 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   pkg: SharedPackage; tree: ContextsTree | null | undefined; place: SharePlace; places: SharePlace[]; onPlace: (key: string) => void;
   stopping: boolean; show: (s: Shown) => void; onClose: () => void; toast: (text: string) => void;
 }) {
-  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean } | undefined>();
+  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean; asks: PlaceAsks } | undefined>();
+  // The vibe check, where the place asks for one: what it found, or null while the app is read.
+  const [vibe, setVibe] = useState<VibeResult | null | undefined>();
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [some, setSome] = useState(false);
@@ -53,13 +59,25 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
 
+  // "Only people I choose" brings the people under it, and the window grows around them.
+  const audienceBox = useRef<HTMLDivElement>(null);
+  useMakesRoom(audienceBox, read && some ? "people" : "", ":scope > .sha-people");
+
+  const look = async () => {
+    setVibe(null);
+    const got = await checkPackage(pkg, place).catch((e): VibeResult => ({ verdict: "unchecked", style: { id: "", name: "" }, items: [], reason: explain(e) }));
+    if (live.current) setVibe(got);
+  };
   const load = async () => {
     setError(undefined);
     try {
-      const [state, { people, alone }, choose] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place)]);
+      const [state, { people, alone }, choose, asks] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place), placeAsks(place)]);
       if (!live.current) return;
-      setRead({ state, people, choose, alone });
+      setRead({ state, people, choose, alone, asks });
+      // A version that people here have already had its check, so it is not read again.
+      if (people.length && state.live?.version !== pkg.version && myWord(asks)) void look();
       if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
+      if (state.waiting) tellBuilderSent(pkg.appId, state.waiting.version, "asked");
       // The form starts from what is so now: the people it is shared with, or was last asked for.
       const now = (state.waiting ?? state.live ?? state.sentBack)?.people;
       if (now) { setSome(true); setPicked(new Set(now.map((p) => p.id))); }
@@ -98,7 +116,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       </Dialog>
     );
   }
-  const { state, people, choose, alone } = read;
+  const { state, people, choose, asks } = read;
   const { live: out, waiting, sentBack } = state;
   const chosen = people.filter((p) => picked.has(p.id));
 
@@ -111,7 +129,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
           show({ kind: "done", title: "Sharing stopped", line: others.length ? `You no longer share ${pkg.name}. ${others.join(" and ")} still shares it in ${place.name}.` : `Nobody new can add ${pkg.name} in ${place.name}, and no new versions go out.` });
         })}>{busy ? "Stopping…" : "Stop sharing"}</Button>
       </>}>
-        <ul class="sha-list">
+        <ul class="sha-list mini-settle-sm">
           <li>Nobody new can add it, and new versions are not sent.</li>
           <li>People who added it keep their copy, with their own records.</li>
           {canRecords && <li>Records you share in the app stay shared until you stop that in the app itself.</li>}
@@ -122,29 +140,38 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   }
 
   const same = out?.version === pkg.version;
+  // Somebody else looks first where the place wants that, also at an app that the person could share alone.
+  const checked = asks.check.mode !== "off" && !same, others = checked && !myWord(asks), alone = read.alone && !others;
+  const unlooked = checked && !others && vibe === null, off = checked && Boolean(vibe) && vibe?.verdict !== "clear";
   const wanted = some ? chosen.map((p) => p.id).sort() : null;
   const told = out?.people?.map((p) => p.id).sort() ?? null;
   const audienceSame = Boolean(out) && JSON.stringify(wanted) === JSON.stringify(told);
   // Nothing to press when the people and the version are what is out already.
   const nothingNew = Boolean(out) && same && audienceSame;
-  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
+  // Where only apps that pass are shared, what the check found is put right first: there is no way past it, for an admin either.
+  const must = checked && asks.check.mustPass === true, stuck = must && off && (!others || vibe?.verdict === "look");
+  // A bot sent this very version back: it would only do so again.
+  const back = must && !waiting && sentBack?.failed && sentBack.version === pkg.version && vibe?.verdict !== "clear";
+  const fixes = ((stuck && vibe?.verdict === "look") || back) && builderInstalled();
+  const fix = () => { if (fixVibeInBuilder(pkg.appId)) onClose(); };
+  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : off && !others && !must ? "Share anyway" : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
 
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
-    const came = await shareApp({ ...pkg, sha256 }, place, wanted, state);
-    if (came === "shared") tellBuilderSent(pkg.appId, pkg.version, "shared");
+    const came = await shareApp({ ...pkg, sha256 }, place, wanted, state, checked && vibe ? { result: vibe, confirmed: true, ...(off && note.trim() ? { note: note.trim() } : {}) } : undefined);
+    tellBuilderSent(pkg.appId, pkg.version, came);
     const who = wanted ? chosen : null;
     const line = came === "asked"
-      ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
+      ? others ? `${whoLooks(asks, place)} You hear of it in the inbox.` : `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
       : out && audienceSame ? "People who added it are offered this version as an update."
-      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it with one press.`;
+      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it from there.`;
     if (records && canRecords) {
       toast(came === "asked" ? "Asked an admin" : `Shared with ${audience(who, place)}`);
       onClose();
       openView({ appId: pkg.appId, params: { shareRecords: Date.now() } });
       return;
     }
-    show({ kind: "done", title: came === "asked" ? "Waiting for an admin" : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line });
+    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line });
   });
 
   const q = query.trim().toLowerCase();
@@ -153,11 +180,13 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
 
   return (
     <Dialog class="sha-dialog" title={title} width={500} onClose={onClose} footer={<>
-      <span class="sha-outside"><Button kind="ghost" onClick={() => show({ kind: "file" })} disabled={busy}>Someone outside?</Button></span>
+      <span class="sha-outside"><Button kind="ghost" onClick={() => show({ kind: "file" })} disabled={busy}>Send as a file</Button></span>
       {out ? <Button onClick={() => show({ kind: "stop" })} disabled={busy}>Stop sharing</Button> : <Button onClick={onClose} disabled={busy}>Cancel</Button>}
       {people.length > 0 && (nothingNew && !records ? <Button kind="primary" onClick={onClose}>Done</Button>
         : nothingNew ? <Button kind="primary" onClick={() => { onClose(); openView({ appId: pkg.appId, params: { shareRecords: Date.now() } }); }}>Share its records</Button>
-        : <Button kind="primary" onClick={() => void share()} disabled={busy || (some && !chosen.length)}>{primary}</Button>)}
+        : fixes ? <Button kind="primary" onClick={fix} disabled={busy}>Fix it in Builder</Button>
+        : stuck && vibe?.verdict === "unchecked" ? <Button kind="primary" onClick={() => void look()} disabled={busy}>Check again</Button>
+        : <Button kind="primary" onClick={() => void share()} disabled={busy || unlooked || stuck || (some && !chosen.length)}>{primary}</Button>)}
     </>}>
       {out && <div class="sha-now" role="status">
         <div><b>Shared with {audience(out.people, place)}</b><span class="muted">{same ? "They can get this version." : "They have an earlier version. This one is not sent yet."}</span></div>
@@ -166,54 +195,70 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         action={<Button size="sm" disabled={busy} onClick={() => void run(async () => { await takeBack(place, waiting.id); await load(); })}>Take it back</Button>}>
         You asked to share it with {audience(waiting.people, place)}.
       </Banner>}
-      {sentBack && !waiting && <Banner tone="warn" role="status" title="An admin said no">{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
+      {sentBack && !waiting && <Banner tone="warn" role="status" title={sentBack.failed ? `${sentBack.botName || "The vibe check"} sent it back` : "An admin said no"}>{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
-      {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or give the app to someone as a file." /> : <>
-        <fieldset class="sha-part"><legend>Who gets it</legend>
+      {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
+        {/* No fieldset: WebKit counts a legend twice when it first measures one in a dialog, which left a gap above the buttons that went at the first press and moved them from under the pointer. */}
+        <div ref={audienceBox} class="sha-part" role="radiogroup" aria-labelledby="sha-who"><div class="sha-ask" id="sha-who">Who gets it</div>
           <Radio name="sha-who" checked={!some} onChange={() => setSome(false)} label={`Everyone in ${place.name}`} sub={`${people.length} ${people.length === 1 ? "person" : "people"} besides you, and anyone who joins later.`} />
           {(choose || some) && <Radio name="sha-who" checked={some} onChange={() => setSome(true)} label="Only people I choose" />}
           {some && <div class="sha-people">
             {people.length > SEARCH_FROM && <Field icon="search" value={query} onInput={setQuery} placeholder="Search people" ariaLabel="Search people" />}
-            {/* biome-ignore lint/a11y/useSemanticElements: the fieldset around it is the question; this names the list inside it */}
+            {people.length > SEARCH_FROM && <SaidWhenSettled text={!query.trim() ? "" : listed.length ? `${listed.length} found` : "Nobody here matches that."} />}
+            {/* biome-ignore lint/a11y/useSemanticElements: the group around it is the question; this names the list inside it */}
             <div class="sha-rows" role="group" aria-label="People">
               {listed.map((p) => <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(on) => toggle(p.id, on)} label={<span class="sha-who"><Avatar name={p.name} size={16} />{p.name}</span>} />)}
               {!listed.length && <span class="muted">Nobody here matches that.</span>}
             </div>
           </div>}
-        </fieldset>
-        <fieldset class="sha-part"><legend>What they get</legend>
+        </div>
+        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend is what is measured twice, see above */}
+        <div class="sha-part" role="group" aria-labelledby="sha-what"><div class="sha-ask" id="sha-what">What they get</div>
           {canRecords ? <>
-            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only" sub="This does not share your records. Everyone starts with their own." />
+            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only"
+              sub={out ? "Records you already share in the app stay shared." : "This does not share your records. Everyone starts with their own."} />
             <Radio name="sha-what" checked={records} onChange={() => setRecords(true)} label="The app and its records"
               sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
           </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}
-        </fieldset>
-        {!alone && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
+          <p class="sha-line muted">Words and examples written into the app itself go along, so look it over first.</p>
+        </div>
+        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend is what is measured twice, see above */}
+        {checked && <div class="sha-part" role="group" aria-labelledby="sha-vibe"><div class="sha-ask" id="sha-vibe">Vibe check</div>
+          {others && <p class="sha-line">{whoLooks(asks, place)}</p>}
+          {must && !others && vibe?.verdict !== "clear" && <p class="sha-line">Only apps that pass can be shared in {place.name}.</p>}
+          {vibe === null ? <p class="sha-line muted" role="status">Reading the app against the style here…</p>
+            : vibe ? <><VibeLines result={vibe} by={vibe.style.name ? `Checked against ${vibe.style.name}.` : undefined} />
+              {!(stuck && !fixes && vibe.verdict === "unchecked") && <div class="sha-again"><Button size="sm" kind="ghost" disabled={busy} onClick={() => void look()}>Check again</Button></div>}
+              {off && !must && <Field label={others ? "Tell them why it is different (optional)" : "Why it is different (optional)"} value={note} onInput={(v) => setNote(v.slice(0, 500))} placeholder="Two main buttons on purpose: people do both" />}</>
+            : others && <div class="sha-again"><Button size="sm" disabled={busy} onClick={() => void look()}>Check it yourself first</Button></div>}
+        </div>}
+        {!alone && !others && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
       </>}
       <ErrorNote error={error} />
     </Dialog>
   );
 }
 
-/** For someone who is not in any of the person's workspaces: the app as a file, and how they add it. */
+/** For anyone who is not in the person's workspaces, and for a person with no team: the app as a file, and how the other person adds it. */
 function AsFile({ pkg, place, onBack, onClose }: { pkg: SharedPackage; place?: SharePlace; onBack?: () => void; onClose: () => void }) {
   const [saved, setSaved] = useState(false);
   const name = fileName(pkg.name);
   return (
-    <Dialog title={`Give ${pkg.name} to someone outside`} width={500} onClose={onClose} footer={<>
+    <Dialog title={`Share ${pkg.name} as a file`} width={500} onClose={onClose} footer={<>
       {onBack ? <Button onClick={onBack}>Back</Button> : <Button onClick={onClose}>{saved ? "Close" : "Cancel"}</Button>}
       <Button kind={saved ? undefined : "primary"} icon="download" onClick={() => { save(name, pkg.base64); setSaved(true); tellBuilderSent(pkg.appId, pkg.version, "file"); }}>{saved ? "Save again" : "Save the file"}</Button>
       {saved && onBack && <Button kind="primary" onClick={onClose}>Done</Button>}
     </>}>
-      {!place && <p class="sha-line muted">You are not in a team workspace, so there is nobody here to share with yet. Anyone with Mini can add the app from a file.</p>}
+      <p class="sha-line">{place ? `For someone who is not in ${place.workspaceName}. ` : ""}Anyone who has Mini can add the app from a file.</p>
       <ol class="sha-list">
-        <li>Save <b>{name}</b> and send it to them any way you like.</li>
-        <li>In their Mini they open Library, then <b>More</b> and <b>Install from file</b>, and choose it.</li>
+        <li>Press <b>Save the file</b>. You get <b>{name}</b> in your downloads.</li>
+        <li>Send that file to the person, for example by mail or chat.</li>
+        <li>In their Mini, they open Library, press <b>More</b>, then <b>Install from file</b>, and choose it.</li>
       </ol>
-      <p class="sha-line">The file is the app only, never your records{place ? ` or anything else from ${place.workspaceName}` : ""}. It does hold any text written into the app itself, so look the app over first.</p>
-      <p class="sha-line muted">A newer version has to be sent again, and a file cannot be taken back.</p>
-      {saved && <p class="sha-line" role="status">Saved to your downloads.</p>}
+      <p class="sha-line">Your records are not in the file{place ? `, and nothing else from ${place.workspaceName} is` : ""}. Words written into the app itself are, so look the app over first.</p>
+      <p class="sha-line muted">If you change the app later, send a new file. A file you have sent cannot be taken back.</p>
+      <p class="sha-line" role="status">{saved ? `${name} is in your downloads. Now send it to the person.` : ""}</p>
     </Dialog>
   );
 }

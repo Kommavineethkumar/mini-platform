@@ -10,7 +10,7 @@
    name the card as :where(.flk) and the badge and button with one class, so a pack's rules (one class more) always win over them. */
 .flk { position: fixed; z-index: 30; /* style-ok: over pane frames (1) and the occlusion pictures (20), under menus (35) and dialogs */
   box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--accent-fill); color: var(--on-accent);
-  box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: 1.4; -webkit-app-region: no-drag; animation: flk-in var(--dur-fast) var(--ease); }
+  box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: var(--lh); -webkit-app-region: no-drag; animation: flk-in var(--dur-fast) var(--ease); }
 .flk[hidden] { display: none; }
 .flk[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
 @keyframes flk-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
@@ -19,7 +19,7 @@
 .flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: inherit; transform: rotate(45deg);
   clip-path: polygon(-1px -1px, calc(100% + 1px) -1px, -1px calc(100% + 1px)); }
 /* Hierarchy on the accent comes from size and weight, never opacity: faded white on the accent falls under 4.5:1. */
-.flk-app { margin-bottom: var(--sp-05); overflow: hidden; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em;
+.flk-app { margin-bottom: var(--sp-05); overflow: hidden; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em;
   text-overflow: ellipsis; white-space: nowrap; }
 .flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }

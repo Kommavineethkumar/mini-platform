@@ -69,7 +69,7 @@ beforeEach(() => {
     stored[id] = { ...(stored[id] ?? {}), ...patch };
     return stored[id];
   });
-  toast.mockReset();
+  toast.mockReset(); localStorage.setItem("mini.labs.view", "list");
 });
 
 afterEach(() => {
@@ -79,7 +79,7 @@ afterEach(() => {
   boot.value = { state: "loading" };
 });
 
-describe("Settings › Labs, the Agent's labs", () => {
+describe("Settings › Advanced › Labs, the Agent's labs", () => {
   it("lists all eleven, each kept in the Agent's own settings and off until turned on", () => {
     for (const [id, key] of Object.entries(AGENT_LABS)) {
       const l = lab(id);

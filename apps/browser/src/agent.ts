@@ -7,13 +7,14 @@ import { openTab } from "./tabActions";
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { mini } from "./mini";
 import { webviewIdOf } from "./pages";
-import { dispatch } from "./state";
+import { dispatch, tabs } from "./state";
 import { revokeAccess } from "./access";
 import { clearPermits } from "./live";
 import { clearAgentStep } from "./live";
 import { setFrame } from "./overlay";
 import { assertAllowed } from "./orgPolicy";
 import { withFoundBy } from "./core/kinFound";
+import { stopJobOfRun } from "./jobs";
 
 /** The run an agent call belongs to, for History (`runId`, and `runName` when the Agent sends the task's name). */
 export function runOf(input: { runId?: string; runName?: string } | undefined): { id: string; name?: string } | undefined {
@@ -56,6 +57,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.wait_for.v1",
   "browser.console.v1",
   "browser.network.v1",
+  "browser.siteapi.learn.v1",
   "browser.prompt.answer.v1",
   "browser.prompt.dismiss.v1",
   "browser.agent_storage.get.v1",
@@ -100,6 +102,8 @@ export async function stopAgent(id: string) {
   revokeAccess();
   clearPermits();
   clearAgentStep(id);
+  // A job from the address field is stopped as a whole: its run ends, not only this tab.
+  stopJobOfRun(tabs.peek().tabs.find((t) => t.id === id)?.run?.id);
   const wvId = webviewIdOf(id);
   await dispatch({ type: "release", id });
   await setFrame(wvId, null).catch(() => {});

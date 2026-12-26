@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "../src/policy";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerProps, ScrollerFind } from "../src/view/PageScroller";
 import type { PageViewProps } from "../src/view/PageView";
@@ -28,6 +29,8 @@ const h = vi.hoisted(() => ({
   kvReads: 0,
   workspace: "w1",
   onContext: new Set<() => void>(),
+  files: [] as string[],
+  listed: [] as string[],
 }));
 
 vi.mock("@mini/sdk", async () => ({
@@ -36,6 +39,7 @@ vi.mock("@mini/sdk", async () => ({
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return { workspace: h.workspace }; },
     get settings() { return h.settings; },
     kv: { get: async () => { h.kvReads++; return null; }, set: async () => {} },
+    fs: { list: async (folder: string) => { h.listed.push(folder); return h.files.map((name) => ({ name, kind: "file", size: 1, mtime: 1 })); } },
     on: (name: string, cb: (v: unknown) => void) => {
       if (name === "context") { h.onContext.add(cb as () => void); return () => { h.onContext.delete(cb as () => void); }; }
       if (name !== "settings") return () => {};
@@ -252,6 +256,14 @@ describe("what changed between two PDFs", () => {
     expect(panel()).toBeNull();
   });
 
+  it("Escape on the page closes Study", async () => {
+    await set({ labsStudy: true });
+    await press(byLabel("More")); await press(byText("Start studying this PDF"));
+    const escape = () => act(async () => { host.querySelector("main")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(host.querySelector("aside.side.study")).toBeTruthy();
+    await escape();
+    expect(host.querySelector("aside.side.study")).toBeNull();
+  });
   it("closes with Escape, and never stands beside Study or a review", async () => {
     await set({ labsCompare: true, labsStudy: true });
     await press(byLabel("More")); await press(byText("Start studying this PDF"));
@@ -346,6 +358,23 @@ describe("what changed between two PDFs", () => {
     expect(panel()?.textContent).not.toContain("say the same thing");
   });
 
+  it("offers the other versions in the same folder first, named by their files", async () => {
+    const read = other([PAY], [LAW]);
+    vi.spyOn(session(), "inThisWorkspace").mockReturnValue(true);
+    h.files = ["deal.pdf", "Deal 2026 (final).pdf", "Dealer list.pdf", "deal.csv"];
+    h.library = [{ path: "Deal 2026 (final).pdf", title: "Deal" }, { path: "old/a.pdf", title: "First" }];
+    try {
+      await set({ labsCompare: true });
+      expect(h.listed).toEqual([]);
+      await openMore(COMPARE);
+      await vi.waitFor(() => expect([...must(panel()).querySelectorAll("h3")].map((e) => e.textContent)).toEqual(["In the same folder", "Or a recent PDF"]));
+      expect(h.listed).toEqual([WORKSPACE]);
+      expect(rows().map((r) => r.querySelector(".cmp-doc")?.textContent)).toEqual(["Deal 2026 (final)", "First"]);
+      await press(rows()[0]);
+      expect(read).toHaveBeenCalledWith({ path: "Deal 2026 (final).pdf" }, expect.anything());
+    } finally { h.files = []; h.listed.length = 0; }
+  });
+
   it("asks again for recent PDFs in another workspace, and does not wait for ever on one put away", async () => {
     const spy = other([PAY], [LAW]);
     h.library = [{ path: "old/a.pdf", title: "First" }];
@@ -424,7 +453,7 @@ describe("dates, amounts and duties", () => {
     expect(h.copied).toEqual([`Amount\tSentence\tPages\n$500\t${PAY}\t1`]);
     expect(h.toasts).toEqual(["Copied 1 row. Paste into a spreadsheet."]);
     await press(byText("Save to Notes"));
-    expect(h.sent).toEqual([{ intent: "share.text", data: { text: `## Amounts\n\n- **$500**: ${PAY} (page 1)`, title: "Deal: amounts", sourceTitle: "Deal", app: "Reader", path: "deal.pdf", page: 1 } }]);
+    expect(h.sent).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { text: `## Amounts\n\n- **$500**: ${PAY} (page 1)`, title: "Deal: amounts", sourceTitle: "Deal", app: "Reader", path: "deal.pdf", page: 1 } }]);
     h.answer = { ok: false, status: "none" };
     await press(byText("Save to Notes"));
     expect(host.querySelector(".notice")?.textContent).toContain("No Notes app is installed to save this to.");

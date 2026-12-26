@@ -131,13 +131,14 @@ describe("Undo one item: what landed in a note, taken back out on the seam's Und
     afterEach(() => { stop(); render(null, host); });
 
     /** A paste the engine puts in the textarea: the event first, then the new value and its input event. */
-    const paste = async (ta: HTMLTextAreaElement, text: string, at: number) => {
+    const paste = async (ta: HTMLTextAreaElement, text: string, at: number, end = at, then?: () => void) => {
       const e = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(e, "clipboardData", { value: { types: ["text/plain"], files: [], items: [], getData: () => text } });
       ta.dispatchEvent(e);
       await act(async () => {
-        ta.value = ta.value.slice(0, at) + text + ta.value.slice(at);
+        ta.value = ta.value.slice(0, at) + text + ta.value.slice(end);
         ta.dispatchEvent(new Event("input", { bubbles: true }));
+        then?.();
       });
       await new Promise((r) => setTimeout(r, 0));
       t += 1000;
@@ -159,6 +160,31 @@ describe("Undo one item: what landed in a note, taken back out on the seam's Und
       expect(must(host.querySelector("textarea"), "textarea").value).toBe("Plan\nfirst line");
       await act(async () => { out = await undo({ landing }); });
       expect(out).toEqual({ ok: false, reason: "Notes no longer knows where that went." });
+    });
+
+    it("reports a crossing without an Undo token when another edit lands before observation", async () => {
+      const ta = must(host.querySelector("textarea"), "textarea");
+      const revised = "Plan\nclip !first line";
+      await paste(ta, "clip ", 5, 5, () => {
+        expect(ta.value).toBe("Plan\nclip first line");
+        ta.value = revised;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(ta.value).toBe(revised);
+      expect(sent).toEqual([{ kind: "text" }]);
+    });
+
+    it("keeps Undo for a single paste that replaces part of the note", async () => {
+      const ta = must(host.querySelector("textarea"), "textarea");
+      ta.setSelectionRange(5, 10);
+      await paste(ta, "new", 5, 10);
+      expect(ta.value).toBe("Plan\nnew line");
+      expect(sent).toEqual([{ kind: "text", landing: expect.any(String) }]);
+      const landing = must(sent[0], "replacement crossing").landing;
+      let out: unknown;
+      await act(async () => { out = await must(handlers.get(SEAM_UNDO), "undo handler")({ landing }); });
+      expect(out).toEqual({ ok: true });
+      expect(ta.value).toBe(PLAN.text);
     });
 
     it("does not undo the wrong copy when pasted text appears twice after an edit", async () => {

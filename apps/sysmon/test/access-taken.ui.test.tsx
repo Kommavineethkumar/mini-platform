@@ -57,7 +57,7 @@ describe("Diagnostics when Mini's resource use is taken back", () => {
     expect(host.textContent).toContain("(stopped: not allowed)");
     expect(button("Clear cache")).toBeUndefined();
     await more();
-    expect(rows()).toEqual(["Refresh", "Show charts as tables"]);
+    expect(rows()).toEqual(["Refresh", "Show charts as tables", "Copy diagnostics"]);
     await more();
     expect(f.pending()).toHaveLength(0);
     const open = button("Open in Library");

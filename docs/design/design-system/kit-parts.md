@@ -1,6 +1,6 @@
 # Kit parts
 
-Twelve composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
+Thirteen composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
 (`parts/<name>.css`) and a test (`parts/<name>.test.tsx`). All of them except Disclosure (not in the gallery yet) are
 shown, with their main variants and states, in the kit gallery (`ui/shell/lab/kit/main.tsx`, sections `parts-*`).
 
@@ -125,6 +125,20 @@ commands.
 
 **When to use.** Every permission prompt raised by an agent or a guest.
 
+## RemindMeDialog
+
+**Purpose.** "Remind me" about one item of an app: a reminder of Mini's own that opens the item again from its notice and from
+the Reminders page.
+
+**Props.** `what` (`text`: what the reminder says; `about`: `{ app, params }`, the view params that open the item), `invoke`
+(the app's own `mini.invoke`), `onClose`, `onSet(said, made)` (a line to say, such as "Reminder set for tomorrow at 9:00 AM"),
+`evening` / `morning` (the person's own times, in minutes of the day).
+
+**When to use.** From an item's "More" menu, as "Remind me about it…". It offers the few times that make sense now (in 1 hour,
+this evening, tomorrow morning, next week), a day and time of one's own, and "Keep reminding until done". The app declares
+`actions.invoke` for `platform.reminder.set.v1`. The times and the asking are pure, in `@mini/types/remindMe`. Keep names and
+amounts that others must not see out of `text`: a notice can be read over a shoulder.
+
 ## BecauseLine
 
 **Purpose.** One line that says why something is shown or happened ("Because you opened Atlas 3 times").
@@ -154,3 +168,33 @@ commands.
 `PERMISSION_GLYPH` / `PERMISSION_WORD`; `permissionText()` gives the spoken text.
 
 **When to use.** Settings and app-detail rows that show what an app or agent may do.
+
+## The home look (`mini-home`, `KindTile`, `pictureOf`)
+
+Where: `ui/kit/src/parts/homeApp.tsx`, `homeApp.css`, `homePictures.ts`, `homeGlyphs.ts`. Bills, Habits, Chores, Countdowns, Cookbook,
+Trips and the other home and money apps use it, so that they read as one family. An app that is a list of a person's own things takes it too.
+
+1. In the app's `index.html`: `<body class="mini-home" data-tone="violet">`. The tone is one of `HOME_TONES`. It washes the top of the page,
+   and dialogs and sheets know it too, because it stands on the body.
+2. On the app's own elements: `mini-home-figure` for the one large line that says how things stand, `mini-home-label` for the name of a
+   group of rows, `mini-home-list` for a list of rows (a kit `ListRow`, or rows of the app's own), and `mini-home-card` for anything else
+   on a card. Rows have no rules between them. Do not set a card's corners, ground or shadow, or a label's type, in the app's stylesheet.
+3. At the start of a row, a `KindTile`: a picture (`glyph`, from `homeGlyphs.ts`), a kit `icon`, or a letter (`text`), in a `tone`. Without a
+   tone it is grey: for what is over, paused or put away. It is hidden from a screen reader, so the row's words must say the same.
+
+Where the app knows the kind of a thing, it holds one table of glyph and tone for its kinds. Where it only has a name the person typed,
+`pictureOf(name, other)` finds a picture from everyday words, and `toneOf(name)` gives a name a colour that stays with it. A new picture is
+one line in `tools/icons/home-glyphs.json`, then `node tools/icons/generate.mjs`; a new word goes in `homePictures.ts`.
+
+## SideHead
+
+**Purpose.** The small heading over a group of rows in an app's side list: "Pinned", "Today", a project's name.
+
+**Props.** `title`, `icon`, `count`, `tone` (`attention`), `open` + `onToggle(open)` (makes it a button that folds the
+group), `attrs` (`data-*`, such as `useListMotion`'s key).
+
+**Variants.** Plain words, or a fold with a chevron that shows on hover, on focus and while folded. The count shows while
+folded, and always with `tone="attention"`. It stands beside its rows, not around them, so the rows stay in one container.
+
+**When to use.** Hand-written `list-head`, `sec` or `cap` headings in a side list. `Disclosure` is for a form's or a
+settings page's "More options". The Agent's list is the example ([agent-side-list](../agent-side-list.md)).

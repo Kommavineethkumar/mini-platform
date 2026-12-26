@@ -9,7 +9,7 @@ import { fileKind } from "../../state/intents";
 import { dateWords } from "../../state/dateWords";
 import { bytes, sameDay } from "../../pages/common/format";
 import type { PaletteItem } from "../../state/rank";
-import { ALIAS_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 import { SKILLS_GROUP_KEY } from "./agentSkills";
 import type { PaletteGroup } from "./bar";
 import { FILE_CREATE, FOLDER_CREATE, newPath, type MakeRow } from "./make";
@@ -124,9 +124,11 @@ export interface Walked {
   items: PaletteItem[];
 }
 
-/** What the list shows for `typed` once its folder is known; null when there is nothing to say about it. */
-export function walked(typed: TypedPath, folder: Folder, workspace: string, now: number, can: (action: string) => boolean): Walked | null {
-  const found = matching(folder.entries, typed.part), place = folder.path || "In this workspace's folder";
+/** What the list shows for `typed` once its folder is known; null when there is nothing to say about it. `whole`: a full path was
+ *  pasted, so its last name is all there is, and the one thing of that name is the only one meant. */
+export function walked(typed: TypedPath, folder: Folder, workspace: string, now: number, can: (action: string) => boolean, whole = false): Walked | null {
+  const like = matching(folder.entries, typed.part), named = whole && typed.part ? like.filter((e) => e.name.toLowerCase() === typed.part.toLowerCase()) : [];
+  const found = named.length ? named : like, place = folder.path || "In this workspace's folder";
   if (found.length) return { how: "folder", title: found.length > PATH_ROWS ? `${place}: the first ${PATH_ROWS} of ${found.length}` : place, items: found.slice(0, PATH_ROWS).map((e) => entryRow(e, workspace, now)) };
   // "/word" at the start may be a skill, or nothing: only a path that got somewhere, or "./word", is a name to make.
   if (!typed.folders.length && typed.lead !== "./" && typed.part) return null;
@@ -144,7 +146,7 @@ export function placeWalk(groups: readonly PaletteGroup[], w: Walked | null, typ
   // What the search found by those words (a file further down) is more likely meant than a new one.
   if (w.how === "new") { const found = groups.filter((g) => FILES.has(g.kind) && !g.key); return [...found, mine, ...groups.filter((g) => !found.includes(g))]; }
   const slash = typed.lead === "/" && !typed.folders.length, part = typed.part.trim().toLowerCase();
-  const alias = groups.filter((g) => g.key === ALIAS_GROUP_KEY), skills = slash ? groups.filter((g) => g.key === SKILLS_GROUP_KEY) : [];
+  const alias = groups.filter((g) => g.key === ALIAS_GROUP_KEY || g.key === NAMED_GROUP_KEY), skills = slash ? groups.filter((g) => g.key === SKILLS_GROUP_KEY) : [];
   const skillFirst = !!part && skills.some((g) => g.items.some((i) => i.title.slice(1).toLowerCase().startsWith(part)));
   return skillFirst ? [...alias, ...skills, mine] : [...alias, mine, ...skills];
 }

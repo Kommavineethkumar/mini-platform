@@ -13,7 +13,18 @@
 // number of parts, and a cap on the unpacked size checked while it streams out (not after). Relationships are read only to
 // order slides and sheets and to find a slide's notes; a target must stay inside the zip and exist in it.
 
-import { ZipError, unzipEntry, zipIndex, type ZipEntry } from "./zip";
+import { ZipError, unzipEntry, zipIndex, type Inflate, type ZipEntry } from "./zip";
+
+/** What a window has and a worker does not (headless.ts): how XML is read and how packed bytes are unpacked, and less room for both. */
+export interface OfficeEngine {
+  /** Null: it is not XML. */
+  xml(text: string): Element | null;
+  inflate: Inflate;
+  part: number;
+  total: number;
+}
+/** Of a file: its size and name, and its bytes when they are wanted. */
+export interface OfficeSource { size: number; name?: string; arrayBuffer(): Promise<ArrayBufferLike> }
 
 /** What the Agent's model reads of one file. */
 export const OFFICE_MAX_CHARS = 40_000;
@@ -90,8 +101,13 @@ const refuse = (message: string) => new Error(message);
 const worded = (e: unknown) => (e instanceof ZipError ? refuse(OFFICE_ERRORS[e.fault]) : e);
 
 /** Strict XML in, a root element out. A DOCTYPE or ENTITY means someone is doing something clever: refuse it unparsed. */
-function parseXml(text: string): Element {
+function parseXml(text: string, engine?: OfficeEngine): Element {
   if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw refuse(OFFICE_ERRORS.damaged);
+  if (engine) {
+    const own = engine.xml(text);
+    if (!own) throw refuse(OFFICE_ERRORS.damaged);
+    return own;
+  }
   if (typeof DOMParser === "undefined") throw refuse(OFFICE_ERRORS.window);
   const doc = new DOMParser().parseFromString(text, "application/xml");
   const root = doc.documentElement;
@@ -272,7 +288,7 @@ function cellValue(c: Element, shared: string[]): string {
 
 // ---- The file
 
-export async function readOfficeFile(file: Blob & { name?: string }, maxChars = OFFICE_MAX_CHARS): Promise<OfficeText> {
+export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_CHARS, engine?: OfficeEngine): Promise<OfficeText> {
   const name = file.name ?? "";
   if (file.size === 0) throw refuse(OFFICE_ERRORS.empty);
   if (file.size > MAX_FILE_BYTES) throw refuse(OFFICE_ERRORS.tooBig);
@@ -289,16 +305,16 @@ export async function readOfficeFile(file: Blob & { name?: string }, maxChars = 
   const kind = has("word/document.xml") ? "word" : has("xl/workbook.xml") ? "sheet" : has("ppt/presentation.xml") ? "slides" : undefined;
   if (!kind) throw refuse(OFFICE_ERRORS.type);
 
-  const cap = { entry: MAX_PART_BYTES, total: MAX_TOTAL_BYTES, used: { n: 0 } };
+  const cap = { entry: engine?.part ?? MAX_PART_BYTES, total: engine?.total ?? MAX_TOTAL_BYTES, used: { n: 0 } };
   const dec = new TextDecoder();
   const text = async (part: string): Promise<string | undefined> => {
     const e = entries.get(part);
     if (!e) return undefined;
-    try { return dec.decode(await unzipEntry(bytes, e, cap)); } catch (err) { throw worded(err); }
+    try { return dec.decode(await unzipEntry(bytes, e, cap, engine?.inflate)); } catch (err) { throw worded(err); }
   };
   const xml = async (part: string): Promise<Element | undefined> => {
     const t = await text(part);
-    return t === undefined ? undefined : parseXml(t);
+    return t === undefined ? undefined : parseXml(t, engine);
   };
   /** id → part inside the zip, for the relationships of one part. External targets and targets that do not resolve are dropped. */
   const relTargets = async (part: string) => {

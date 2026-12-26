@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
+type Offered = { onOpen(from: { appId: string; version: string }): boolean; onClose(from: { appId: string }): void };
 const f = vi.hoisted(() => ({
+  links: new Map<string, Offered>(),
+  told: [] as unknown[],
   on: new Map<string, (payload?: unknown) => void>(),
   settings: {} as Record<string, unknown>,
   toast: vi.fn<(t: string) => void>(),
@@ -24,6 +27,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     intents: { send: f.sent },
+    link: { provide: (id: string, o: unknown) => { f.links.set(id, o as Offered); return { publish: (s: unknown) => { if (id === "coding.site") f.told.push(s); }, signal: () => {}, close: () => {} }; } },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: f.toast, toastError: () => {}, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },
@@ -81,7 +85,7 @@ it("says where a running command serves, opens and copies it on a press, and let
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Running at localhost:5173");
   expect(f.sent).not.toHaveBeenCalled(); // nothing opens by itself
   await press("Open localhost:5173");
-  expect(f.sent).toHaveBeenCalledWith({ intent: "open.url", data: { url: "http://localhost:5173/", kinFrom: "one" } });
+  expect(f.sent).toHaveBeenCalledWith({ intent: "open.url", data: { url: "http://localhost:5173/", kinFrom: "one" }, beside: true });
   await press("Copy address");
   expect(f.copied).toHaveBeenCalledWith("http://localhost:5173/");
   await feed(`^C${osc("133;D;130")}${prompt()}`);
@@ -155,4 +159,21 @@ it("with the Labs button on, one address has one Open", async () => {
   await feed(`${start("npm run dev")}${VITE}api at http://127.0.0.1:4000/\r\n`); await settle();
   expect([...root.querySelectorAll("button")].filter((b) => /^Open localhost:5173$/.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(1);
   expect(button("Open 127.0.0.1:4000")).toBeDefined();
+}, 20_000);
+
+it("tells the Editor alone where a command serves, while the Editor is open, and that it stopped", async () => {
+  f.told = [];
+  await boot();
+  await feed(`${start("npm run dev")}${VITE}`); await settle();
+  const link = f.links.get("coding.site");
+  expect(f.told).toEqual([]); // nobody asked
+  expect(link?.onOpen({ appId: "com.other.app", version: "1.0.0" })).toBe(false);
+  expect(link?.onOpen({ appId: "dev.mini.editor", version: "1.0.0" })).toBe(true);
+  await pause(20);
+  expect(f.told).toEqual([{ v: 1, site: { url: "http://localhost:5173/", label: "localhost:5173" } }]);
+  // Another session comes forward: the site is still there.
+  await act(async () => { root.querySelectorAll<HTMLElement>(".srow")[1]?.click(); }); await pause(200);
+  expect(f.told).toHaveLength(1);
+  await feed(`^C${osc("133;D;130")}${prompt()}`); await settle();
+  expect(f.told.at(-1)).toEqual({ v: 1, site: null });
 }, 20_000);

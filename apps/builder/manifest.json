@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.12.1",
+  "version": "1.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -16,17 +16,28 @@
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
     { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file." },
-    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
+    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. It also reads the styles your team's apps are made in, and keeps the ones an admin sets there. Only used when you open Builder, or have the Agent check an app of yours, in a team's workspace or project; nothing is sent from a personal copy." },
     { "id": "model", "reason": "Write and change your app from what you describe." },
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
-    { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
+    { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." },
+    { "id": "web.data", "reason": "See which website data you saved in the Browser, so an app you make can show it. Builder reads the names and never the data." },
+    { "id": "web.api", "reason": "See which website APIs you made in the Browser, so an app you make can use them. Builder reads the names and calls none." }
   ],
-  "launcher": { "search": { "action": "builder.launcher.apps.v1", "title": "Apps you make" } },
+  "launcher": {
+    "search": { "action": "builder.launcher.apps.v1" },
+    "commands": [
+      {
+        "id": "make", "title": "Make an app", "subtitle": "Start from a ready-made one, or describe your own", "icon": "plus",
+        "keywords": ["build", "new app", "create", "ready-made", "template", "tracker", "tool"],
+        "mode": "screen", "action": "builder.launcher.make.v1"
+      }
+    ]
+  },
   "actions": [
     {
       "id": "builder.launcher.apps.v1",
-      "title": "Find an app in the launcher",
-      "description": "How Mini's launcher finds an app the person makes in Builder by its name. To read them, use builder.apps.list.v1.",
+      "title": "Find an app in the command bar",
+      "description": "How Mini's command bar finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -85,7 +96,7 @@
     {
       "id": "builder.draft.create.v1",
       "title": "Start an app draft",
-      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
+      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them and builder.starters.find.v1 has no finished one that fits. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
       "input": {
         "type": "object",
         "properties": {
@@ -150,6 +161,81 @@
       "handler": "worker"
     },
     {
+      "id": "builder.starters.find.v1",
+      "title": "Find a ready-made app",
+      "description": "Finished apps to start from: the person's own starters first, then Builder's ready-made ones. Use this first when the person wants an app, tracker or tool, since a finished one opens at once and needs no AI model. Make one with builder.starter.use.v1. If none fits, use builder.draft.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "find": { "type": "string", "maxLength": 100, "description": "One to three words for what the app is about, like \"stock\" or \"job search\". Every word has to fit. Left out: all of them." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "starters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "starterId": { "type": "string", "description": "What builder.starter.use.v1 takes." },
+                "name": { "type": "string" },
+                "group": { "type": "string", "description": "\"Yours\" for a starter the person kept of an app of their own." },
+                "about": { "type": "string", "description": "What it is for." },
+                "has": { "type": "array", "items": { "type": "string" }, "description": "What is in it." }
+              },
+              "required": ["starterId", "name", "group", "about", "has"]
+            }
+          },
+          "more": { "type": "number", "description": "How many more there are. Narrow them with find." },
+          "note": { "type": "string", "description": "Only when the person's own starters could not be read." }
+        },
+        "required": ["starters", "more"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.starter.use.v1",
+      "title": "Make an app from a ready-made one",
+      "description": "Makes a new app of the person's own from a starter that builder.starters.find.v1 found, and keeps it in Builder, ready to try and change. Use this when a finished app fits what they asked for. No AI model is needed. Nothing is installed, shared or published: adding it to Mini is the person's own press on Publish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "starter": { "type": "string", "maxLength": 200, "description": "The starterId from builder.starters.find.v1, or the starter's name when only one has it." },
+          "name": { "type": "string", "maxLength": 40, "description": "What to call the app. Left out: the starter's name. A number is added when another app has it." },
+          "colour": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The app's main colour, like #0d7c74. Left out: as the starter has it." },
+          "empty": { "type": "boolean", "description": "True: start without the examples. Left out: a few examples show until the person adds something." }
+        },
+        "required": ["starter"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string", "description": "The app's id in Builder. It is not an installed app." },
+          "name": { "type": "string", "description": "The name it got." },
+          "next": { "type": "string", "description": "Where the app is now and what the person can do. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.launcher.make.v1",
+      "title": "Ready-made apps in the command bar",
+      "description": "The person's own starters and the ready-made apps as a screen of Mini's command bar. To find one for a person, use builder.starters.find.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 200, "description": "What the person typed." }
+        }
+      },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "builder.apps.list.v1",
       "title": "List the apps made in Builder",
       "description": "The apps the person makes in Builder in this workspace, last changed first: which version each is on, whether it is published (in their Mini, shared or given as a file), whether it has changes people do not have yet, and a change that already waits for them. Use it to find the app before builder.app.change.v1.",
@@ -210,6 +296,230 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "builder.app.take.v1",
+      "title": "Keep a copy of an app from another workspace",
+      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already or of the app that it was copied from. Nothing is installed, shared or published.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "object",
+            "description": "The app it is copied from.",
+            "properties": {
+              "workspace": { "type": "string", "maxLength": 200 },
+              "app": { "type": "string", "maxLength": 100 },
+              "number": { "type": "integer", "minimum": 1 },
+              "version": { "type": "string", "maxLength": 64 }
+            },
+            "required": ["workspace", "app", "number", "version"]
+          },
+          "name": { "type": "string", "maxLength": 80 },
+          "about": { "type": "string", "maxLength": 2000 },
+          "icon": { "type": "object", "description": "The symbol and the colour of its icon, when the person chose them." },
+          "header": { "type": "object", "description": "What the app says of itself: its name, what it is for, its icon and what it uses." },
+          "html": { "type": "string", "maxLength": 98304, "description": "The app's page. It is checked and cleaned again before it is kept." },
+          "onto": { "type": "string", "maxLength": 100, "description": "The app here that gets this as its next version: a copy of that app, or the one it was copied from. Left out: a new app." },
+          "origin": { "type": "string", "maxLength": 100, "description": "The app here that the other one says it was copied from." },
+          "at": { "type": "string", "maxLength": 64, "description": "The version that app had when the person was asked. When it has another one now, nothing is kept." },
+          "both": { "type": "boolean", "description": "Put it together with what was changed here. Refused when the two do not fit in one page." },
+          "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
+          "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
+        },
+        "required": ["from", "name", "header", "html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "number": { "type": "integer", "description": "The version that the app is at now." }
+        },
+        "required": ["project", "name", "number"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.copies.v1",
+      "title": "Find copies of an app from another workspace",
+      "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, or the one it was copied from, which version they have, and whether either side was changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "workspace": { "type": "string", "maxLength": 200, "description": "The workspace that the app was made in." },
+          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app there." },
+          "origin": { "type": "string", "maxLength": 100, "description": "The app here that it says it was copied from." },
+          "version": { "type": "string", "maxLength": 64 },
+          "header": { "type": "object" },
+          "html": { "type": "string", "maxLength": 98304, "description": "Its page now, to see whether both sides' changes fit in one page. Nothing is kept." },
+          "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
+          "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
+        },
+        "required": ["workspace", "app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "number": { "type": "integer" },
+                "version": { "type": "string" },
+                "changed": { "type": "boolean", "description": "It was changed here since the two were last the same." },
+                "news": { "type": "boolean", "description": "The other app was changed since." },
+                "now": { "type": "integer" },
+                "at": { "type": "string" },
+                "source": { "type": "boolean", "description": "It is the app that the other one was copied from." },
+                "both": { "type": "boolean", "description": "Both sides' changes fit in one page." },
+                "newer": { "type": "object", "description": "The app as it is here, when only this one was changed." }
+              },
+              "required": ["project", "name", "number", "version", "changed"]
+            }
+          }
+        },
+        "required": ["copies"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.parcel.v1",
+      "title": "Read an app to copy it to another workspace",
+      "description": "For Mini's own window only, while the person copies a project to another workspace: any other caller is refused. It gives the app as it is now, with its name and icon. Never the chat, the earlier versions or what people put in it.",
+      "input": {
+        "type": "object",
+        "properties": { "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app here." } },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "about": { "type": "string" },
+          "picture": { "type": "string", "description": "The icon as an image address." },
+          "icon": { "type": "object" },
+          "header": { "type": "object" },
+          "html": { "type": "string" },
+          "number": { "type": "integer" },
+          "version": { "type": "string" },
+          "keeps": { "type": "boolean" },
+          "uses": { "type": "array", "items": { "type": "string" } },
+          "fromTeam": { "type": "boolean" },
+          "shown": { "type": "boolean" }
+        },
+        "required": ["project", "name", "header", "html", "number", "version"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.vibe.check.v1",
+      "title": "Check an app against a style",
+      "description": "Whether a small app keeps to a style: its colours, size and headings are measured, and the person's AI model reads it against each rule. A fault names the words in the app that show it, and what was not looked at is never called clear. Mini asks for it when an app is shared. Keeps nothing and changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 200, "description": "What the app is called." },
+          "html": { "type": "string", "maxLength": 2000000, "description": "The app's page." },
+          "style": { "type": "object", "description": "The style: id, name, look and rules. One of Mini's own by its id: mini, compact, friendly or document. Left out, Mini standard." }
+        },
+        "required": ["html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "object" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": { "type": "string" },
+                "state": { "type": "string", "enum": ["ok", "off", "unsure"] },
+                "why": { "type": "string" },
+                "where": { "type": "string" },
+                "by": { "type": "string", "enum": ["measured", "model"] }
+              },
+              "required": ["rule", "state", "by"]
+            }
+          },
+          "reason": { "type": "string" }
+        },
+        "required": ["verdict", "style", "items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 300000
+    },
+    {
+      "id": "builder.app.check.v1",
+      "title": "Vibe check an app",
+      "description": "Use this when the person asks whether an app they made in Builder keeps to its style, or would pass the vibe check before they share it. It reads the version in Builder against the style of the workspace and says what is not kept. It changes nothing: builder.app.fix.v1 puts it right.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "number", "description": "The version in Builder that was looked at." },
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "string", "description": "The style it was held against." },
+          "found": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What is not kept, or not sure." },
+          "reason": { "type": "string", "description": "Why it was not checked." },
+          "mustPass": { "type": "boolean", "description": "Only an app that passes can be shared where the person is." },
+          "next": { "type": "string", "description": "What comes next. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "version", "verdict", "style", "found", "next"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 180000
+    },
+    {
+      "id": "builder.app.fix.v1",
+      "title": "Fix what the vibe check finds",
+      "description": "Use this when the person asks to fix what the vibe check found in an app they made in Builder. It checks the app, has Builder change what does not keep to the style, checks it again and says what is left. The result is a new version in Builder: nothing is added to Mini, shared or published, the app can reach nothing new, and Undo in Builder brings the version before it back. It can take a few minutes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "number", "description": "The version in Builder that was looked at." },
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "string", "description": "The style it was held against." },
+          "found": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What is not kept, or not sure." },
+          "reason": { "type": "string", "description": "Why it was not checked." },
+          "mustPass": { "type": "boolean", "description": "Only an app that passes can be shared where the person is." },
+          "next": { "type": "string", "description": "What comes next. Pass it on in your own words." },
+          "changed": { "type": "boolean" },
+          "before": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What was found before the change." }
+        },
+        "required": ["draftId", "name", "version", "verdict", "style", "found", "next", "changed", "before"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
     }
   ],
   "widgets": [
@@ -300,28 +610,28 @@
       "key": "labsSetupTalk",
       "type": "boolean",
       "title": "Labs: Set up by talking",
-      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoCode",
       "type": "boolean",
       "title": "Labs: No-code view",
-      "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
+      "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (press a part to change its words, look or behavior, and style), comparing versions, ideas from your app, lining up changes and asking without changing.",
       "default": true
     },
     {
       "key": "labsFirstLook",
       "type": "boolean",
       "title": "Labs: A note with a new app version",
-      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
+      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSentenceApp",
       "type": "boolean",
       "title": "Labs: Start an app from a sentence",
-      "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
+      "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -335,65 +645,72 @@
       "key": "labsPointAt",
       "type": "boolean",
       "title": "Labs: Point at your app",
-      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs."
+      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Before and now",
-      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs."
+      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsFanOut",
       "type": "boolean",
       "title": "Labs: Fan out",
-      "description": "Write one thing per line and Builder makes an app for each, side by side, each running in the preview. Make one bigger, star the ones you like, change one line's words, then keep them as projects or make one app of them all. Creative can send its To build cards here. Nothing is kept until you say. Off by default; also in Settings › Labs.",
+      "description": "Write one thing per line and Builder makes an app for each, side by side, each running in the preview. Make one bigger, star the ones you like, change one line's words, then keep them as projects or make one app of them all. Creative can send its To build cards here. Nothing is kept until you say. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWords",
       "type": "boolean",
       "title": "Labs: Edit text in place",
-      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs."
+      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Quick Add in Builder",
-      "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
+      "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLook",
       "type": "boolean",
       "title": "Labs: Quick style",
-      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs."
+      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from your app",
-      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs."
+      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been in Builder",
-      "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAnother",
       "type": "boolean",
       "title": "Labs: Try another way",
-      "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Labs.",
+      "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Copy an app to another workspace",
+      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAppPictures",
       "type": "boolean",
       "title": "Labs: App pictures",
-      "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Labs.",
+      "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -414,7 +731,7 @@
       "key": "labsVersions",
       "type": "boolean",
       "title": "Labs: Versions in pictures",
-      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it; the later ones stay until a new change.",
+      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it. After a new change, the ones it took the place of are in History.",
       "default": false
     },
     {
@@ -427,21 +744,28 @@
       "key": "labsSends",
       "type": "boolean",
       "title": "Labs: Apps that add to your other apps",
-      "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOpens",
       "type": "boolean",
       "title": "Labs: Open things in their own app",
-      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
-      "key": "labsAllSizes",
+      "key": "labsSources",
       "type": "boolean",
-      "title": "Labs: Every size at once",
-      "description": "The Device size switch above your app gains All: your app on a phone, a tablet and a wide screen side by side, with what does not fit marked and one press to ask for a fix.",
+      "title": "Labs: Choose what an app reads",
+      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRealPreview",
+      "type": "boolean",
+      "title": "Labs: Your own data in the preview",
+      "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -486,6 +810,30 @@
       "default": false
     }
   ],
+  "orgSettings": [
+    {
+      "key": "styles",
+      "type": "json",
+      "title": "Styles",
+      "description": "How apps made here look and read: {\"items\": [{\"id\": \"house\", \"name\": \"House style\", \"look\": {\"accent\": \"#0e7490\"}, \"rules\": [\"Say technician, not user\"]}]}.",
+      "default": { "items": [] }
+    },
+    {
+      "key": "defaultStyle",
+      "type": "string",
+      "title": "Style people start with",
+      "description": "The id of one of the styles, or of one of Mini's own.",
+      "default": "mini",
+      "maxLength": 60
+    },
+    {
+      "key": "vibeCheck",
+      "type": "json",
+      "title": "Before an app is shared",
+      "description": "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"whenClear\": \"publish\" | \"wait\", \"mustPass\": true}. With mustPass, only an app that passes is shared, whoever shares it.",
+      "default": { "mode": "off" }
+    }
+  ],
   "topbar": {
     "activities": [
       {"id": "app-ready", "kind": "generic", "title": "Your app is ready", "subtitle": "Open Builder to try it", "priority": "normal", "tint": "ok", "icon": "check", "privacy": "public", "expiresSec": 900, "compact": {"icon": "check", "text": "App ready", "tint": "ok"}, "expanded": {"body": "Builder finished your app and tried it out. Nothing is added to Mini until you say so."}, "triggers": [{"id": "told", "on": "app:build.ready", "minIntervalSec": 30}]},
@@ -496,6 +844,7 @@
   },
   "intents": [
     { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
+    { "intent": "make.app", "title": "Make an app from this", "view": "main" },
     { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],

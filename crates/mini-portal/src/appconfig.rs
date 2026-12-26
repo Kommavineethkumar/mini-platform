@@ -4,12 +4,12 @@
 //! choose. The portal stores the chosen values per app at three levels, org, workspace and project, and
 //! answers with the *effective* configuration: defaults, then org, then workspace, then project, key by
 //! key, with the level each key came from. Nothing in here knows what a setting means; apps that need
-//! more than a type check plug a normaliser into [`normalize_setting`] (today only the Team board does).
+//! more than a type check plug a normaliser into [`normalize_setting`] (the Team board, the Dashboard and Builder do).
 
 use crate::boardcfg;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::service::{audit, find_org, orgs, packages};
+use crate::service::{audit, find_org, orgs, packages, still_as_shown, vibe};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
@@ -242,7 +242,11 @@ pub fn builtin_schema(app_id: &str) -> Option<(&'static str, Vec<OrgSettingDef>)
     if let Some(defs) = boardcfg::builtin_schema(app_id) {
         return Some((boardcfg::TEAMBOARD_NAME, defs));
     }
-    (app_id == DASHBOARD_ID).then(|| (DASHBOARD_NAME, dashboard_schema()))
+    match app_id {
+        DASHBOARD_ID => Some((DASHBOARD_NAME, dashboard_schema())),
+        vibe::BUILDER_ID => Some((vibe::BUILDER_NAME, vibe::schema())),
+        _ => None,
+    }
 }
 
 /// The Dashboard's team layout is checked when it is written, so a typo is refused with its place instead of silently showing nothing:
@@ -305,7 +309,7 @@ pub fn app_schema(tx: &mut Tx<'_>, user: &User, org_id: &str, app_id: &str) -> M
             defs,
         });
     }
-    Err(MiniError::not_found("That app is not available to this organization or declares no organization settings."))
+    Err(MiniError::not_found("That app is not available to this organisation or declares no organisation settings."))
 }
 
 // ---------------------------------------------------------------- layers and the effective view
@@ -380,7 +384,10 @@ fn config_json(
     project_id: Option<&str>,
 ) -> MiniResult<Value> {
     let layers = load_layers(tx, org_id, &schema.app_id, workspace_id, project_id)?;
-    let eff = merge(&schema.defs, &layers);
+    let mut eff = merge(&schema.defs, &layers);
+    if schema.app_id == vibe::BUILDER_ID {
+        vibe::effective(&mut eff, &layers);
+    }
     let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org_id.into()))?;
     let can_ws = match workspace_id {
         Some(w) => Some(perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.into()))?),
@@ -404,7 +411,7 @@ fn config_json(
 /// `GET /orgs/{org}/apps/{appId}/config?workspace=&project=`: anyone who can see the org, workspace or project.
 pub fn get_config(tx: &mut Tx<'_>, user: &User, org_key: &str, app_id: &str, workspace: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
     let (org, ws, pr) = packages::resolve_context(tx, user, Some(org_key), workspace, project)?;
-    let org_id = org.ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let org_id = org.ok_or_else(|| MiniError::not_found("Organisation not found."))?;
     let schema = app_schema(tx, user, &org_id, app_id)?;
     config_json(tx, user, &schema, &org_id, ws.as_deref(), pr.as_deref())
 }
@@ -443,6 +450,9 @@ pub fn list_apps(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Valu
 pub struct PutIn {
     /// `key: value` sets the key at this level; `key: null` clears it (the key is inherited again).
     pub values: Map<String, Value>,
+    /// `key: value` as the sender saw it at this level, inherited ones included ([`still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 /// Where a write lands.
@@ -490,8 +500,24 @@ pub fn resolve_level(tx: &mut Tx<'_>, user: &User, level: Level, id: &str) -> Mi
 pub fn put_config(tx: &mut Tx<'_>, user: &User, app_id: &str, level: Level, id: &str, input: PutIn) -> MiniResult<Value> {
     let scope = resolve_level(tx, user, level, id)?;
     let schema = app_schema(tx, user, &scope.org_id, app_id)?;
+    check_shown(tx, &schema, &scope, &input)?;
     let (_changed, _) = write_level(tx, user, &schema, &scope, level, input.values, true)?;
     config_json(tx, user, &schema, &scope.org_id, scope.workspace_id.as_deref(), scope.project_id.as_deref())
+}
+
+/// Refuses a write to a key that a teammate has changed since the sender read it. Values are compared in their normal form, since what was
+/// read may be a default that leaves out what a stored value spells out.
+fn check_shown(tx: &mut Tx<'_>, schema: &AppSchema, scope: &ScopeIds, input: &PutIn) -> MiniResult<()> {
+    let Some(shown) = input.base.as_ref().and_then(Value::as_object) else { return Ok(()) };
+    let layers = load_layers(tx, &scope.org_id, &schema.app_id, scope.workspace_id.as_deref(), scope.project_id.as_deref())?;
+    let now = merge(&schema.defs, &layers).values;
+    let normal = |key: &str, v: &Value| -> Value {
+        let Some(def) = schema.defs.iter().find(|d| d.key == key) else { return v.clone() };
+        validate_value(def, v).and_then(|v| normalize_setting(&schema.app_id, key, v, None)).unwrap_or_else(|_| v.clone())
+    };
+    let base: Map<String, Value> = shown.iter().map(|(k, v)| (k.clone(), normal(k, v))).collect();
+    let fields = input.values.iter().map(|(k, v)| (k.as_str(), Some(normal(k, v)), now.get(k).map_or(Value::Null, |v| normal(k, v))));
+    still_as_shown(Some(&Value::Object(base)), "these settings", fields)
 }
 
 /// Validates and stores `patch` at `level`. Returns the keys that changed and the stored row.
@@ -539,6 +565,9 @@ pub fn write_level(
     if check_impact {
         guard(tx, scope, &schema.app_id, level, &next)?;
     }
+    if schema.app_id == vibe::BUILDER_ID {
+        vibe::guard(tx, user, scope, level, &current, &next)?;
+    }
     store_level(tx, user, &schema.app_id, scope, level, &next)?;
     let cleared: Vec<&String> = changed.iter().filter(|k| !next.contains_key(*k)).collect();
     audit(
@@ -582,6 +611,9 @@ fn normalize_setting(app_id: &str, key: &str, v: Value, previous: Option<&Value>
     if app_id == DASHBOARD_ID && key == DASHBOARD_LAYOUT_KEY {
         return dashboard_layout(v);
     }
+    if app_id == vibe::BUILDER_ID {
+        return vibe::normalize_setting(key, v);
+    }
     Ok(v)
 }
 
@@ -613,6 +645,13 @@ fn guard(tx: &mut Tx<'_>, scope: &ScopeIds, app_id: &str, level: Level, next: &M
 #[cfg(test)]
 mod dashboard_tests {
     use super::*;
+
+    #[test]
+    fn the_builder_manifest_declares_what_the_portal_knows() {
+        let ours = serde_json::to_value(vibe::schema()).unwrap();
+        let manifest: Value = serde_json::from_str(include_str!("../../../apps/builder/manifest.json")).unwrap();
+        assert_eq!(manifest["orgSettings"], ours, "apps/builder/manifest.json orgSettings is out of date:\n{}", serde_json::to_string_pretty(&ours).unwrap());
+    }
 
     /// The manifest and the portal must declare the same settings.
     #[test]

@@ -220,10 +220,10 @@ describe("going back", () => {
       : n === 1 ? [{ type: "tool_use", id: "d2", name: "board_draw", input: { board: { picture: { parts: [{ id: "house", title: "Elasticsearch" }] } } } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 2 } }]
       : [{ type: "text", text: "Done." }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }]), { ...ON });
     const out = await worker["agent.ask.v1"]({ prompt: "Move the orders" }, ctx as never);
-    const { moments } = await worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, ctx as never);
+    const { moments } = await worker["agent.run.moments.v1"]({ conversationId: out.conversationId }, ctx as never);
     expect(moments.map((m) => m.text)).toEqual(["Started", "Drew the board", "Changed the board"]);
     expect(moments.every((m) => m.open && m.task === out.runId)).toBe(true);
-    const drew = moments[1], fork = await worker["agent.chat.fork.v1"]({ conversationId: out.conversationId!, moment: { task: drew.task, id: drew.id } }, ctx as never);
+    const drew = moments[1], fork = await worker["agent.chat.fork.v1"]({ conversationId: out.conversationId, moment: { task: drew.task, id: drew.id } }, ctx as never);
     const copy = kv.get(`conv:${fork.conversationId}`) as { items: { kind: string; text?: string }[]; boardSeed?: { board: typeof PICTURE } };
     expect(copy.items.map((i) => i.kind)).toEqual(["user", "note"]);
     expect(copy.items[1].text).toContain("Files that were changed after that are as they are now");
@@ -243,11 +243,11 @@ describe("going back", () => {
   });
   it("refuses a moment whose words were summed up since, and other apps", async () => {
     const { ctx, kv } = fakeCtx(() => [{ type: "text", text: "Done." }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }], { ...ON });
-    const out = await worker["agent.ask.v1"]({ prompt: "Move" }, ctx as never), key = `conv:${out.conversationId}`, m = (await worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, ctx as never)).moments[0];
+    const out = await worker["agent.ask.v1"]({ prompt: "Move" }, ctx as never), key = `conv:${out.conversationId}`, m = (await worker["agent.run.moments.v1"]({ conversationId: out.conversationId }, ctx as never)).moments[0];
     kv.set(key, { ...(kv.get(key) as object), compactions: 1 });
-    expect((await worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, ctx as never)).moments[0].open).toBe(false);
-    await expect(worker["agent.chat.fork.v1"]({ conversationId: out.conversationId!, moment: { task: m.task, id: m.id } }, ctx as never)).rejects.toThrow(/summarized/);
-    await expect(worker["agent.run.moments.v1"]({ conversationId: out.conversationId! }, { ...ctx, actor: { kind: "app", appId: "dev.x" } } as never)).rejects.toThrow(/Only the person/);
+    expect((await worker["agent.run.moments.v1"]({ conversationId: out.conversationId }, ctx as never)).moments[0].open).toBe(false);
+    await expect(worker["agent.chat.fork.v1"]({ conversationId: out.conversationId, moment: { task: m.task, id: m.id } }, ctx as never)).rejects.toThrow(/summarised/);
+    await expect(worker["agent.run.moments.v1"]({ conversationId: out.conversationId }, { ...ctx, actor: { kind: "app", appId: "dev.x" } } as never)).rejects.toThrow(/Only the person/);
   });
   it("a stop point and a limit set after a task has ended are for the chat's next one", async () => {
     const { ctx, kv } = fakeCtx(() => [{ type: "text", text: "Here is the plan." }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }], { ...ON });

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { useLabSwitch } from "../labSwitch";
 import type { ChangesCallbacks, Placed } from "./changesField";

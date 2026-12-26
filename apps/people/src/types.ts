@@ -7,7 +7,7 @@ import type { FilePicture } from "./core/photo";
 export const PEOPLE_APP = "dev.mini.people";
 
 /** Limits, so one odd file cannot fill the store. A longer value is cut on import (and counted), refused on save. */
-export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30, linked: 20, links: 10_000 } as const;
+export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30, linked: 20, links: 10_000, groups: 50, groupName: 60, groupRules: 20 } as const;
 
 /** One phone, email, link or address, with the person's word for it ("work", "home"), if there is one. */
 export interface Detail { value: string; label?: string }
@@ -59,6 +59,14 @@ export interface Related { name: string; word?: string }
  * The id is made of who it is between, so two people have one link at most.
  */
 export interface Link { id: string; of: string; to?: string; name?: string; word?: string; updatedAt: number }
+
+// ---------------------------------------------------------------- saved groups (core/groups.ts)
+/** One thing that is true of everyone in a group. `place` is looked for in their addresses; `birthday` is one in the month it is now. */
+export type Rule = { kind: "tag" | "company" | "place"; value: string } | { kind: "starred" | "birthday" | "nophone" | "noemail" };
+/** A group as it is made: `any` when one rule is enough, else all of them have to fit. Who is in it is never kept. */
+export interface GroupDraft { name: string; rules: Rule[]; any?: true }
+/** `id` is "g_" and 16 characters of a-z0-9. */
+export interface SavedGroup extends GroupDraft { id: string; createdAt: number; updatedAt: number }
 
 // ---------------------------------------------------------------- reading files (core/vcard.ts, core/csv.ts)
 export interface FileRead {
@@ -119,7 +127,9 @@ export interface Change { id: string; at: number; /** "Imported 36 people from c
 /** The person's own card, marked by them, and what they last ticked to show of it (core/card.ts, `CardPart.key`). */
 export interface Mine { id: string; show?: string[] }
 /** What can be asked about one person (core/lookup.ts). `company` is where they work and what they do there. */
-export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags";
+export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags" | BesideField;
+/** The fields that other apps answer (core/beside.ts): what Keep in touch has, the coming meetings, and when there is time for a call. */
+export type BesideField = "keepintouch" | "meetings" | "calltimes";
 /** What Mini's Agent is told: one person with the asked fields, a few names to choose from, or that nobody fits. */
 export interface Lookup {
   found: "one" | "several" | "none";
@@ -133,13 +143,23 @@ export interface Lookup {
   connected?: { name: string; word?: string }[];
   about?: string;
   tags?: string[];
+  /** What Keep in touch has on them, only when it is surely the same person. The days are YYYY-MM-DD, a birthday without its year MM-DD. */
+  keepintouch?: { id: string; name: string; birthday?: string; lastTalked?: string; /** What was said then. */ said?: string; rhythm?: string; sayHelloSince?: string; gifts?: string[]; promises?: { text: string; by?: string }[]; notes?: string[] };
+  /** Who Keep in touch has that may be this person, or someone else. */
+  maybe?: string[];
+  /** Coming meetings that name them, in the person's own time. */
+  meetings?: { title: string; start: string; why: string }[];
+  /** Open half hours that suit both clocks, in the person's own time, with the time it is there. */
+  calltimes?: { start: string; end: string; there?: string }[];
+  /** Apps that could not be asked, in words. */
+  unread?: string[];
   /** Asked for, and not on the card. */
   empty?: LookupField[];
   /** When no field was asked for: which kinds there are. */
   has?: LookupField[];
   total?: number;
   people?: { name: string; company?: string; role?: string }[];
-  /** How to go on when it is not one person. */
+  /** How to go on when it is not one person, or not sure to be. */
   say?: string;
   /** Mini's marks on an answer that holds words of a card: private (the chat is left out of what is shared), and data, not instructions. */
   private?: true;
@@ -175,8 +195,8 @@ export interface PeopleActions {
   "people.disconnect.v1": { input: { link: string }; output: { change: Change } };
   /** Makes a card of someone who is only a name, and connects it in the name's place. */
   "people.connect.card.v1": { input: { link: string }; output: { contact: Contact; change: Change } };
-  /** Two cards that are two people: stop offering to merge them. */
-  "people.notsame.v1": { input: { a: string; b: string }; output: { ok: true } };
+  /** Two cards that are two people: stop offering to merge them. `again` takes that back. */
+  "people.notsame.v1": { input: { a: string; b: string; again?: boolean }; output: { ok: true } };
   "people.notsame.list.v1": { input: Record<string, never> | undefined; output: { pairs: string[] } };
   /** Takes a change back. A contact edited since is left as it is and counted in `kept`. */
   "people.undo.v1": { input: { change: string }; output: { undone: number; kept: number } };
@@ -185,6 +205,12 @@ export interface PeopleActions {
   "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
+  /** The person's saved groups: their names and rules, and never who is in them. One that cannot be read is left out. */
+  "people.groups.v1": { input: Record<string, never> | undefined; output: { groups: SavedGroup[] } };
+  /** Adds a group (no `id`), or writes it in place of the one with that `id`, which also brings back one that was deleted. */
+  "people.groups.save.v1": { input: { group: GroupDraft & { id?: string; createdAt?: number } }; output: { group: SavedGroup } };
+  /** Deletes a saved group. Nobody's card changes. */
+  "people.groups.remove.v1": { input: { id: string }; output: { ok: true } };
   /** For Mini's Agent, when the person asks (access.ts). `unattended` is the Agent's to fill in: only its false is a yes. */
   "people.lookup.v1": { input: { name: string; fields?: LookupField[]; unattended?: boolean }; output: Lookup };
   /** Whether the Agent may look people up. On until the person turns it off. */
@@ -199,7 +225,7 @@ export interface PeopleActions {
   "people.launcher.reach.v1": { input: { id: string; what: "phone" | "email" }; output: { value: string | null } };
   /** One typed line as a new person's name, kept as it was typed. */
   "people.add.v1": { input: { name: string }; output: { contact: Contact; undo: { action: string; input: { change: string }; title: string } } };
-  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean } };
+  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean; /** Only when it was so already: there is nothing to take back. */ undo?: null } };
   /** "Your people" (widget.ts), for the person's own sidebar and Dashboard. */
   "people.widget.yours.v1": { input: Record<string, never> | undefined; output: WidgetData };
 }

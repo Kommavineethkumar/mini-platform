@@ -7,7 +7,7 @@ import { mayRefuse, type WishRow, wishesOf } from "./wishes";
 export interface News { key: string; text: string }
 
 const nameOf = (id: string, entries: readonly Entry[]): string =>
-  entries.flatMap(({ id: key, value: v }) => (v.kind === "sub" ? [v.owner] : v.kind === "question" ? [v.by] : v.kind === "wish" ? [v.by, ...(v.no ? [v.no] : [])] : v.kind === "use" ? [{ id: key.slice(key.indexOf("~") + 1), name: v.name }] : [])).find((p) => p.id === id)?.name ?? "A teammate";
+  entries.flatMap(({ id: key, value: v }) => (v.kind === "sub" ? [v.owner] : v.kind === "question" ? [v.by] : v.kind === "offer" ? [{ id: v.id, name: v.name }] : v.kind === "wish" ? [v.by, ...(v.no ? [v.no] : [])] : v.kind === "use" ? [{ id: key.slice(key.indexOf("~") + 1), name: v.name }] : [])).find((p) => p.id === id)?.name ?? "A teammate";
 
 function ofWish(row: WishRow, old: WishRow | undefined, me: Me): string | undefined {
   const { wish } = row;

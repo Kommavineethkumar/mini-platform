@@ -33,6 +33,11 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
     const bytes = typeof out.bytes === "number" && Number.isSafeInteger(out.bytes) && out.bytes >= 0 ? out.bytes : undefined;
     return { action: action.id, app: action.appId, path, title: pathName(path) || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
   }
+  // Always a new file: a taken name got a number.
+  if (action.id === "tables.make.v1") {
+    const path = str(out.path);
+    return path ? { action: action.id, app: action.appId, path, title: pathName(path) || path, existed: false, at } : undefined;
+  }
   const m = /^(.+)\.create\.v1$/.exec(action.id);
   if (!m) return undefined;
   const nested = isRecord(out.note) ? out.note : isRecord(out.item) ? out.item : undefined;
@@ -40,7 +45,7 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
   if (!id) return undefined;
   const del = `${m[1]}.delete.v1`;
   const delAction = actions.find((a) => a.id === del);
-  const props = isRecord(delAction?.input) && isRecord((delAction!.input as Record<string, unknown>).properties) ? (delAction!.input as { properties: Record<string, unknown> }).properties : {};
+  const props = isRecord(delAction?.input) && isRecord((delAction.input as Record<string, unknown>).properties) ? (delAction.input as { properties: Record<string, unknown> }).properties : {};
   const title = isRecord(input) ? str(input.text)?.split("\n")[0].slice(0, 60) ?? str(input.title) : undefined;
   return { action: action.id, app: action.appId, id, ...(title ? { title } : {}), existed: false, ...(delAction && "id" in props ? { deleteAction: del } : {}), at };
 }

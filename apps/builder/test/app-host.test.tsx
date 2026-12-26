@@ -92,14 +92,14 @@ describe("deep link to a pane", () => {
 
   it("opens the named pane", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(), forceOpen: "ship" }), root); });
-    expect(current()).toMatch(/^Ship/);
+    expect(current()).toMatch(/^Export a copy/);
   });
 
   it("opens Compose without a link, and for the Workshop when this copy has none", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
-    expect(current()).toMatch(/^Compose/);
+    expect(current()).toMatch(/^Set up your app/);
     render(null, root);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(), forceOpen: "workshop" }), root); });
-    expect(current()).toMatch(/^Compose/);
+    expect(current()).toMatch(/^Set up your app/);
   });
 });

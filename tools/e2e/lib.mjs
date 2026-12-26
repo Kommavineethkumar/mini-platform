@@ -110,6 +110,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
+    /** The process is gone at once, as in a crash or a power cut: nothing is written on the way out. `restart()` opens it again. */
+    crash: async () => {
+      const gone = new Promise((r) => proc.once("exit", r));
+      if (!exited()) { proc.kill("SIGKILL"); await gone; }
+    },
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
@@ -162,6 +167,7 @@ export async function openSettingsTab(page, section, name) {
 /** Wait for the saved switch values, not the disabled placeholders. Kin is a core lab even on hosts with no apps. */
 export async function openLabsTab(page) {
   await openSettingsTab(page, "Advanced", "Labs");
+  await showLabsList(page);
   // The row is inside its group, closed until openLabsMore opens it, so wait for it to be there and not for it to be seen.
   await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor({ state: "attached" });
   await openLabsMore(page);
@@ -220,7 +226,22 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, and goes on without them when they are not
+    // installed, as in most scripts. Chrome writes each such refusal to the console by itself; these are the only messages left out,
+    // before or after the answer is seen here.
+    let left = 0;
+    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted)\.v1"/;
+    const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
+    page.on("response", (r) => {
+      if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !optional.test(r.request().postData() ?? "")) return;
+      const said = errors.indexOf(missing);
+      if (said >= 0) errors.splice(said, 1); else left++;
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const line = `[${app}] ${m.type()}: ${m.text()}`;
+      if (line === missing && left > 0) left--; else errors.push(line);
+    });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
@@ -346,11 +367,39 @@ export async function openLibrary(page) {
   await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
 }
 
+/** Settings › Labs opens on cards; every switch has its row in the list, which is what the checks press. */
+export async function showLabsList(page) {
+  const list = page.getByRole("radiogroup", { name: "Show experiments as" }).getByRole("radio", { name: "List", exact: true }).first();
+  await list.waitFor({ timeout: 10000 });
+  if ((await list.getAttribute("aria-checked")) !== "true") await list.click();
+}
+
 // Settings › Labs keeps its switches in one closed group (a `<details>`) for each app and part of Mini, and Playwright cannot
 // press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens every
 // closed group on the page, the outer ones first. With none closed it does nothing.
 export async function openLabsMore(page) {
+  await showLabsList(page);
   await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
   const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
   for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+}
+
+/**
+ * A row of the Browser's More menu, which is open already: `scope` is the page (the top bar's menu) or the app's frame (its own). A row
+ * that is not in sight waits behind "More…", and most of those in a named group (docs/design/browser-menus.md), so each group is opened
+ * in turn until the row is there. Answers undefined when the menu does not have it.
+ */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function browserMenuRow(scope, name) {
+  const row = scope.getByRole("menuitem", { name }), more = scope.getByRole("menuitem", { name: "More…", exact: true });
+  const there = async () => (await row.count()) > 0;
+  if (await there()) return row.first();
+  if (await more.count()) { await more.first().click(); await sleep(300); }
+  if (await there()) return row.first();
+  for (const id of await scope.locator("[data-menu-group]").evaluateAll((all) => all.map((g) => g.getAttribute("data-menu-group")))) {
+    const head = scope.locator(`[data-menu-group="${id}"] > [aria-expanded]`);
+    if ((await head.getAttribute("aria-expanded")) !== "true") { await head.click(); await sleep(150); }
+    if (await there()) return row.first();
+  }
+  return undefined;
 }

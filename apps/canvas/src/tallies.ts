@@ -20,14 +20,17 @@ export const TALLY_BAR = { w: 28, h: 4 } as const;
 /** Boards with more shapes than this are not counted: a frame's name is not the place for a whole board's census. */
 export const TALLY_MAX_SHAPES = 20000;
 
+/** The gap between the count and its colour bar. */
+export const TALLY_BAR_GAP = 6;
+
 /** What one frame holds: how many things, and how many of each colour, in the colour bar's order. */
 export interface Tally { total: number; parts: readonly { fill: Fill; n: number }[] }
 
 /** A tally as drawn: with `pulse` (0..1) while its count has just changed. */
 export interface ShownTally extends Tally { pulse: number }
 
-/** A thing counted in a frame: any box shape but a frame (counted on its own) and a text label (a caption, not an item). */
-const counts = (kind: string): boolean => kind !== "frame" && kind !== "text";
+/** A thing counted in a frame: any box shape but a frame (counted on its own), a text label (a caption, not an item) and a drawing (a word by hand is many strokes). */
+const counts = (kind: string): boolean => kind !== "frame" && kind !== "text" && kind !== "drawing";
 
 /**
  * How many things each frame in `doc` holds, inside it or inside a frame within it. Frames that hold nothing are left
@@ -69,3 +72,7 @@ export function tallyPulse(since: number): number {
   const t = since / TALLY_PULSE_MS;
   return t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
 }
+
+/** How far a tally reaches after a frame's name, in screen pixels, its gap with it. `digits`: how wide its count is. */
+export const tallyWidth = (t: Pick<Tally, "parts">, digits: number): number =>
+  TALLY_GAP + digits + (t.parts.filter((p) => p.fill !== "none").length > 1 ? TALLY_BAR_GAP + TALLY_BAR.w : 0);

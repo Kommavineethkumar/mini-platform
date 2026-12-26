@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): the change chip in the address bar and its compact diff panel.
+// Look again (browse.html#look-again): the change chip in the address bar and its compact diff panel.
 // Nothing renders with the switch (`labsLookAgain`) off or on a page with no unseen changes. The chip is a button whose name is
 // the whole label ("Changed since Tue: 2 paragraphs added, 1 removed"); pressing it opens the panel, a named region that takes
 // focus, lists the added paragraphs (marked), the removed ones (struck) and the paragraphs whose price or fare changed (the new
@@ -76,8 +76,10 @@ export function ReloadControl({ tab, loading, disabled, reload, stop, onError }:
   tab: ReloadTab; loading: boolean; disabled?: boolean;
   reload: (tabId: string) => Promise<unknown>; stop: (tabId: string) => Promise<unknown>; onError: (e: unknown) => void;
 }) {
-  if (loading) return <IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} />;
-  if (!tab || disabled || !hasKeptReading(tab)) return <IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} />;
+  // The three stand in one frame, so it is one button that changes and a press leaves the keyboard on it.
+  const plain = { style: { display: "inline-flex", flex: "none" } };
+  if (loading) return <span {...plain}><IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} /></span>;
+  if (!tab || disabled || !hasKeptReading(tab)) return <span {...plain}><IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} /></span>;
   return (
     <span class="la-rl">
       <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={lookAgainTitle()}
@@ -96,13 +98,16 @@ export function lookingText(look: LookingAgain, now: number): string {
     : "Mini couldn’t read this page again, so it can’t say what changed.";
 }
 
+/** A note in the address bar was put away: the keyboard goes from its button to the toolbar's More. */
+const toBar = () => document.querySelector<HTMLElement>('.br-bar button[aria-label="More"]')?.focus({ preventScroll: true });
+
 /** What a Look again says where the chip would be: reading, or why there is nothing to show. */
 function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain; now: number }) {
   const text = lookingText(look, now);
   return (
     <span class="la-done la-looking" role="status">
       <span class="la-done-t" title={text}>{text}</span>
-      {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => dismissLookAgain(tabId)} />}
+      {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => { toBar(); dismissLookAgain(tabId); }} />}
     </span>
   );
 }
@@ -113,7 +118,7 @@ function ReturnStatus({ tabId, ret, now }: { tabId: string; ret: PlaceReturn; no
   return (
     <span class="la-done la-looking la-return" role="status">
       <span class="la-done-t" title={text}>{text}</span>
-      <IconButton icon="x" label="Dismiss" onClick={() => dismissPlaceReturn(tabId)} />
+      <IconButton icon="x" label="Dismiss" onClick={() => { toBar(); dismissPlaceReturn(tabId); }} />
     </span>
   );
 }
@@ -361,7 +366,7 @@ function Changed({ entry }: { entry: ChangedEntry }) {
   );
 }
 
-export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: () => number }) {
+export function LookAgainPanel({ tab, watch, now = Date.now }: { tab: PageTab; /** Have Mini check this page by itself from now on (../watchPages.ts), where it can. */ watch?: { label: string; open(): void }; now?: () => number }) {
   const note = noteFor(tab);
   const open = !!note && !!tab && changePanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
@@ -479,6 +484,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
       {more > 0 && <p class="la-more">And {more} more {more === 1 ? "change" : "changes"}.</p>}
       <div class="la-foot">
         <p class="la-foot-t">Timestamps, dates, counters and very short lines are left out. Text is kept on this device only.</p>
+        {watch && <Button size="sm" kind="ghost" icon="bell" class="la-watch" title="Mini checks this page by itself and tells you" onClick={watch.open}>{watch.label}</Button>}
         {unseen > 0 && <Button size="sm" kind="ghost" icon="check" class="la-all" title="Count every change as seen, so Mini remembers this version of the page" onClick={allSeen}>Mark all as seen</Button>}
         {site && <Button size="sm" kind="ghost" icon="eyeoff" class="la-never" title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`} onClick={() => void never()}>Never keep this site</Button>}
       </div>

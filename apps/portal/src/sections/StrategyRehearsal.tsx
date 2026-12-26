@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, FilePicker, Pill } from "@mini/kit";
+import { Failed } from "../kitx";
 import { maxRehearsalBytes, parseRehearsal, replayUsage } from "../strategyRehearsal";
 
 type RehearsalRow = ReturnType<typeof parseRehearsal>["rows"][number];
@@ -43,7 +44,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
     <FilePicker label="Rehearsal JSON file" accept=".json,application/json" fileNames={fileName ? [fileName] : undefined} onFiles={(fs) => void load(fs[0])} />
     {reading && <p role="status">Reading rehearsal…</p>}
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {report && <div>
       <p><strong>Local file preview. Results are not verified by Portal.</strong></p>
       {(["current", "candidate"] as const).map(key => {

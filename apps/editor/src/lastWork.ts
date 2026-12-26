@@ -5,6 +5,7 @@
 // Kept in the host key-value store (storage.kv, already scoped to app and workspace): a path, numbers and times, never a file's
 // text. Best effort: a refused read or write is logged and nothing more. A write reads first and adds to what is there, so two
 // Editor panes both keep theirs; on the way out (the page hides) there is no time for that, so what this pane knows is sent in one call.
+import { fileToOpen } from "./openPath";
 import { type BranchSet, readSets, setsTogether } from "./branchfiles/sets";
 import { maySecret } from "./gitchanges/secrets";
 import { lineHash, type Spot } from "./sameLine";
@@ -34,9 +35,13 @@ export const workKey = (workspace: string): string => `${WORK_PREFIX}${encodeURI
 
 // ------------------------------------------------------------------ plain data
 
-/** A view asked to open a file (at a line): the same view and the same ask read the same. Undefined for a view opened for no file. */
+/** A view asked to open a file (at a line), or the code of a task: the same view and the same ask read the same. Undefined for a view opened for neither. */
 export function askMark(instance: string | undefined, params: unknown): string | undefined {
-  const p = params as { path?: unknown; line?: unknown; column?: unknown } | null | undefined;
+  const sent = params as { intent?: unknown; data?: unknown; path?: unknown; line?: unknown; column?: unknown; part?: unknown; taskCode?: { id?: unknown } | null } | null | undefined, task = sent?.taskCode?.id;
+  // A part of a page (./frompage) is looked for once: the card it had is not news after a restart.
+  if (sent?.part && typeof sent.part === "object") return lineHash(`${instance ?? ""} ${JSON.stringify(sent.part).slice(0, 4000)}`);
+  const p: { path?: unknown; line?: unknown; column?: unknown } | null | undefined = sent?.intent === "open.file" ? fileToOpen(sent.data) : sent; // from another app
+  if (typeof task === "string" && task) return lineHash(`${instance ?? ""} task ${task}`);
   return typeof p?.path === "string" && p.path ? lineHash(`${instance ?? ""} ${p.path} ${p.line ?? ""} ${p.column ?? ""}`) : undefined;
 }
 

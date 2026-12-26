@@ -40,3 +40,13 @@ it("says Listening once while the person talks, and the answer once when it stan
   await act(() => { vi.advanceTimersByTime(SAY_AFTER_MS); });
   expect(said()).toBe("Mini. Two tasks are due.");
 });
+
+it("shows what went wrong from its first word, and the newest words of what is being said", async () => {
+  const modes = new ModeClient({ on: () => () => {}, request: vi.fn() } as never);
+  await act(() => render(<VoiceSurface feed={feed} modes={modes} call={() => {}} openSettings={() => {}} />, root));
+  const long = `First ${"word ".repeat(80)}last`, bar = () => root.querySelector(".vi-text")?.textContent ?? "";
+  await tell({ phase: "listening", face: "listening", status: "Listening", text: long });
+  expect([bar().includes("First"), bar().includes("last")]).toEqual([false, true]);
+  await tell({ phase: "error" as never, face: "error", status: "Needs attention", text: long });
+  expect(bar().trimStart().startsWith("First")).toBe(true);
+});

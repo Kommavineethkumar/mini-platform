@@ -16,8 +16,8 @@ export const PURPOSES: readonly { value: Purpose; label: string }[] = [
 
 /** Mini's own apps by the last part of their id. One app can be for two things: a bill is about money and about the home. */
 const OWN: Readonly<Record<string, readonly Purpose[]>> = {
-  belongings: ["life"], chores: ["life"], cookbook: ["life"], flashcards: ["life"], habits: ["life"], keepintouch: ["life"], trips: ["life"],
-  bills: ["money", "life"], sharedcosts: ["money", "life"], spending: ["money", "life"],
+  belongings: ["life"], chores: ["life"], cookbook: ["life"], flashcards: ["life"], habits: ["life"], keepintouch: ["life"], trips: ["life"], watchread: ["life"], countdowns: ["life"], vehicles: ["life", "money"], qrcodes: ["life", "work"], texttools: ["work", "life"], workouts: ["life"],
+  bills: ["money", "life"], sharedcosts: ["money", "life"], spending: ["money", "life"], invoices: ["money", "work"],
   articles: ["life"], people: ["life", "work"],
   browser: ["work", "life"], canvas: ["work"], capital: ["work"], checkin: ["work"], creative: ["work"], files: ["work"], focus: ["work", "life"], notes: ["work", "life"],
   portal: ["work"], reader: ["work", "life"], schedule: ["work"], tables: ["work"], teamboard: ["work"], vault: ["work", "life"],

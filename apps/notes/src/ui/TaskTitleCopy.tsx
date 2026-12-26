@@ -56,7 +56,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
           focus.current = { review: v, from, to: "copied" };
         }
         retire();
-        setStatus({ source: v.source, text: "Task title copied. No task was created. Paste it into a new Team Board task." });
+        setStatus({ source: v.source, text: "Task title copied. No task was created. Paste it into a new Board task." });
       }
     } catch {
       if (current(v)) setStatus({ source: v.source, text: "Could not copy the title. You can select the title shown here and copy it yourself." });
@@ -80,7 +80,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
   });
   if (!source || !items.length) return null;
   const selected = visible?.items.find(item => item.line === line);
-  return <section ref={section} class="collaboration" aria-label="Team Board task title">
+  return <section ref={section} class="collaboration" aria-label="Board task title">
     {!visible ? (
       <Button size="sm" disabled={!!working} onClick={event => {
         if (busy.current || !same(readSource(), source)) return;
@@ -91,8 +91,8 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
         active.current = next; chosen.current = undefined; setLine(undefined); setStatus(undefined); show(next);
       }}>Review task title</Button>
     ) : <>
-      <p>From the saved note revision you’re viewing. Copy one title to paste into Team Board.</p>
-      {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Team Board.</p>}
+      <p>From the saved note revision you’re viewing. Copy one title to paste into Board.</p>
+      {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Board.</p>}
       <select ref={chooser} class="inp" aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={!!working} onChange={event => {
         if (busy.current || !current(visible)) return;
         const value = Number(event.currentTarget.value);

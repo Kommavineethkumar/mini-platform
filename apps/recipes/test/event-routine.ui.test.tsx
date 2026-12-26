@@ -54,6 +54,19 @@ it("waits for something that happens: picked in words, by app, with its page as 
   expect(t.toast).toHaveBeenLastCalledWith("Routine saved. It runs when a page is bookmarked");
 });
 
+it("says how often it runs in a day, and keeps another number the person picks", async () => {
+  const t = await sheet(undefined, { ...recipe, inputs: [] }, new Set(["dev.mini.bills"]));
+  await press("When something happens");
+  await press("You add a bill");
+  expect(root.textContent).not.toContain("times a day"); // far off, so not said
+  const most = () => document.getElementById((field("Most times in a day") as HTMLLabelElement).htmlFor) as HTMLInputElement;
+  expect(most().value).toBe("20");
+  await act(() => { most().value = "3"; most().dispatchEvent(new Event("change", { bubbles: true })); most().dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.textContent).toContain("at most 3 times a day");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ triggerOnEvent: "bills.bill.added", perDay: 3 });
+});
+
 it("starts with a message only when it needs the person, says so, and keeps a saved routine as it is", async () => {
   const t = await sheet();
   expect(root.textContent).not.toContain("You hear from it only when it needs you.");
@@ -85,7 +98,7 @@ it("goes back to a schedule without keeping the event on unseen", async () => {
   const t = await sheet(undefined, { ...recipe, inputs: [] });
   await press("When something happens");
   await press("A focus block ends");
-  await press("On a schedule");
+  await press("At a time");
   await press("Save");
   expect(t.saved().schedule.kind).toBe("weekdays");
   expect(t.saved().triggerOnEvent).toBeUndefined();

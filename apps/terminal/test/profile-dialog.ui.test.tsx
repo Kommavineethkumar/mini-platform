@@ -184,10 +184,10 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     if (!runsOn) throw new Error("Missing Runs on");
     await act(() => { runsOn.value = "ssh"; runsOn.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(() => type("Build server", "Build box"));
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "-oProxyCommand=x"));
+    await act(() => type("deploy@build.example.com", "-oProxyCommand=x"));
     expect(root.textContent).toContain("not starting with a dash");
     expect(button("Keep").hasAttribute("disabled")).toBe(true);
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "deploy@build.example.com"));
+    await act(() => type("deploy@build.example.com", "deploy@build.example.com"));
     await act(() => button("Keep").click());
     await act(() => button("Save").click());
     const saved = onSave.mock.calls[0]?.[0]?.[0];
@@ -305,7 +305,7 @@ describe("profile form, simple first", () => {
     } finally { done(); }
   });
 
-  it("More options is closed for a new profile and open when Arguments, Environment or Colours has a value", async () => {
+  it("More options is closed for a new profile and open when Arguments, Environment or Theme has a value", async () => {
     const plain: Profile = { id: "plain", name: "Plain", shell: "", args: [], cwd: "", env: {}, scheme: "" };
     const filled: Profile[] = [
       { ...plain, id: "args", name: "With args", args: ["-l"] },
@@ -319,11 +319,11 @@ describe("profile form, simple first", () => {
       expect(more().getAttribute("aria-expanded")).toBe("false");
       expect(visible(fieldLabel("Arguments"))).toBe(false);
       expect(visible(fieldLabel("Environment"))).toBe(false);
-      expect(visible(fieldLabel("Colours"))).toBe(false);
+      expect(visible(fieldLabel("Theme"))).toBe(false);
       await act(() => more().click());
       expect(visible(fieldLabel("Arguments"))).toBe(true);
       expect(visible(fieldLabel("Environment"))).toBe(true);
-      expect(visible(fieldLabel("Colours"))).toBe(true);
+      expect(visible(fieldLabel("Theme"))).toBe(true);
       await act(() => button("Back").click());
       await act(() => button("Edit").click());
       expect(more().getAttribute("aria-expanded")).toBe("false");

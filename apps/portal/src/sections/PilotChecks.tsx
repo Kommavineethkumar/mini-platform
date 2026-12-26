@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
 import { checkConnectedPilotPortal, getAccount, matchesPilotReport, reportPilotCheck, stagedRollouts, withFreshPortalReads, type PilotReportDetails, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
-import { Async, useResource } from "../kitx";
+import { Async, Failed, useResource } from "../kitx";
 
 const WORKFLOWS = new Map([
   ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
@@ -158,7 +158,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
     {notice && <p role="status">{notice}</p>}
     {retryRead && active() && <Button size="sm" disabled={busy || res.loading}
       onClick={() => void retryRead()}>Check saved report</Button>}
-    {!active() ? <p role="alert">The active Portal changed. Reopen Pilot checks.</p> : <>
+    {!active() ? <Failed error="The active Portal changed. Reopen Pilot checks." /> : <>
       <Button size="sm" disabled={busy || res.loading} onClick={() => void refresh()}>Refresh pilot checks</Button>
       <Async res={res}>{rows => {
         if (rows === null) return <p role="status">Pilot checks aren’t available on this Portal.</p>;

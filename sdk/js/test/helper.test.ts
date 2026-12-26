@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MiniEvent } from "@mini/types";
 import { MiniApiError } from "../src/errors";
-import { cleanLogTail, createHelper, describeStartFailure, type HelperHost, type HelperState } from "../src/helper";
+import { cleanLogTail, createHelper, createStdioHelper, describeStartFailure, type HelperHost, type HelperState, type StdioHelperState, type StdioSocket } from "../src/helper";
 
 const OPTIONS = { id: "dash", command: "node", args: ["server.js", `\${port}`] };
 const RUNNING = { service: { id: "dash", running: true, port: 4821, proxy: "/api/v1/service/dev.acme.panel/dash", logTail: "" } };
@@ -163,6 +163,180 @@ describe("createHelper", () => {
     expect(f.listenerCount()).toBe(0);
     await h.start();
     expect(seen.at(-1)).toBe("idle");
+  });
+});
+
+describe("createStdioHelper", () => {
+  const LS = { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60000 };
+  const VIEW = { id: "ts", running: true, port: null, proxy: "/api/v1/service/dev.acme.code/ts", workspace: "/home/me/code", logTail: "" };
+
+  class FakeSocket {
+    sent: string[] = [];
+    closed = false;
+    onopen: StdioSocket["onopen"] = null;
+    onmessage: StdioSocket["onmessage"] = null;
+    onclose: StdioSocket["onclose"] = null;
+    constructor(readonly url: string) {}
+    send(text: unknown) { this.sent.push(String(text)); }
+    close() { this.closed = true; }
+    open() { this.onopen?.call(this as never, {} as never); }
+    drop() { this.onclose?.call(this as never, {} as never); }
+    say(data: unknown) { this.onmessage?.call(this as never, { data } as never); }
+  }
+
+  /** A host whose sockets open by themselves unless `refuse` is above zero, which refuses that many. */
+  function stdioHost(answer: (c: Call) => unknown = () => ({ service: VIEW })) {
+    const f = fakeHost(answer);
+    const sockets: FakeSocket[] = [];
+    const ctl = { refuse: 0 };
+    const host = {
+      ...f.host,
+      openSocket(url: string) {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        const refused = ctl.refuse > 0 && ctl.refuse-- > 0;
+        queueMicrotask(() => (refused ? s.drop() : s.open()));
+        return s;
+      },
+    };
+    return { ...f, host, sockets, ctl };
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const tick = () => vi.advanceTimersByTimeAsync(300);
+
+  it("starts over stdio, connects through the proxy and carries whole messages both ways", async () => {
+    const f = stdioHost();
+    const h = createStdioHelper(f.host, LS);
+    const seen: string[] = [];
+    const got: string[] = [];
+    h.onState((s) => seen.push(s.phase));
+    h.onMessage((m) => got.push(m));
+    expect(() => h.send("{}")).toThrow("typescript-language-server is not running yet.");
+    await h.start();
+    expect(seen).toEqual(["idle", "starting", "ready"]);
+    expect(h.state()).toEqual({ phase: "ready", workspace: "/home/me/code" });
+    expect(f.calls).toEqual([{ capability: "host.service", op: "start", args: { id: "ts", command: "typescript-language-server", transport: "stdio", args: ["--stdio"], workspace: true, unusedStopMs: 60000 } }]);
+    expect(f.sockets[0].url).toBe("ws://host/api/v1/service/dev.acme.code/ts?token=t");
+    h.send("{}");
+    f.sockets[0].say('{"id":1}');
+    f.sockets[0].say(new ArrayBuffer(2));
+    expect(f.sockets[0].sent).toEqual(["{}"]);
+    expect(got).toEqual(['{"id":1}']);
+    await h.start();
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("asks for a workspace only when told to", async () => {
+    const f = stdioHost();
+    await createStdioHelper(f.host, { id: "ts", command: "tsc" }).start();
+    expect(f.calls[0].args).toEqual({ id: "ts", command: "tsc", transport: "stdio" });
+  });
+
+  it("waits while Mini gets the program's language, saying how far it is", async () => {
+    const wait = new MiniApiError("conflict", "Mini is getting Node.js ready for this app: 40% so far.", 409, { reason: "getting_ready" });
+    let asked = 0;
+    const f = stdioHost(() => { if (asked++ === 0) throw wait; return { service: VIEW }; });
+    const h = createStdioHelper(f.host, LS);
+    const started = h.start();
+    await tick();
+    expect(h.state()).toEqual({ phase: "starting", note: wait.message });
+    await vi.advanceTimersByTimeAsync(1000);
+    await started;
+    expect(h.state().phase).toBe("ready");
+  });
+
+  it("says plainly why it did not start, with the host's reason", async () => {
+    const cases: [string, ConstructorParameters<typeof MiniApiError>[0], RegExp][] = [
+      ["command_missing", "not_found", /typescript-language-server is not installed on this computer/],
+      ["no_workspace_folder", "forbidden", /This workspace has no folder/],
+      ["workspace_not_granted", "forbidden", /access to files/],
+      ["other_workspace", "conflict", /another workspace/],
+    ];
+    for (const [reason, code, message] of cases) {
+      const h = createStdioHelper(stdioHost(() => { throw startFailure({ reason }, code); }).host, LS);
+      await h.start();
+      expect(h.state()).toMatchObject({ phase: "failed", reason, message: expect.stringMatching(message) });
+    }
+  });
+
+  it("reconnects once when the socket drops and the program still runs, and sends what waited", async () => {
+    const f = stdioHost();
+    const h = createStdioHelper(f.host, LS);
+    const got: string[] = [];
+    h.onMessage((m) => got.push(m));
+    await h.start();
+    f.sockets[0].drop();
+    expect(h.state()).toEqual({ phase: "reconnecting", workspace: "/home/me/code" });
+    h.send("late");
+    await tick();
+    expect(h.state()).toEqual({ phase: "ready", workspace: "/home/me/code" });
+    expect(f.sockets[1].sent).toEqual(["late"]);
+    expect(f.calls.map((c) => c.op)).toEqual(["start", "status"]);
+    // It works again, so a later drop gets its own try; one that never worked does not loop.
+    f.sockets[1].say("ok");
+    f.sockets[1].drop();
+    await tick();
+    expect(h.state().phase).toBe("ready");
+    f.sockets[2].drop();
+    await tick();
+    expect(f.sockets).toHaveLength(3);
+    expect(h.state()).toMatchObject({ phase: "failed", message: expect.stringMatching(/could not connect/) });
+    expect(got).toEqual(["ok"]);
+  });
+
+  it("tries a refused first connection once more, then fails", async () => {
+    const f = stdioHost();
+    f.ctl.refuse = 1;
+    const h = createStdioHelper(f.host, LS);
+    const started = h.start();
+    await tick();
+    await started;
+    expect(h.state().phase).toBe("ready");
+    f.ctl.refuse = 2;
+    const other = createStdioHelper(f.host, LS);
+    const second = other.start();
+    await tick();
+    await second;
+    expect(other.state()).toMatchObject({ phase: "failed", message: expect.stringMatching(/in use in another view/) });
+  });
+
+  it("a crash becomes failed with the output, a stop on purpose becomes idle", async () => {
+    let service: unknown = VIEW;
+    const f = stdioHost(() => ({ service }));
+    const h = createStdioHelper(f.host, LS);
+    const drop = async (then: unknown): Promise<StdioHelperState> => {
+      service = VIEW;
+      await h.start();
+      service = then;
+      f.sockets.at(-1)?.drop();
+      await tick();
+      return h.state();
+    };
+    expect(await drop({ ...VIEW, running: false, logTail: "boom\n", exit: { code: 3, expected: false } }))
+      .toEqual({ phase: "failed", message: "typescript-language-server stopped unexpectedly (exit code 3).", logTail: "boom" });
+    expect(await drop({ ...VIEW, running: false, exit: { code: null, expected: true } })).toEqual({ phase: "idle" });
+    expect(await drop(null)).toEqual({ phase: "idle" });
+  });
+
+  it("stop ends the program and dispose only the connection", async () => {
+    const f = stdioHost();
+    const h = createStdioHelper(f.host, LS);
+    await h.start();
+    await h.stop();
+    expect(h.state()).toEqual({ phase: "idle" });
+    expect(f.sockets[0].closed).toBe(true);
+    expect(f.calls.at(-1)).toMatchObject({ op: "stop", args: { id: "ts" } });
+    await h.start();
+    const calls = f.calls.length;
+    h.dispose();
+    f.sockets[1].drop();
+    await tick();
+    expect(f.sockets[1].closed).toBe(true);
+    expect(f.calls).toHaveLength(calls);
+    await h.start();
+    expect(f.calls).toHaveLength(calls);
   });
 });
 

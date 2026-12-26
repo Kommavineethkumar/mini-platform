@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { homeOf } from "@mini/types/region";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { forgetFolds } from "./fold";
 import { Overview } from "./sections/Overview";
 
 const { catalog, agent, go, overview, devices, fixture } = vi.hoisted(() => {
@@ -18,6 +20,9 @@ vi.mock("./portal", async original => ({
   policies: async () => fixture.policies,
 }));
 
+/** A count at the top, as its button is named: by its own words, the number among them. */
+const stat = (about: string) => [...document.querySelectorAll("button.adm-stat")].find((b) => !b.hasAttribute("aria-label") && b.textContent?.includes(about))?.textContent;
+
 it("reports unknown approvals when the catalog approval list fails, then recovers", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   agent.mockClear();
@@ -26,7 +31,7 @@ it("reports unknown approvals when the catalog approval list fails, then recover
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not check catalog approvals"));
     expect(root.textContent).not.toContain("Nothing waiting");
-    expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("Unknown");
+    expect(stat("approvals waiting")).toContain("Unknown");
     const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry catalog approvals");
     if (!retry) throw new Error("Missing Retry catalog approvals button");
     await act(() => retry.click());
@@ -48,7 +53,7 @@ it("keeps known catalog reviews reachable when Agent approvals cannot be read", 
   try {
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not check agent requests"));
-    expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("Unknown");
+    expect(stat("approvals waiting")).toContain("Unknown");
     expect([...root.querySelectorAll("button")].some(button => button.textContent?.includes("1 catalog request"))).toBe(true);
     expect(root.textContent).not.toContain("Nothing waiting");
     expect(agent).toHaveBeenCalledTimes(1);
@@ -72,9 +77,9 @@ it("shows only counts with something in them, one waiting list of five with Show
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Request 6"));
     // Zero counts are left out; counts with something in them stay.
-    expect(root.querySelector('[aria-label="Members"]')).not.toBeNull();
-    expect(root.querySelector('[aria-label="Devices"]')).toBeNull();
-    expect(root.querySelector('[aria-label="Catalog"]')).toBeNull();
+    expect(stat("member")).toBe("4members");
+    expect(stat("device")).toBeUndefined();
+    expect(stat("catalog")).toBeUndefined();
     // One list: seven agent requests and the catalog row, five in view and the rest one click away.
     const list = root.querySelector('[data-testid="overview-waiting"]');
     if (!list) throw new Error("Missing the waiting list");
@@ -108,7 +113,7 @@ it("counts what waits as Approvals does, says each other kind once, and leads ea
   const press = (text: string) => act(() => { [...root.querySelectorAll("button")].find(b => b.textContent?.includes(text))?.click(); });
   try {
     await act(() => render(h(Overview, {}), root));
-    await vi.waitFor(() => expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("2"));
+    await vi.waitFor(() => expect(stat("approvals waiting")).toContain("2"));
     expect(root.textContent).toContain("Oldest waiting 2 hours");
     await press("1 device waiting to sign in");
     expect(go).toHaveBeenLastCalledWith("devices");
@@ -162,5 +167,59 @@ it("ticks the first steps as they are done, beside the figures, and drops them w
   } finally {
     await act(() => render(null, root));
     root.remove(); overview.now = start; Object.assign(fixture, { workspaces: [], createdAt: undefined, policies: [] }); catalog.mockReset();
+  }
+});
+
+it("puts the first steps away by hand, keeps them away, and brings them back from More actions", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const start = overview.now;
+  overview.now = { ...start, members: 1 };
+  catalog.mockResolvedValue([]);
+  forgetFolds();
+  const steps = () => root.querySelectorAll('[data-testid="overview-first-steps"] button').length;
+  const press = (label: string) => act(async () => { [...document.body.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => b.textContent?.trim() === label)?.click(); });
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(steps()).toBe(3));
+    await press("Hide steps");
+    expect(steps()).toBe(0);
+    // The page is never left empty: the figures and what waits stand in their place.
+    expect(root.textContent).toContain("Nothing waiting");
+    await act(() => render(null, root));
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing waiting"));
+    expect(steps()).toBe(0);
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click(); });
+    await press("Show first steps");
+    await vi.waitFor(() => expect(steps()).toBe(3));
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); overview.now = start; catalog.mockReset(); forgetFolds();
+  }
+});
+
+it("names each cell and count of recent activity by the days they were counted on", async () => {
+  const root = document.body.appendChild(document.createElement("div")), start = overview.now, tz = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  // Eight in the evening on Thursday 24 December in New York: by the days the Portal counts by, Friday has begun.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-25T01:00:00Z") });
+  overview.now = { ...start, activity: [...new Array<number>(12).fill(0), 40, 2] };
+  const place = globalThis as { miniHome?: unknown }, home = place.miniHome;
+  place.miniHome = homeOf({ country: "GB" }); // where weeks begin on Monday
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Events per day"));
+    const cells = [...root.querySelectorAll<HTMLElement>("[title$='events']")];
+    expect(cells.slice(-2).map((c) => c.title)).toEqual(["Dec 24: 40 events", "Dec 25: 2 events"]);
+    // Thursday and Friday, in the weeks that begin on Monday.
+    expect(cells.slice(-2).map((c) => [...(c.parentElement?.children ?? [])].indexOf(c))).toEqual([3, 4]);
+    expect(stat("events")).toBe("42events in the last 7 days");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    overview.now = start;
+    place.miniHome = home;
+    vi.useRealTimers();
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
   }
 });

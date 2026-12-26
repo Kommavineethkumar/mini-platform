@@ -297,6 +297,8 @@ pub enum HookEvent {
     RecentTabs(&'static str),
     /// The person pressed one of the shell's run keys in a Browser page, one of [`PAGE_RUN_KEYS`].
     ShellRun(&'static str),
+    /// The person pressed one of the Browser's own keys in one of its pages, one of [`PAGE_BROWSER_KEYS`].
+    BrowserKey(&'static str),
     /// The person pressed a run key they moved to a chord of their own, by the chord's name. Only a name the shell of the page's
     /// window told ([`crate::autoshared::Shared::set_page_keys`]) goes any further.
     ShellChord(String),
@@ -335,6 +337,13 @@ pub const PAGE_RUN_KEYS: [&str; 13] =
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
 pub const PAGE_SHELL_KEYS: [&str; 11] =
     ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
+
+/// The Browser's own keys a native page may hand on, by what they do: `BROWSER_KEYS` of `sdk/types/shellKeys.ts`.
+pub const PAGE_BROWSER_KEYS: [&str; 37] = [
+    "newTab", "closeTab", "reopenClosedTab", "newPrivateTab", "prevTab", "nextTab", "tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7", "tab8", "tab9",
+    "focusAddress", "find", "findInTabs", "reload", "back", "forward", "zoomIn", "zoomOut", "zoomReset", "bookmark", "history", "downloads", "savePdf",
+    "reader", "readLater", "pinTab", "inspect", "inspectPick", "reopenWindow", "copyMarkdownLink", "sendPage", "agentStorage",
+];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -406,6 +415,11 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("shellRun") if batch.len() == 1 => {
                 if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_RUN_KEYS.iter().copied().find(|k| *k == c)) {
                     out.push(HookEvent::ShellRun(key));
+                }
+            }
+            Some("browserKey") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_BROWSER_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::BrowserKey(key));
                 }
             }
             Some("shellChord") if batch.len() == 1 => {
@@ -908,6 +922,12 @@ mod tests {
         for key in other.iter().map(|k| json!(k)).chain([json!("Alt+0"), json!(""), json!(3), Value::Null]) {
             assert!(parse_hook_message(&msg("shellRun", "key", &key), "secret").is_empty(), "{key}");
         }
+        for key in PAGE_BROWSER_KEYS {
+            assert_eq!(parse_hook_message(&msg("browserKey", "key", &json!(key)), "secret"), vec![HookEvent::BrowserKey(key)]);
+        }
+        for key in [json!("browser.find"), json!("tab0"), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&msg("browserKey", "key", &key), "secret").is_empty(), "{key}");
+        }
         let two = json!({"n": "secret", "b": [{"k": "recentTabs", "act": "next"}, {"k": "recentTabs", "act": "release"}]});
         assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
     }
@@ -931,6 +951,19 @@ mod tests {
             assert!(peek.contains(&format!("'{key}'")), "{key}");
         }
         assert!(peek.contains("`Alt+${") && peek.contains("`Ctrl+${"), "the digit jumps");
+    }
+
+    #[test]
+    fn the_page_browser_keys_are_the_sdk_table_and_page_peek_names_each() {
+        let sdk = include_str!("../../../sdk/types/shellKeys.ts");
+        let table = sdk.split("export const BROWSER_KEYS = [").nth(1).and_then(|s| s.split("] as const").next()).unwrap();
+        let named: Vec<&str> = table.split('"').skip(1).step_by(2).collect();
+        assert_eq!(named, PAGE_BROWSER_KEYS);
+        let peek = include_str!("../../../assets/automation/page-peek.js");
+        for key in PAGE_BROWSER_KEYS.iter().filter(|k| !k.starts_with("tab")) {
+            assert!(peek.contains(&format!("'{key}'")), "{key}");
+        }
+        assert!(peek.contains("`tab${k}`"));
     }
 
     #[test]

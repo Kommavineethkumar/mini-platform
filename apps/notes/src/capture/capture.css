@@ -2,7 +2,8 @@
    `isolation` gives the scrolling page its own layer: without one, WebKit left its first text (or the whole sheet) unpainted
    until something else changed on it. */
 .capture {
-  display: flex; flex-direction: column; gap: var(--sp-4); height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-4); /* a grid: in a flex column WebKit counts a legend's height twice and leaves that much room under its group */
+  height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
   padding: var(--sp-4); max-width: 520px; font-family: var(--font); background: var(--ground); color: var(--ink);
 }
 .capture-head h1 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
@@ -10,17 +11,24 @@
 .capture-from { margin-top: var(--sp-1); overflow-wrap: anywhere; }
 .capture-title { margin: var(--sp-2) 0 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .capture-group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
-.capture-group legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+/* A choice's group is a block, and its legend floats as its first line: as a flex box WebKit left an empty line under it until
+   something was touched, and Save moved up under the first press. */
+fieldset.capture-group { display: flow-root; }
+.capture-group > legend { float: left; width: 100%; padding: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+fieldset.capture-group > :not(legend) { clear: both; }
+fieldset.capture-group > :not(legend) ~ * { margin-top: var(--sp-2); }
 .capture-preview {
-  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--hair3); border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-inline-start: 2px solid var(--hair3); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs);
   background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 160px; overflow: auto; user-select: text;
 }
+fieldset.capture-group > :not(legend) ~ .capture-preview { margin-top: var(--sp-3); }
 /* Text that is kept as it is, drawn as the note draws it (`.notes .md`). Only a quote has a quote's line beside it. */
 .capture-text.notes { display: block; height: auto; min-height: 0; padding: var(--sp-3); border-left: 0; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); white-space: normal; max-height: 240px; line-height: 1.6; }
 .capture-text.notes .md :is(h1, h2, h3) { margin-top: var(--sp-3); font-size: var(--fs-lead); }
 .capture-text.notes .md > :first-child { margin-top: 0; }
 .capture-bookmark { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
+.capture-code { margin-bottom: 0; white-space: pre; overflow-wrap: normal; font-family: var(--mono); line-height: 1.55; }
 .capture-count { display: block; margin-top: var(--sp-1); }
 .capture-picker { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* At least five rows tall, so Cancel and Save stay where they are while the notes load or a search finds none. */

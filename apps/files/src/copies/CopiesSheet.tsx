@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, EmptyPanel, Icon, ProgressLine, Sheet } from "@mini/kit";
+import { Banner, Button, Checkbox, EmptyPanel, Icon, ProgressLine, Sheet, Waiting } from "@mini/kit";
 import { api, explain } from "../api";
 import { fileIcon, formatBytes } from "../core";
 import { parentPath, WORKSPACE } from "../policy";
@@ -143,11 +143,11 @@ export function CopiesSheet({ folder, onClear, onClose }: {
     <span class="sr-only" role="status">{failed ? "" : !scanned ? stepWords(folder, step && { ...step, done: 0 }) : nothing ? "No copies in this folder" : same.length ? `${plural(same.length, "set")} of files that are exactly the same` : ""}</span>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
-    {!scanned && !failed && <div class="copies-wait">
+    {!scanned && !failed && <Waiting class="copies-wait">
       <p>{stepWords(folder, step)}</p>
       <ProgressLine value={step?.total ? step.done / step.total : undefined} label="Looking for copies" color="var(--ink2)" />
       <Button size="sm" disabled={stopping} onClick={stop1}>{stopping ? "Stopping…" : "Stop and show what was found"}</Button>
-    </div>}
+    </Waiting>}
     {scanned && <>
       {ended && <p class="copies-note warn"><Icon name="warn" size={13} /> {ended}</p>}
       {scanned.careful && same.length > 0 && <Banner tone="warn">This looks like the folder of a program or a project. It can need the same file in more than one place, so nothing is ticked.</Banner>}

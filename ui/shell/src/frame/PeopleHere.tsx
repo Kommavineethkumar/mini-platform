@@ -12,10 +12,16 @@ import { placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel } from "../state/store";
 import { openActivity } from "../state/teamActivity";
 import { openShelf } from "../state/teamShelf";
-import { awayWithStatus, beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
+import { awayWithStatus, beforeGo, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
+import { theirTime } from "../state/teamZone";
+import { openTeam } from "../state/aboutStore";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { openAsk } from "../state/whoToAskStore";
+import { openCanDo } from "../state/canDoStore";
 import { canGoAway, openAway } from "../state/coverStore";
+import { openGoals } from "../state/goalsStore";
+import { openRules } from "../state/teamRulesOpen";
 import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
@@ -98,14 +104,14 @@ function PeopleList({ onClose }: { onClose: () => void }) {
               const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value) || (followersHere.value.some((f) => f.id === p.id) ? "Following you" : "");
               const place = theirs ? `Asks you to join them in ${theirs.item.title}` : placeOf(p);
               const goes = theirs?.item ?? p.item;
-              const says = statusOf(p.id), status = says ? statusWords(says, statusClock.value) : "";
+              const says = statusOf(p.id), status = says ? statusWords(says, statusClock.value) : "", there = theirTime(p.id)?.time;
               return (
                 // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a row is the list's own key, above
-                <li key={p.id} class="inbox-row people-row" data-people-row={p.id} tabIndex={-1} aria-label={`${p.name}. ${note ? `${note}. ` : ""}${status ? `${status}. ` : ""}${place}.`} aria-keyshortcuts={!item && goes ? "Enter" : undefined}
+                <li key={p.id} class="inbox-row people-row" data-people-row={p.id} tabIndex={-1} aria-label={`${p.name}. ${there ? `${there} there. ` : ""}${note ? `${note}. ` : ""}${status ? `${status}. ` : ""}${place}.`} aria-keyshortcuts={!item && goes ? "Enter" : undefined}
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) go(p); }}>
                   <span class="inbox-lead" aria-hidden="true"><Avatar name={p.name} size={28} /></span>
                   <div class="inbox-text">
-                    <div class="people-name" title={p.name}>{p.name}</div>
+                    <Name name={p.name} there={there} />
                     {status && <div class="people-status" title={status}>{status}</div>}
                     {(!status || note || theirs || p.app) && <div class="people-place" title={place}>{note && <span class="people-note">{note} · </span>}{place}</div>}
                   </div>
@@ -128,12 +134,12 @@ function PeopleList({ onClose }: { onClose: () => void }) {
             <h3 class="inbox-group" id="people-away">Away</h3>
             <ul class="inbox-list" aria-labelledby="people-away">
               {away.map((a) => {
-                const status = statusWords(a.status, statusClock.value);
+                const status = statusWords(a.status, statusClock.value), there = theirTime(a.id)?.time;
                 return (
-                  <li key={a.id} class="inbox-row people-row people-away" data-people-row={a.id} tabIndex={-1} aria-label={`${a.name}. Away. ${status}.`}>
+                  <li key={a.id} class="inbox-row people-row people-away" data-people-row={a.id} tabIndex={-1} aria-label={`${a.name}. ${there ? `${there} there. ` : ""}Away. ${status}.`}>
                     <span class="inbox-lead" aria-hidden="true"><Avatar name={a.name} size={28} /></span>
                     <div class="inbox-text">
-                      <div class="people-name" title={a.name}>{a.name}</div>
+                      <Name name={a.name} there={there} />
                       <div class="people-status" title={status}>{status}</div>
                     </div>
                   </li>
@@ -153,6 +159,11 @@ function PeopleList({ onClose }: { onClose: () => void }) {
     </div>
   );
 }
+
+/** Somebody's name, and what time it is for them where that is another than here. */
+const Name = ({ name, there }: { name: string; there: string | undefined }) => (
+  <div class="people-name-row"><div class="people-name" title={name}>{name}</div>{there && <span class="people-there">{there} there</span>}</div>
+);
 
 /**
  * The rest of what a team has, behind one word: its lists, and the dialogs about who does what. The rows open in the panel,
@@ -176,9 +187,14 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="chat" onClick={go(openDiscussionList)}>Discussions</Button>
           <Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
           <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
+          {scope.self && <Button size="sm" kind="ghost" icon="flag" title="What you are working toward together, and how far it is" onClick={go(() => openGoals())}>Goals…</Button>}
+          {scope.self && <Button size="sm" kind="ghost" icon="zap" title="What Mini does by itself when somebody finishes, adds or hands on a task" onClick={go(() => openRules())}>Team rules…</Button>}
+          {scope.self && <Button size="sm" kind="ghost" icon="user" title="What everybody does, and how to reach them" onClick={go(() => openTeam())}>Meet your team…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="users" title="Who in your team looks after what" onClick={go(() => openAsk())}>Who to ask…</Button>}
-          {canHand.value && <Button size="sm" kind="ghost" icon="right" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
-          {canGoAway.value && <Button size="sm" kind="ghost" icon="calendar" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
+          <Button size="sm" kind="ghost" icon="eye" title="Who can see and change what is shared here" onClick={go(() => openWhoSees())}>Who can see this…</Button>
+          {canHand.value && <Button size="sm" kind="ghost" icon="users" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
+          {canGoAway.value && <Button size="sm" kind="ghost" icon="cal" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
+          <Button size="sm" kind="ghost" icon="info" title="The everyday things a team does in Mini" onClick={go(() => openCanDo(scope))}>What your team can do…</Button>
         </fieldset>
       )}
     </div>

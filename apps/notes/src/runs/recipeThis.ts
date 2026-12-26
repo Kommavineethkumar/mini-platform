@@ -3,6 +3,7 @@
 // under their rules. Nothing runs from here. Offered while Recipes is here (the check the run block of a recipe note makes);
 // a recipe or notebook note has its own Run, and a team's shared note cannot be read by its id, so neither gets the row.
 import { mini } from "@mini/sdk";
+import { several } from "@mini/sdk/run-on-several";
 import { useEffect, useState } from "preact/hooks";
 import { kindOf, type NoteView } from "../core";
 import { runsClient } from "./host";
@@ -29,4 +30,20 @@ export function useRecipeThis(note: NoteView | undefined, title: string, shared:
   }, [asking]);
   if (!apt || !here) return undefined;
   return () => { mini.ui.openView({ app: RECIPES, view: "main", params: { forThing: forNote(note, title) } }); };
+}
+
+/** The row for several picked notes, or undefined when there is none. Asked when the first one is picked; `shared` as above. */
+export function useRecipeThese(notes: readonly NoteView[], titleOf: (n: NoteView) => string, shared: boolean): { label: string; run: () => void } | undefined {
+  const [here, setHere] = useState(false);
+  const asking = notes.length > 0 && !shared;
+  useEffect(() => {
+    if (!asking) return;
+    let live = true;
+    void runsClient().available("recipe").then((a) => { if (live) setHere(a === "ready"); });
+    return () => { live = false; };
+  }, [asking]);
+  if (!asking || !here) return undefined;
+  const apt = notes.filter((n) => !runKindOf(kindOf(n)));
+  const some = several(apt.map((n) => forNote(n, titleOf(n))), { runs: notes.length - apt.length });
+  return some ? { label: some.label, run: () => { mini.ui.openView({ app: RECIPES, view: "main", params: { forThings: some.data } }); } } : undefined;
 }

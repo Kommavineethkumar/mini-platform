@@ -1,4 +1,4 @@
 /* What Mini understood, beside the list (palette/QuickAddDetail.tsx). The list of parts is drawn as a screen's is (picker.css). */
 .pal-quick { display: flex; flex-direction: column; gap: var(--sp-25); }
-.pal-quick-line { margin: 0; font-size: var(--fs-sm); line-height: 1.4; }
+.pal-quick-line { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
 .pal-quick-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

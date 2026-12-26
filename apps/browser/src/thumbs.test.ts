@@ -92,11 +92,11 @@ it("prunes a closed tab's saved thumbnail without discarding newer previews from
 describe("thumbnails for Stacks", () => {
   it("fitToBudget steps down until the JPEG fits 64 KB, and gives up when nothing does", () => {
     const sizes: [number, number][] = [];
-    const out = T.fitToBudget((w, q) => { sizes.push([w, q]); return "data:image/jpeg;base64," + "A".repeat(w === 200 ? 90_000 : 30_000); });
+    const out = T.fitToBudget((w, q) => { sizes.push([w, q]); return `data:image/jpeg;base64,${"A".repeat(w === 200 ? 90_000 : 30_000)}`; });
     expect(out!.length).toBeLessThanOrEqual(T.MAX_THUMB_BYTES);
     expect(sizes[0]).toEqual([200, 0.62]);
     expect(sizes.at(-1)![0]).toBeLessThan(200);
-    expect(T.fitToBudget(() => "data:image/jpeg;base64," + "A".repeat(100_000))).toBeNull();
+    expect(T.fitToBudget(() => `data:image/jpeg;base64,${"A".repeat(100_000)}`)).toBeNull();
     expect(T.fitToBudget(() => "data:image/png;base64,AA")).toBeNull();
   });
 

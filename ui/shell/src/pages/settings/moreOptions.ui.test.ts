@@ -73,6 +73,13 @@ describe("Settings › General › More options", () => {
     vi.spyOn(api, "catalog").mockResolvedValue([]);
     apps.value = [];
   });
+
+  it("starts with what a person wants on the first day, then how Mini opens", async () => {
+    await mount();
+    await vi.waitFor(() => expect(root.querySelector('[data-setting="start-page"]')).not.toBeNull());
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-setting]")].map((r) => r.dataset.setting);
+    expect(rows.filter((r) => ["bring-in", "welcome-tour", "start-page", "reopen-windows", "tips"].includes(r ?? ""))).toEqual(["bring-in", "welcome-tour", "start-page", "reopen-windows", "tips"]);
+  });
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("keeps Layout mode, My layout and Quicklinks under a closed disclosure, and the start page in front", async () => {
@@ -161,23 +168,23 @@ describe("Settings › Appearance › Look", () => {
       setToolsSide("right");
     }
   });
-  it("switches a collapsed sidebar between icons and hidden and remembers the choice when expanded", async () => {
+  it("switches a hidden sidebar between icons and hidden and remembers the choice when expanded", async () => {
     await mount();
     const pick = (id: string, label: string) => {
       const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="${id}"] button`);
       act(() => must([...buttons].find(b => b.textContent === label), label).click());
     };
     try {
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarHidden.value).toBe(true);
       expect(sidebarCollapsed.value).toBe(false);
       pick("sidebar-collapse", "Show icons");
       expect(sidebarHidden.value).toBe(false);
       expect(sidebarCollapsed.value).toBe(true);
-      pick("sidebar", "Expanded");
+      pick("sidebar", "Open");
       expect(sidebarCollapsed.value).toBe(false);
       expect(localStorage.getItem("mini.hideSidebarOnCollapse")).toBe("false");
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarCollapsed.value).toBe(true);
       pick("sidebar-collapse", "Hide completely");
       expect(sidebarHidden.value).toBe(true);

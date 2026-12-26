@@ -106,7 +106,7 @@ it("looks back, sees one through on that very file by only reading, and gives th
   expect(dialog()).toContain("About a.pdf");
   expect(dialog()).toContain("Review [path: see event_context]");
   expect(dialog()).toContain("Mini’s agent asks you before it changes anything in a run like this.");
-  expect(button("Close the preview")).toBeUndefined();
+  expect(button("Close the test run")).toBeUndefined();
   await press("Back");
   expect(active()).toMatch(/for a\.pdf and 1 more/);
   // Close and Escape go back to the form too: what was typed is not lost
@@ -186,7 +186,9 @@ it("a run that did not finish offers to run again on the same file, once, in its
   await press("Run again on b.pdf");
   await press("Run again: Read invoices");
   expect(log.filter((l) => l.startsWith("recipes.routine"))).toEqual(["recipes.routine.again.v1 r2", "recipes.routine.again.v1 r3"]);
-  expect(toast).toHaveBeenCalledWith("Read invoices: Wrote it");
+  // Its history is open and shows the new run, so no pop-up says it again.
+  expect(document.querySelector(".rc-hist")).not.toBeNull();
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it("with nothing kept to run on there is still no run button", async () => {

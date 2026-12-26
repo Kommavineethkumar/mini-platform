@@ -1,9 +1,12 @@
 // "Linked work" on a task: what was added to it from other apps, with a way to open each and take it off. What the team shares and
-// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one from here.
+// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one, from under the task's notes.
+// A meeting says when it is next (meetingTimes.ts).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { AppIcon, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { countWords } from "./linkedWork";
+import { NO_TIMES, linkNow, whenSaid } from "./meetingTimes";
+import type { MeetingTimes } from "./meetingTimes";
 import { faceOf, isPrivate } from "./privateWork";
 import type { AnyLink, AppNames, WorkFace } from "./privateWork";
 
@@ -24,22 +27,22 @@ export function LinkedCount({ count }: { count: number }) {
 const stillThere = (f: WorkFace): string => (f.site ? "The page itself has not changed." : `It is still in ${f.name}.`);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function LinkedWork({ links, canWrite, personal = false, names, fresh, onLink, onOpen, onRemove, onPutBack }: {
+export function LinkedWork({ links, times = NO_TIMES, today = "", canWrite, personal = false, names, fresh, onOpen, onRemove, onPutBack }: {
   links: readonly AnyLink[];
+  /** What Schedule says of the meetings among them, by the link's key. */
+  times?: MeetingTimes; today?: string;
   /** Whether this person may change what the board shares. Their own private links are always theirs to take off. */
   canWrite: boolean;
   /** Everything on a personal board is only here, so nothing says so. */
   personal?: boolean; names: AppNames;
   /** The key of the link that was just added: it is brought into sight. */
   fresh?: string | undefined;
-  /** Asks what to link. Without it nothing can be added here. */
-  onLink?: (() => void) | undefined;
   /** Opens it in its own app. Answers why not, in words, or null. */
   onOpen: (link: AnyLink) => Promise<string | null>;
   onRemove: (link: AnyLink) => Promise<void>; onPutBack: (link: AnyLink) => Promise<void>;
 }) {
   const box = useRef<HTMLElement>(null);
-  const [removed, setRemoved] = useState<AnyLink | null>(null);
+  const [removed, setRemoved] = useState<{ link: AnyLink; title: string; gone: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   // Where the focus goes once the row that had it is gone, or is back.
@@ -47,16 +50,17 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
   useLayoutEffect(() => {
     const want = next.current;
     if (want === null) return;
-    const to = [...(box.current?.querySelectorAll<HTMLElement>("[data-work]") ?? [])].find((el) => el.dataset.work === want);
+    const to = [...(box.current?.querySelectorAll<HTMLElement>("[data-work]") ?? [])].find((el) => el.dataset.work === want)
+      // A meeting that is gone has no Open button: its row's Remove takes the focus.
+      ?? [...(box.current?.querySelectorAll<HTMLElement>("li[data-row]") ?? [])].find((el) => el.dataset.row === want)?.querySelector<HTMLElement>("button");
     if (to) { next.current = null; to.focus({ preventScroll: true }); }
   }, [links, removed]);
   const freshHere = !!fresh && links.some((l) => l.key === fresh);
   useLayoutEffect(() => { if (freshHere) box.current?.scrollIntoView?.({ block: "nearest" }); }, [freshHere, fresh]);
   // Someone else may have put it back meanwhile.
   const mayChange = (l: AnyLink) => canWrite || isPrivate(l);
-  const undo = removed && mayChange(removed) && !links.some((l) => l.key === removed.key) ? removed : null;
-  const link = onLink && <Button size="sm" kind="ghost" icon="link" class="work-link" onClick={onLink}>Link something…</Button>;
-  if (!links.length && !undo && !error && !link) return null;
+  const undo = removed && mayChange(removed.link) && !links.some((l) => l.key === removed.link.key) ? removed : null;
+  if (!links.length && !undo && !error) return null;
 
   const run = async (step: () => Promise<void>) => {
     if (busy.current) return;
@@ -65,33 +69,37 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
     try { await step(); } catch (e) { next.current = null; setError(messageOf(e)); }
     finally { busy.current = false; }
   };
-  const remove = (link: AnyLink) => run(async () => { await onRemove(link); next.current = "undo"; setRemoved(link); });
+  const remove = (link: AnyLink) => run(async () => {
+    const said = { title: linkNow(link, times).title, gone: times.get(link.key) === "gone" };
+    await onRemove(link);
+    next.current = "undo"; setRemoved({ link, ...said });
+  });
   const putBack = (link: AnyLink) => run(async () => { next.current = link.key; await onPutBack(link); setRemoved(null); });
   const open = (link: AnyLink) => run(async () => { const no = await onOpen(link); if (no) setError(no); });
   return (
     <section ref={box} class="work" aria-label="Linked work">
-      {(links.length > 0 || undo || error) && <h3 class="lbl">Linked work</h3>}
+      <h3 class="lbl">Linked work</h3>
       {links.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul class="work-list" role="list">{links.map((l) => {
-          const face = faceOf(l, names);
+          const face = faceOf(l, names), at = times.get(l.key), { title } = linkNow(l, times);
+          const meta = whenSaid(at, faceWords(face), today, Date.now());
           return (
-            <li key={l.key}>
+            <li key={l.key} data-row={l.key}>
               <WorkIcon face={face} />
-              <span class="work-t"><span title={l.title}>{l.title}</span> <span class="work-meta">{faceWords(face)}</span></span>
+              <span class="work-t"><span title={title}>{title}</span> <span class={at ? "work-meta work-when" : "work-meta"} title={at ? meta : undefined}>{meta}</span></span>
               {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={12} />Only you</span>}
-              <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${l.title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>
-              {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${l.title} from this task`} onClick={() => void remove(l)} />}
+              {at !== "gone" && <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>}
+              {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${title} from this task`} onClick={() => void remove(l)} />}
             </li>
           );
         })}</ul>
       )}
       <div class="work-undo" role="status">{undo && <>
-        <span class="work-t">Removed “{undo.title}”. {stillThere(faceOf(undo, names))}</span>
-        <button type="button" class="btn sm" data-work="undo" onClick={() => void putBack(undo)}>Undo</button>
+        <span class="work-t">Removed “{undo.title}”.{undo.gone ? "" : ` ${stillThere(faceOf(undo.link, names))}`}</span>
+        <button type="button" class="btn sm" data-work="undo" onClick={() => void putBack(undo.link)}>Undo</button>
       </>}</div>
       <ErrorNote error={error} />
-      {link}
     </section>
   );
 }

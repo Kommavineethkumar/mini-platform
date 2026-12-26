@@ -63,6 +63,6 @@ export function NoteFields({ form: chosen, values, text, name, items, hideSignal
       <label class="field">Name<input required maxLength={500} value={name} onInput={e => onName(e.currentTarget.value)} placeholder="e.g. Recovery codes" /></label>
       <label class="field">Secure note<textarea required value={text} onInput={e => onText(e.currentTarget.value)} rows={4} /></label>
     </>}
-    <p class="transfer-note">This app cannot show a note again once it is saved. To read it, open Settings, Vault, find it under Notes and press Show. To change it, press Edit there and write the whole note again.</p>
+    <p class="transfer-note">Once saved, a note shows only in Settings › Privacy and security › Vault, under Notes.</p>
   </>;
 }

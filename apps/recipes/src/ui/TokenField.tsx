@@ -7,21 +7,28 @@ import { insertAtCaret } from "@mini/types/textInsert";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Offer, Offers } from "../stepFields";
+import type { FoundList } from "../stepEach";
 import { type WordsFor, editShown, keptSlice, pathProblem, pathWords, pieceAt, piecesOf, shownOf } from "../stepWords";
 
 /** The place of the step whose text this is, and what its templates are called. */
-export interface Place { at: number; words: WordsFor }
+export interface Place {
+  at: number; words: WordsFor;
+  /** The lists the steps before it find, for a field that takes one. */
+  lists?: readonly FoundList[];
+  /** Puts a step before this one that writes a list as text, and says where its text is. None: there is no room for one. */
+  asText?: ((list: string) => string) | undefined;
+}
 
 const MOST_ROWS = 10;
 /** Written in lower case: Preact asks the element whether it knows the event, and not every engine says so for this one. */
 const BEFORE = (fn: () => void) => ({ onbeforeinput: fn });
 
-export function TokenField({ label, name, value, onInput, place, offers, long, numeric, required, hint, error, trailing }: {
+export function TokenField({ label, name, value, onInput, place, offers, long, numeric, required, hint, error, trailing, placeholder, disabled }: {
   /** Shown above the field, with Insert beside it. Without one, `name` is said and Insert is at its end. */
   label?: string; name: string; value: string; onInput: (kept: string) => void; place: Place;
   /** What Insert offers. None: no Insert (a number). */
   offers?: () => Offers;
-  long?: boolean; numeric?: boolean; required?: boolean; hint?: ComponentChildren; error?: string; trailing?: ComponentChildren;
+  long?: boolean; numeric?: boolean; required?: boolean; hint?: ComponentChildren; error?: string; trailing?: ComponentChildren; placeholder?: string; disabled?: boolean;
 }) {
   const id = useFieldId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -93,8 +100,9 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
     if (!done) { el.setRangeText("", a, b, "end"); edited(el, false); }
   };
 
-  const insert = ({ path }: Offer) => {
+  const insert = ({ path: given, list }: Offer) => {
     setMenu(null);
+    const path = list && place.asText ? place.asText(list) : given;
     // After the menu has gone and given focus back to its button.
     setTimeout(() => {
       const el = box.current;
@@ -113,7 +121,7 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
     if (r) setMenu({ x: r.left, y: r.bottom + 4 });
   };
   const said = `Insert into ${name}`;
-  const button = offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} onClick={open}>Insert</Button>;
+  const button = offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} disabled={disabled} onClick={open}>Insert</Button>;
 
   return (
     <div class="rc-tok-field">
@@ -128,12 +136,12 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
           <div class="rc-tok-back" aria-hidden="true">
             {pieces.map((p, i) => ("text" in p ? p.text : <mark key={i} data-off={pathProblem(p.path, at, words) ? "" : undefined}>{p.shown}</mark>))}{"\u200b"}
           </div>
-          <textarea ref={box} id={id} rows={1} value={shown} inputMode={numeric ? "decimal" : undefined} spellcheck={!numeric}
+          <textarea ref={box} id={id} rows={1} value={shown} placeholder={placeholder} disabled={disabled} inputMode={numeric ? "decimal" : undefined} spellcheck={!numeric}
             aria-label={label ? undefined : name} aria-required={required || undefined} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-d` : undefined}
             onFocus={() => { used.current = true; }} onKeyDown={keys} onKeyUp={settle} onClick={settle}
             {...BEFORE(() => { const el = box.current; if (el && !inserting.current) was.current = { start: el.selectionStart, end: el.selectionEnd }; })}
             onInput={(e) => edited(e.currentTarget, String((e as unknown as InputEvent).inputType ?? "").startsWith("history"))}
-            onCopy={(e) => copy(e, false)} onCut={(e) => copy(e, true)} />
+            onCompositionEnd={(e) => edited(e.currentTarget, false)} onCopy={(e) => copy(e, false)} onCut={(e) => copy(e, true)} />
         </div>
         {!label && button}
         {trailing}
@@ -144,23 +152,25 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
   );
 }
 
-function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; onClose: () => void }) {
+export function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; onClose: () => void }) {
   const [all, setAll] = useState(false);
   // "More…" makes way for the rows it was hiding, so focus goes to the first of them.
   const rest = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (all) rest.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [all]);
-  const { inputs, date, results, more } = offers;
+  const { item, inputs, date, results, more } = offers;
   // The newest results are the ones most often used, so they stay when the rows run out.
-  const room = Math.max(1, MOST_ROWS - 2 - inputs.length);
+  const room = Math.max(1, MOST_ROWS - 2 - inputs.length - Math.min(item.length, 5));
   const older = results.slice(0, Math.max(0, results.length - room)), near = results.slice(older.length);
-  const row = (o: Offer, icon: string) => <MenuItem key={o.path} icon={icon} onClick={() => onPick(o)}>{o.label}</MenuItem>;
+  const row = (o: Offer, icon: string) => <MenuItem key={o.path + (o.list ?? "")} icon={icon} onClick={() => onPick(o)}>{o.label}</MenuItem>;
   return (
     <Popover x={x} y={y} width={300} label={label} onClose={onClose}>
+      {item.slice(0, 5).map((o) => row(o, "tag"))}
+      {item.length > 0 && <MenuSep />}
       {inputs.map((o) => row(o, "edit"))}
       {inputs.length > 0 && <MenuSep />}
       {near.map((o) => row(o, "history"))}
       {row(date, "cal")}
-      {!all ? <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem> : <div ref={rest} role="none"><MenuSep />{[...older, ...more].map((o) => row(o, o.path.startsWith("steps.") ? "history" : "cal"))}</div>}
+      {!all ? <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem> : <div ref={rest} role="none"><MenuSep />{[...item.slice(5), ...older, ...more].map((o) => row(o, o.path.startsWith("item") ? "tag" : o.path.startsWith("steps.") ? "history" : "cal"))}</div>}
     </Popover>
   );
 }

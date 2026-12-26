@@ -65,6 +65,24 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); for (const s of stops) s(); forgetRoots(); });
 
+describe("a table named in an answer", () => {
+  const TABLES = { id: "tables.open.v1", appId: "dev.mini.tables", sideEffect: "none" };
+  it("opens in Tables where that is installed, and in the Editor at a line or without it", async () => {
+    disk.push("Bills.csv");
+    draw("I made `Bills.csv`, see `Bills.csv:3`.");
+    expect(link().title).toBe("Open Bills.csv");
+    const apps: string[] = [], host = c() as unknown as { mini: object };
+    // `mini` is made once here; `state` stays the test's own.
+    const seen = { subscribe: () => () => {}, get state() { return state; }, mini: { ...host.mini, ui: { openView: (v: { app: string }) => { apps.push(v.app); } } } };
+    for (const s of stops) s();
+    stops = [installFileOpen(seen as never)];
+    await press(link());
+    state = { ...state, actions: [FILES, TABLES] };
+    await press(link()); await press(link(1));
+    expect(apps).toEqual(["dev.mini.editor", "dev.mini.tables", "dev.mini.editor"]);
+  });
+});
+
 describe("a file named in an answer", () => {
   it("is a link in code marks, in plain words with a line, and as a Markdown link's address; the words stay as written", () => {
     const text = "Look at `src/a.ts`, src/a.ts:12 and [the loop](src/a.ts#L40), not `npm test`, `res.json` or https://x.com/a.ts:3.";

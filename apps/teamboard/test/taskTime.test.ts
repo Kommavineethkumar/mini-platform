@@ -1,6 +1,6 @@
 // "Plan time": how Schedule's answers are read, which times go first, and the words.
 import { describe, expect, it } from "vitest";
-import { ADD_EVENT, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, eventTitle, offerOf, openDay, openForm, plannedWords, readLength, readPlanned, readTimes, slotWords, type Slot } from "../src/taskTime";
+import { ADD_EVENT, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, eventTitle, offerOf, openDay, openForm, planTask, plannedWords, readLength, readPlanned, readTimes, slotWords, type Slot } from "../src/taskTime";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const two = (n: number) => String(n).padStart(2, "0");
@@ -41,6 +41,12 @@ describe("what Board sends", () => {
     expect(openForm(full, "30", slot(4, 14), NOW)).toEqual({ app: "dev.mini.schedule", view: "main", params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", minutes: 30, start: "2026-12-04T14:00" }, at: NOW } });
     expect(openForm(full, "60", undefined, NOW).params.planFor).not.toHaveProperty("start");
     expect(openDay("2026-12-04", NOW)).toEqual({ app: "dev.mini.schedule", view: "main", params: { day: "2026-12-04", at: NOW } });
+  });
+  it("says in a team which project the task is in, or that it is on the workspace's own board", () => {
+    const team = { account: "a", org: "a/o", workspace: "a/w1", project: "a/prj_9" }, of = (projectId: string | null) => planTask({ ...task, projectId }, team);
+    expect(addInput(of("prj_1"), slot(4, 14)).about).toEqual({ app: "dev.mini.teamboard", task: "t1", title: "Release checklist", project: "prj_1" });
+    expect(openForm(of(null), "30", undefined, NOW).params.planFor).toMatchObject({ task: "t1", project: "" });
+    expect(planTask({ ...task, projectId: null }, { workspace: "local:ws_1" })).toEqual(task);
   });
   it("cuts a long title to what an event holds, never through a character", () => {
     expect(eventTitle(" Release\n checklist ")).toBe("Release checklist");

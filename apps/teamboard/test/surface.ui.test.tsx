@@ -82,7 +82,7 @@ async function openSheet() {
   await tick();
 }
 
-describe("One surface on the Team board", () => {
+describe("One surface in Board", () => {
   beforeEach(() => {
     sdk.kv.clear(); sdk.posted.length = 0; vi.clearAllMocks();
     sdk.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, tasks: [card()], comments: [] } satisfies PersonalState);
@@ -287,6 +287,19 @@ describe("One surface on the Team board", () => {
     expect(sent("surface.edit")).toEqual([]);
     await openSheet();
     expect(document.querySelector(".tb-surface-warn")?.textContent).toMatch(/^Too long to share \(4,000 characters at most\)/);
+  });
+
+  it("reads out that a card is too long when it becomes so while it is open", async () => {
+    await open();
+    await state(linked("Plan\nfirst line"));
+    await openSheet();
+    const line = need(document.querySelector('.tb-surface [role="status"]'), "the line for warnings");
+    expect(line.textContent).toBe("");
+    const st = linked("Plan\nfirst line");
+    await state({ on: true, objects: st.objects.map((o) => ({ ...o, elsewhere: o.elsewhere.map((e, i) => (i ? e : { ...e, long: true })) })) });
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toMatch(/\S/);
+    expect(line.classList.contains("tb-surface-warn")).toBe(true);
   });
 
   it("a card that was gone before the board opened is unlinked after a moment", async () => {

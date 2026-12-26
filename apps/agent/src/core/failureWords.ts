@@ -8,6 +8,7 @@ const KNOWN: readonly [RegExp, string][] = [
   // … or which one it does not know, or has in another form.
   [/^[\w-]+(?:\.[\w-]+)+ (?:does not take \S+|expects an object as input\.?)$/, "The agent asked for this in a way the app does not understand."],
   [/^[\w.-]+ must be an? (?:string|number|integer|boolean|array|object)\.?$/, "The agent asked for this in a way the app does not understand."],
+  [/^Tool arguments do not match the tool schema\.?$/, "The agent asked for this in a way the app does not understand."],
   [/^No installed app provides [\w-]+(?:\.[\w-]+)+ here\.?$/, "No app here can do this."],
   [/^[\w-]+(?:\.[\w-]+)+ took longer than \d+ s\.?$/, "This took too long."],
   // The loop's note to the model about a call it could not read (core/loop.ts).

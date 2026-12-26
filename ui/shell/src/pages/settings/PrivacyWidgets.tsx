@@ -22,7 +22,7 @@ export function WidgetsSection() {
       <Setting id="widgets-locked" title="Widgets on the lock screen" sub={WHEN_LOCKED_LABEL[cur].sub}
         control={<Select<WidgetsWhenLocked> ariaLabel="Widgets on the lock screen" value={cur} width={220} options={WHEN_LOCKED_CHOICES.map((v) => ({ value: v, label: WHEN_LOCKED_LABEL[v].title }))} onChange={(v) => setWidgetsWhenLocked(v)} />} />
       <Setting id="widget-suggestions" title="Suggest widgets from how I use Mini"
-        sub={usage?.proactive === false ? "Your organization has turned widget suggestions off." : usage?.enabled === false ? "Off: nothing is counted." : `${total} ${total === 1 ? "use" : "uses"} counted in the last ${usage?.windowDays ?? 7} days.`}
+        sub={usage?.proactive === false ? "Your organisation has turned widget suggestions off." : usage?.enabled === false ? "Off: nothing is counted." : `${total} ${total === 1 ? "use" : "uses"} counted in the last ${usage?.windowDays ?? 7} days.`}
         help="Mini counts which apps and actions you use, on this computer only: no titles, pages or documents, and nothing is sent anywhere."
         control={<div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           {usage?.enabled !== false && total > 0 && <Button size="sm" onClick={() => void clearUsageCounters()}>Clear counters</Button>}

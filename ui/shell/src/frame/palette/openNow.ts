@@ -4,7 +4,7 @@ import { GO_TO_OPEN } from "../../state/shortcutsModel";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import type { CrossHit } from "../../state/crossSearch";
 import { teamOf, type TeamRowData } from "../../state/teamFind";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 import type { PaletteGroup } from "./bar";
 import { LINK_GROUP_KEY } from "./linkRow";
 import { PASTED_GROUP_KEY } from "./pasteCall";
@@ -25,6 +25,8 @@ export interface OpenView {
   app: string;
   /** What it shows; empty when the app says no more than its own name, or keeps it private. */
   title: string;
+  /** `title` is the line under the app's own name ("2 to pay"), which says little before the name. */
+  line?: boolean;
   /** Where it is, in words. */
   where: string;
   /** When it was last in front (ms). */
@@ -57,8 +59,8 @@ export function readGo(typed: string): { list: boolean; sure: boolean; rest: str
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** An app often gives its own name as its title, and what it shows as the line under it. */
 export const saysMore = (app: string, ...said: (string | undefined)[]): string => said.find((t) => t?.trim() && !same(t, app))?.trim() ?? "";
-/** "Q3 plan · Notes", or the app alone. */
-export const openName = (v: Pick<OpenView, "app" | "title">): string => (v.title ? `${v.title} · ${v.app}` : v.app);
+/** "Q3 plan · Notes", "Bills · 2 to pay", or the app alone. */
+export const openName = (v: Pick<OpenView, "app" | "title" | "line">): string => (!v.title ? v.app : v.line ? `${v.app} · ${v.title}` : `${v.title} · ${v.app}`);
 
 const row = (v: OpenView, title: string): PaletteItem => ({
   id: `${PREFIX}${v.at}:${v.id}`, kind: "view", title, sub: v.where, ...(v.icon ? { icon: v.icon } : {}),
@@ -86,8 +88,8 @@ const shows = (v: OpenView, hit: Partial<CrossHit & TeamRowData> | undefined, hi
     : !!v.title && same(hit.title ?? "", v.title) && hits.filter((h) => h.appId === v.appId && same(h.title ?? "", v.title)).length === 1);
 
 /** Groups that stand for exactly what was typed, or for what the person asked to see first. */
-const ALWAYS_FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, "address"]);
-const ANSWERS: ReadonlySet<string> = new Set(["calc", "quicklink"]);
+export const ALWAYS_FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, "address"]);
+export const ANSWERS: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 /** Rows that only say the typed words again, so the words name them whatever they are. */
 const ECHOES: ReadonlySet<string> = new Set(["agent:ask", "web:search", "verb:note", "verb:task"]);
 

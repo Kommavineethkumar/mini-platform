@@ -5,7 +5,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Icon, Sheet, Spinner } from "@mini
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Recipe, type RecipeInput, BUILTIN, MODE_INFO, appInfo } from "../core";
+import { type Recipe, type RecipeInput, BUILTIN, MODE_INFO, appInfo, stepName } from "../core";
 import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, stepRows } from "../recipeFile";
 import { isLong } from "../readable";
 import { api, explain } from "./api";
@@ -99,7 +99,7 @@ function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) 
           <div class="rc-more-body">
             {shared.steps.map((s, i) => {
               const rows = stepRows(s.input);
-              return <div key={i} class="rf-part"><div class="pr-cap">{i + 1}. {s.label ?? s.action}</div>{rows.length ? <Rows rows={rows} /> : <span class="rc-sub">No details.</span>}</div>;
+              return <div key={i} class="rf-part"><div class="pr-cap">{i + 1}. {stepName(s)}</div>{rows.length ? <Rows rows={rows} /> : <span class="rc-sub">No details.</span>}</div>;
             })}
             {shared.prompt.trim() && <div class="rf-part"><div class="pr-cap">What the agent is asked</div><Prompt text={shared.prompt} /></div>}
           </div>
@@ -282,9 +282,9 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
           </section>
         )}
         <section aria-label="Mode">
-          <div class="lbl">{MODE_INFO[recipe.mode].label} mode</div>
+          <div class="lbl">{MODE_INFO[recipe.mode].label}</div>
           <div class="rc-sub">{MODE_INFO[recipe.mode].sub}</div>
-          {opened.askedFull && <div class="rf-note"><Icon name="shield" size={14} /><span>{came.it} asked for Full mode. {came.any} never gets that, so it comes in as Ask. You can change it in Edit once it is yours.</span></div>}
+          {opened.askedFull && <div class="rf-note"><Icon name="shield" size={14} /><span>{came.it} asked for “Run every step”. {came.any} never gets that, so it comes in as “Make changes in Mini”. You can change it in Edit once it is yours.</span></div>}
         </section>
       </>}
     </>

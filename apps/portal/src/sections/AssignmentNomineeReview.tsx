@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { AssignmentOffer } from "./AssignmentOffer";
 import { assignmentNominees, assignmentPreflight, getAccount, withFreshPortalReads, type AssignmentNominee } from "../portal";
@@ -89,7 +90,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
       Check assignment
     </Button>}
     {pending && <p role="status">Checking Portal…</p>}
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {check && person && <div role="status">
       <p>{person.name}: {check.blockers.length ? "Review required." : "No Portal-recorded blockers found."}</p>
       {!!check.blockers.length && <ul>{check.blockers.map(reason => <li key={reason}>{REASON[reason]}</li>)}</ul>}

@@ -1,8 +1,10 @@
 // What the app keeps, and what follows from it: a group of people, their costs and payments, what each one's part is, and each
 // one's balance. Stored values may be old, damaged or edited by hand, so everything passes through the readers here. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
+import { budgetOf, type Plan, readKept } from "./budget";
 import { dayCount, isDay, isMonth, monthOf } from "./days";
 import { type Item, readItems } from "./items";
+import { isStoredKind } from "./kinds";
 import { convert, MAX_MINOR } from "./money";
 import { settle, shareOut } from "./split";
 
@@ -35,6 +37,8 @@ export interface Cost {
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
+  /** What kind of cost the person said it is (kinds.ts). Without it, its words say. */
+  category?: string;
   /** It comes every month, on this day of it (monthly.ts). */
   monthly?: number;
   /** Who wrote it down, in a group a team shares. */
@@ -71,6 +75,10 @@ export interface Group {
   spend?: string;
   /** The trip in Trips whose costs these are, by its id alone: what it is called stays there. */
   trip?: string;
+  /** The day they agreed to settle up by. It is over once everyone was even (`Sums.met`). */
+  settleBy?: string;
+  /** What they want to spend in all, in the group's currency, and what else there is to say of it (budget.ts). */
+  budget?: number; plan?: Plan;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
   /** Shared with a team. The team's rooms have the group, and what is kept here is this person's copy of it (team.ts). */
@@ -90,6 +98,10 @@ export interface Sums {
   unsure: number;
   /** Costs of mine that a teammate asks to check. */
   asked: number;
+  /** Everyone was even at the end of the day to settle up by, or since: what is owed now came later. */
+  met?: true;
+  /** With a budget for each month: what the months since then came to, the last ones. */
+  byMonth?: [month: string, total: number][];
 }
 export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0, unsure: 0, asked: 0 };
 
@@ -131,10 +143,22 @@ export function readGroup(v: unknown): Group | null {
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
-    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked) },
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}), ...readKept(v.budget, v.plan),
+    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked), ...(sums.met === true ? { met: true as const } : {}), ...(Array.isArray(sums.byMonth) ? { byMonth: sums.byMonth.flatMap((m): [string, number][] => { const [month, n] = list(m); return isMonth(month) ? [[month, count(n)]] : []; }) } : {}) },
     ...(team ? { team } : {}),
   };
+}
+
+export type GroupPart = "people" | "months" | "team";
+/** Which parts of a stored group are there and cannot be read whole. Its entries hang on them, so they are never written over. */
+export function unreadParts(v: unknown): GroupPart[] {
+  if (!isObj(v)) return [];
+  const bad = (x: unknown, good: (row: unknown) => boolean): boolean => x !== undefined && x !== null && !(Array.isArray(x) && x.every(good));
+  return [
+    ...(bad(v.people, (p) => isObj(p) && !!text(p.id) && !!text(p.name).trim()) ? ["people" as const] : []),
+    ...(bad(v.months, isMonth) ? ["months" as const] : []),
+    ...(v.team !== undefined && v.team !== null && !readTeam(v.team) ? ["team" as const] : []),
+  ];
 }
 
 function readTeam(v: unknown): Team | null {
@@ -180,12 +204,18 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   return {
     ...base, what: text(v.what), paid, split, of, ...(items ? { items } : {}),
     ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
-    ...(count(v.monthly) >= 1 && count(v.monthly) <= 31 ? { monthly: count(v.monthly) } : {}), ...(question ? { question } : {}), ...(spent ? { spent } : {}),
+    ...(isStoredKind(v.category) ? { category: v.category } : {}), ...(count(v.monthly) >= 1 && count(v.monthly) <= 31 ? { monthly: count(v.monthly) } : {}), ...(question ? { question } : {}), ...(spent ? { spent } : {}),
   };
 }
 
 export const readMonth = (v: unknown, month: string, people: readonly Person[]): Entry[] =>
   list(isObj(v) ? v.entries : undefined).flatMap((e) => { const r = readEntry(e, people); return r && monthOf(r.date) === month ? [r] : []; });
+
+/** The rows of a stored month that cannot be read, or null when it is there and none of it can be. */
+export function unreadRows(v: unknown, month: string, people: readonly Person[]): unknown[] | null {
+  if (v === undefined || v === null) return [];
+  return isObj(v) && Array.isArray(v.entries) ? v.entries.filter((e) => { const r = readEntry(e, people); return !r || monthOf(r.date) !== month; }) : null;
+}
 
 /** Newest day first, and inside a day the one written last. */
 export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);
@@ -236,15 +266,43 @@ export function tally(group: Pick<Group, "people" | "currency">, entries: readon
       out.named[i] = (out.named[i] ?? 0) + 1;
       if (!isPayment(e)) out.total += x.part;
     }
-    if (!isPayment(e)) out.costs++;
+    if (!isPayment(e)) {
+      out.costs++;
+      // Someone who had a thing so cheap that no cent of it is theirs is still named on the bill.
+      const counted = new Set([...e.paid, ...e.of].map(([p]) => p));
+      for (const p of new Set(e.items?.flatMap((x) => x.for))) { const i = at.get(p); if (i !== undefined && !counted.has(p)) out.named[i] = (out.named[i] ?? 0) + 1; }
+    }
   }
   return out;
 }
 export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): number[] => tally(group, entries).balances;
 
-export function sumsOf(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Sums {
-  const { balances, total, costs } = tally(group, entries);
-  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries), asked: toCheck(group.people, entries) };
+/** Whether everyone was even at the end of `day` or at any moment after it. A payment that evened things out on the day itself counts too, whatever was added later that day. */
+function evenSince(group: Pick<Group, "people" | "currency">, entries: readonly Entry[], day: string): boolean {
+  const left = new Map<string, number>(), sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at));
+  for (const [i, e] of sorted.entries()) {
+    const last = sorted[i - 1];
+    if (!left.size && (e.date > day || (last?.date === day && isPayment(last)))) return true;
+    for (const x of effectsOf(e, group.currency)) { const n = (left.get(x.person) ?? 0) + x.paid - x.part; if (n) left.set(x.person, n); else left.delete(x.person); }
+  }
+  return !left.size;
+}
+/** The day a group is to be settled by, while that is still open. */
+export const settleDay = (g: Pick<Group, "settleBy" | "sums">): string | undefined => (g.settleBy && g.sums.payments && !g.sums.met ? g.settleBy : undefined);
+
+/** So many months are kept in the sums: this one is among them, with some that costs were already written into. */
+const MONTHS_KEPT = 24;
+/** What each month came to, from the one that a budget for each month counts from. Undefined for any other budget. */
+export function byMonthOf(group: Pick<Group, "currency" | "budget" | "plan">, entries: readonly Entry[]): Sums["byMonth"] {
+  const since = budgetOf(group)?.since, out = new Map<string, number>();
+  if (!since) return undefined;
+  for (const e of entries) { const month = monthOf(e.date); if (!isPayment(e) && month >= since) out.set(month, (out.get(month) ?? 0) + worthOf(e, group.currency)); }
+  return [...out].sort(([a], [b]) => (a < b ? -1 : 1)).slice(-MONTHS_KEPT);
+}
+
+export function sumsOf(group: Pick<Group, "people" | "currency" | "settleBy" | "budget" | "plan">, entries: readonly Entry[]): Sums {
+  const { balances, total, costs } = tally(group, entries), byMonth = byMonthOf(group, entries);
+  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries), asked: toCheck(group.people, entries), ...(group.settleBy && evenSince(group, entries, group.settleBy) ? { met: true as const } : {}), ...(byMonth ? { byMonth } : {}) };
 }
 
 /** Whether whoever got a payment has said so. Null where nobody can: they are not a teammate anyone knows of. */
@@ -293,9 +351,11 @@ export function find<T extends { id: string; name: string }>(all: readonly T[], 
 /** "Ana, Ben and Carla" */
 export const andWords = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
+/** "ana" typed in a hurry is Ana. A name with a capital anywhere, a digit or an address stays as it was typed. */
+const asName = (n: string): string => (/^\p{Ll}/u.test(n) && !/[\p{Lu}\d@]/u.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n);
 /** Several names typed in one line: "Ana, Ben and Carla". Doubled ones once. */
 export function splitNames(typed: string): string[] {
-  const names = typed.split(/[,;\n]| and | & /i).map(oneLine).filter(Boolean);
+  const names = typed.split(/[,;\n]| and | & /i).map((n) => asName(oneLine(n))).filter(Boolean);
   return names.filter((n, i) => names.findIndex((x) => sameName(x, n)) === i);
 }
 
@@ -303,7 +363,11 @@ export function splitNames(typed: string): string[] {
 export function nameProblem(name: string, others: readonly Pick<Person, "name">[]): string | null {
   if (!name) return "Type a name.";
   if (name.length > NAME_MAX) return `A name can be up to ${NAME_MAX} characters.`;
-  if (sameName(name, ME) || sameName(name, "you")) return "You are in the group already. Give the others by their names.";
+  if ([ME, "you", "I", "myself"].some((me) => sameName(name, me))) return "You are in the group already. Give the others by their names.";
   const taken = others.find((p) => sameName(p.name, name));
   return taken ? `${taken.name} is in the group already. Add something to tell them apart, like ${taken.name.slice(0, NAME_MAX - 3)} B.` : null;
 }
+
+/** Why a new person may not go by the name the person who keeps the group has given as their own (`mine`), or null: they would be in it twice. */
+export const ownNameProblem = (name: string, mine: string | null): string | null =>
+  mine && sameName(name, mine) ? `${name} is your own name, and you are in the group already. Leave it out. For someone else called ${name}, add something to tell you apart, like ${name.slice(0, NAME_MAX - 3)} B.` : null;

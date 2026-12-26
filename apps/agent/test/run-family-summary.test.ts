@@ -10,8 +10,8 @@ const child = (id: string): FanoutChild => ({ id, subRunId: `r_${id}`, task: `ta
 
 describe("familySummary", () => {
   it("counts one call that fans out to sub-agents as that many sub-tasks", () => {
-    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 sub-tasks");
-    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 sub-task");
+    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 helpers");
+    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 helper");
   });
 });
 
@@ -83,4 +83,10 @@ describe("exploreCounts for recall tools", () => {
     expect(exploreCounts([rd("a", "agent.conversations.read.v1")])).toBe("1 chat");
     expect(exploreCounts([rd("a", "agent.conversations.search.v1"), rd("b", "agent.conversations.read.v1"), rd("c", "agent.conversations.read.v1")])).toBe("2 chats, 1 search");
   });
+});
+
+it("counts a change that was not allowed as not done, never as an edit", () => {
+  const edit = (id: string, status: string) => ({ id, kind: "tool", action: "notes.create.v1", title: "Create a note", status, risk: "write_local", startedAt: 0 }) as unknown as Step;
+  expect(headFamilies([edit("a", "denied")])).toBe("1 not done");
+  expect(headFamilies([edit("a", "ok"), edit("b", "denied")])).toBe("1 edit · 1 not done");
 });

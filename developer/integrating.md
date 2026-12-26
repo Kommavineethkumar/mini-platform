@@ -63,6 +63,10 @@ await a.end({ final: { title: "Synced", tint: "ok" } });          // the last wo
 
 On a host that is older than your app, `mini.activities` falls back to `notify/island` (title and progress only, no actions), so the same code runs everywhere. The old `mini.ui.island` keeps working and appears as an activity too.
 
+**Steps.** Work of known steps can say so: `steps: { total: 4, done: 1, labels: ["Read", "Sort", "Copy", "Tidy up"] }` (2 to 12 steps, labels optional). Mini's page "In progress" draws them in a row. Send `progress` or a `subtitle` like "Step 2 of 4" beside it, since an older Mini drops `steps`.
+
+**When Mini starts again.** Your entries come back. A countdown goes on by itself. Work (a copy, a download, a run) is dimmed with when it was last heard of, and has no buttons, until your app starts or updates it again; after 30 minutes without a word Mini lists it as not finished. So start the entry again when your app takes the work up again. Give work a `staleAt` a little after the next update you expect, so a crash never looks like progress. End it with a `title` that says how it went: people read it for a day under "Ended lately". `dismissAfterMs: 0` ends it without a word there.
+
 The **Island** app (`dev.mini.island`) draws activities. It is optional: without it, the shell's built-in island shows the same ones. Apps never talk to the Island or to each other; see `docs/INTEGRATION.md` (how Mini apps work together) for the `provides` / `consumes` rules if your app offers or uses an interface.
 
 Your app can also **own an island card** by offering a view in the `topbar-island` slot, a small card (a now-playing strip, a timer) drawn in the band. Design it for a very small height and let the shell decide when it is visible. A view in this slot that must keep running while hidden (a voice session) sets `keepAlive: true`; the shell then mounts it as a one-pixel frame.
@@ -99,6 +103,8 @@ void mini.intents.send({ intent: "share.url", data: { url: "https://example.com/
 // Receive: a view named by a manifest intents[].view gets the data here, at open and on later hand-offs.
 mini.on("intent", ({ intent, data }) => { if (intent === "create.note") mini.ui.setTitle(String((data as { text?: string }).text ?? "")); });
 ```
+
+Add `beside: true` when the person will want both at once, such as a preview beside the text it comes from. After a press in your view, and when the window has room for one more pane, the view opens next to yours. When several panes already fill the window, another one gives its place, never yours. With room for only one pane it opens in front, and an older Mini ignores it.
 
 `mini.intents.send` resolves with `{ok, status, handler, output?, error?}`. `status` is `ok` (an action handler ran), `opened` (a view handler took it), `cancelled` (the person closed the chooser, which is not an error), `denied` (a rule or the person said no), `pending`, `error`, or `none` when nothing is installed that handles the intent. Handle `none` and `error` with a plain message. Delivery to an action runs as **your app** through the dispatcher, so the receiver's rules and approvals apply.
 
@@ -254,8 +260,9 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `rows?` | `(string \| number)[][]` | Table rows, one array of cells per row, in the order of `columns`. |
 | `markdown?` | `string` | markdown (no HTML) |
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
+| `days?` | `WidgetDays` | The last days (or the next ones) of what the widget is about, any kind. Where the rows on the card have days of their own, those are drawn instead. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
-| `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `empty?` | `{ text: string; icon?: string; action?: WidgetAction; }` | `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". |
 | `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
 | `add?` | `WidgetAdd` | A box to type one line into, any kind. |
 | `chosen?` | `WidgetChosen` | For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. |
@@ -276,10 +283,13 @@ Items and the clickable parts:
 | `time?` | `number` | Time the row refers to, in milliseconds since the epoch (used by `timeline`). |
 | `tint?` | `WidgetTint` | Colour meaning: `accent`, `agent`, `ok`, `warn` or `danger`. |
 | `clock?` | `string` | An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini. |
+| `endsAt?` | `number` | When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini. |
+| `since?` | `number` | Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. |
 | `avatar?` | `WidgetAvatar` | Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked `private` loses it when the widget is redacted. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |
 | `more?` | `WidgetAction[]` | Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. |
+| `days?` | `WidgetDays` | The last days of this row, as marks on its second line. The row's `subtitle` keeps its place when both do not fit. |
 | `private?` | `boolean` | `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). |
 <!-- sdk:end -->
 

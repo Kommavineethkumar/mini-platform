@@ -12,8 +12,9 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-import type { KinLink as PublishedKin } from "@mini/types";
-import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
+import { homeHour12 } from "@mini/types/region";
+import type { KinLink as PublishedKin, SnoozeRepeat } from "@mini/types";
+import { floatWaiting, floatWaitingEntries, waitsOnYou, withoutCarriedRuns } from "./agentRow";
 
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
@@ -42,15 +43,23 @@ export interface SbEntry {
   badge?: string;
   ownerInstance?: string;
   icon?: string;
+  /** The same icon as it moves (CONTRACT § 3.4 `iconMotion`): played on the selected row only. */
+  iconMotion?: string;
   /** Resolved by the host for package-path icons. */
   iconUrl?: string;
   url?: string;
   group?: { id: string; title: string; color?: string };
   parentId?: string;
   pinned?: boolean;
+  /** Its app put it away (CONTRACT § 3.4 `archived`): see `isPutAway`. */
+  archived?: boolean;
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
+  /** The row comes back again and again (CONTRACT § 3.4 `snoozeRepeat`): a snoozed page, or an open one that goes away until its next time when it is closed. */
+  snoozeRepeat?: SnoozeRepeat;
+  /** A snoozed page that comes back when it changes (CONTRACT § 3.4 `snoozeChange`); `latest`: at `snoozedUntil` at the latest. */
+  snoozeChange?: { latest: boolean };
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
   /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
@@ -71,12 +80,17 @@ export interface SbEntry {
   selected?: boolean;
   /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
   from?: PublishedKin[];
+  /** Set by the shell on an event a project is given: the team's project whose schedule it is on (state/projects.ts `ProjectItem.place`). */
+  place?: string;
 }
 
 /** A stable key across apps. */
 export const keyOf = (e: Pick<SbEntry, "appId" | "id">) => `${e.appId}\u001f${e.id}`;
 export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
-export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
+/** Its app put it away (`archived`), and it is not open: no list draws it, and the search finds it (state/liveSessions.ts). */
+export const isPutAway = (e: SbEntry): boolean => e.archived === true && !e.selected && !e.state?.active;
+/** Out of sight for now: snoozed, or put away by its app. */
+export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now || isPutAway(e);
 
 // Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
 // Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
@@ -117,31 +131,28 @@ export function foldCutoff(now: number): number {
 }
 const PART_NAME: Record<DayPart, string> = { night: "Last night", morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
 
-/** `9 AM`, `1 PM`, `12 PM`. */
+/** `9 AM`, `1 PM`, `12 PM`; `09:00`, `13:00` on a 24-hour clock. */
 export function hourLabel(t: number): string {
   const h = new Date(t).getHours();
+  if (!homeHour12()) return `${String(h).padStart(2, "0")}:00`;
   return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
 }
-/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar). */
+/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar), or `15:42`. */
 export function nowLabel(t: number): string {
+  if (!homeHour12()) return clock(t);
   const d = new Date(t);
   const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
   return `${h}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const dayShort = (t: number): string => (DAYS[new Date(t).getDay()] ?? "").slice(0, 3);
-const monthShort = (t: number): string => (MONTHS[new Date(t).getMonth()] ?? "").slice(0, 3);
-/** `Saturday, October 24`. */
-export function dateLabel(t: number): string {
-  const d = new Date(t);
-  return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
-}
-const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
+/** `Saturday, October 24`, or `Saturday 24 October` where the day comes first. */
+export const dateLabel = (t: number): string => new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+export const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const ampm = (t: number) => { if (!homeHour12()) return clock(t); const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
 /**
- * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
+ * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12` (`12 Nov` where the day comes first). The bare
  * words stand for the menu's own times (Tonight 8 PM, a morning at 9:00); a time picked with "Pick a time…" (flow TAB-08)
  * says its clock too: `Tonight 18:30`, `Tomorrow 14:15`, `Nov 12 16:00`.
  */
@@ -157,7 +168,7 @@ export function snoozeLabel(until: number, now: number): string {
   }
   if (days === 1) return morning ? "Tomorrow" : `Tomorrow ${clock(until)}`;
   if (days < 7) return `${dayShort(until)} ${clock(until)}`;
-  return `${monthShort(until)} ${d.getDate()}${morning ? "" : ` ${clock(until)}`}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}${morning ? "" : ` ${clock(until)}`}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
@@ -202,7 +213,7 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   let prevOrder = -Infinity;
   let hasWaiting = false;
   for (const e of entries) {
-    if ((e.snoozedUntil ?? 0) > now) continue;
+    if (isSnoozed(e, now)) continue;
     out.push(e);
     const o = e.order;
     if (o !== undefined) {
@@ -218,6 +229,9 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   if (needSort) out.sort(compareOrder);
   return hasWaiting ? floatWaitingEntries(out) : out;
 }
+
+/** `present` for a list that does not nest: a run whose chat is listed is that chat's mark (state/agentRow.ts), not one more row. */
+export const presentFlat = (entries: readonly SbEntry[], now: number): SbEntry[] => withoutCarriedRuns(present(entries, now));
 
 export interface Node { entry: SbEntry; children: Node[] }
 
@@ -601,7 +615,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     const combined = chatKids.length ? [...chatsAndRuns, ...chatKids] : chatsAndRuns;
     push("chat", SECTION_TITLE_BY_KIND.chat, tree(combined, combined));
   }
-  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems), false);
+  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, itemsTitle(appId, appItems, appName), tree(appItems), false);
   return { pins, tabs: folderRows(fresh), earlier, earlierLabel: foldLabel(earliest, now), sections };
 }
 
@@ -638,7 +652,7 @@ export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEn
 export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const later = laterOf(entries, now);
   // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
-  const { shown: live, more } = splitMixed(present(entries, now));
+  const { shown: live, more } = splitMixed(presentFlat(entries, now));
   const cutoff = foldCutoff(now);
   const dNow = new Date(now);
   dNow.setMinutes(0, 0, 0);
@@ -716,6 +730,12 @@ export function colorOf(seed: string, named?: string): string {
   return PILE_COLORS[h % PILE_COLORS.length] ?? "#5e6ad2";
 }
 
+/** What an app's items are listed under: the app's name, or the `group` title its rows all share ("Page updates"). */
+function itemsTitle(appId: string, items: readonly SbEntry[], appName: (a: string) => string): string {
+  const title = items[0]?.group?.title;
+  return title && items.every((e) => e.group?.title === title) ? title : appName(appId);
+}
+
 function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
   // Collect up to 2 unique site/app labels and top-3 newest entries in a single O(N) pass (no full sort).
   const sites: string[] = [];
@@ -756,7 +776,7 @@ function pile(id: string, title: string, list: SbEntry[], noun: string, appName:
 export function prettySite(domain: string): string {
   if (!domain) return "";
   const parts = domain.split(".");
-  const name = parts.length > 2 && parts[parts.length - 2]!.length <= 3 ? parts[parts.length - 3]! : parts[parts.length - 2] ?? parts[0]!;
+  const name = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts[parts.length - 3] : parts[parts.length - 2] ?? parts[0];
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -803,7 +823,7 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
       }
     }
   }
-  for (const [k, list] of groups) piles.push(pile(k, list[0]!.group!.title, list, "tab", appName, list[0]!.group!.color));
+  for (const [k, list] of groups) piles.push(pile(k, list[0].group!.title, list, "tab", appName, list[0].group!.color));
   if (tasks.length) piles.push(pile("k:task", "Tasks", tasks, "task", appName));
   if (chats.length) {
     chats.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
@@ -812,7 +832,7 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
   if (sessions.length) piles.push(pile("k:session", "Sessions", sessions, "session", appName));
   for (const [appId, appItems] of itemsByApp) {
     const all = wayToRest(appItems);
-    piles.push({ ...pile(`i:${appId}`, appName(appId), all ? appItems.slice(0, -1) : appItems, "item", appName), ...(all ? { all } : {}) });
+    piles.push({ ...pile(`i:${appId}`, itemsTitle(appId, appItems, appName), all ? appItems.slice(0, -1) : appItems, "item", appName), ...(all ? { all } : {}) });
   }
   return { piles, loose };
 }
@@ -834,7 +854,7 @@ export function foldPile(p: Pile, now: number): { fresh: readonly SbEntry[]; ear
  * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
  */
 export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
-  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const live = presentFlat(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
   const { piles, loose } = pilesOf(live, appName);
   let active = (chosen && piles.find((p) => p.id === chosen)) || piles.find((p) => p.id.startsWith("g:") && p.entries.some((e) => e.state?.active)) || null;
   if (!active && !loose.some((e) => e.state?.active)) active = piles[0] ?? null;
@@ -861,8 +881,8 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
 }
 
 export function buildInbox(entries: readonly SbEntry[], now: number) {
-  const { shown, more } = splitMixed(present(entries, now));
-  return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
+  const { shown, more } = splitMixed(presentFlat(entries, now));
+  return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now) && !isPutAway(e)).sort((a, b) => eTime(a) - eTime(b)) };
 }
 const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;
 

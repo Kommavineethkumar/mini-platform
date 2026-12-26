@@ -28,7 +28,7 @@ export function AwayBlock({ item: i, size, day, now, hour12, clash, stop, onOpen
     <button type="button" class={`ev-body away${past(i, now)}`} style={colour(i)} data-away={i.key} {...stop} aria-haspopup="dialog" aria-label={said(i, `${day}, ${time}`, clash)}
       title={clash ?? `${i.title} · ${i.place.name}`} onClick={(e) => onOpen?.(i, under(e))}>
       <span class="ev-title"><Dot /><span class="t">{i.title}</span>{clash && <span class="marks" aria-hidden="true"><ClashMark words={clash} /></span>}</span>
-      {size !== "xs" && <span class="ev-time">{time}</span>}
+      {size !== "xs" && <span class="ev-time">{time}{size === "sm" && ` · ${i.place.name}`}</span>}
       {size === "md" && <span class="ev-meta">{i.place.name}{i.onlyMe ? " · Only me" : ""}</span>}
     </button>
   );

@@ -141,7 +141,7 @@ describe("person sheet", () => {
   });
 
   it("lets a person set their own title but not their manager", async () => {
-    const onSaved = await mount(session("cal", "member"), people[2]!);
+    const onSaved = await mount(session("cal", "member"), people[2]);
     expect(root.textContent).toContain("Reports toBea › Amy");
     expect([...root.querySelectorAll("label")].some((l) => l.textContent === "Manager")).toBe(false);
     act(() => { const i = input("Title"); i.value = "Senior designer"; i.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -176,7 +176,7 @@ describe("person sheet", () => {
 
   it.each(["title", "manager"] as const)("retains the edited %s without reverting a teammate's other update", async field => {
     const s = session("amy", "admin");
-    const cal = people[2]!;
+    const cal = people[2];
     const onSaved = vi.fn(async () => {});
     await mount(s, cal, onSaved);
     if (field === "title") {
@@ -236,7 +236,7 @@ describe("person sheet", () => {
   });
 
   it("is read-only for someone else", async () => {
-    await mount(session("dee", "member"), people[1]!);
+    await mount(session("dee", "member"), people[1]);
     expect(root.querySelector("input")).toBeNull();
     expect(button(/^Save/)).toBeUndefined();
     expect(root.textContent).toContain("Lead");
@@ -271,18 +271,18 @@ describe("staffing", () => {
     await mount();
     expect(root.textContent).toContain("Lead");
     choose(root.querySelector(`select[aria-label="Bea's role"]`) as HTMLSelectElement, "viewer");
-    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer"]]));
+    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer", "admin"]]));
     await vi.waitFor(() => expect(button(/^Remove Cal/).disabled).toBe(false));
     act(() => button(/^Remove Cal/).click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("They stop being its lead."));
     await confirm();
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal", "member"]));
     const add = [...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Dee, Analyst"))!;
     expect([...add.options].map((o) => o.value)).toEqual(["", "amy", "dee"]);
     await vi.waitFor(() => expect(button(/^Remove Bea/).disabled).toBe(false));
     choose(add, "dee");
     await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "Add") as HTMLButtonElement).click(); });
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member", null]));
     expect(calls.staffing.some((c) => (c as unknown[])[0] === "put")).toBe(false);
   });
 
@@ -318,7 +318,7 @@ it("does not present previous People list matches under a changed search", async
     if (!search) throw new Error("Missing People search");
     await act(() => { search.value = "Bea"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).not.toContain("Amy");
-    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "" }));
+    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "", within: "profile" }));
     expect(root.textContent).not.toContain("Nobody matches");
     expect(subtitle()).toBe("Acme");
     expect(root.textContent).not.toContain("Amy");
@@ -328,7 +328,7 @@ it("does not present previous People list matches under a changed search", async
     expect(unfiltered).toBe("Acme · 2 people shown");
     await act(() => button(/^Org chart$/).click());
     expect(subtitle()).toBe("Acme");
-    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Bea", role: "" }]]);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Bea", role: "", within: "profile" }]]);
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
   } finally {
@@ -384,7 +384,7 @@ it("distinguishes two otherwise identical compact People rows using their existi
     expect(root.textContent).not.toContain(east.email);
     expect(root.textContent).not.toContain(west.email);
     expect(root.textContent).not.toContain(other.email);
-    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Another", role: "" }]]);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Another", role: "", within: "profile" }]]);
     expect(calls.directory).toHaveBeenCalledExactlyOnceWith("org1");
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
@@ -447,7 +447,7 @@ it.each(["empty", "removed-only"] as const)("does not present a cached %s People
     await vi.waitFor(() => expect(root.textContent).toContain("Nobody matches"));
     expect(root.textContent).not.toContain(bea.email);
     expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }],
-      ...Array.from({ length: 4 }, () => ["org1", { q: "Bea", role: "" }])]);
+      ...Array.from({ length: 4 }, () => ["org1", { q: "Bea", role: "", within: "profile" }])]);
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
   } finally {

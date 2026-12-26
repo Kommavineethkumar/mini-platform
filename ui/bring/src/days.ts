@@ -2,18 +2,11 @@
 // time after it. `03/12/2026` fits two days, so it is read for a whole column at once: one cell over 12 settles all of them, and
 // when none does the caller asks the person. English month names only. Pure.
 
-export interface DayPlace { year: number; month: number; day: number }
+//
+// day.ts reads one day at a time, for things that can be old: "1/2/99" is 1999 there and 2099 here, and it takes any word that begins
+// like a month. An app keeps the reader it has, so that a file it took before means the same today. What a day is, is the same.
+import { makeDay as dayOf, MONTHS } from "./day";
 
-const two = (n: number): string => String(n).padStart(2, "0");
-
-/** The day as "2026-12-24", or null when the calendar has no such day. */
-export function dayOf(year: number, month: number, day: number): string | null {
-  if (!(year >= 1900 && year <= 2199 && month >= 1 && month <= 12 && day >= 1 && day <= 31)) return null;
-  const d = new Date(Date.UTC(year, month - 1, day));
-  return d.getUTCMonth() === month - 1 ? `${year}-${two(month)}-${two(day)}` : null;
-}
-
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const FULL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 function monthOf(word: string): number {
   const w = word.toLowerCase().replace(/\.$/, "");
@@ -24,7 +17,8 @@ function monthOf(word: string): number {
 /** A day, or two numbers that fit both ways round, or null when the cell is not a day at all. */
 type Read = { date: string | null } | { a: number; b: number; year: number } | null;
 
-const century = (y: string): number => (y.length === 2 ? 2000 + Number(y) : Number(y));
+/** Two digits: 99 has been, as in day.ts. */
+const century = (y: string): number => (y.length === 2 ? (Number(y) >= 70 ? 1900 : 2000) + Number(y) : Number(y));
 
 function readCell(cell: string): Read {
   // A day with its time is short, and a long cell would make the patterns below slow.

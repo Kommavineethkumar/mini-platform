@@ -78,7 +78,8 @@ it("says it in one quiet line under a name in the people list, and adds no colum
   expect(row("Ben")?.textContent).toMatch(/Back soon, until /);
   // Somebody else wrote Sara's, so it is not hers.
   expect(text()).not.toContain("the boss");
-  expect(root.querySelectorAll("th")).toHaveLength(6);
+  // Nobody here has a title or a manager, so there is no column of dashes for either.
+  expect([...root.querySelectorAll("th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", "Joined"]);
   expect(reads().sort()).toEqual(["ws1", "ws2"]);
 });
 

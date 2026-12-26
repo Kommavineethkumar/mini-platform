@@ -43,7 +43,7 @@ export function branchSlug(text: string): string {
 export function validBranch(name: string): boolean {
   if (!name || name.length > 200 || name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".lock") || name.endsWith(".")) return false;
   if (name.includes("..") || name.includes("//") || name.includes("@{")) return false;
-  return /^[A-Za-z0-9._\/-]+$/.test(name);
+  return /^[A-Za-z0-9._/-]+$/.test(name);
 }
 
 /** `mini/<slug>`, with `-2`, `-3`… when that branch already exists. */

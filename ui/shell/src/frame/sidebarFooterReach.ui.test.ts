@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The sidebar's bottom stays calm and loses nothing (docs/dev/SIMPLE_FIRST.md): the account menu has one row for accounts and
-// organisations, the Environment row and Sign out; the status lines show only the top one, and its quiet "N more" pop-up lists
+// organisations, the computers row and Sign out; the status lines show only the top one, and its quiet "N more" pop-up lists
 // every other line.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -62,7 +62,7 @@ const flush = async () => { await act(async () => { for (let i = 0; i < 5; i++) 
 const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((e) => e.textContent ?? "");
 
 describe("account menu", () => {
-  it("has the merged accounts row, the Environment row and Sign out", () => {
+  it("has the merged accounts row, the computers row and Sign out", () => {
     contexts.value = {
       local: [{ id: "w1", name: "Home" }],
       accounts: [{ id: "a1", portalUrl: "https://example.test", user: { id: "u1", email: "ada@example.test", name: "Ada" }, orgs: [] }],
@@ -73,7 +73,7 @@ describe("account menu", () => {
     expect(all.some((r) => r.includes("Account and organisations…"))).toBe(true);
     expect(all.some((r) => r.includes("Join an organisation"))).toBe(false);
     expect(all.some((r) => r.includes("Account settings"))).toBe(false);
-    expect(all.some((r) => r.includes("Environment: "))).toBe(true);
+    expect(all.some((r) => r.includes("Open Mini on another computer…") || r.includes("Computer: "))).toBe(true);
     expect(all.some((r) => r.includes("Sign out"))).toBe(true);
     // No organisation to choose instead: Personal is not offered as a choice.
     expect(all.some((r) => r.includes("Personal"))).toBe(false);

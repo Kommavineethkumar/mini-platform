@@ -102,15 +102,15 @@ export function startProblem(e: Pick<EngineInfo, "builtIn" | "available" | "down
  * a refusal to start past 42. Only the host's own words and count are used: no age is worked out here. Undefined when the host
  * reports nothing to say (Built-in, a pack without `minUpstream`, a build that is recent enough).
  */
-export interface Staleness { level: "warn" | "refused"; days?: number; text: string }
+export interface Staleness { level: "warn" | "refused"; days?: number; text: string; /** The last day the host starts it, `YYYY-MM-DD`. */ until?: string }
 
-export function stalenessOf(e: Pick<EngineInfo, "builtIn" | "stale" | "staleDays" | "warning" | "reason">): Staleness | undefined {
+export function stalenessOf(e: Pick<EngineInfo, "builtIn" | "stale" | "staleDays" | "warning" | "reason" | "startsUntil">): Staleness | undefined {
   if (e.builtIn) return undefined;
   const days = typeof e.staleDays === "number" && Number.isFinite(e.staleDays) && e.staleDays >= 0 ? Math.floor(e.staleDays) : undefined;
   const words = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   if (e.stale === "warn") {
     const text = words(e.warning);
-    return text ? { level: "warn", days, text } : undefined;
+    return text ? { level: "warn", days, text, until: words(e.startsUntil) } : undefined;
   }
   if (e.stale === "refused") {
     const text = words(e.reason) ?? words(e.warning);
@@ -129,6 +129,14 @@ export function stalePill(s: Staleness): string {
 /** The engine-pack age past which the host will not start a pack (ER1, CONTRACT § 3.6); the host's sentence carries the pack's own count. */
 export const REFUSE_AFTER_DAYS = 42;
 
+/** How long a pack that is behind goes on: the day itself when the host names it. */
+function stillStarts(s: Staleness, name: string): string {
+  const [y, m, d] = (s.until ?? "").split("-").map(Number);
+  if (!y || !m || !d) return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind.`;
+  const day = new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return `Mini starts this version of ${name} until ${day}, and not after that.`;
+}
+
 /**
  * The plain line under the host's sentence: what the person can do about it. `how` says which action sits beside it on the page
  * (an update on offer, or a check for one); with neither, the only way left is Library › Updates.
@@ -137,14 +145,14 @@ export type StaleHow = "update" | "check";
 export function staleAdvice(s: Staleness, name: string, inUse: boolean, how?: StaleHow): string {
   if (how === "update") {
     if (s.level === "refused") return inUse ? `Make Built-in the default, or update ${name} now.` : `Update ${name} now to use it again.`;
-    return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Update it now.`;
+    return `${stillStarts(s, name)} Update it now.`;
   }
   if (how === "check") {
     if (s.level === "refused") return inUse ? `Make Built-in the default, or check for an update to ${name}.` : `Check for an update to ${name} to use it again.`;
-    return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Check for updates.`;
+    return `${stillStarts(s, name)} Check for updates.`;
   }
   if (s.level === "refused") return inUse ? `Make Built-in the default, or look for an update to ${name} in Library › Updates.` : `Look for an update to ${name} in Library › Updates to use it again.`;
-  return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Look for an update in Library › Updates.`;
+  return `${stillStarts(s, name)} Look for an update in Library › Updates.`;
 }
 
 // ---------------------------------------------------------------- updating a pack from its row
@@ -169,7 +177,7 @@ export function engineUpdateState(offer: UpdateOffer | undefined, working: boole
 export interface FeatureRow { label: string; value: string; on: boolean }
 export function featureRows(e: EngineInfo): FeatureRow[] {
   const f: EngineFeatures = e.features ?? {};
-  const cap = (x: string) => `${x[0]!.toUpperCase()}${x.slice(1)}`;
+  const cap = (x: string) => `${x[0].toUpperCase()}${x.slice(1)}`;
   const ext = typeof f.extensions === "string" && f.extensions ? `${cap(f.extensions)} extensions` : f.extensions ? "yes" : "no";
   // An installed pack may not have been probed yet. No row promises that another engine will play protected video.
   const keys = f.drmProbed !== false && Array.isArray(f.drm) ? f.drm : undefined;
@@ -220,7 +228,7 @@ export function applyProgress(map: ProgressMap, ev: EngineProgress): ProgressMap
 
 /** 0..1, or undefined when the total is not known. */
 export function progressFraction(p?: EngineProgress): number | undefined {
-  if (!p || !p.total || p.total <= 0) return undefined;
+  if (!p?.total || p.total <= 0) return undefined;
   return Math.max(0, Math.min(1, (p.received ?? 0) / p.total));
 }
 

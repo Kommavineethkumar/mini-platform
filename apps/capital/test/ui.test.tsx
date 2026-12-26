@@ -28,6 +28,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 import { TodayView } from "../src/TodayView";
+import { useWork, type Work } from "../src/work/useWork";
 import { BackupView } from "../src/BackupView";
 
 const host = document.createElement("div"); document.body.append(host);
@@ -77,65 +78,33 @@ describe("Capital chrome", () => {
 });
 
 it("sends one exact Capital-to-Focus start and does not mistake an approval for a missing app", async () => {
-  const d = new Date();
-  const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-  let finish!: (reply: unknown) => void;
-  mocks.send.mockResolvedValue({ ok: false, status: "cancelled" }).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-  const noop = () => {};
-  try {
-    await act(() => render(<TodayView closeHourId={null} hours={[{ id: "hour-fixture", date, startTime: "09:00", intention: "Draft", category: "Writing" }]}
-      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
-      energy="Medium" setEnergy={noop} />, host));
-    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
-    if (!start) throw new Error("Expected the Focus start control");
-    await act(() => { start.click(); start.click(); });
-    expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
-      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
-    } });
-    expect(start.disabled).toBe(true);
-    await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); });
-    expect(host.textContent).toContain("Focus is waiting for approval in Requests.");
-    expect(host.textContent).not.toContain("Install Focus");
-    mocks.send.mockResolvedValueOnce({ ok: true, status: "ok", output: { session: { status: "active", linkedHourId: "hour-fixture" } } });
-    await act(async () => { start.click(); });
-    expect(mocks.send).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain("Focus timer started.");
-  } finally {
-    await act(async () => { finish?.({ ok: false, status: "cancelled" }); });
-  }
-});
-
-it("imports only the latest Capital backup and ignores a read after leaving History", async () => {
-  const apply = vi.fn(async () => true);
-  await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
-  const choose = (name: string) => {
-    const input = host.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!input) throw new Error("Expected backup picker");
-    const file = new File([], name, { type: "application/json" });
-    let finish!: (text: string) => void;
-    Object.defineProperty(file, "text", { value: () => new Promise<string>(resolve => { finish = resolve; }) });
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    return (backup: object) => finish(JSON.stringify(backup));
-  };
-  const first = choose("older.json");
-  const second = choose("current.json");
-  const current = { version: 1, hours: [{ id: "current" }], backlog: [], tasks: [] };
-  await act(async () => { second(current); });
-  await act(async () => { first({ ...current, hours: [{ id: "old" }] }); });
-  expect(apply.mock.calls).toEqual([["backup.import", { backup: current }, "Backup imported. What was here already stayed as it was."]]);
-  const pending = choose("left-behind.json");
-  await act(() => render(null, host));
-  await act(async () => { pending({ ...current, hours: [{ id: "left-behind" }] }); });
-  expect(apply).toHaveBeenCalledTimes(1);
+  let finish!: (reply: unknown) => void, work!: Work;
+  mocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const Holder = () => { work = useWork("local:one"); return <p>{work.problem}{work.busy && "busy"}</p>; };
+  await act(() => render(<Holder/>, host));
+  const start = () => work.start({ id: "hour-fixture", intention: "Draft", category: "Writing" }, 40);
+  let first!: Promise<boolean>;
+  await act(() => { first = start(); void start(); });
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+  expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
+    title: "Draft", minutes: 40, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
+  } });
+  expect(host.textContent).toBe("busy");
+  await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); expect(await first).toBe(false); });
+  expect(host.textContent).toBe("Focus is waiting for approval in Requests.");
+  mocks.send.mockResolvedValueOnce({ ok: false, status: "none" });
+  await act(async () => { await start(); });
+  expect(host.textContent).toContain("Your steps and notes work without it.");
+  mocks.send.mockResolvedValueOnce({ ok: true, status: "ok", output: { session: { status: "active", linkedHourId: "hour-fixture" } } });
+  await act(async () => { expect(await start()).toBe(true); });
+  expect(host.textContent).toBe("");
 });
 
 it("downloads one Capital JSON export and ignores an unfinished export after leaving History", async () => {
   const backup = { version: 1, hours: [{ id: "fixture" }], backlog: [], tasks: [] };
   const call = vi.fn();
   const setError = vi.fn();
-  const view = () => <BackupView hours={[]} call={call} act={async () => true} setError={setError} />;
+  const view = () => <BackupView hours={[]} call={call} actAll={async () => 1} onTookBack={async () => {}} setError={setError} />;
   const exportButton = () => {
     const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Save a backup");
     if (!button) throw new Error("Expected the JSON export button");
@@ -164,32 +133,6 @@ it("downloads one Capital JSON export and ignores an unfinished export after lea
   } finally {
     create.mockRestore(); revoke.mockRestore(); click.mockRestore();
   }
-});
-
-it("keeps a Capital backup import exclusive until the pending write settles", async () => {
-  let settle!: (value: boolean) => void;
-  const apply = vi.fn(async (_action: string, _body: object) => true);
-  apply.mockImplementationOnce(() => new Promise<boolean>(resolve => { settle = resolve; }));
-  await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
-  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error("Expected backup picker");
-  let attempt = 0;
-  const choose = async (id: string) => {
-    const file = new File([], `${id}.json`, { type: "application/json" });
-    Object.defineProperty(file, "text", { value: async () => { attempt++; return JSON.stringify({ version: 1, hours: [{ id }], backlog: [], tasks: [] }); } });
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-  };
-  await choose("first-fixture");
-  await choose("blocked-fixture");
-  expect(apply).toHaveBeenCalledTimes(1);
-  expect(attempt).toBe(1);
-  expect(input.disabled).toBe(true);
-  await act(async () => { settle(false); });
-  expect(input.disabled).toBe(false);
-  await choose("retry-fixture");
-  expect(apply).toHaveBeenCalledTimes(2);
-  expect(apply).toHaveBeenLastCalledWith("backup.import", { backup: { version: 1, hours: [{ id: "retry-fixture" }], backlog: [], tasks: [] } }, "Backup imported. What was here already stayed as it was.");
 });
 
 describe("Capital after the workspace or the pane changes", () => {

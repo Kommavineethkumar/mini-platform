@@ -13,10 +13,10 @@ import { focusFrontView } from "../focusReturn";
 import { sendIntent, sendOwn } from "../IntentChooser";
 import type { RowAction } from "../picker/Actions";
 import type { BarSelection } from "./barRows";
-import { gatherHit, sendSource, wordsData, type SendSource } from "./sendContent";
+import { SEND_TO_KEY, gatherHit, sendSource, wordsData, type SendSource } from "./sendContent";
 
-/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
-export const SEND_TO_KEY = "Mod+Shift+S";
+export { SEND_TO_KEY };
+
 
 export interface SendToState {
   /** Mini is locked. */
@@ -60,7 +60,7 @@ export async function runSendPayload(p: Record<string, unknown>): Promise<void> 
   let actions: ActionInfo[];
   try { actions = await api.actions(); } catch (e) { failToast(e); return; }
   const w = rec(p.words), h = rec(p.hit);
-  if (isText(w.text) && w.text.trim()) { await send({ kind: "words", text: w.text, label: "", from: isText(w.from) ? w.from : "the launcher", ...(isText(w.appId) ? { appId: w.appId } : {}) }, actions); return; }
+  if (isText(w.text) && w.text.trim()) { await send({ kind: "words", text: w.text, label: "", from: isText(w.from) ? w.from : "the command bar", ...(isText(w.appId) ? { appId: w.appId } : {}) }, actions); return; }
   if (![h.id, h.kind, h.title, h.appId].every(isText)) return;
   const hit = h as unknown as CrossHit;
   const source = sendSource({ id: hit.id, kind: hit.kind, title: hit.title, data: hit }, { typed: "", selection: null }, actions);

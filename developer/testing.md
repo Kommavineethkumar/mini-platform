@@ -82,7 +82,7 @@ The Dashboard drops data that does not fit, so a shape error shows up as an empt
 
 ## 3. The dev host
 
-`tools/dev-host/server.mjs` is a stand-in for the host and the shell. It unpacks your `.minipkg`, serves it with the real Content-Security-Policy in the same sandboxed iframe, does the `hello` and `init` handshake, runs your worker's actions in Node, and implements `storage.kv`, `host.fs`, `host.pty` and `net.fetch`, with a made-up `vault`. It does not do approvals, `model`, `host.webview`, accounts or the portal.
+`tools/dev-host/server.mjs` is a stand-in for the host and the shell. It unpacks your `.minipkg`, serves it with the real Content-Security-Policy in the same sandboxed iframe, does the `hello` and `init` handshake, runs your worker's actions in Node, and implements `storage.kv`, `host.fs`, `host.pty` and `net.fetch`, with a made-up `vault`. It refuses an action's input that does not fit its schema, in Mini's words, and reads a widget from its `source` or its action. It does not do approvals, `model`, `host.webview`, accounts or the portal.
 
 ```sh
 node tools/dev-host/server.mjs --app apps/water --build "pnpm watch"
@@ -220,4 +220,4 @@ Look at your app yourself in light and dark, narrow and wide, with Reduce Motion
 
 ## Inspecting Mini's own frames
 
-Turn on Settings > Developer > Developer mode (an organisation can lock it off). With it on, right-click Inspect Element works in the shell and in your app's frames, so you can use the platform inspector on your UI in the real host. Inspect on a Browser page asks to turn it on if it is off. Agents can never turn it on.
+Turn on Settings › Advanced › Developer > Developer mode (an organisation can lock it off). With it on, right-click Inspect Element works in the shell and in your app's frames, so you can use the platform inspector on your UI in the real host. Inspect on a Browser page asks to turn it on if it is off. Agents can never turn it on.

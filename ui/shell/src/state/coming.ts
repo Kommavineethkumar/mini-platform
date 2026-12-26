@@ -5,13 +5,13 @@
 // It is one entry of the core room `starters`, `coming-<key>~<who keeps it>`. The key is made from the address the person will join
 // with, so it finds them, and nobody can read the address in it at a glance. The Portal says who wrote an entry.
 import { cleanWords, type Hello } from "./firstDay";
+import { oneLine as line } from "@mini/types/oneLine";
 
 /** It waits this long, and is taken out by whoever keeps the next one after that. An invite lasts 30 days at the most. */
 export const COMING_MS = 60 * 864e5;
 export const NAME_MAX = 60, MAIL_MAX = 254;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 export const cleanName = (v: unknown): string => line(v, NAME_MAX);
 
 /** An address as the Portal keeps it, or null when it is not one. */

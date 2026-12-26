@@ -4,7 +4,7 @@ import { CollabError, CollabPermissionError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, buttons, click, lab, me, need, press, root, row, setUp, tearDown, type } from "./labsHarness";
+import { asha, ben, button, buttons, click, handOver, lab, me, need, openFolds, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -21,7 +21,7 @@ const point = (n: number, o: Partial<Point> = {}, who: Person = me) =>
 const planning = (o: Partial<ScheduleEvent> = {}) => row("a", { title: "Planning", host: asha, attendees: [me, ben], start: on(7, 12), end: on(7, 14), ...o });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
-const openEvent = async (title = "Planning") => click([...root.querySelectorAll<HTMLElement>(".ev")].find((e) => e.querySelector(".t")?.textContent === title)?.querySelector<HTMLElement>(".ev-body"), "the event");
+const openEvent = async (title = "Planning") => { await click([...root.querySelectorAll<HTMLElement>(".ev")].find((e) => e.querySelector(".t")?.textContent === title)?.querySelector<HTMLElement>(".ev-body"), "the event"); await openFolds(); };
 const talk = () => need(document.querySelector<HTMLElement>(".talk"), "what to talk about");
 const rows = () => [...document.querySelectorAll<HTMLElement>(".talk-row")];
 const words = () => rows().map((r) => r.querySelector(".mini-check, .talk-read")?.textContent?.replace(/\s+/g, " "));
@@ -267,6 +267,37 @@ it("offers what last time left, brings it here in one press, and takes it back",
   expect(button("Bring 2 points from last time")).toBeTruthy();
 });
 
+it("leaves where a teammate brings the points in the same moment, also when it is undone", async () => {
+  lab.shared.rows = [planning({ repeat: "weekly", start: on(6, 12), end: on(6, 13) })];
+  const of = on(6, 12), bens = placeId(pid(1, ben)), theirs = { event: "a", start: on(20, 12), of };
+  lab.talk.rows = [point(1, { start: of, of }, ben), point(2, { start: of, of })];
+  await start();
+  await press("Next week");
+  await openEvent();
+  // Ben brings his to the week after, which is not here yet when this is pressed.
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: bens, value: theirs }], ben.id);
+  await press("Bring 2 points from last time");
+  expect(lab.talk.get(bens)?.value).toEqual(theirs);
+  expect(words()).toEqual(["Point 2 · You"]);
+  expect(said()).toMatch(/^Brought 1 point from /);
+  // And then mine, just before I take it back.
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: placeId(pid(2)), value: theirs }], ben.id);
+  await press("Undo", talk());
+  expect(lab.talk.get(bens)?.value).toEqual(theirs);
+  expect(lab.talk.get(placeId(pid(2)))?.value).toEqual(theirs);
+});
+
+it("an Undo of a removed point keeps what a teammate wrote about it in the same moment", async () => {
+  lab.talk.rows = [point(1), { id: tickId(pid(1)), value: { done: true }, seq: 9, by: me.id }];
+  await start();
+  await openEvent();
+  await menu(0, "Remove");
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: tickId(pid(1)), value: { done: true } }], ben.id);
+  await press("Undo", talk());
+  expect(words()).toEqual(["Point 1 · You"]);
+  expect(lab.talk.get(tickId(pid(1)))?.by).toBe(ben.id);
+});
+
 it("takes the points of one date along when only that date is changed, and back when that is undone", async () => {
   lab.toast = vi.fn();
   lab.shared.rows = [planning({ repeat: "weekly", host: me })];
@@ -309,6 +340,25 @@ it("shows a viewer the list, with nothing to press, and nothing at all when it i
   await theirs([{ op: "set", id: pid(1, ben), value: point(1, {}, ben).value }, { op: "set", id: tickId(pid(1, ben)), value: { done: true } }, { op: "set", id: pid(2, ben), value: point(2, {}, ben).value }]);
   expect(words()).toEqual(["Talked about: Point 1 · Ben", "Point 2 · Ben"]);
   expect(talk().querySelectorAll("button, input, textarea")).toHaveLength(0);
+});
+
+it("keeps the words of someone who may only read from now on, to be copied", async () => {
+  await start();
+  await openEvent();
+  await press("Add something to talk about");
+  await fill(area(), "Budget for March");
+  lab.talk.readOnly = true;
+  await act(async () => { lab.talk.tell(); });
+  expect(area()?.value).toBe("Budget for March");
+  expect(talk().textContent).toContain("Your role can see the points here, but not change them. Copy your words if you still need them.");
+  expect(button("Add", talk())?.disabled).toBe(true);
+  await keyDown("Enter");
+  expect(lab.talk.rows).toEqual([]);
+  // And once they may write again, they can add it.
+  lab.talk.readOnly = false;
+  await act(async () => { lab.talk.tell(); });
+  await press("Add", talk());
+  expect(words()).toEqual(["Budget for March · You"]);
 });
 
 it("keeps a point that is added while the room is still opening", async () => {
@@ -397,4 +447,71 @@ it("removes this person's old points once, and leaves everyone else's", async ()
   await start();
   await settle();
   expect(lab.talk.rows.map((r) => r.id)).toEqual([pid(2, ben), pid(3)]);
+});
+
+const AT = { eventId: "a", day: "2024-02-07" };
+it("another app opens a meeting with something to talk about: it stands in the field, and only a press adds it", async () => {
+  await start();
+  await handOver({ ...AT, talk: "Ship the beta" });
+  await settle();
+  expect(dialog()?.textContent).toContain("Hosted by Asha");
+  expect(area()?.value).toBe("Ship the beta");
+  expect(document.activeElement).toBe(area());
+  expect(lab.talk.rows).toEqual([]);
+  // Opened with it once more, it is not there twice.
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()?.value).toBe("Ship the beta");
+  await press("Add", talk());
+  expect(words()).toEqual(["Ship the beta · You"]);
+  // On the list already: there is nothing to add.
+  await handOver({ ...AT, talk: "ship the  beta" });
+  expect(area()?.value).toBe("");
+  expect(lab.talk.rows).toHaveLength(1);
+});
+
+it("what was typed there stays, and the new words go on a line of their own", async () => {
+  await start();
+  await openEvent();
+  await press("Add something to talk about");
+  await fill(area(), "Budget for March");
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()?.value).toBe("Budget for March\nShip the beta");
+  expect(lab.talk.rows).toEqual([]);
+  // Taken out of the field again, it does not come back with the next look at the event.
+  await fill(area(), "Budget for March");
+  await press("Cancel");
+  await openEvent();
+  expect(area()?.value).toBe("Budget for March");
+});
+
+it("waits for another event's form that is open, and for the points to be read", async () => {
+  let opens = () => {};
+  lab.talkOpens = new Promise((r) => { opens = r; });
+  await start();
+  await press("New event");
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  await press("Cancel");
+  await settle();
+  expect(dialog()?.textContent).toContain("Hosted by Asha");
+  await act(async () => { opens(); });
+  await settle(); await settle();
+  expect(area()?.value).toBe("Ship the beta");
+});
+
+it("a viewer, an Only me event and a time that is over get no field from it, and nothing is written", async () => {
+  lab.shared.rows = [planning(), row("b", { title: "Yesterday", host: asha, attendees: [me], start: on(6, 12), end: on(6, 13) })];
+  lab.mine.rows = [row("own", { title: "Dentist", start: on(7, 16), end: on(7, 17) })];
+  await start();
+  await handOver({ eventId: "own", day: "2024-02-07", talk: "Ship the beta" });
+  expect(dialog()?.textContent).not.toContain("Ship the beta");
+  await press("Cancel");
+  await handOver({ eventId: "b", day: "2024-02-06", talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  await press("Cancel");
+  lab.talk.readOnly = true;
+  await act(async () => { lab.talk.tell(); });
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  expect(lab.talk.rows).toEqual([]);
 });

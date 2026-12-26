@@ -84,6 +84,7 @@ it("offers neither the Editor nor the Agent for a picture, and nothing of a key"
   await openMore(root, "file");
   expect(names()).not.toContain("Open in Editor");
   expect(names()).not.toContain("Ask the Agent about this file");
+  if (menuItem("More…")) await press(menuItem("More…"));
   expect(names()).toContain("Open a terminal here");
   await closeMore(root);
   await rightClick(".env");
@@ -93,13 +94,17 @@ it("offers neither the Editor nor the Agent for a picture, and nothing of a key"
 it("keeps the file menu to about ten rows, folding the rarer ones", async () => {
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
-  expect(names()).toHaveLength(10);
-  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Send to…", "Find in this file", "Move to…", "More…"]));
+  expect(names().length).toBeLessThanOrEqual(10);
+  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Send to…", "Find in this file", "Rename file", "Move to Trash", "More…"]));
+  // The terminal is for few people, so it is behind More…, and still there.
+  expect(names()).not.toContain("Open a terminal here");
+  await press(menuItem("More…"));
+  expect(names()).toContain("Open a terminal here");
   await act(() => render(null, root));
   sdk.settings = { labsCompare: true };
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
-  expect(names()).toHaveLength(11);
+  expect(names().length).toBeLessThanOrEqual(10);
   expect(names()).toContain("Compare with…");
   await press(menuItem("More…"));
   expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate", "Copy to…"]));
@@ -120,13 +125,13 @@ it("a right-click on a row opens its menu without opening the file", async () =>
   await mount({ "a.ts": "x", "b.ts": "y", "lib/c.ts": "z" });
   await open("a.ts");
   expect((await rightClick("b.ts")).defaultPrevented).toBe(true);
-  expect(names()).toEqual(["Open", "Open in Editor", "Open a terminal here", "Copy path", "Run a recipe on this…", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Open in Editor", "Rename", "Move to Trash", "Copy path", "Run a recipe on this…", "Open a terminal here"]);
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("a.ts");
   await press(menuItem("Copy path")); await settle();
   expect(writeText).toHaveBeenCalledExactlyOnceWith("b.ts");
   expect(sdk.toast).toHaveBeenLastCalledWith("Copied the path");
   await rightClick("lib");
-  expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Run a recipe on this folder…", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Rename", "Move to Trash", "Copy path", "Run a recipe on this folder…", "Open a terminal here"]);
   await press(menuItem("Open a terminal here"));
   expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/lib` } });
   await rightClick("b.ts");

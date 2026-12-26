@@ -1,22 +1,23 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column, however wide the pane is. */
-.trips { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.trips { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 .trips :is(p, h1, h2, h3, ul, dl, dd), .mini-dialog :is(.tr-sources, .tr-preview, .tr-found p, dd) { margin: 0; padding: 0; }
 :is(.trips, .mini-dialog) :is(.tr-card, .tr-bookings, .tr-sources) { list-style: none; }
-.tr-column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-12); }
+.tr-column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 .tr-grow { flex: 1; min-width: 0; }
 .tr-small { font-size: var(--fs-sm); }
 
-.tr-head { display: flex; align-items: center; gap: var(--sp-2); }
-.tr-head h1 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+/* The buttons stand on the title's first line, also when a long name takes more. */
+.tr-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.tr-head h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 /* It takes the focus so that a screen reader says which trip is open; it is no control. */
 .tr-head h1:is(:focus, :focus-visible) { outline: none; }
-.tr-trip-head { align-items: flex-start; }
 .tr-trip-head > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
-.tr-trip-head p { padding-top: var(--sp-05); overflow-wrap: anywhere; }
+.tr-trip-head > .ib { height: var(--hit); }
+.tr-trip-head p { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* A shared trip: with whom, and who is going. */
 .tr-team { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-1); }
@@ -24,7 +25,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-shared > svg { flex: none; align-self: center; }
 .tr-shared > span { min-width: 0; overflow-wrap: anywhere; }
 .trips .tr-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
-.trips .tr-going > p { padding: 0; }
+.trips .tr-going > p { flex: 0 1 auto; min-width: 0; padding: 0; }
+.trips .tr-going > .tr-faces + p { flex: 1 1 9em; max-width: fit-content; }
+.trips .tr-behind { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-top: var(--sp-15); }
 .tr-faces { display: inline-flex; gap: var(--sp-1); }
 .tr-faces > span { display: inline-flex; }
 .tr-by { display: inline-flex; }
@@ -32,14 +35,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-menu { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* ---------------------------------------------------------------- the trips */
-.tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.tr-main { display: flex; flex-direction: column; overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
+/* Only the card's own corners are round: where a part meets the next one, its wash and its line go straight across. */
+.tr-main > button:not(:first-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.tr-main > button:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .tr-main > button:hover { background: var(--hover); }
 .tr-main > button:active { background: var(--press); }
 .tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tr-main-open { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
+/* The words keep clear of the picture in the corner. */
+.tr-main-open > :not(.tr-main-pic) { margin-inline-end: calc(var(--sp-10) + var(--sp-8)); }
+.tr-main-pic { position: absolute; inset-block-start: var(--sp-5); inset-inline-end: var(--sp-5); }
+.tr-main-open { position: relative; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
 .tr-when { font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
-.tr-name { padding-top: var(--sp-1); font-size: var(--fs-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tr-name { padding-top: var(--sp-1); font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
 .tr-next { display: grid; gap: var(--sp-15); padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--hair-0); }
 .trips .tr-next { padding: var(--sp-3) var(--sp-5); }
 .tr-next > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 0 var(--sp-3); }
@@ -48,21 +57,27 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-main > .tr-main-pack { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5) var(--sp-4); border-top: 1px solid var(--hair-0); }
 .tr-track { display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .tr-track > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); transition: width var(--dur-layout) var(--ease); }
-.tr-sec { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .trips .tr-sec { padding-bottom: var(--sp-15); }
 .tr-starters { justify-content: center; }
-.tr-starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* The first trip, typed as one line, with its packing list. */
+.tr-first { display: grid; gap: var(--sp-3); box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; }
+.tr-first-row { display: flex; align-items: center; gap: var(--sp-2); }
+.tr-first-row > .inp { flex: 1; min-width: 0; }
+.trips .tr-first-says { color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
+.tr-first-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.tr-first-says[data-wrong] { color: var(--danger-ink); }
+.tr-first-pack { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); text-align: start; }
+.tr-first-more { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding-top: var(--sp-4); font-size: var(--fs-sm); }
+/* The fold's own padding goes outside, so its cards are as wide as the others and its words stand over them. */
+:is(.tr-column, .tr-parts) > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+:is(.tr-column, .tr-parts) > .mini-disc > .mini-disc-head { color: var(--muted); }
 
 /* ---------------------------------------------------------------- lists */
-.tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
-.tr-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.tr-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.tr-card :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }
-.tr-part-head h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tr-part-head + .tr-tip, .tr-column > .tr-tip { padding-inline-start: var(--sp-1); }
+.tr-part-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .tr-part-head h2, .tr-aside { white-space: nowrap; }
 .tr-aside { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .tr-part > .tr-card { margin-top: var(--sp-1); }
@@ -70,21 +85,27 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .trips .tr-best { padding: var(--sp-2) var(--sp-1) 0; }
 .trips .tr-missing { padding: var(--sp-2) var(--sp-1) 0; }
 .tr-way-faces { padding-inline-end: var(--sp-1); }
+.tr-theirs { padding: var(--sp-1) var(--sp-3); overflow-wrap: anywhere; }
+.tr-theirs > li { padding: var(--sp-1) 0; }
+.tr-theirs > li > .muted { display: inline-block; min-width: 5ch; }
 .tr-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .tr-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; }
 .tr-add > .tr-grow { flex-basis: 160px; }
+.tr-read { flex-basis: 100%; }
 
 /* Times stand under each other; what has none keeps the place free. */
 .tr-time { min-width: 2.9em; color: var(--ink2); font-size: var(--fs-body); text-align: start; }
-.tr-card :is(.mini-lr:not([data-actions]), .mini-lr-main) { align-items: baseline; padding-block: var(--sp-2); }
+.tr-card :is(.mini-lr, .mini-lr-main):has(> .mini-lr-lead > .tr-time, > .tr-time) { align-items: baseline; }
 .tr-lines { white-space: pre-line; }
+/* The words under it say why it is quieter. */
+.tr-card > li[data-out] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
 .tr-kind { display: flex; align-items: center; justify-content: center; width: var(--icon-hit); color: var(--muted); }
 .tr-card .mini-lr-actions { opacity: 1; }
 
 /* ---------------------------------------------------------------- bookings */
 .tr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .tr-bookings { display: grid; gap: var(--sp-3); }
-.tr-booking { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.tr-booking { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); }
 .tr-booking:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tr-booking header { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .tr-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
@@ -92,15 +113,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-copy { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
 .tr-who { display: flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.tr-code { font-family: var(--mono); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
+.tr-call { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.tr-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- costs */
 .tr-cost-sum { display: grid; gap: var(--sp-05); padding: var(--sp-5); overflow-wrap: anywhere; }
+.tr-budget { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); }
+.tr-budget [data-over] { background: var(--warn); }
 .trips .tr-cost-mine { padding-top: var(--sp-2); font-weight: var(--fw-medium); }
 
 /* ---------------------------------------------------------------- packing */
 .tr-progress { display: grid; gap: var(--sp-2); }
-.tr-count { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.tr-count { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); font-variant-numeric: tabular-nums; }
 .tr-pack > li { display: flex; align-items: center; min-height: var(--hit-lg); padding-inline-end: var(--sp-2); transition: background-color var(--dur-fast) var(--ease); }
 .tr-pack > li:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tr-pack .mini-check { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); overflow-wrap: anywhere; }
@@ -112,7 +136,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-pack > li[data-packed] .tr-bring { color: var(--muted); }
 .tr-tobook:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tr-tobook .tr-note { display: block; }
-.tr-amount { padding-inline-start: var(--sp-15); color: var(--muted); }
+.tr-amount { padding-inline-start: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- forms */
 .tr-form { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -121,7 +145,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .tr-field > .lbl { margin-bottom: 0; }
 .tr-field > .mini-seg { align-self: flex-start; }
-:is(.tr-form, .tr-field) .hint { margin: 0; }
+:is(.tr-form, .tr-field, .tr-row) > .hint { margin: 0; }
 /* Two fields side by side, under each other where the text needs the width. */
 .tr-row { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tr-row > * { flex: 3 1 10.5em; min-width: 0; }
@@ -138,20 +162,225 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-found { display: flex; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .tr-found > svg { margin-top: var(--sp-05); }
 .tr-found > div { display: grid; gap: var(--sp-1); min-width: 0; }
+/* What changed on a booking's page, in the page's own words. */
+.trips .tr-page p, .tr-page-code { margin: 0; overflow-wrap: anywhere; }
+.tr-page-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-1); }
+.tr-page-code { display: flex; gap: var(--sp-2); }
+.tr-page-code > svg { flex: none; margin-top: var(--sp-05); }
 .tr-sources { display: grid; gap: var(--sp-1); }
 .tr-sources > li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
+.tr-gone { display: grid; overflow-wrap: anywhere; }
+.tr-gone > :first-child { font-weight: var(--fw-medium); }
 .tr-preview { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
 .tr-preview dt { font-weight: var(--fw-semibold); }
 .tr-preview dd { color: var(--ink2); }
 .tr-text { max-height: 320px; margin: 0; padding: var(--sp-3); overflow: auto; border-radius: var(--r-md); background: var(--fill2); font-family: var(--font); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
-/* Lines between the rows of a list. */
-.tr-card > li + li { border-top: 1px solid var(--hair-0); }
-
 @media (max-width: 460px) {
   .tr-wants .tr-faces, .tr-way-faces { display: none; }
-  .tr-column { padding-inline: var(--sp-3); }
+  .tr-next { gap: var(--sp-25); }
   .tr-next > div { grid-template-columns: minmax(0, 1fr); }
+  .tr-next dt { font-size: var(--fs-sm); }
   .tr-code { font-size: var(--fs-head); }
   .tr-bookings-bar > p.tr-grow { flex-basis: 100%; }
+}
+
+/* Forced colours drop shadows and fills: the cards keep an edge, and how far a trip or a budget is keeps its bar. */
+@media (forced-colors: active) {
+  .tr-main, .tr-card, .tr-booking { border: 1px solid CanvasText; }
+  .tr-track { border: 1px solid CanvasText; }
+  .tr-track > span { background: CanvasText; forced-color-adjust: none; }
+}
+/* Bookings read from a page in the Browser, to tick, and the watch that goes with them. */
+.mini-dialog .tr-finds { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.tr-finds > li { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.tr-finds > li > .mini-check { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tr-find-when, .tr-find-note { display: block; }
+.tr-find-note strong { color: var(--ink); font-weight: var(--fw-medium); }
+.tr-page-watch { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.tr-there { display: flex; gap: var(--sp-2); margin: 0; }
+.tr-there > svg { flex: none; margin-top: var(--sp-05); }
+.tr-there > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- the days in a row, over the plan */
+/* It stays in sight while the plan scrolls under it, so a day is one press, or one drop, away. */
+.tr-strip { position: sticky; top: var(--sp-1); z-index: var(--z-sticky, 1); border-radius: var(--c-card-r, var(--r-3xl)); background: linear-gradient(var(--raised), var(--raised)), var(--cover); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.tr-strip-scroll { position: relative; overflow: auto hidden; padding: var(--sp-15); border-radius: inherit; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tr-strip-scroll::-webkit-scrollbar { display: none; }
+.tr-strip-scroll[data-more-x="end"] { mask-image: linear-gradient(to right, black calc(100% - var(--sp-8)), transparent); }
+.tr-strip-scroll[data-more-x="start"] { mask-image: linear-gradient(to left, black calc(100% - var(--sp-8)), transparent); }
+.tr-strip-scroll[data-more-x="both"] { mask-image: linear-gradient(to right, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
+/* Two columns for a day: a night goes from the middle of one to the middle of the next. */
+.tr-strip-days { display: grid; grid-template-columns: repeat(calc(var(--n) * 2), minmax(calc(25px * var(--text-scale)), 1fr)); row-gap: var(--sp-1); }
+.tr-chip { display: grid; justify-items: center; align-content: start; gap: 0; min-width: 0; padding: var(--sp-15) 0 var(--sp-1); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.tr-chip:hover { background: var(--hover); }
+.tr-chip:active { background: var(--press); }
+.tr-chip:focus-visible, .tr-night:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tr-chip-week { color: var(--muted); font-size: var(--fs-meta); }
+.tr-chip-date { display: grid; place-items: center; box-sizing: border-box; min-width: 28px; height: 28px; border-radius: var(--r-round); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.tr-chip[data-past] .tr-chip-date { color: var(--muted); font-weight: var(--fw-medium); }
+.tr-chip[aria-current] .tr-chip-date { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
+.tr-chip[aria-current] .tr-chip-week { color: var(--ink); font-weight: var(--fw-semibold); }
+.tr-chip-marks { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); height: 12px; color: var(--ink2); }
+.tr-chip-marks > i { width: 4px; height: 4px; border-radius: var(--r-round); background: var(--ctl-line); }
+.tr-chip-marks > i[data-kind="booking"] { background: var(--ink2); }
+.tr-night { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); box-sizing: border-box; min-width: 0; height: var(--hit-sm); margin-inline: var(--sp-05); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); cursor: default; }
+.tr-night > svg { flex: none; }
+.tr-night > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-night[data-short] { padding-inline: var(--sp-1); }
+.tr-night[data-kind="way"] { background: var(--info-wash); }
+.tr-night[data-open], .tr-night[data-kind="none"] { border: 1px dashed var(--ctl-line); background: transparent; }
+.tr-night[data-kind="none"] { color: var(--warn-ink); }
+button.tr-night:hover { background: var(--press); color: var(--ink); }
+.tr-parts > .tr-part, .tr-parts .mini-disc .tr-part { scroll-margin-top: calc(118px * var(--text-scale)); }
+/* Too low a window for a row that stays. */
+@media (max-height: 520px) { .tr-strip { position: static; } .tr-parts .tr-part { scroll-margin-top: 0; } }
+
+/* A plan item on its way to another day: every place it can go says so, the one under it the most. */
+.tr-card [draggable="true"] { -webkit-user-drag: element; }
+.tr-card > li[data-held] { opacity: .45; }
+[data-dragging] .tr-chip { background: var(--a-drop-rest); }
+[data-dragging] .tr-part[data-drop] { border-radius: var(--c-card-r, var(--r-3xl)); outline: 1px dashed transparent; outline-offset: var(--sp-1); }
+[data-dragging] .tr-part[data-over] { background: var(--a-drop); outline-color: var(--a-drop-edge); }
+[data-dragging] .tr-chip[data-over] { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+
+/* ---------------------------------------------------------------- today, while the trip is on */
+.tr-today { display: grid; gap: var(--sp-3); padding: var(--sp-5); }
+.tr-today-lead { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.tr-today-tile { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: var(--r-xl); background: var(--fill2); color: var(--ink2); }
+.tr-today-tile[data-on] { background: var(--ok-wash); color: var(--ok-ink); }
+.trips .tr-today-says { color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.tr-today-tile[data-on] + div > .tr-today-says { color: var(--ok-ink); }
+.tr-today-name { font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.tr-today .tr-note { padding-top: var(--sp-1); }
+.tr-line { position: relative; height: 4px; margin: var(--sp-2) var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); }
+.tr-line > span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--accent); }
+.tr-line > :is(i, b) { position: absolute; top: 50%; box-sizing: border-box; border-radius: var(--r-round); transform: translate(-50%, -50%); }
+.tr-line > i { width: 10px; height: 10px; border: 2px solid var(--ctl-line); background: var(--raised2); }
+.tr-line > i[data-past] { border-color: var(--accent); background: var(--accent); }
+.tr-line > b { width: 14px; height: 14px; border: 3px solid var(--accent); background: var(--raised2); }
+.trips .tr-today-rest { display: grid; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
+.tr-today-rest > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-3); min-height: var(--hit-lg); }
+.tr-today-rest dt { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+.tr-today-rest dt > svg { flex: none; }
+.tr-today-rest dt > span { white-space: nowrap; }
+.tr-today-rest dd { overflow-wrap: anywhere; }
+
+/* What is over is quieter, and the time now is a line between that and what is to come. */
+.tr-card > li[data-behind] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
+.tr-card > li[data-now] { position: relative; }
+.tr-card > li[data-now="over"] { margin-top: var(--sp-4); }
+.tr-card > li[data-now="under"] { margin-bottom: var(--sp-4); }
+.tr-card > li[data-now]::before { content: ""; position: absolute; inset-inline: calc(var(--sp-2) + 3.6em) var(--sp-2); height: 2px; border-radius: var(--r-pill); background: var(--accent); }
+.tr-card > li[data-now]::after { content: var(--now); position: absolute; inset-inline-start: var(--sp-2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1; }
+.tr-card > li[data-now="over"]::before { top: calc(-1 * var(--sp-2) - 1px); }
+.tr-card > li[data-now="over"]::after { top: calc(-1 * var(--sp-2) - .5em); }
+.tr-card > li[data-now="under"]::before { bottom: calc(-1 * var(--sp-2) - 1px); }
+.tr-card > li[data-now="under"]::after { bottom: calc(-1 * var(--sp-2) - .5em); }
+.tr-clash { display: flex; align-items: baseline; gap: var(--sp-1); color: var(--warn-ink); }
+.tr-clash > svg { flex: none; align-self: center; }
+
+@media (max-width: 460px) {
+  .tr-today { padding: var(--sp-4); }
+  .tr-today-rest > div { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--sp-1); }
+  .tr-today-rest dt { grid-column: 1 / -1; font-size: var(--fs-sm); }
+}
+@media (prefers-reduced-motion: reduce) { .tr-chip { transition: none; } }
+@media (forced-colors: active) {
+  .tr-strip, .tr-today, .tr-night { border: 1px solid CanvasText; }
+  .tr-strip-scroll[data-more-x] { mask-image: none; }
+  .tr-chip[aria-current] .tr-chip-date { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .tr-chip-marks > i, .tr-line > span, .tr-card > li[data-now]::before { background: CanvasText; forced-color-adjust: none; }
+}
+
+/* ---------------------------------------------------------------- the journal */
+.trips .tr-journal-note { padding-inline-start: var(--sp-1); }
+.trips .tr-journal-note:empty { display: none; }
+.tr-journal-top { position: relative; display: flex; align-items: flex-end; overflow: hidden; }
+.tr-journal-top[data-pic] { min-height: 190px; color: #fff; }
+.tr-journal-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tr-journal-top[data-pic]::after, .tr-cover[data-pic]::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 20%, rgba(0, 0, 0, .74)); }
+.tr-journal-says { position: relative; z-index: 1; display: grid; gap: var(--sp-1); flex: 1; min-width: 0; padding: var(--sp-5); }
+.tr-journal-says h2 { font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
+.tr-journal-top:not([data-pic]) .tr-journal-says > p { color: var(--muted); }
+.tr-journal-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-2); }
+.tr-day { display: grid; gap: var(--sp-3); padding: var(--sp-4); }
+.tr-day[data-over] { outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; background: var(--a-drop); }
+.tr-day-head { display: flex; align-items: center; gap: var(--sp-3); }
+.tr-day-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.tr-day-date { display: grid; flex: none; place-items: center; align-content: center; box-sizing: border-box; width: 46px; height: 48px; border-radius: var(--r-lg); background: var(--fill2); line-height: 1.1; }
+.tr-day-date > small { color: var(--muted); font-size: var(--fs-meta); }
+.tr-day-date > b { font-size: calc(var(--fs-title) * 1.2); font-weight: var(--fw-semibold); }
+.tr-day[data-today] .tr-day-date { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
+.tr-day[data-today] .tr-day-date > small { color: inherit; }
+.tr-day-do { display: flex; flex: none; gap: var(--sp-15); }
+.tr-day-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); user-select: text; -webkit-user-select: text; }
+.tr-best-line { display: flex; align-items: flex-start; gap: var(--sp-2); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tr-best-line > svg, .tr-story-best svg { flex: none; margin-top: .2em; color: var(--warn-ink); }
+
+/* Rows of photos: each takes as much of its row as its shape asks for, so nothing much is cut off. */
+.tr-mosaic { --row: 132px; display: flex; flex-wrap: wrap; gap: var(--sp-15); list-style: none; }
+.tr-mosaic > li { flex: var(--r) 1 calc(var(--r) * var(--row)); min-width: 0; max-width: min(100%, calc(var(--r) * var(--row) * var(--most, 1.55))); }
+.tr-mosaic[data-one] { --most: 2.2; }
+.tr-mosaic button { display: block; width: 100%; aspect-ratio: var(--r); overflow: hidden; padding: 0; border: 0; border-radius: var(--r-md); background: var(--fill2); cursor: zoom-in; }
+.tr-mosaic button > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tr-mosaic button > img { transition: opacity var(--dur-fast) var(--ease); }
+.tr-mosaic button:hover > img { opacity: .9; }
+.tr-mosaic button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.trips .tr-caption { padding-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.tr-view { display: grid; gap: var(--sp-3); }
+.tr-view-pic { position: relative; display: grid; place-items: center; height: clamp(160px, calc(72vh - 190px), 620px); margin: 0; overflow: hidden; border-radius: var(--r-lg); background: #0b0b0c; }
+.tr-view-pic > img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.tr-view-pic > .ib { position: absolute; top: 50%; border-radius: var(--r-round); background: rgba(0, 0, 0, .55); color: #fff; transform: translateY(-50%); }
+.tr-view-pic > .ib:hover { background: rgba(0, 0, 0, .75); color: #fff; }
+.tr-view-pic > .ib:first-of-type { inset-inline-start: var(--sp-2); }
+.tr-view-pic > .ib:last-of-type { inset-inline-end: var(--sp-2); }
+
+/* ---------------------------------------------------------------- the page that is kept of a trip */
+.tr-column:has(> .tr-story) { max-width: 860px; }
+.tr-story { display: flex; flex-direction: column; gap: var(--sp-6); }
+.tr-story-bar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: calc(-1 * var(--sp-2)); }
+.tr-cover { position: relative; display: flex; align-items: flex-end; min-height: clamp(260px, 52vh, 460px); overflow: hidden; border-radius: var(--r-3xl, 20px); background: linear-gradient(135deg, #c8693a, #7a3b52); color: #fff; }
+.tr-cover:not([data-pic]) { min-height: 220px; }
+.tr-cover-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tr-cover-says { position: relative; z-index: 1; min-width: 0; padding: var(--sp-6); }
+.tr-cover-says h1 { font-size: clamp(32px, 7vw, 56px); font-weight: var(--fw-semibold); letter-spacing: -.03em; line-height: 1.04; overflow-wrap: anywhere; }
+.tr-cover-says h1:is(:focus, :focus-visible) { outline: none; }
+.trips .tr-cover-says p { padding-top: var(--sp-2); font-size: var(--fs-lead); }
+.trips .tr-facts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-8); padding: 0 var(--sp-1) var(--sp-5); border-bottom: 1px solid var(--hair-0); }
+.tr-facts > div { display: flex; flex-direction: column; }
+.tr-facts dd { font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: 1.1; }
+.tr-facts dt { color: var(--muted); font-size: var(--fs-sm); }
+.tr-words { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-1); }
+.tr-words > p { flex: 1; min-width: 0; max-width: 34em; font-size: calc(var(--fs-lead) * 1.25); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.tr-story-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--sp-6); padding: 0 var(--sp-1); }
+.tr-story-two h2 { padding-bottom: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.tr-story-two small { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular, 400); }
+:is(.tr-story-best, .tr-story-stops) { display: grid; gap: var(--sp-3); list-style: none; }
+.trips .tr-story-stops { margin: 0; padding: 0; }
+.tr-story-best > li { display: flex; gap: var(--sp-2); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tr-story-stops > li { position: relative; padding-inline-start: var(--sp-6); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tr-story-stops > li::before { content: ""; position: absolute; inset-inline-start: 2px; top: .3em; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--accent); border-radius: var(--r-round); }
+.tr-story-stops > li[data-way]::before { border-style: dotted; }
+.tr-story-stops > li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 7px; top: calc(.3em + 15px); bottom: calc(-1 * var(--sp-3) - .3em + 3px); width: 2px; background: var(--ctl-line); opacity: .5; }
+.tr-tell { display: grid; gap: var(--sp-4); padding: var(--sp-4) var(--sp-1) 0; }
+.tr-tell[data-short] { gap: var(--sp-1); padding-top: 0; }
+.trips .tr-tell-day { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.tr-tell h2 { padding-top: var(--sp-05); font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.25); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.tr-tell-text { max-width: 38em; font-size: var(--fs-lead); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.trips .tr-tell-did { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tr-story .tr-mosaic { --row: 210px; gap: var(--sp-2); }
+
+@media (max-width: 520px) {
+  .tr-day-head { flex-wrap: wrap; }
+  .tr-day-do { flex-basis: 100%; }
+  .tr-cover-says { padding: var(--sp-5); }
+  .tr-story .tr-mosaic { --row: 150px; }
+}
+@media (prefers-reduced-motion: reduce) { .tr-mosaic button > img { transition: none; } }
+@media (forced-colors: active) {
+  .tr-day, .tr-journal-top, .tr-cover { border: 1px solid CanvasText; }
+  .tr-journal-top[data-pic] .tr-journal-says, .tr-cover-says { background: Canvas; color: CanvasText; }
+  .tr-story-stops > li:not(:last-child)::after { background: CanvasText; }
 }

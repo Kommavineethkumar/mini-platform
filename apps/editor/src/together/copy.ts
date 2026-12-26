@@ -120,7 +120,7 @@ export function lean(changes: ChangeSet, before: Text, after: Text): ChangeSet {
 }
 
 /** The words `mine` puts in. */
-const wordsOf = (mine: ChangeSet): string => { const parts: string[] = []; mine.iterChanges((_a, _b, _c, _d, insert) => { if (insert.length) parts.push(insert.toString()); }); return parts.join("\n"); };
+export const wordsOf = (mine: ChangeSet): string => { const parts: string[] = []; mine.iterChanges((_a, _b, _c, _d, insert) => { if (insert.length) parts.push(insert.toString()); }); return parts.join("\n"); };
 
 /**
  * The steps in between are gone, and this is the text at `v` now. What is unsent moves over the difference. Where the place it was typed

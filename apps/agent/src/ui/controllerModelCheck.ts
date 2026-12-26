@@ -121,7 +121,7 @@ export class ModelCheckActions {
       for (const [i, m] of this.messages.entries()) {
         if (abort.signal.aborted) break;
         const back = rewindTo(conv, m.itemId, this.runs);
-        if (!back.ok) { show(i, { skipped: "Its earlier messages were summarized, so it can't be run again as it was." }); done += 2; if (live()) this.patch({ done }); continue; }
+        if (!back.ok) { show(i, { skipped: "Its earlier messages were summarised, so it can't be run again as it was." }); done += 2; if (live()) this.patch({ done }); continue; }
         const { patch, attachments } = back.rewind;
         const side = async (x: ModelCheckState["now"]): Promise<CheckSide> => {
           const setting = this.setting(x);

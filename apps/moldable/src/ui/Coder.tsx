@@ -58,8 +58,8 @@ export function Coder(p: SurfaceProps) {
 
   const ok = file?.status === "ok" ? file : undefined;
 
-  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder yet" sub="Code shows the files in your workspace's folder. Choose one in Settings, then come back."
-    action={p.services.folder?.chooseFolder && <Button kind="primary" onClick={p.services.folder.chooseFolder}>Open Workspace settings</Button>} /></div>;
+  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder yet" sub="Code shows the files in your workspace's folder, and there isn't one yet."
+    action={p.services.folder?.chooseFolder && <Button kind="primary" onClick={p.services.folder.chooseFolder}>Set up a folder</Button>} /></div>;
 
   const inspectFile = () => {
     if (!ok) return;
@@ -92,7 +92,7 @@ export function Coder(p: SurfaceProps) {
       {found && (
         <section class="sf-found" aria-label="Symbols found">
           {found.kind === "list" && found.rows.length ? <ViewHost spec={found} onInspect={(v) => { const f = v as Found; setQuery(""); show(f.path, f.line); }} />
-            : <p class="sf-muted">No matches. Symbols come from the files you have opened or scanned under Imports.</p>}
+            : <p class="sf-muted">No symbol matches. Symbols come from the files you have opened or scanned under Imports.</p>}
         </section>
       )}
       <div role="tabpanel" aria-label="Files" hidden={tab !== "files"} class="sf-panel">

@@ -81,7 +81,6 @@ it("asks before it touches what was typed: added below, or left out", async () =
 
 it("starts over only when told to, and that can be taken back", async () => {
   await mount(App, []);
-  await press("Add someone");
   await type(BOX, "Nadia Haddad");
   await send("Ben Okafor, ben@example.com");
   await press("Start over with it");
@@ -92,7 +91,6 @@ it("starts over only when told to, and that can be taken back", async () => {
 
 it("keeps a form that is being filled in", async () => {
   await mount(App, []);
-  await press("Add someone");
   await press("Fill in a form instead");
   await type("Name", "Nadia Haddad");
   await send("Ben Okafor");

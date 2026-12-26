@@ -30,6 +30,8 @@ export interface SittingProps {
   s: DocState;
   /** Words from each page to the end, once the whole text is in (App's own count). */
   left: readonly number[] | null;
+  /** Goes up when what is kept for a PDF was moved in storage (home/). */
+  moves: number;
   labels: readonly string[] | null;
   stage: { current: HTMLElement | null };
   root: { current: HTMLElement | null };
@@ -108,14 +110,18 @@ export function Sitting(p: SittingProps) {
     });
     if (soon) now(); else later.current = { now, timer: setTimeout(flush, 1500) };
   }, [flush]);
+  const movedAt = useRef(p.moves);
   useEffect(() => {
     if (!where) return;
     let live = true;
-    const settle = (sitting: Kept | null) => { if (live) setHad((h) => (h?.where === where ? h : { where, sitting })); };
+    // A ribbon that came along with a renamed file, or went back on Undo: what is stored is right then.
+    const again = movedAt.current !== p.moves;
+    movedAt.current = p.moves;
+    const settle = (sitting: Kept | null) => { if (live) setHad((h) => (h?.where === where && !again ? h : { where, sitting })); };
     if (!home) settle(null);
     else void loadSittings(home).then((all) => settle(fitted(all.find((x) => x.path === s.path), s.pages)), () => settle(null));
     return () => { live = false; flush(); };
-  }, [where]);
+  }, [where, p.moves]);
 
   // ---- where it is and what is open ----------------------------------------------------------------------------------
   const [phase, setPhase] = useState<Phase>("rest");

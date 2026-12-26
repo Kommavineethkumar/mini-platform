@@ -44,6 +44,12 @@ pub struct Due {
     pub tokens: bool,
     /// A webhook delivery waited longer than [`service::webhook_inbox::MAX_AGE_MS`] for its owner's host.
     pub webhook_deliveries: bool,
+    /// A deleted task is past the 30 days it can be brought back in.
+    pub deleted_tasks: bool,
+    /// The time of a planned announcement has come.
+    pub announcements: bool,
+    /// Somebody's time away ended long enough ago to be deleted.
+    pub time_away: bool,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: bool,
 }
@@ -52,7 +58,7 @@ impl Due {
     /// Every job, for when the check itself could not be made.
     const ALL: Due = Due {
         offboarding: true, snapshots: true, leases: true, held_reports: true, escalations: true, tokens: true,
-        webhook_deliveries: true,
+        webhook_deliveries: true, deleted_tasks: true, announcements: true, time_away: true,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: true,
     };
@@ -60,7 +66,7 @@ impl Due {
     pub fn any(self) -> bool {
         #[cfg(feature = "agent-progress-checkpoints")]
         if self.agent_progress { return true; }
-        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries
+        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries || self.deleted_tasks || self.announcements || self.time_away
     }
 }
 
@@ -75,6 +81,9 @@ pub struct Swept {
     pub escalations: Option<usize>,
     pub tokens: Option<u64>,
     pub webhook_deliveries: Option<u64>,
+    pub deleted_tasks: Option<u64>,
+    pub announcements: Option<usize>,
+    pub time_away: Option<usize>,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: Option<u64>,
 }
@@ -89,6 +98,9 @@ pub fn due(tx: &mut Tx<'_>, now: i64) -> MiniResult<Due> {
         escalations: service::blocked_escalation::wake_due(tx, now)?,
         tokens: tx.any_token_expired(now)?,
         webhook_deliveries: tx.webhook_delivery_expired(now - service::webhook_inbox::MAX_AGE_MS)?,
+        deleted_tasks: tx.any_deleted_task_before(now - tasks::deleted::KEEP_MS)?,
+        announcements: !tx.announcements_due(now)?.is_empty(),
+        time_away: service::time_away::any_over(tx, now)?,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: tx.any_agent_progress_expired(now - service::agent_progress::RETENTION_MS)?,
     })
@@ -154,6 +166,15 @@ pub async fn run_once(store: &Store, now: i64) -> Swept {
         let cutoff = now - service::webhook_inbox::MAX_AGE_MS;
         out.webhook_deliveries =
             done("webhook delivery", store.write(move |tx| tx.webhook_deliveries_expire(None, cutoff, WEBHOOK_DELIVERY_BATCH)).await);
+    }
+    if due.deleted_tasks {
+        out.deleted_tasks = done("deleted task", store.write(move |tx| tasks::deleted::expire(tx, now)).await);
+    }
+    if due.announcements {
+        out.announcements = done("planned announcement", store.write(move |tx| service::announcements::publish_due(tx, now)).await);
+    }
+    if due.time_away {
+        out.time_away = done("time away", store.write(move |tx| service::time_away::forget(tx, now)).await);
     }
     #[cfg(feature = "agent-progress-checkpoints")]
     if due.agent_progress {

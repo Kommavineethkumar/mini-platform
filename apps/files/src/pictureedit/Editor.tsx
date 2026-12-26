@@ -2,7 +2,7 @@
 // will weigh before it is saved. It only ever makes a copy: the picture itself is never written to.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, BusyButton, Button, Dialog, EmptyPanel, formatShortcut, IconButton, SvgIcon } from "@mini/kit";
+import { AskLeave, Banner, BusyButton, Button, Dialog, EmptyPanel, formatShortcut, IconButton, SvgIcon } from "@mini/kit";
 import { formatBytes } from "../core";
 import { PictureProblem } from "../previews/bytes";
 import { formats, fitted, makeCopy, shinesThrough, weigh, type Weight } from "./draw";
@@ -168,8 +168,8 @@ export function Editor({ path, names, onSave, onClose }: {
     foot = <div class="pe-foot">
       {(problem || long) && <Banner tone="danger" role="alert">{problem || long}</Banner>}
       <div class="pe-end">
-        {leaving ? <><p class="pe-ask" role="alert">Leave without saving a copy? The picture itself stays as it is.</p>
-          <span class="pe-buttons"><Button onClick={() => setLeaving(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Leave without saving</Button></span></>
+        {leaving ? <AskLeave class="pe-ask" question="Leave without saving a copy? The picture itself stays as it is." stay="Keep editing" leave="Leave without saving"
+          onStay={() => setLeaving(false)} onLeave={onClose} />
           : <><div class="pe-result" data-waiting={fresh ? undefined : ""}>
             <p class="pe-weight">{shown?.failed ?? (shown?.bytes ? <><span class="pe-was">{formatBytes(ready.picture.bytes)} to </span><strong>{sizeWords(shown)}</strong><span class={shown.bytes > MOST_SAVED ? "pe-less over" : "pe-less"}>{shown.bytes > MOST_SAVED ? "over the 10 MB limit" : changeWords(shown.bytes, ready.picture.bytes)}</span></> : long ? formatBytes(ready.picture.bytes) : "Working out the size…")}</p>
             <p class="pe-facts" title={saveAs}>{dimsWords(out)} · {FORMAT_WORDS[edit.format]} · <bdi>{saveAs}</bdi></p>

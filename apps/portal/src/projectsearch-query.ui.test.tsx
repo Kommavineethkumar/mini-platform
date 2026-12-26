@@ -24,6 +24,8 @@ vi.mock("./host", async original => ({
   },
 }));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
+// What the team is working from is drawn from the session's projects (kept-by-teams.ui.test.tsx); this person has none, so nothing of it is read here.
+vi.mock("./session", async (original) => ({ ...(await original<typeof import("./session")>()), useSession: () => ({ account: "acct", me: { user: { id: "me" } }, org: { id: "org", workspaces: [] } }) }));
 
 it("reports the first project search and limits an empty result to the records it can search", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -39,12 +41,15 @@ it("reports the first project search and limits an empty result to the records i
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     const button = must([...root.querySelectorAll("button")].find(b => b.textContent === "Search"), "Search");
-    expect(root.querySelector('[role="status"]')).toBeNull();
+    const said = must(root.querySelector('[role="status"]'), "line for what is found");
+    expect(said.textContent).toBe("");
     await act(() => { button.click(); button.click(); });
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching this project…");
     expect(root.textContent).not.toContain("Nothing found");
     await act(async () => { finish(view); await held; });
     expect(root.textContent).toContain("No shared task titles, published notes or research packets were returned");
+    await vi.waitFor(() => expect(said.textContent).toBe("Nothing found"));
+    expect(said.isConnected).toBe(true);
     expect(root.textContent).not.toContain("Nothing is shared in this project");
     expect(root.textContent).not.toContain("Searching this project…");
     expect(root.textContent).not.toContain("Review envelope");

@@ -24,7 +24,7 @@ export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>
     if (Comp) return <Comp {...props} />;
     if (!failed) return null;
     return <div class="tb mini-root center compact">
-      <p role="alert">Could not open this Team Board view.</p>
+      <p role="alert">Could not open this Board view.</p>
       <Button onClick={() => { setFailed(false); retry(n => n + 1); }}>Retry</Button>
     </div>;
   };

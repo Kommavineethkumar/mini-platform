@@ -1,6 +1,6 @@
 // What the person's things cost, by place: the total, a plain list to send to an insurer, and the same as a CSV file. Things marked
 // sold or gone are left out. Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { fullDate } from "./days";
 import { columnDecimals, plainMoney, SCALE, toDecimal } from "./money";
 import { compareNames, fold, warrantyDay, type Thing } from "./thing";

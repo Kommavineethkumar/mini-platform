@@ -20,11 +20,11 @@ export type Source = { key: string; name: string } & ({ kind: "local"; place: Pl
 type OrgPart = { kind: "org"; places: Place[]; account: string; org: Named };
 export interface EveryTask { key: string; id: string; title: string; column: string; due: string | null; updatedAt: number; place: Place; project: Named | null }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** One line of plain text, or "" for anything else. */
 const line = (v: unknown, max = 200): string => (typeof v === "string" ? [...v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim()].slice(0, max).join("") : "");
 const idOf = (v: unknown): string => (typeof v === "string" && v.length <= 200 && v.trim() === v ? v : "");
-const named = (v: unknown, fallback: string): Named | null => {
+export const named = (v: unknown, fallback: string): Named | null => {
   const id = isRecord(v) ? idOf(v.id) : "";
   return id ? { id, name: line((v as Record<string, unknown>).name) || fallback } : null;
 };
@@ -33,7 +33,7 @@ const timeOr = (v: unknown): number => (typeof v === "number" && Number.isFinite
 
 const localKey = (workspace: string) => `local|${workspace}`;
 const orgKey = (account: string, org: string) => `org|${account}|${bare(org)}`;
-const placeKey = (account: string, org: string, workspace: string) => `${orgKey(account, org)}|${bare(workspace)}`;
+export const placeKey = (account: string, org: string, workspace: string) => `${orgKey(account, org)}|${bare(workspace)}`;
 
 // ---------------------------------------------------------------- places
 

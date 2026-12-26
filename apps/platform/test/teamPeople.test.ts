@@ -88,4 +88,14 @@ describe("platform.team.people", () => {
     const r = await run(fakePortal({ here: hearing(), refuse: { "core/status": { status: 503, code: "upstream_error", message: "No." } } }));
     expect([r.total, r.gaps]).toEqual([5, ["What people say of themselves could not be read just now."]]);
   });
+
+  it("gives what each wrote about themselves, with the time it is for them, and nothing written in their name", async () => {
+    const p = fakePortal({ here: hearing(), about: [["u_ben", { v: 1, name: "Ben", does: "Invoices", reach: "Call me", hours: { from: 540, to: 1020, zone: "Asia/Kolkata" } }], ["u_vic", { v: 1, name: "Vic", hours: { from: 540, to: 1020, zone: "Moon/Base" } }]] });
+    p.rooms.about.set("about-u_sam", { value: { v: 1, name: "Sam", does: "Not mine" }, seq: 9, by: "u_vic", at: 1 });
+    const r = await run(p);
+    expect(named(r, "Ben").about).toEqual({ does: "Invoices", reach: "Call me", hours: { from: "09:00", to: "17:00", zone: "Asia/Kolkata", now: "17:30", inside: false } });
+    expect(r.people.filter((x: Out) => x.about).map((x: Out) => x.name)).toEqual(["Ben"]);
+    const none = await run(fakePortal({ here: hearing(), refuse: { "core/about": { status: 503, code: "upstream_error", message: "No." } } }));
+    expect([none.total, none.gaps]).toEqual([5, ["What people wrote about themselves could not be read just now."]]);
+  });
 });

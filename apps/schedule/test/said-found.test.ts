@@ -25,7 +25,8 @@ const found = (q: string) => findSaid(all, q).map((s) => s.text);
 describe("what was said", () => {
   it("is read from the latest meeting on; a point that came to something stands with its decision", () => {
     expect(all.map((s) => [s.kind, s.text, s.day])).toEqual([["point", "Café for the launch", "2024-02-12"], ["step", "Book the launch room", "2024-02-07"], ["decided", "The 14th", "2024-02-05"]]);
-    expect(all.map(saidWhere)).toEqual([expect.stringMatching(/^To talk about in Weekly, .*12/), expect.stringMatching(/^Next step for Bén, from Review, .*7/), expect.stringMatching(/^Decided in Weekly, .*5/)]);
+    expect(all.map((s) => saidWhere(s, "u1"))).toEqual([expect.stringMatching(/^To talk about in Weekly, .*12/), expect.stringMatching(/^Next step for Bén, from Review, .*7/), expect.stringMatching(/^Decided in Weekly, .*5/)]);
+    expect(all.map((s) => saidWhere(s, "u3"))[1]).toMatch(/^Next step for you, from Review/);
   });
   it("is found by every word, in any order, without accents, also by what a decision was about or whose step it is", () => {
     expect(found("launch")).toEqual(["Café for the launch", "Book the launch room", "The 14th"]);

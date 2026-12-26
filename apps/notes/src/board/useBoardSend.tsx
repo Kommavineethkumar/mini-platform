@@ -3,7 +3,7 @@
 // and its sheet (BoardSheet.tsx). The note's own place decides the board: a personal workspace has the board on this device,
 // a team's project or workspace its own. Nothing leaves Notes but what the sheet lists, on the person's press.
 import { mini } from "@mini/sdk";
-import { Portal } from "@mini/kit";
+import { mayWriteHere, Portal } from "@mini/kit";
 import { isTeamWorkspace } from "@mini/types";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -17,7 +17,7 @@ import { onBoardAsk, takeBoardAsk } from "./ask";
 import { boardWords, decisionLines } from "./decided";
 import { CREATE, type BoardDeps } from "./send";
 
-/** Whether an installed app adds tasks to a board; null until that is known. Asked once for a workspace, and again when the apps change. */
+/** Whether an installed app adds tasks to a board, and the person may; null until that is known. Asked once for a workspace, and again when the apps change. */
 function useBoardHere(want: boolean, workspace: string | undefined): boolean | null {
   const [known, setKnown] = useState<{ workspace: string | undefined; yes: boolean } | null>(null);
   const asked = known?.workspace === workspace;
@@ -25,7 +25,7 @@ function useBoardHere(want: boolean, workspace: string | undefined): boolean | n
     if (!want) return;
     let live = true;
     const ask = () => void Promise.resolve().then(() => mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}))
-      .then((r) => Array.isArray(r?.actions) && r.actions.some((a) => a?.id === CREATE), () => false)
+      .then((r) => Array.isArray(r?.actions) && r.actions.some((a) => a?.id === CREATE) && mayWriteHere(mini), () => false)
       .then((yes) => { if (live) setKnown({ workspace, yes }); });
     if (!asked) ask();
     const off = mini.on("apps.changed", ask);
@@ -59,7 +59,7 @@ export function useBoardSend({ sel, note, draft, text, count, readOnly, workspac
   /** Open to-dos in the note. */
   count: number; readOnly: boolean; workspace: Ref<string | undefined>;
   flush: () => Promise<boolean>; tick: (todo: Todo, done: boolean) => Promise<string | null>;
-}): { start?: () => void; words: string; sheet: ComponentChildren } {
+}): { /** `button`: the one pressed, where it stays on screen. */ start?: (button?: HTMLElement) => void; /** Whether Board is here to add to; null while that is not known. */ here: boolean | null; words: string; sheet: ComponentChildren } {
   const noteId = sel.kind === "note" ? sel.id : null;
   const decisions = useMemo(() => (noteId ? decisionLines(text).length : 0), [noteId, text]), any = count + decisions > 0;
   const here = useBoardHere(noteId !== null && any, workspace.current);
@@ -75,10 +75,13 @@ export function useBoardSend({ sel, note, draft, text, count, readOnly, workspac
     const known = here || (here === false && (any || !(extractActionItemLines(draft).length + decisionLines(draft).length)));
     if (known && noteId && takeBoardAsk(noteId) && here) setOpen({ noteId, place: placeNow() });
   }, [asks, here, noteId, any]);
-  const close = () => { setOpen(null); setTimeout(focusMore, 0); };
+  // Closed, the keyboard is back on the button that opened it, or on More when a row of that menu did.
+  const from = useRef<HTMLElement | null>(null);
+  const close = () => { setOpen(null); setTimeout(() => { const b = from.current; from.current = null; if (b?.isConnected) b.focus({ preventScroll: true }); else focusMore(); }, 0); };
   return {
     words: boardWords(count > 0, decisions > 0),
-    start: here && noteId ? () => setOpen({ noteId, place: placeNow() }) : undefined,
+    here: any ? here : null,
+    start: here && noteId ? (button) => { from.current = button ?? null; setOpen({ noteId, place: placeNow() }); } : undefined,
     sheet: open && !gone && <Portal><Opened key={open.noteId} noteId={open.noteId} place={open.place} note={note} draft={draft} readOnly={readOnly} workspace={workspace} flush={flush} tick={tick} onClose={close} /></Portal>,
   };
 }

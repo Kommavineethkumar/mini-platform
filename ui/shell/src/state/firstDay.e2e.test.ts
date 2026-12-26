@@ -24,6 +24,8 @@ import { activeTeamScope } from "./itemDiscussions";
 import { gotIt, lookIfNew, newHere, resetNewHereForTests } from "./newHereStore";
 import { resetStartersForTests } from "./starters";
 import { apps, connection, contexts } from "./store";
+import { WEEK_MS } from "./weekIn";
+import { gotWeek, lookWeek, resetWeekForTests, weekIn } from "./weekInStore";
 import { resetShelfForTests } from "./teamShelf";
 
 const APPS = ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule"];
@@ -96,6 +98,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate who joined gets a first task
     gotIt();
     await lookIfNew(true);
     expect(newHere.value).toBeNull();
+
+    // A week later Asha hears where the task is, and Ben hears nothing. The Portal says when it was left.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + WEEK_MS + 60_000);
+    await be(ben); resetWeekForTests(); await lookWeek();
+    expect(weekIn.value).toBeNull();
+    await be(asha); resetWeekForTests(); await lookWeek();
+    expect(weekIn.value).toMatchObject({ to: { userId: ben.id, name: "Ben" }, facts: [`“${free[0].title}” is still open.`] });
+    gotWeek(); await lookWeek(true);
+    expect(weekIn.value).toBeNull();
+    vi.restoreAllMocks();
 
     // And back: the task is free again, the event and the hello are gone.
     scope = await be(asha);

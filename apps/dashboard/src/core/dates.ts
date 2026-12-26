@@ -104,6 +104,10 @@ export function datesNow(entries: readonly RoomEntry[], now: number): TeamDate[]
   return out.sort((a, b) => a.left - b.left || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.key < b.key ? -1 : 1)).slice(0, SHOWN_MAX);
 }
 
+/** The names of the dates on one day, that day over or not. */
+export const dateTexts = (entries: readonly RoomEntry[], day: string): string[] =>
+  entries.flatMap((e) => (datesProblem(e.id, e.value) === null && (e.value as DateValue).day === day ? [plain((e.value as DateValue).title, TITLE_MAX)] : [])).sort((a, b) => (a < b ? -1 : 1)).slice(0, SHOWN_MAX);
+
 /** Dates that have been over for long. Anyone who may write clears them, whoever added them. */
 export const longOver = (entries: readonly RoomEntry[], now: number): RoomEntry[] =>
   entries.filter((e) => !e.pending && datesProblem(e.id, e.value) === null && (daysLeft((e.value as DateValue).day, now) ?? 0) < -LEFT_DAYS).slice(0, 40);

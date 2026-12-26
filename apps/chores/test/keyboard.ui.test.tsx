@@ -90,6 +90,20 @@ describe("a list of chores", () => {
     await settle(30);
     expect(document.activeElement?.closest("li")?.textContent).toContain("Water the plants");
   });
+  it("goes to the next chore when the one open beside the list is deleted from its page", async () => {
+    wide = true;
+    await mount();
+    const names = [...root.querySelectorAll(".ch-card li")].map((li) => li.querySelector('[data-col="open"]')?.textContent ?? "");
+    const open = "Water the plants", at = names.findIndex((n) => n.startsWith(open)), next = names[at + 1] ?? names[at - 1];
+    await press(open);
+    const more = root.querySelector<HTMLElement>('aside [aria-label="More for Water the plants"]');
+    await act(async () => { more?.focus(); more?.click(); });
+    await settle();
+    await press("Delete");
+    await settle(30);
+    expect(root.querySelector("aside")).toBeNull();
+    expect(document.activeElement?.closest("li")?.querySelector('[data-col="open"]')?.textContent).toBe(next);
+  });
   it("keeps the keyboard on the page when Show all goes", async () => {
     for (let i = 0; i < 9; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week" });
     await mount();
@@ -97,6 +111,17 @@ describe("a list of chores", () => {
     await press("Show all");
     expect(document.activeElement?.closest(".ch-main")).not.toBeNull();
   });
+});
+
+it("goes on in the list when Try again brought it", async () => {
+  await run("chores.add.v1", { name: "Wash the car", rhythm: "1 week" });
+  const real = shell.call;
+  shell.call = () => Promise.reject(new Error("Mini was busy."));
+  await mount();
+  expect(text()).toContain("could not be read");
+  shell.call = real;
+  await press("Try again");
+  expect(document.activeElement?.closest(".ch-main")).not.toBeNull();
 });
 
 describe("Enter in the forms", () => {

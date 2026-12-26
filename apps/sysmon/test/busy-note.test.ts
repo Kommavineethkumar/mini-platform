@@ -9,12 +9,18 @@ const part = (o: Partial<Creature> = {}): Creature => ({
   heavy: false, reasons: [], sentence: "", about: "", trend: [1, 1, 1, 1, 1], grewBytes: 0, grewOverMs: 0, ...o,
 });
 const big = (rssBytes: number, o: Partial<Creature> = {}) => part({ rssBytes, heavy: true, reasons: ["memory"], ...o });
-const follow = (...readings: Creature[][]): BusyState => readings.reduce(nextBusy, QUIET);
+const follow = (...readings: Creature[][]): BusyState => readings.reduce((s, parts) => nextBusy(s, parts), QUIET);
 const noteOf = (s: BusyState) => { if (!s.note) throw new Error("no note"); return s.note; };
 
 describe("the note on a busy part of Mini", () => {
   it("is not there while nothing is heavy, and the state is the same object", () => {
     expect(nextBusy(QUIET, [part()])).toBe(QUIET);
+  });
+
+  it("leaves out memory this computer has plenty of, and says it on one that has less", () => {
+    expect(nextBusy(QUIET, [big(0.6 * GB)], 16 * GB).note).toBeNull();
+    expect(noteOf(nextBusy(QUIET, [big(0.6 * GB)], 8 * GB)).name).toBe("Web pages");
+    expect(noteOf(nextBusy(QUIET, [big(0.6 * GB, { reasons: ["growing"] })], 16 * GB)).reason).toBe("growing");
   });
 
   it("names the part and its number now, then what it came down to from its highest", () => {

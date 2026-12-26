@@ -88,13 +88,12 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       {/* The timeline's legend row also holds its way back to today, so the timeline draws its own. */}
       {map.lanes.length > 0 && narrow && <Legend />}
-      {(res.data?.incomplete || res.error) && <Note icon="warn">
-        Could not load every project’s milestones. The roadmap may be incomplete.{" "}
-        <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
+      {(res.data?.incomplete || res.error) && <Note icon="warn" action={<Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>}>
+        Could not load every project’s milestones. The roadmap may be incomplete.
       </Note>}
       {targetsOnly && <span class="muted" role="status">Showing project target dates while milestones load.</span>}
       {map.lanes.length === 0 && checkingMilestones ? <LoadingRows rows={4} />
-        : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>)
+        : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Open a project to add a milestone, or choose Edit project in its menu to set a target date.</Note>)
         : narrow ? <Agenda map={map} today={today} places={places} onOpen={onOpen} /> : <Timeline map={map} today={today} places={places} onOpen={onOpen} />}
       {confirmedUnplaced.length > 0 && (
         <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", alignItems: "center" }}>

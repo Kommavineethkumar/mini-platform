@@ -5,6 +5,7 @@ import type { TalkValue } from "../src/replies";
 import { body, type cap, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, send, settle, SHARED, state } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
+import { plainCheckin } from "../src/spoken";
 import { joinRooms, makeRoom as makeSharedRoom } from "./roomHarness";
 
 const NOW = local(2026, 12, 10, 16), HOUR = 3_600_000;
@@ -53,7 +54,7 @@ it("stays quiet when nobody has replied, and has nothing in a personal workspace
   await mount(App);
   expect(entry("2").querySelector(".talk")?.textContent).toBe("ReplyMake a task");
   expect(root.querySelector(".talk-thread")).toBeNull();
-  expect(opens).toEqual(["replies", "round", "blockers", "days", "questions"]);
+  expect(opens).toEqual(["replies", "highlights", "shown", "round", "blockers", "goals", "days", "questions", "handover"]);
   await reset();
   state.context = LOCAL;
   saveLocal(list);
@@ -263,11 +264,21 @@ it("works beside every Labs option, the filters and Copy, and closes its room on
   await write("Kept while I look around");
   await tap(must(entry("2").querySelector<HTMLElement>('[aria-label="More for this check-in"]'), "more"));
   await tap(must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy"));
-  expect(copied).toHaveBeenCalledWith(one);
+  expect(copied).toHaveBeenCalledWith(plainCheckin({ body: one, health: "at_risk" }));
   await send("portal.invalidate", {});
   expect(area()?.value).toBe("Kept while I look around");
   const mine = room;
   expect(mine.closed).toBe(0);
   await reset();
   expect(mine.closed).toBe(1);
+});
+
+it("says that a reply went, as the keyboard stays in the box", async () => {
+  await mount(App);
+  await click("Reply to Asha");
+  const said = root.querySelector('.talk-thread .sr-only[role="status"]');
+  expect(said?.textContent).toBe("");
+  await write("I can ask Dana");
+  await press("Enter", { ctrlKey: true });
+  expect(said?.textContent).toBe("Reply sent");
 });

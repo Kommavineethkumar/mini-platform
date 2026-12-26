@@ -10,8 +10,8 @@ import { PRUNED_IMAGE } from "./vision";
 import type { ActionInfo, BranchInfo, ChatForkOutput, ContentBlock, ContextAttachment, Conversation, ConvItem, FileSnapshot, InteractionMode, ModelMessage, RunCheckpoint } from "./types";
 
 export const MAIN_BRANCH_ID = "main";
-/** Most branches one chat keeps; the oldest inactive ones (never the main one) give way. */
-export const MAX_BRANCHES = 12;
+/** Most branches one chat keeps. A new one past it is refused ("full"): none is ever dropped without the person asking. */
+export const MAX_BRANCHES = 40;
 
 type NewId = (prefix: string) => string;
 const defaultId: NewId = (prefix) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -40,17 +40,17 @@ function turnStarts(items: readonly ConvItem[], history: readonly ModelMessage[]
   const out = new Map<number, number | undefined>();
   let h = starts.length - 1;
   for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i]!;
+    const it = items[i];
     if (it.kind !== "user") continue;
     const want = it.text.trim();
-    while (h >= 0 && want && !messageText(history[starts[h]!]!).includes(want)) h--;
+    while (h >= 0 && want && !messageText(history[starts[h]]).includes(want)) h--;
     out.set(i, h >= 0 ? starts[h] : undefined);
     if (h >= 0) h--;
   }
   return out;
 }
 
-const SUMMARY_HEAD = summaryMessage("").split("\n")[0]!;
+const SUMMARY_HEAD = summaryMessage("").split("\n")[0];
 
 type Cut = { ok: true; items: ConvItem[]; history: ModelMessage[] } | { ok: false; reason: string };
 
@@ -67,7 +67,7 @@ function cutThread(conv: Conversation, end: number): Cut {
   if (at === undefined) return { ok: false, reason: "compacted" };
   const history = clone(conv.history.slice(0, at));
   if (at === 0) {
-    const summary = blocksOf(conv.history[0]!).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
+    const summary = blocksOf(conv.history[0]).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
     // The next message is merged into this one (appendUser), the way compaction merged the summary into its turn.
     if (summary) history.push({ role: "user", content: [{ type: "text", text: summary.text }] });
   }
@@ -84,7 +84,7 @@ const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it)
 
 /** Where a cut for `itemId` ends (exclusive): before a person's message unless `includeItem`, after a run or note. */
 function cutEnd(conv: Conversation, idx: number, includeItem: boolean | undefined): number {
-  const it = conv.items[idx]!;
+  const it = conv.items[idx];
   if (it.kind === "user") {
     if (!includeItem) return idx;
     // Its whole turn: the message and what followed it up to the next message.
@@ -145,22 +145,10 @@ function loadActive(conv: Conversation, slot: BranchInfo): void {
   else delete conv.lastRunId;
 }
 
-/** Drop the oldest branches that are neither active nor main until the chat has at most `MAX_BRANCHES`. */
-function pruneBranches(conv: Conversation): void {
-  const list = conv.branches!;
-  while (list.length > MAX_BRANCHES) {
-    let oldest = -1;
-    for (let i = 0; i < list.length; i++) {
-      const b = list[i]!;
-      if (b.id === conv.activeBranchId || b.id === MAIN_BRANCH_ID) continue;
-      if (oldest < 0 || b.updatedAt < list[oldest]!.updatedAt) oldest = i;
-    }
-    if (oldest < 0) break;
-    list.splice(oldest, 1);
-  }
-  // Replay's undo record names the branches it switches between: once either is dropped, it can no longer be undone.
+/** Replay's undo record names the branches it switches between: once either is gone, it can no longer be undone. */
+function checkReplayUndo(conv: Conversation): void {
   const u = conv.replayUndo;
-  if (u && !(list.some((b) => b.id === u.branchId) && list.some((b) => b.id === u.parentBranchId))) delete conv.replayUndo;
+  if (u && !(conv.branches?.some((b) => b.id === u.branchId) && conv.branches.some((b) => b.id === u.parentBranchId))) delete conv.replayUndo;
 }
 
 /**
@@ -170,7 +158,7 @@ function pruneBranches(conv: Conversation): void {
 export function ensureMainBranch(conv: Conversation, now = Date.now()): BranchInfo {
   if (conv.branches?.length) {
     const main = conv.branches.find((b) => b.id === MAIN_BRANCH_ID);
-    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]!).id;
+    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]).id;
     return main ?? conv.branches.find((b) => b.id === conv.activeBranchId)!;
   }
   const main: BranchInfo = { id: MAIN_BRANCH_ID, label: "Main", createdAt: conv.createdAt, updatedAt: now, items: [], history: [] };
@@ -185,14 +173,16 @@ export type BranchResult = { ok: true; branch: BranchInfo; prefillText?: string;
  * Start a branch at `itemId`. On a person's message ("Edit & branch") the branch ends before it and its text and
  * attachments come back to prefill the composer (with `includeItem`, the branch keeps that message's turn instead).
  * On a run or note ("Continue from here") the branch ends after it. The thread the chat leaves is kept as a branch.
- * Refused while a run is going, for an unknown item, and for an item inside turns a compaction summarised.
+ * Refused while a run is going, for an unknown item, for an item inside turns a compaction summarised, and in a chat that
+ * already keeps `MAX_BRANCHES`.
  */
 export function branchFromItem(conv: Conversation, itemId: string, opts: { label?: string; includeItem?: boolean; branchSummary?: string; now?: number; newId?: NewId } = {}): BranchResult {
   if (busy(conv)) return { ok: false, reason: "busy" };
   const idx = conv.items.findIndex((it) => it.id === itemId);
   if (idx < 0) return { ok: false, reason: "not_found" };
   const now = opts.now ?? Date.now();
-  const item = conv.items[idx]!;
+  const item = conv.items[idx];
+  if ((conv.branches?.length ?? 0) >= MAX_BRANCHES) return { ok: false, reason: "full" };
   const cut = cutThread(conv, cutEnd(conv, idx, opts.includeItem));
   if (!cut.ok) return cut;
   ensureMainBranch(conv, now);
@@ -208,7 +198,6 @@ export function branchFromItem(conv: Conversation, itemId: string, opts: { label
   conv.branches!.push(branch);
   loadActive(conv, branch);
   conv.updatedAt = now;
-  pruneBranches(conv);
   if (item.kind !== "user" || opts.includeItem) return { ok: true, branch: { ...branch } };
   const prefillAttachments = item.attachments?.map((a): ContextAttachment => ({
     kind: a.kind as ContextAttachment["kind"],
@@ -225,10 +214,10 @@ export function branchFromItem(conv: Conversation, itemId: string, opts: { label
  * does, so the message can be sent again as it was; the thread the chat leaves, with the earlier answer, is kept as a
  * branch. When that message already stands in for one an earlier branch replaced (the answer was regenerated before),
  * the new branch is that branch's sibling: every answer to the turn is then one list of versions ("1/3") instead of a
- * chain that hides the first. The oldest branches still give way past `MAX_BRANCHES` (`dropped` counts them).
- * Refused, changing nothing, while a run is going, for anything but a person's message, and inside summarised turns.
+ * chain that hides the first. Refused, changing nothing, while a run is going, for anything but a person's message,
+ * inside summarised turns, and in a full chat.
  */
-export function branchForRegenerate(conv: Conversation, itemId: string, opts: { now?: number; newId?: NewId } = {}): BranchResult & { dropped?: number } {
+export function branchForRegenerate(conv: Conversation, itemId: string, opts: { now?: number; newId?: NewId } = {}): BranchResult {
   if (busy(conv)) return { ok: false, reason: "busy" };
   const idx = conv.items.findIndex((it) => it.id === itemId);
   if (idx < 0) return { ok: false, reason: "not_found" };
@@ -240,7 +229,6 @@ export function branchForRegenerate(conv: Conversation, itemId: string, opts: { 
     parent.items.findIndex((it) => it.id === active.forkedAtItemId) === idx ? { itemId: active.forkedAtItemId, parentId: parent.id } : undefined;
   const at = origin?.itemId ?? itemId;
   const versions = 1 + (conv.branches?.filter((b) => b.forkedAtItemId === at).length ?? 0);
-  const before = conv.branches?.map((b) => b.id) ?? [];
   const r = branchFromItem(conv, itemId, { label: `Answer ${versions + 1}`, ...(opts.now !== undefined ? { now: opts.now } : {}), ...(opts.newId ? { newId: opts.newId } : {}) });
   if (!r.ok) return r;
   const list = conv.branches ?? [];
@@ -249,9 +237,92 @@ export function branchForRegenerate(conv: Conversation, itemId: string, opts: { 
     made.forkedAtItemId = origin.itemId;
     made.parentBranchId = origin.parentId;
   }
-  const kept = new Set(list.map((b) => b.id));
-  const dropped = before.filter((id) => !kept.has(id)).length;
-  return { ok: true, branch: { ...(made ?? r.branch) }, ...(dropped ? { dropped } : {}) };
+  return { ok: true, branch: { ...(made ?? r.branch) } };
+}
+
+/**
+ * Why no branch can start at `itemId` now (the reasons `branchFromItem` gives), worked out without copying anything, or
+ * undefined when one can. A person's message is gone from before it, an answer after it.
+ */
+export function branchBlocked(conv: Conversation, itemId: string): string | undefined {
+  if (busy(conv)) return "busy";
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  if (idx < 0) return "not_found";
+  if ((conv.branches?.length ?? 0) >= MAX_BRANCHES) return "full";
+  const end = cutEnd(conv, idx, conv.items[idx]?.kind !== "user");
+  const next = conv.items.findIndex((it, i) => i >= end && it.kind === "user");
+  return next >= 0 && turnStarts(conv.items, conv.history).get(next) === undefined ? "compacted" : undefined;
+}
+
+/** Give a branch the person's own name; an empty one goes back to the name taken from its messages. False for an unknown branch. */
+export function renameBranch(conv: Conversation, branchId: string, name: string): boolean {
+  const b = conv.branches?.find((x) => x.id === branchId);
+  if (!b) return false;
+  const label = name.replace(/\s+/g, " ").trim().slice(0, 80);
+  if (label) { b.label = label; b.named = true; }
+  else { b.label = "Branch"; delete b.named; }
+  return true;
+}
+
+/** A branch taken out of a chat, with what puts it back as it was. */
+export interface RemovedBranch { branch: BranchInfo; at: number; /** Branches that were started from it. */ children: string[]; wasOpen: boolean }
+
+/**
+ * Take a branch out of the chat. The open one gives its place to the branch it started from, or else the one used last.
+ * Branches started from it stay, and count as started from its own parent. Refused while a run is going, and for the last one.
+ */
+export function removeBranch(conv: Conversation, branchId: string, now = Date.now()): { ok: true; removed: RemovedBranch } | { ok: false; reason: string } {
+  if (busy(conv)) return { ok: false, reason: "busy" };
+  const list = conv.branches ?? [];
+  const at = list.findIndex((b) => b.id === branchId);
+  const gone = list[at];
+  if (!gone) return { ok: false, reason: "branch_not_found" };
+  if (list.length < 2) return { ok: false, reason: "last" };
+  const wasOpen = conv.activeBranchId === branchId;
+  if (wasOpen) {
+    const to = list.find((b) => b.id === gone.parentBranchId) ?? list.filter((b) => b !== gone).sort((a, b) => b.updatedAt - a.updatedAt)[0]!;
+    if (!switchBranch(conv, to.id, now)) return { ok: false, reason: "busy" };
+  }
+  const children: string[] = [];
+  for (const b of list) {
+    if (b.parentBranchId !== branchId) continue;
+    children.push(b.id);
+    if (gone.parentBranchId) b.parentBranchId = gone.parentBranchId;
+    else delete b.parentBranchId;
+  }
+  list.splice(at, 1);
+  checkReplayUndo(conv);
+  conv.updatedAt = now;
+  return { ok: true, removed: { branch: gone, at, children, wasOpen } };
+}
+
+/** Put back a branch `removeBranch` took out, where it was in the list; one that was open is opened again when the chat is idle. */
+export function putBackBranch(conv: Conversation, r: RemovedBranch, now = Date.now()): boolean {
+  if (conv.branches?.some((b) => b.id === r.branch.id)) return true;
+  if ((conv.branches?.length ?? 0) >= MAX_BRANCHES) return false;
+  ensureMainBranch(conv, now);
+  const list = conv.branches!;
+  list.splice(Math.min(r.at, list.length), 0, clone(r.branch));
+  for (const b of list) if (r.children.includes(b.id)) b.parentBranchId = r.branch.id;
+  if (r.wasOpen && !busy(conv)) switchBranch(conv, r.branch.id, now);
+  conv.updatedAt = now;
+  return true;
+}
+
+/**
+ * The model history of a branch whose own was let go to save space (store.ts `trimBranches`), from what the person sees of it:
+ * each message and the reply to it, without the steps between. `reply` gives a run's text.
+ */
+export function historyFromThread(items: readonly ConvItem[], reply: (runId: string) => string | undefined): ModelMessage[] {
+  const out: ModelMessage[] = [];
+  for (const it of items) {
+    const said = it.kind === "user" ? { role: "user" as const, text: it.text } : it.kind === "run" ? { role: "assistant" as const, text: reply(it.runId)?.trim() ?? "" } : undefined;
+    if (!said?.text) continue;
+    const last = out[out.length - 1];
+    if (last?.role === said.role) last.content = `${last.content as string}\n\n${said.text}`;
+    else if (last || said.role === "user") out.push({ role: said.role, content: said.text });
+  }
+  return out;
 }
 
 /** Make another branch the active one; the one it leaves is kept. `false` for an unknown branch or while a run is going. */
@@ -308,8 +379,11 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.projectId ? { projectId: src.projectId } : {}),
     ...(src.projectWorkspace ? { projectWorkspace: src.projectWorkspace } : {}),
     ...(src.worktree ? { worktree: { ...src.worktree } } : {}),
+    ...(src.projectFolder ? { projectFolder: src.projectFolder } : {}),
     ...(src.memoryOff ? { memoryOff: true } : {}),
     ...(src.canvas !== undefined ? { canvas: src.canvas } : {}),
+    ...(src.brought ? { brought: clone(src.brought) } : {}),
+    ...(src.planFirst !== undefined ? { planFirst: src.planFirst } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
     ...(src.setup ? { setup: src.setup } : {}),
@@ -370,7 +444,7 @@ export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
 /** The checkpoint taken when a run started (the newest, if there are several). */
 export function findCheckpointForItem(conv: Conversation, runId: string): RunCheckpoint | undefined {
   const list = conv.checkpoints ?? [];
-  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.runId === runId) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].runId === runId) return list[i];
   return undefined;
 }
 

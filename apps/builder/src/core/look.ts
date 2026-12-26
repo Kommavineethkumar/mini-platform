@@ -102,7 +102,9 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 /** The app's accent and typeface as its style says now, named when they are one of the choices here. */
 export function readLook(html: string): { accent: string | null; font: string | null; type: string | null } {
   const css = styles(html).map(([a, b]) => html.slice(a, b)).join("\n");
-  const accent = new RegExp(ACCENT.source).exec(css)?.[2].trim() ?? null;
+  // A new app writes its colour a little lighter or darker where that reads better, so what the person chose is in its marker.
+  const picked = readStyle(html)?.accent;
+  const accent = isHex(picked) ? picked : new RegExp(ACCENT.source).exec(css)?.[2].trim() ?? null;
   // A bridged app shows Mini's own typeface whatever its body asks for, unless the person chose one here.
   const font = bridged(html) ? CHOSEN.exec(css)?.[1].trim() ?? null : new RegExp(FONT.source).exec(css)?.[2].trim() ?? null;
   const type = font ? TYPES.find((t) => squash(t.value) === squash(font))?.name ?? (/system-ui/i.test(font) ? "System" : null) : null;

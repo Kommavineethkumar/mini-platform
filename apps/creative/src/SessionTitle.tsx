@@ -91,6 +91,9 @@ export function TitleForm({ draft, title, input, onInput, onSave, onCancel, chil
   );
 }
 
+/** From here on a title may be cut short at the top of a narrow pane, so there is a way to read it whole. */
+const LONG_TITLE = 28;
+
 interface TitleProps {
   title: string;
   /** Renames the session; absent for people who cannot write. `base` is the title the edit started from. */
@@ -102,6 +105,8 @@ interface TitleProps {
 
 export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   const [draft, setDraft] = useState<TitleDraft | null>(null);
+  /** Someone who can only look pressed a long title to read it whole. */
+  const [whole, setWhole] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // Focus follows the edit: into the field when it opens, back to the title when it closes.
@@ -165,9 +170,11 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
       <h1 tabIndex={-1}>
         {rename ? (
           <button
-            ref={button} type="button" class="title-button" title="Rename (F2)" aria-keyshortcuts="F2"
+            ref={button} type="button" class="title-button" title={title.length > LONG_TITLE ? `${title}\nRename (F2)` : "Rename (F2)"} aria-keyshortcuts="F2"
             onClick={begin} onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); begin(); } }}
           >{title}</button>
+        ) : title.length > LONG_TITLE ? (
+          <button type="button" class={`title-button title-read${whole ? " whole" : ""}`} title={title} aria-expanded={whole} onClick={() => setWhole(!whole)}>{title}</button>
         ) : title}
       </h1>
       <span class="save-word" role="status">{word}</span>

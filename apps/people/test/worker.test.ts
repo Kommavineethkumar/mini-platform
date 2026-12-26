@@ -273,6 +273,15 @@ describe("merging, and keeping apart", () => {
     await h.run("people.undo.v1", { change: change.id });
     expect((await pairs()).sort()).toEqual([...both].sort());
   });
+
+  it("forgets a pair that was kept apart by mistake", async () => {
+    const h = keeping([1, 2].map((n) => contact(id(n), `P${n}`)));
+    await h.run("people.notsame.v1", { a: id(1), b: id(2) });
+    await h.run("people.notsame.v1", { a: id(2), b: id(1), again: true });
+    expect((await h.run("people.notsame.list.v1")).pairs).toEqual([]);
+    await h.run("people.notsame.v1", { a: id(1), b: id(2), again: true }); // nothing to take back
+    expect((await h.run("people.notsame.list.v1")).pairs).toEqual([]);
+  });
 });
 
 describe("undo and recent changes", () => {

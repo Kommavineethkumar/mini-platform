@@ -134,6 +134,9 @@ it("another language for this file, found as it is called, and back to the file'
   await press(bar("lang"));
   const field = () => document.querySelector<HTMLInputElement>('input[aria-label="Find a language"]');
   await vi.waitFor(() => expect(field()).toBeTruthy(), slow);
+  const said = field()?.closest(".lang-pick")?.querySelector('[role="status"]'); // there before there is anything to say
+  await act(async () => { const f = field(); if (f) { f.value = "zzzz"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+  expect(said?.textContent).toBe("No language matches.");
   await act(async () => { const f = field(); if (f) { f.value = "bash"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
   await act(async () => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(bar("lang")?.textContent).toBe("Shell script");

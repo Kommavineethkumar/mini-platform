@@ -128,7 +128,7 @@ it("remembers in host kv, per workspace, not in localStorage", async () => {
   expect(sessionSets()).toHaveLength(0); // debounced: nothing yet
   hide(); await flush();
   expect(sessionSets()).toHaveLength(1);
-  expect(sessionSets()[0]![2]).toBe("ws-a");
+  expect(sessionSets()[0][2]).toBe("ws-a");
   expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt"], active: "a.txt" });
   expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
 });
@@ -216,6 +216,15 @@ it.each([1, 2])("offers comparison when disk changed during eviction at mtime %i
   expect(root.textContent).toContain("Compare versions");
   expect(root.textContent).toContain("Save a copy");
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("keeps what was typed last when a new version of the Editor comes in, before the draft's own moment", async () => {
+  const { fileDraftKey } = await import("../src/hostDrafts");
+  await click('.trow[title="a.txt"]');
+  act(() => { const v = view(); v.dispatch({ changes: { from: 0, insert: "the last words " } }); });
+  // Nothing of the frame runs after this but what it does at once: the shell gives it 300 ms.
+  await act(async () => { listeners.get("lifecycle")?.({ state: "discarding" }); }); await flush();
+  expect((kvHost.data.get(`ws-a|${fileDraftKey("a.txt")}`) as { text?: string } | undefined)?.text).toMatch(/^the last words /);
 });
 
 const checkpoint = async () => {
@@ -308,6 +317,21 @@ it("keeps an undo made during a slow save and checkpoints against the new disk v
   expect(root.textContent).toContain("Restored unsaved draft");
   expect(root.textContent).not.toContain("Compare versions");
   expect(disk["a.txt"]).toBe("saving this");
+});
+
+it("the notices that waited have the keyboard once they are asked for", async () => {
+  await click('.trow[title="a.txt"]');
+  replaceText("typed and kept");
+  expect(await checkpoint()).toEqual({ saved: true });
+  unmount(); await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Restored unsaved draft"));
+  mocks.write.mockRejectedValueOnce(new Error("disk offline"));
+  await pressSave("Save");
+  await vi.waitFor(() => expect(root.querySelector(".ed-more-notices")).toBeTruthy());
+  expect(root.textContent).not.toContain("Restored unsaved draft");
+  root.querySelector<HTMLElement>(".ed-more-notices")?.focus();
+  await click(".ed-more-notices");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("See changes"));
 });
 
 const goTo = async (path: string, line: number) => { await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path, line } } }); }); await flush(); await vi.waitFor(() => expect(cursorLine()).toBe(line)); };

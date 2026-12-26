@@ -120,6 +120,20 @@ describe("first load", () => {
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
   }, 30_000); // The first import reads the whole shell from disk, several seconds on a busy computer.
 
+  it("shows what was installed and asked between the first read and the first connection", async () => {
+    const sockets: { onopen?: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { onopen?: () => void; constructor() { sockets.push(this); } send() {} close() {} });
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [], layout: null, requests: [] };
+    const { s } = await boot();
+    expect(s.apps.value).toEqual([]);
+    responses["/api/v1/apps"] = BOOTSTRAP.apps;
+    responses["/api/v1/requests"] = [REQUEST];
+    sockets[0]?.onopen?.();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.apps.value.map((a) => a.id)).toEqual(["dev.mini.notes"]);
+    expect(s.pendingRequests.value.map((r) => r.id)).toEqual(["req_1"]);
+  });
+
   const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
 
   it("shows a newly closed tab without waiting for the next clock tick, never a future one", async () => {
@@ -270,6 +284,28 @@ describe("the start page", () => {
     const browser = s.layout.value.items.find((i) => i.appId === "dev.mini.browser");
     expect(browser?.viewId).toBe("main");
     expect(notifyView).toHaveBeenCalledWith(browser?.id, "browser.newTab");
+  });
+
+  it("leaves apps that were side by side as they were", async () => {
+    const layout = { mode: "2", panes: [{ id: "v_a", appId: "dev.mini.notes", viewId: "main", slot: "pane" }, { id: "v_b", appId: "dev.mini.browser", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
+    const apps = [appEntry("dev.mini.notes"), appEntry("dev.mini.browser"), appEntry("dev.mini.dashboard")];
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout, apps, settings };
+    expect(loaded(await boot()).panes).toEqual(["dev.mini.notes/main", "dev.mini.browser/main"]);
+  });
+
+  it("opens in place of the one app that was open", async () => {
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [appEntry("dev.mini.notes"), appEntry("dev.mini.dashboard")], settings };
+    expect(loaded(await boot()).panes).toEqual(["dev.mini.dashboard/main"]);
+  });
+
+  it("set by the organisation opens all the same", async () => {
+    const layout = { mode: "2", panes: [{ id: "v_a", appId: "dev.mini.notes", viewId: "main", slot: "pane" }, { id: "v_b", appId: "dev.mini.browser", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
+    const apps = [appEntry("dev.mini.notes"), appEntry("dev.mini.browser"), appEntry("dev.mini.dashboard")];
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout, apps, settings };
+    expect(loaded(await boot()).panes).toContain("dev.mini.dashboard/main");
   });
 
   it("New tab with no Browser opens nothing extra", async () => {

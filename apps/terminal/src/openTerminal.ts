@@ -6,8 +6,8 @@
 // (a README's block): each goes to the terminal the one before it went to while that waits at an empty prompt, else to a new tab in
 // the folder that terminal is in now, since the commands before it may have changed it.
 import { mini } from "@mini/sdk";
-import { isWindowsPath, pathName } from "@mini/kit/src/nativePath";
-import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { pathName } from "@mini/kit/src/nativePath";
+import { hostFolder, WORKSPACE } from "@mini/kit/src/workspacePath";
 import { checkId } from "@mini/sdk/coding-checks";
 import type { LiveSession } from "./live";
 import type { Reply } from "./sameChat";
@@ -38,8 +38,15 @@ export interface TerminalAsk {
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
+export const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
+/** No terminal opened because the folder it was asked for can't be: says so. False when it was something else. */
+export function sayNoFolder(cwd: string | undefined, e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (!cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
+  mini.ui.toastError(noFolderWords(folderWords(cwd)));
+  return true;
+}
 
 /** `from`: who sent it, as the host stamped it. */
 export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
@@ -47,7 +54,7 @@ export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
   const out: TerminalAsk = {};
   if (typeof d.cwd === "string" && d.cwd) {
     if (d.cwd.length > FOLDER_MAX || hasControl(d.cwd)) out.noFolder = noFolderWords("That folder");
-    else out.cwd = d.cwd.startsWith("/") || d.cwd.startsWith("${") || /^~(?:[\\/]|$)/.test(d.cwd) || isWindowsPath(d.cwd) ? d.cwd : `${WORKSPACE}/${d.cwd}`;
+    else out.cwd = hostFolder(d.cwd);
   }
   const name = text(d.name);
   if (name && !hasControl(name)) out.name = name.slice(0, NAME_MAX).trim();
@@ -77,6 +84,8 @@ export interface TerminalAskDeps {
 }
 
 export interface TerminalAsks {
+  /** The same from inside Terminal: a planned command. One that is still being looked up holds its place; null opens nothing. */
+  add(ask: Promise<TerminalAsk | null>): void;
   /** The tabs are back: open what was asked for meanwhile. True when a tab opened, so no empty one is needed. */
   settled(): Promise<boolean>;
   close(): void;
@@ -85,7 +94,7 @@ export interface TerminalAsks {
 /** Hear every `open.terminal`, the one the view was opened with too. Those that come before the tabs are back wait for `settled`. */
 export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
   let ready = false, closed = false;
-  const waiting: TerminalAsk[] = [];
+  const waiting: Promise<TerminalAsk | null>[] = [];
   /** Where the last command of each block went. */
   const wentTo = new Map<string, string>();
   const keep = (steps: string | undefined, id: string) => {
@@ -134,12 +143,7 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     if (closed) return false;
     const id = await d.start({
       cwd: ask.cwd, name: ask.name,
-      failed: (e) => {
-        const code = (e as { code?: unknown } | null)?.code;
-        if (!ask.cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
-        mini.ui.toastError(noFolderWords(folderWords(ask.cwd)));
-        return true;
-      },
+      failed: (e) => sayNoFolder(ask.cwd, e),
     });
     if (!id) return false;
     if (ask.refused) mini.ui.toast(ask.refused);
@@ -152,16 +156,17 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     return true;
   };
 
-  const off = mini.on("intent", (i) => {
-    if (i.intent !== "open.terminal") return;
-    const ask = readTerminalAsk(i.data, i.from);
-    if (ready) void open(ask); else waiting.push(ask);
-  });
+  const add = (asked: Promise<TerminalAsk | null>) => { if (ready) void asked.then((ask) => { if (ask && !closed) void open(ask); }); else waiting.push(asked); };
+  const off = mini.on("intent", (i) => { if (i.intent === "open.terminal") add(Promise.resolve(readTerminalAsk(i.data, i.from))); });
   return {
+    add,
     settled: async () => {
       ready = true;
       let opened = false;
-      for (const ask of waiting.splice(0)) opened = (await open(ask, true)) || opened;
+      for (const asked of waiting.splice(0)) {
+        const ask = await asked;
+        if (ask && !closed) opened = (await open(ask, true)) || opened;
+      }
       return opened;
     },
     close: () => { closed = true; off(); },

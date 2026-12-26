@@ -36,11 +36,6 @@ export const TOUR_CARDS: Partial<Record<Step, TourCard>> = {
     line: `Everything you open lives in a workspace. Its name sits at the top of the sidebar; ${where("workspaces")} renames it.`,
     anchors: [".ctx-btn", '[data-mini-region="shell.sidebar.header"]'],
   },
-  team: {
-    title: "Working with a team",
-    line: "Mini works on its own. To join your organisation's portal later, use Settings › Accounts.",
-    anchors: [],
-  },
   engine: {
     title: "The browser engine",
     line: `Web pages open in the engine picked at first run. ${where("engine")} can change it.`,

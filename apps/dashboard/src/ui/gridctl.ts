@@ -1,14 +1,27 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
-import { reducedMotion } from "@mini/kit";
-import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
+import { reducedMotion, arrive } from "@mini/kit";
+import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
+import { bringForward } from "./Stack";
+import { tabDrop, tileHeld } from "./ctx";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** The room, with a line in it, between a project's own tiles and the rest. */
+const BAND_GAP = 26;
+/** A grid row at the text size in use: with larger text (Settings › General › Text size) the rows grow with it, so a tile's words are not cut. */
+export function rowHeight(root: HTMLElement = document.documentElement): number {
+  const s = Number.parseFloat(root.style.getPropertyValue("--text-scale"));
+  return Math.round(ROW_H * Math.min(1.6, Math.max(1, Number.isFinite(s) ? s : 1)));
+}
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
+/** What the day in one line takes in the greeting, at the common text size (ui/DayLine.tsx). */
+const DAY_H = 58;
+/** Narrower than any panel, wider than a scrollbar. */
+const PANEL_MIN = 120;
 const PHANTOM = "\u0000drop";
 /** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
@@ -37,6 +50,9 @@ export interface ExternalDrag {
   onState?(s: { over: "grid" | "sidebar" | null; ok: boolean } | null): void;
 }
 
+/** The tab of another dashboard under a point (ui/DashTabs.tsx): a tile dropped there goes to it. */
+const tabAt = (x: number, y: number): HTMLElement | null => [...document.querySelectorAll<HTMLElement>("[data-drop-page]:not([aria-selected='true'])")].find((t) => { const r = t.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top - 4 && y <= r.bottom + 4; }) ?? null;
+
 export class GridCtl {
   private box: HTMLElement | null = null;
   private scroller: HTMLElement | null = null;
@@ -49,32 +65,50 @@ export class GridCtl {
   private rects = new Map<string, Rect>();
   private ro: ResizeObserver | null = null;
   private quiet = 0;
+  private win = 0;
+  private rowH = rowHeight();
+  private scaleMo: MutationObserver | null = null;
   /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
   private rest: ReadonlySet<string> = new Set();
   setRest(rest: ReadonlySet<string>): void { this.rest = rest; }
 
+  /** How many tiles, from the first, stand in a band of their own above the rest (ui/ProjectTiles.tsx). */
+  private band = 0;
+  setBand(n: number): void { this.band = n; }
+
+  /** The greeting holds the day in one line too. */
+  private day = false;
+  setDay(on: boolean): void { this.day = on; }
+
   constructor(private store: Store) {}
 
   get columns(): Cols { return this.cols; }
-  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: ROW_H }; }
+  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: this.rowH }; }
 
   attach(box: HTMLElement) {
     this.box = box;
     this.scroller = box.closest<HTMLElement>(".scroll");
-    this.width = box.clientWidth;
+    this.width = box.clientWidth; this.win = window.innerWidth;
     this.cols = columnsFor(this.width);
     this.ro = new ResizeObserver(() => {
       const w = box.clientWidth;
       if (w === this.width) return;
-      this.width = w; this.cols = columnsFor(w);
-      // A window being dragged narrower should follow at once, not trail 280 ms behind.
-      box.classList.add("noanim"); window.clearTimeout(this.quiet);
-      this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      const win = window.innerWidth, beside = win === this.win && Math.abs(w - this.width) > PANEL_MIN;
+      this.width = w; this.cols = columnsFor(w); this.win = win;
+      // A window being dragged narrower should follow at once, not trail 280 ms behind. The widget catalog coming in beside the
+      // grid, or leaving, is one step: the tiles glide to their new places.
+      if (!beside || reducedMotion()) {
+        box.classList.add("noanim"); window.clearTimeout(this.quiet);
+        this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      }
       this.layout();
     });
     this.ro.observe(box);
+    this.rowH = rowHeight();
+    this.scaleMo = new MutationObserver(() => { const h = rowHeight(); if (h !== this.rowH) { this.rowH = h; this.layout(); } });
+    this.scaleMo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   }
-  detach() { this.ro?.disconnect(); this.ro = null; this.box = null; }
+  detach() { this.ro?.disconnect(); this.ro = null; this.scaleMo?.disconnect(); this.scaleMo = null; this.box = null; }
 
   register(id: string, el: HTMLElement | null) { if (el) this.els.set(id, el); else this.els.delete(id); }
 
@@ -109,6 +143,9 @@ export class GridCtl {
 
   /** One row is enough: nothing in it but a line. */
   private oneRow(i: Instance): boolean { return this.rest.has(i.id); }
+  /** A tile a press brought back: it fades in where it stands. */
+  arrive(id: string) { const el = this.els.get(id); if (el) arrive(el); }
+
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
   /** Where everything goes for an order (ids) and size overrides. Writes transforms; `skip` is the card being dragged. */
@@ -117,11 +154,17 @@ export class GridCtl {
     const by = new Map(this.items.map((i) => [i.id, i]));
     const ids = (order ?? this.items.map((i) => i.id)).filter((id) => by.has(id));
     const m = this.metrics();
-    const list: Parameters<typeof pack>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) }] : []; });
+    const list: Parameters<typeof packBand>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) }] : []; });
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
-    const { placed, rows } = pack(list, this.cols);
+    const { placed, rows, from } = packBand(list, this.cols, this.band);
+    const lower = from ? BAND_GAP : 0;
+    // The greeting fills its row, so what makes it taller moves every row below it down by as much.
+    const tall = this.day ? placed.find((p) => { const i = by.get(p.id); return !!i && isLow(i) && this.sizeOf(i) === "xl"; }) : undefined;
+    const more = tall ? Math.round((DAY_H * m.rowH) / ROW_H) : 0;
     for (const p of placed) {
       const r = rectOf(p, m);
+      if (lower && p.row >= from) r.y += lower;
+      if (tall && p === tall) r.h += more; else if (tall && p.row > tall.row) r.y += more;
       if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
@@ -134,7 +177,9 @@ export class GridCtl {
       el.dataset.size = this.sizeOf(by.get(p.id)!);
       if (fresh) { void el.offsetWidth; el.style.transition = ""; el.dataset.placed = "1"; }
     }
-    box.style.height = `${totalHeight(rows, m)}px`;
+    box.style.height = `${totalHeight(rows, m) + lower + more}px`;
+    box.toggleAttribute("data-band", lower > 0);
+    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2 + (tall && tall.row < from ? more : 0)}px`);
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }
@@ -231,20 +276,50 @@ export class GridCtl {
     const el = this.els.get(id); const r0 = this.rects.get(id);
     if (!el || !r0) return;
     const sx = e.clientX, sy = e.clientY, sTop = this.scroller?.scrollTop ?? 0;
-    let order = this.items.map((i) => i.id), live = false;
+    let order = this.items.map((i) => i.id), live = false, tag: HTMLElement | null = null;
+    // Widget stacks: with Shift held, the tile under the pointer stays where it is, and a drop on it makes the two share its spot.
+    let onto: string | null = null;
+    const aim = (next: string | null) => {
+      if (next === onto) return;
+      if (onto) this.els.get(onto)?.removeAttribute("data-stack-target");
+      onto = next;
+      if (onto) this.els.get(onto)?.setAttribute("data-stack-target", "");
+    };
+    const stackable = (x: Instance | undefined) => !!x && !(x.ref.t === "builtin" && x.ref.id === "greeting");
     const pid = e.pointerId;
+    // Over a tab the tile, which the page cuts off there, becomes a small label that says what a drop does.
+    const overTab = (ev: PointerEvent): boolean => {
+      const tab = tabAt(ev.clientX, ev.clientY), page = tab?.dataset.dropPage;
+      const now = tabDrop.peek();
+      if (!tab || !page) { if (now) tabDrop.value = null; tag?.remove(); tag = null; return false; }
+      if (now?.page !== page || now.copy !== ev.altKey) tabDrop.value = { page, copy: ev.altKey };
+      if (!tag) { tag = document.createElement("div"); tag.className = "dt-carry"; tag.setAttribute("aria-hidden", "true"); document.body.append(tag); }
+      tag.textContent = `${ev.altKey ? "Copy" : "Move"} to ${this.store.pages.list.peek().find((p) => p.id === page)?.name ?? ""}`;
+      tag.style.transform = `translate3d(${Math.min(ev.clientX + 12, window.innerWidth - tag.offsetWidth - 8)}px, ${ev.clientY + 14}px, 0)`;
+      return true;
+    };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const dx = ev.clientX - sx, dy = ev.clientY - sy + ((this.scroller?.scrollTop ?? 0) - sTop);
       if (!live) {
         if (Math.hypot(dx, dy) < 5) return;
-        live = true;
+        live = tileHeld.value = true;
         el.classList.add("dragging"); this.box!.classList.add("is-dragging");
         try { el.setPointerCapture(pid); } catch { /* the pointer may already be gone */ }
       }
       el.style.transform = `translate3d(${r0.x + dx}px, ${r0.y + dy}px, 0) rotate(1.2deg) scale(1.015)`;
+      if (overTab(ev)) { aim(null); order = this.items.map((i) => i.id); this.layout(order, id); return; }
       const br = this.box!.getBoundingClientRect();
       const px = ev.clientX - br.left, py = ev.clientY - br.top;
+      if (ev.shiftKey && stackable(this.items.find((i) => i.id === id))) {
+        const base = this.items.map((i) => i.id);
+        if (order.some((x, i) => x !== base[i])) { order = base; this.layout(order, id); }
+        const at = this.rectList(order).findIndex((r, i) => order[i] !== id && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+        aim(at >= 0 && stackable(this.items[at]) ? order[at] : null);
+        this.autoScroll(ev.clientY);
+        return;
+      }
+      aim(null);
       const cur = order.indexOf(id);
       const rects = this.rectList(order);
       let hit = -1;
@@ -254,16 +329,30 @@ export class GridCtl {
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
+      const to = live && ev.type === "pointerup" ? tabDrop.peek() : null;
       cleanup();
-      if (live) {
+      if (to) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
+        this.layout();
+        void this.store.send(id, to.page, to.copy, true);
+      } else if (live) {
+        el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
+        const target = onto;
+        aim(null);
+        if (target) {
+          const named = (x: string) => { const i = this.items.find((it) => it.id === x); return i ? this.store.titleOf(i) : "Widget"; };
+          const mine = named(id), theirs = named(target);
+          this.layout();
+          if (this.store.stackWith(id, target)) { bringForward({ id }, this.store.doc.value?.items.find((i) => i.id === id)?.stack); this.store.did(`${mine} shares a spot with ${theirs}.`); }
+          return;
+        }
         const changed = order.some((x, i) => x !== this.items[i]?.id);
         if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
         else this.layout();
       }
     };
-    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
-    const cleanup = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); aim(null); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
+    const cleanup = () => { tileHeld.value = false; tabDrop.value = null; tag?.remove(); tag = null; el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); window.addEventListener("keydown", key, true);
   }
 
@@ -287,7 +376,7 @@ export class GridCtl {
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const w = r0.w + (ev.clientX - sx), h = r0.h + (ev.clientY - sy);
-      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (ROW_H + GAP), allowed, this.cols);
+      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (this.rowH + GAP), allowed, this.cols);
       if (next !== this.sizeOf(inst)) { this.sizes.set(id, next); this.layout(); }
     };
     const end = (ev: PointerEvent) => {

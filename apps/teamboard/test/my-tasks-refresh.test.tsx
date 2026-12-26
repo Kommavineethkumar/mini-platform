@@ -82,7 +82,7 @@ it("can recover when a background refresh fails before the first task list loads
 });
 
 it.each([false,true])("labels previously loaded tasks as last confirmed on an unsuccessful refresh (incomplete list: %s)", async incomplete => {
-  const message = incomplete ? "Team Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
+  const message = incomplete ? "Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
   fixture.read.mockResolvedValueOnce(tasks("Last confirmed task"));
   if (incomplete) fixture.read.mockResolvedValueOnce(undefined);
   else fixture.read.mockRejectedValueOnce(new Error(message));
@@ -99,6 +99,22 @@ it.each([false,true])("labels previously loaded tasks as last confirmed on an un
   await vi.waitFor(() => expect(listText()).toBe("Current task"));
   expect(root.textContent).not.toContain("Showing your last confirmed tasks.");
   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).toEqual(["Last confirmed task", "Current task"]);
+});
+
+it("moves the keyboard to the next task when the one it was on is finished elsewhere", async () => {
+  // Nothing is laid out here: everything counts as showing, in a window that has the keyboard.
+  const shows = [vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList), vi.spyOn(document, "hasFocus").mockReturnValue(true)];
+  try {
+    const three = ["One", "Two", "Three"].flatMap(tasks);
+    fixture.read.mockResolvedValueOnce(three).mockResolvedValueOnce(three.filter(t => t.title !== "Two"));
+    await renderPanel("a");
+    const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.mine")];
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    must(rows().find(r => r.textContent?.includes("Two"))).focus();
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await vi.waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+  } finally { for (const s of shows) s.mockRestore(); }
 });
 
 it("distinguishes completed assignments from an empty confirmed list", async () => {

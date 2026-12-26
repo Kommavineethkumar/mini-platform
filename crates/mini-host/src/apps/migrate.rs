@@ -201,7 +201,7 @@ pub fn check_open(state: &HostState, app: &InstalledApp) -> MiniResult<()> {
         mini_contract::ScopeKind::User => "for you".to_string(),
         mini_contract::ScopeKind::Workspace => format!("in workspace {id}"),
         mini_contract::ScopeKind::Project => format!("in project {id}"),
-        mini_contract::ScopeKind::Org => format!("for organization {id}"),
+        mini_contract::ScopeKind::Org => format!("for organisation {id}"),
         mini_contract::ScopeKind::Public => "for everyone".to_string(),
     };
     Err(MiniError::new(
@@ -314,9 +314,15 @@ pub fn steady<T>(state: &HostState, f: impl FnOnce(&dyn Fn(&str) -> bool) -> T) 
     f(&|app_id| moving.contains_key(app_id))
 }
 
+/// As [`steady`], for reading the data of all apps at once: `None`, and `f` is not run, while any app's data is moving.
+pub fn while_still<T>(state: &HostState, f: impl FnOnce() -> T) -> Option<T> {
+    let moving = state.moving.held.read().unwrap_or_else(|e| e.into_inner());
+    moving.is_empty().then(f)
+}
+
 /// The refusal of a write to an app whose data is being moved.
 pub fn updating(state: &HostState, app_id: &str) -> MiniError {
-    let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
+    let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name.clone()).unwrap_or_else(|| app_id.to_string());
     MiniError::new(ErrorCode::Conflict, format!("{name} is updating; try again in a moment.")).with_detail(json!({ "reason": "app_updating" }))
 }
 
@@ -502,8 +508,9 @@ fn call_all(state: &HostState, hold: &Hold<'_>, next: &InstalledApp, from: u32, 
 /// agents as one of the app's actions.
 fn with_migrate_action(next: &InstalledApp, limit: Duration) -> InstalledApp {
     let mut app = next.clone();
-    app.manifest.actions.retain(|a| a.id != ACTION);
-    app.manifest.actions.push(ActionDef {
+    let actions = &mut Arc::make_mut(&mut app.manifest).actions;
+    actions.retain(|a| a.id != ACTION);
+    actions.push(ActionDef {
         id: ACTION.to_string(),
         title: "Move stored data to this version".to_string(),
         description: String::new(),
@@ -514,6 +521,7 @@ fn with_migrate_action(next: &InstalledApp, limit: Duration) -> InstalledApp {
         timeout_ms: Some(limit.as_millis() as u64),
         view: None,
         reads: None,
+        asks: None,
         card: None,
         preview: None,
     });
@@ -652,7 +660,7 @@ mod tests {
         let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
         let mut next = app.clone();
         next.version = "9.0.0".into();
-        next.manifest.data_version = app.manifest.data_version + 1;
+        Arc::make_mut(&mut next.manifest).data_version = app.manifest.data_version + 1;
         journal_update(state, &app, &next, &before);
         state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap(); // half moved
         state.store.kv_set(&ns, "note:3", &json!({ "v2": "new" })).unwrap();
@@ -694,7 +702,7 @@ mod tests {
         // The reseal can update the journal's outer envelope without updating its nested snapshot.
         let mut next = app.clone();
         next.version = "9.0.0".into();
-        next.manifest.data_version += 1;
+        Arc::make_mut(&mut next.manifest).data_version += 1;
         journal_update(state, &app, &next, &before);
         let journal = store.kv_get(JOURNAL_NS, &app.id).unwrap();
         assert!(journal.is_some());
@@ -714,7 +722,7 @@ mod tests {
         state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
         let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
         let mut next = app.clone();
-        next.manifest.data_version = app.manifest.data_version + 1;
+        Arc::make_mut(&mut next.manifest).data_version = app.manifest.data_version + 1;
         journal_update(state, &app, &next, &before);
         state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap();
         state.store.app_upsert(&next).unwrap();
@@ -734,7 +742,7 @@ mod tests {
         let ns = format!("{}ws_a", prefix(&app.id));
         let mut newer = app.clone();
         newer.version = "9.0.0".into();
-        newer.manifest.data_version = app.manifest.data_version + 1;
+        Arc::make_mut(&mut newer.manifest).data_version = app.manifest.data_version + 1;
         state.store.app_upsert(&newer).unwrap();
         set_recorded(state, &app.id, newer.manifest.data_version).unwrap();
         state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap();
@@ -780,7 +788,7 @@ mod tests {
         let state = &host.state;
         let mut ws = app.clone();
         ws.scope = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
-        ws.manifest.data_version = 3;
+        Arc::make_mut(&mut ws.manifest).data_version = 3;
         state.store.app_upsert(&ws).unwrap();
         state.store.kv_delete(DATA_VERSION_NS, &app.id).unwrap();
         assert_eq!(backfill(state), vec![app.id.clone()]);

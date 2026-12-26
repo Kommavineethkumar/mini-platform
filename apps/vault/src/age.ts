@@ -1,6 +1,6 @@
 // When an item was last changed, and what follows from it: the words on its details, the order of the list and the
-// "Not changed in a year" filter. All of it comes from the `updatedAt` Mini sends with the list. That moves with any
-// change, a new name included, so nothing here claims to know when the password itself changed.
+// "Old passwords" filter. `updatedAt` moves with any change, a new name included. `passwordChangedAt` is when the password itself
+// changed; for a login saved before Mini kept that date, the last change of anything stands in for it.
 import type { Item } from "./core";
 
 const DAY = 86_400_000;
@@ -22,8 +22,16 @@ export function changedAgo(at: number, now = Date.now()): string {
   return months < 24 ? say(months, "month") : say(Math.floor(days / 365.25), "year");
 }
 
-/** A login nobody touched for over a year. An item with no time is not called old. */
-export const isOldLogin = (item: Item, now = Date.now()): boolean => item.kind === "login" && item.updatedAt !== undefined && now - item.updatedAt > YEAR;
+/** Since when a login has had its password, as far as is known. */
+export const passwordAt = (item: Item): number | undefined => item.passwordChangedAt ?? item.updatedAt;
+/** A login whose password is over a year old. An item with no time is not called old. */
+export const isOldLogin = (item: Item, now = Date.now()): boolean => { const at = passwordAt(item); return item.kind === "login" && at !== undefined && now - at > YEAR; };
+
+/** The order Mini sends the list in, for one that a new item was put into here. */
+export function byName(items: Item[]): Item[] {
+  const key = (item: Item) => item.name.toLowerCase();
+  return [...items].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id < b.id ? -1 : 1);
+}
 
 /** Mini sends the list by name; the other two orders keep that order between equals and put items with no time last. */
 export function sortItems(items: Item[], sort: Sort): Item[] {

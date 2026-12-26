@@ -3,7 +3,7 @@
 #
 #   tools/gate.sh [--fast] [--e2e --binary <path>]
 #
-#   --fast           check-case, check-look-adoption, typecheck, lint (Biome + clippy ratchet), lint-style, JS tests, cargo test
+#   --fast           check-case, chromium-age, check-look-adoption, typecheck, lint (Biome + clippy ratchet), lint-style, JS tests, cargo test
 #   (default)        --fast plus the apps' browser suites (`pnpm test:browser`: needs Chrome at
 #                    CHROME_PATH or CHROME, MISSING without it), pnpm build, cargo build,
 #                    cargo deny check bans licenses sources
@@ -17,7 +17,9 @@
 #                    Chrome is not always the one).
 #
 # cargo-deny skips advisories on purpose, so the gate gives the same answer for the same commit;
-# a newly published advisory is reported by CI's separate, non-blocking advisories check.
+# a newly published advisory is reported by CI's separate, non-blocking advisories check. One step does
+# depend on the day: chromium-age fails once the pinned Chromium is 22 days old, because Mini stops
+# starting it at 43 and there must be time to ship a newer one (docs/dev/chromium-update.md).
 #
 # Every step runs even after a failure. Output per step: `PASS|FAIL|MISSING <step> <n>s`.
 # A step whose tool (or script, or list file) is absent is MISSING and fails the gate.
@@ -119,6 +121,8 @@ if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
   steps="$GATE_STEPS_OVERRIDE$nl"
 else
   add check-case "node tools/check-case.mjs"
+  add chromium-age "node tools/chromium-pack.mjs check"
+  add keyboard-reach "node tools/keyboard-reach.mjs"
   # The no-history mode: the full mode needs the merge-base, which a shallow clone does not have (tools/check-look-adoption.mjs).
   add check-look-adoption "node tools/check-look-adoption.mjs --structure"
   add typecheck "pnpm typecheck"
@@ -235,9 +239,10 @@ watchdog() { # step pid, limit in seconds, flag file
   tree="$pid $(descendants "$pid" | tr '\n' ' ')"
   # shellcheck disable=SC2086 # $tree is one pid per word
   signal_step TERM "$pid" $tree
+  local grace="${GATE_KILL_GRACE:-3}"
   i=0
   # shellcheck disable=SC2086
-  while [ "$i" -lt 3 ] && any_alive $tree; do
+  while [ "$i" -lt "$grace" ] && any_alive $tree; do
     sleep 1; i=$((i + 1))
   done
   # shellcheck disable=SC2086

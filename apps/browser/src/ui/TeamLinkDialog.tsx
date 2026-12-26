@@ -8,6 +8,7 @@ import { useOcclusion } from "../tabActions";
 import { removeTeamLink, saveTeamLink, teamLinkAsk } from "../teamLinks";
 import { teamLinks, teamPlace } from "../teamPages";
 import { OfferNotes } from "./TeamPageDialog";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamLinkDialog() {
@@ -38,7 +39,7 @@ function Ask({ offer, row }: NonNullable<typeof teamLinkAsk.value>) {
   const same = !!has && others.includes(has), able = !!name && !same && name !== row?.name;
   const save = () => { if (able) void run(() => saveTeamLink(offer, text, has, row)); };
   return (
-    <Dialog title={row ? "Edit short link" : "Short link for this page"} sub={`It opens the page for everyone in ${teamPlace.value.name}.`} width={400} onClose={close}
+    <Dialog title={row ? "Edit short link" : "Short link for this page"} sub={`It opens the page for everyone in ${teamPlace.value.name}.`} width={400} typed={[text]} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamLink(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
@@ -46,7 +47,7 @@ function Ask({ offer, row }: NonNullable<typeof teamLinkAsk.value>) {
         <Button kind="primary" disabled={busy || !able} onClick={save}>{has && !same ? "Replace" : row ? "Save" : "Add"}</Button>
       </>}>
       <div ref={body} class="tp-ask">
-        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div></div>
+        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><PageAddress url={offer.url} /></div>
         {others.length > 0 && <p class="tl-has">{`${others.map((l) => linkWords(l.name)).join(" and ")} ${others.length > 1 ? "open" : "opens"} this page already.`}</p>}
         <Field label="Short name" value={text} onInput={(v) => { setText(v.slice(0, LINK_NAME_MAX * 2)); setError(""); }} onEnter={save} disabled={busy} placeholder="handbook"
           hint={name ? <>Type <b class="tl-go">{linkWords(name)}</b> in the address bar to open it.</> : "Letters and digits, with a dash between words."} />

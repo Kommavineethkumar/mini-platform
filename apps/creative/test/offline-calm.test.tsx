@@ -9,6 +9,7 @@ import type { CollabRoomState } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { requireFixture } from "./requireFixture";
 import { Home, startFailedWhy } from "../src/Home";
 import { BACK_ONLINE_MS } from "../src/Reconnecting";
 import { OFFLINE_TEXT, Session, SKELETON_DELAY_MS } from "../src/Session";
@@ -80,7 +81,10 @@ it("names a known cause in one plain sentence, and nothing for an unknown one", 
   expect(full).toBe(closed);
   expect(startFailedWhy(new Error("boom"))).toBeNull();
   expect(startFailedWhy(new MiniApiError("internal", "500", 500))).toBeNull();
-  for (const s of [offline, denied, closed]) expect(plain(s)).toBe(true);
+  const locked = startFailedWhy(new MiniApiError("conflict", "sealed", 409, { lock: "locked", reason: "sealed_locked" }));
+  expect(locked).toBe("Mini is locked. Unlock it first.");
+  expect(startFailedWhy(new MiniApiError("conflict", "taken", 409))).toBeNull();
+  for (const s of [offline, denied, closed, locked]) expect(plain(s)).toBe(true);
 });
 
 async function startFails(e: unknown) {
@@ -179,7 +183,7 @@ it("shows nothing for a drop shorter than the delay", async () => {
 
 it("fades with opacity only on token timings, and not at all under either reduced-motion switch", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = css.split("\n").find((l) => l.startsWith(".creative-app .creative-reconnect {"))!;
+  const rule = requireFixture(css.split("\n").find((l) => l.startsWith(".creative-app .creative-reconnect {")), "reconnect rule");
   expect(rule).toContain("transition: opacity var(--dur-base) var(--ease);");
   expect(rule).not.toMatch(/\d+ms/);
   expect(css).toContain('.creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }');

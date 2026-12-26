@@ -189,7 +189,7 @@ function Between({ sheet, column, filter, rows, empties, onChange }: { sheet: Sh
           <DateField label="To" value={isoOf(to)} onInput={(v) => { const d = msOf(v); set(from, d === undefined ? undefined : d + DAY - 1); }} />
         </div>
       ) : <Ends step={stepOf(sheet, column)} from={from} to={to} low={some ? span.low : undefined} high={some ? span.high : undefined} onEnds={(a, b) => set(a, b)} />}
-      <p class="tb-hush">{wrong ? "The first one has to be the smaller one." : some ? `The column runs from ${show(span.low)} to ${show(span.high)}.` : `This column has no ${date ? "dates" : "numbers"}.`}</p>
+      <p class="tb-hush" role="status">{wrong ? "The first one has to be the smaller one." : some ? `The column runs from ${show(span.low)} to ${show(span.high)}.` : `This column has no ${date ? "dates" : "numbers"}.`}</p>
       {quick.length > 1 && (
         // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not form fields
         <div class="tb-quick" role="group" aria-label="Pick a time">
@@ -238,7 +238,7 @@ export function LimitPanel({ sheet, question: q, onChange, onDone }: { sheet: Sh
     <div class="tb-panel" ref={body}>
       <div class="tb-panel-title">Keep only results…</div>
       <Ends step={figureStep(sheet, q.measure)} from={from} to={to} low={span.low?.value ?? undefined} high={span.high?.value ?? undefined} onEnds={set} />
-      <p class="tb-hush">{wrong ? "The first one has to be the smaller one." : span.low && span.high ? `They run from ${span.low.shown} to ${span.high.shown}.` : ""}</p>
+      <p class="tb-hush" role="status">{wrong ? "The first one has to be the smaller one." : span.low && span.high ? `They run from ${span.low.shown} to ${span.high.shown}.` : ""}</p>
       {limit && <div class="tb-panel-foot"><button type="button" class="tb-quiet" onClick={() => { onChange(bare); onDone(); }}>Keep every result</button></div>}
     </div>
   );

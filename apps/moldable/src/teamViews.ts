@@ -1,7 +1,7 @@
 // The views the team of this Moldable shares, over one room of the app's own, apart from its shared pages. A view goes there only when
 // its owner presses Share, and comes out as text: adding one to the person's own views is what makes it something that can run.
 import type { CollabRoom, CollabStatus, MiniCollab } from "@mini/sdk";
-import { entryOf, MINE_MOST, viewKey, viewProblem, viewsOf, type TeamView, type ViewEntry } from "./core/teamViews";
+import { entryOf, MINE_MOST, viewKey, viewProblem, viewsOf, type Shareable, type TeamView, type ViewEntry } from "./core/teamViews";
 import { ENTRY_MOST, entryBytes, looksAfter } from "./core/teamPages";
 
 export const VIEWS_ROOM = "shared-views";
@@ -44,7 +44,7 @@ export class TeamViews {
   dismiss(): void { this.problem = ""; this.tell(); }
 
   /** Shares a view, or puts this version in the place of the one shared before. Rejects with words for the screen. Answers its key. */
-  async share(shareId: string, view: Pick<ViewEntry, "title" | "about" | "source">): Promise<string> {
+  async share(shareId: string, view: Shareable): Promise<string> {
     if (!this.me || !this.canWrite) throw said({ collabCode: "collab_forbidden" });
     const key = viewKey(this.me, shareId), value = entryOf(view, this.room.scope.self?.name ?? "");
     if (!this.find(key) && this.views.filter((v) => v.mine).length >= MINE_MOST) throw new Error(`You share ${MINE_MOST} views, the most one person can. Stop sharing one first.`);

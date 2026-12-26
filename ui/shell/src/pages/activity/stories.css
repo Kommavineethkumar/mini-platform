@@ -1,0 +1,75 @@
+/* Activity by task (ByTask.tsx). A day's jobs stand on one card; a job's strip says at a glance how its steps went. */
+.act-stories { display: grid; gap: var(--sp-5); container-type: inline-size; }
+.act-day { margin: 0 0 var(--sp-2); padding-inline: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.act-stories ul, .act-stories ol { margin: 0; padding: 0; list-style: none; }
+.act-stories ul { padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.act-job { border-radius: var(--c-row-r, var(--r-xl)); transition: background var(--dur-fast) var(--ease); }
+.act-job + .act-job { margin-top: var(--sp-05); }
+.act-job[data-open] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.act-job-h { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-15) var(--sp-3); width: 100%; padding: var(--sp-25) var(--sp-3); border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-job-h:hover { background: var(--hover); }
+.act-job-h[aria-current="true"] { background: var(--sel); }
+.act-job-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--c-tile-r, var(--r-lg)); color: var(--muted); }
+.act-job-ic:not(:has(.mini-app-icon, .mini-icon-stack, img)) { background: var(--fill2); }
+.act-job-ic[data-agent] { background: var(--agent-wash); color: var(--agent-ink); }
+.act-job-t { display: grid; gap: var(--sp-05); min-width: 0; }
+.act-job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); font-weight: var(--fw-medium); letter-spacing: var(--track-title); }
+.act-job-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.act-job-end { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); min-width: 0; }
+.act-job-apps { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.act-job-when { font-size: var(--fs-sm); color: var(--muted); text-align: end; }
+.act-job-go { display: inline-flex; color: var(--faint); transition: rotate var(--dur-layout) var(--ease); }
+:root[data-motion="reduced"] .act-job-go { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .act-job-go { transition: none; } }
+.act-job-go:dir(rtl) { scale: -1 1; }
+.act-job-go[data-off] { visibility: hidden; }
+.act-job-h[aria-expanded="true"] .act-job-go { rotate: 90deg; }
+/* One mark for each step, oldest first. Colour is never the only sign: a step that did not go through is taller, and the words beside the time say it. */
+.act-strip { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--sp-05); height: 10px; }
+.act-strip i { flex: 0 1 14px; min-width: 2px; height: 4px; border-radius: var(--r-pill); background: var(--hair3); }
+.act-strip i[data-tone="asked"] { height: 6px; background: var(--progress); }
+.act-strip i:is([data-tone="denied"], [data-tone="failed"]) { flex-basis: 6px; border-radius: var(--r-2xs); }
+.act-strip i[data-tone="denied"] { height: 10px; background: var(--warn); }
+.act-strip i[data-tone="failed"] { height: 10px; background: var(--danger); }
+.act-job-did { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink2); }
+.act-job-did .sep { margin-inline: var(--sp-15); color: var(--faint); }
+
+/* The steps, in the order they happened, on one line that runs down the side. */
+.act-steps { padding: 0 var(--sp-3) var(--sp-3); }
+.act-steps ol { position: relative; }
+.act-steps ol::before { content: ""; position: absolute; inset-block: var(--sp-4); inset-inline-start: calc(15px - .5px); width: 1px; background: var(--hair2); }
+.act-step { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: var(--sp-3); width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-step > * { grid-row: 1; }
+.act-step:hover { background: var(--hover); }
+.act-step[aria-current="true"] { background: var(--sel); }
+.act-step-dot { position: relative; justify-self: center; display: grid; place-items: center; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); color: var(--on-accent); }
+li[data-tone="asked"] .act-step-dot, li[data-tone="denied"] .act-step-dot, li[data-tone="failed"] .act-step-dot { width: 18px; height: 18px; }
+li[data-tone="asked"] .act-step-dot { background: linear-gradient(var(--progress-wash), var(--progress-wash)), var(--ground); color: var(--progress-ink); }
+li[data-tone="denied"] .act-step-dot { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--ground); color: var(--warn-ink); }
+li[data-tone="failed"] .act-step-dot { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--ground); color: var(--danger-ink); }
+.act-step-t { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.act-step-app { grid-column: 4; font-size: var(--fs-sm); color: var(--muted); }
+.act-step-r { grid-column: 3; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.act-step-r[data-tone="denied"] { color: var(--warn-ink); }
+.act-step-r[data-tone="failed"] { color: var(--danger-ink); }
+.act-step-when { grid-column: 5; font-size: var(--fs-sm); text-align: end; }
+.act-between { position: relative; padding-inline-start: calc(var(--sp-8) + var(--sp-1)); }
+.act-steps-end { padding-block-start: var(--sp-2); padding-inline-start: calc(var(--sp-8) + var(--sp-3)); }
+.act-more { height: 1px; }
+@container (max-width: 560px) {
+  /* The end of the head goes under the name, so the name keeps the whole line. */
+  .act-job-h { grid-template-columns: 32px minmax(0, 1fr); align-items: start; }
+  .act-job-end { grid-column: 2; justify-content: flex-start; }
+  .act-job-name { white-space: normal; overflow-wrap: anywhere; }
+  .act-job-sub { white-space: normal; }
+  .act-job-go { margin-inline-start: auto; }
+  .act-step { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .act-step-app { display: none; }
+  .act-step-r { grid-column: 2; grid-row: 2; }
+  .act-step-when { grid-column: 3; }
+}
+@media (forced-colors: active) {
+  .act-strip i { background: CanvasText; }
+  .act-strip i[data-tone="failed"], .act-strip i[data-tone="denied"] { background: Highlight; }
+  .act-job-h[aria-current="true"], .act-step[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

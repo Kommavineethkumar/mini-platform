@@ -9,6 +9,7 @@ import type { WidgetData } from "@mini/types";
 import { recordWidgetUse } from "../../state/usage";
 import { audienceFilter } from "../../state/widgetAudience";
 import { flipTo, nextInStack, STACK_START, whatMattersNow, type StackAt, type StackWidget } from "../../state/widgetNow";
+import { titleWithChoice } from "../../state/widgetOptions";
 import { appById, widgetNow, widgetStates } from "../../state/widgets";
 import { instanceKey, type SidebarWidget } from "../../state/widgetsModel";
 
@@ -23,7 +24,7 @@ const defOf = (w: SidebarWidget) => appById.value.get(w.app)?.manifest.widgets?.
 function candidate(w: SidebarWidget): StackWidget {
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   if (!st?.data || st.status === "off") return { id: w.id };
-  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar");
+  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar", instanceKey(w.app, w.widget, w.input));
   return { id: w.id, data: f.level === "full" ? f.data as unknown as WidgetData : null };
 }
 
@@ -51,7 +52,7 @@ export function WidgetStack({ list, card }: { list: SidebarWidget[]; card: (w: S
   const mine = all[index];
   // Its own reason, whether the block chose it or the person flipped to it.
   const why = mine ? whatMattersNow([mine], now)?.why : undefined;
-  const nameOf = (x: SidebarWidget) => defOf(x)?.title ?? x.widget;
+  const nameOf = (x: SidebarWidget) => titleWithChoice(x, defOf(x)?.title ?? x.widget);
 
   const flip = (i: number, focus = false) => {
     const to = list[(i + list.length) % list.length];

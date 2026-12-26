@@ -114,8 +114,10 @@ describe("a graph onto the board", () => {
     const p = placed(graphToBoard(graph, onto().target));
     const doc = applied(EMPTY, p);
     expect(p.lines.map((id) => { const c = lineAt(doc, id); return [c.fromHead, c.toHead]; })).toEqual([["arrow", "arrow"], ["none", "none"], ["arrow", "arrow"]]);
-    expect(p.losses).toEqual({ heads: 2, hidden: 1, loops: 1, folded: 0, clipped: 0 });
-    expect(lossWords(p.losses)).toBe("2 arrowheads drawn as arrows, 1 hidden edge left out, 1 self-loop left out");
+    // A circle and a cross are marks of the line, beside the arrow a Canvas that does not know them draws.
+    expect(lineAt(doc, p.lines[0] as ShapeId)).toMatchObject({ fromMark: "cross", toMark: "dot" });
+    expect(p.losses).toEqual({ hidden: 1, loops: 1, folded: 0, clipped: 0 });
+    expect(lossWords(p.losses)).toBe("1 hidden edge left out, 1 self-loop left out");
     expect(lossWords(placed(graphToBoard({ nodes: graph.nodes, edges: [] }, onto().target)).losses)).toBe("");
     expect(headOfArrow("cross")).toBe("arrow");
     expect(headOfArrow("none")).toBe("none");
@@ -208,7 +210,7 @@ describe("a graph onto the board", () => {
   it("refuses a graph that is not a usable one, and an empty one", () => {
     const { target, minted } = onto();
     expect(graphToBoard({ nodes: [], edges: [] }, target)).toMatchObject({ ok: false, reason: "empty" });
-    expect(graphToBoard({ nodes: [{ id: "a", label: "A", shape: "star" as never }], edges: [] }, target)).toMatchObject({ ok: false, reason: "invalid" });
+    expect(graphToBoard({ nodes: [{ id: "a", label: "A", shape: "blob" as never }], edges: [] }, target)).toMatchObject({ ok: false, reason: "invalid" });
     expect(graphToBoard({ nodes: [{ id: "a", label: "A", shape: "rect" }], edges: [{ from: "a", to: "gone" }] }, target)).toMatchObject({ ok: false, reason: "invalid" });
     expect(graphToBoard(null as never, target)).toMatchObject({ ok: false, reason: "invalid" });
     expect(minted()).toBe(0);
@@ -392,8 +394,10 @@ describe("a flowchart through the board and back", () => {
     // app reads back as a sticky. A text shape has no Mermaid meaning and is left out (counted as skipped), a frame is a subgraph.
     const spelled: Record<string, string> = {
       rect: 'n1["x"]', pill: 'n1(["x"])', diamond: 'n1{"x"}', hexagon: 'n1{{"x"}}', cylinder: 'n1[("x")]', ellipse: 'n1(("x"))', sticky: 'n1["x"]:::sticky',
+      parallelogram: 'n1[/"x"/]', trapezoid: 'n1[/"x"\\]', subprocess: 'n1[["x"]]', triangle: 'n1@{ shape: tri, label: "x" }', document: 'n1@{ shape: doc, label: "x" }', delay: 'n1@{ shape: delay, label: "x" }',
     };
-    expect(Object.keys(spelled).sort()).toEqual([...NODE_SHAPES].sort());
+    // The rest are shapes of ours that Mermaid does not have: a box of a class named after each, as a sticky is.
+    for (const shape of NODE_SHAPES) spelled[shape] ??= `n1["x"]:::${shape}`;
     for (const shape of NODE_SHAPES) {
       const doc = docOf([["c:1", box({ kind: shape, text: "x" })]]);
       const copy = boardMermaid(doc, buildTree(doc), []);

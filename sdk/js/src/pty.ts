@@ -32,6 +32,7 @@ export interface PtyAgent {
   /** When `status` last changed and when the agent started (ms since epoch). */
   since: number; startedAt: number;
 }
+export interface PtyRepo { root: string; branch: string | null; commit: string | null }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
   status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; startedAt?: number;
@@ -44,6 +45,9 @@ export interface PtySession {
   bells?: number; lastOutputAt?: number | null;
   /** The program in the foreground when it is not the shell (a shell at its prompt: null): its name and folder, never its arguments. */
   foreground?: { name: string; cwd?: string | null } | null;
+  /** The git repository `cwd` is in: its folder, the branch checked out there, and the short commit when none is. Null
+   * outside one; missing from a host that does not say. */
+  repo?: PtyRepo | null;
   /** The command running now, when shell integration named it; else null. Terminal text: do not store it unsealed. */
   command?: string | null;
   /** The coding agent that command started, if any. Changes arrive as the `pty.agent` event. */
@@ -147,6 +151,8 @@ export function makePty(d: PtyDeps): PtyApi {
 
 /** RIS (`ESC c`): a terminal emulator clears its screen, scrollback and modes. */
 const RESET = new Uint8Array([0x1b, 0x63]);
+const PTY_ENCODER = new TextEncoder();
+const MAX_PTY_BACKLOG_BYTES = 2 * 1024 * 1024;
 
 /** Exposed for tests: open the PTY socket at an explicit URL. */
 export function connectPty(url: string, open: (url: string) => WebSocket): PtyConnection {
@@ -157,11 +163,19 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
   const closeCbs = new Set<() => void>();
   const resetCbs = new Set<() => void>();
   let backlog: Uint8Array[] = [];
+  let backlogBytes = 0;
   let exited: { code: number | null } | null = null;
-  const enc = new TextEncoder();
 
   const emitData = (u: Uint8Array) => {
-    if (!dataCbs.size) { backlog.push(u); return; }
+    if (!dataCbs.size) {
+      backlog.push(u);
+      backlogBytes += u.byteLength;
+      while (backlogBytes > MAX_PTY_BACKLOG_BYTES && backlog.length > 1) {
+        const dropped = backlog.shift()!;
+        backlogBytes -= dropped.byteLength;
+      }
+      return;
+    }
     dataCbs.forEach((cb) => cb(u));
   };
 
@@ -183,6 +197,7 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
             // What follows repeats output this connection already delivered. Drop what nobody read yet, and have the
             // reader start clean: its own handler if it has one, else the terminal's own "reset everything".
             backlog = [];
+            backlogBytes = 0;
             if (!resetCbs.size) emitData(RESET.slice());
             for (const cb of resetCbs) cb();
             return;
@@ -190,7 +205,7 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
           if (j && typeof j.type === "string") return; // unknown control frame
         } catch { /* plain text that starts with "{" */ }
       }
-      emitData(enc.encode(d));
+      emitData(PTY_ENCODER.encode(d));
     } else if (d instanceof ArrayBuffer) emitData(new Uint8Array(d));
     else if (ArrayBuffer.isView(d)) emitData(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
   };
@@ -198,10 +213,10 @@ export function connectPty(url: string, open: (url: string) => WebSocket): PtyCo
   const sendRaw = (x: string | ArrayBufferLike | ArrayBufferView) => { if (ws.readyState === 1) ws.send(x as any); };
   return {
     ready,
-    send: (data) => sendRaw(typeof data === "string" ? enc.encode(data) : data),
+    send: (data) => sendRaw(typeof data === "string" ? PTY_ENCODER.encode(data) : data),
     onData(cb) {
       dataCbs.add(cb);
-      if (backlog.length) { const b = backlog; backlog = []; b.forEach((u) => cb(u)); }
+      if (backlog.length) { const b = backlog; backlog = []; backlogBytes = 0; b.forEach((u) => cb(u)); }
       return () => { dataCbs.delete(cb); };
     },
     onExit(cb) { exitCbs.add(cb); if (exited) cb(exited.code); return () => { exitCbs.delete(cb); }; },

@@ -73,11 +73,11 @@ export const teamListKey = (prefix: string): string => `${prefix}/canvas.boards/
 const TEAM_BOARD = /^canvas\.team\.[a-z0-9][a-z0-9-]{5,39}$/;
 
 /** The team boards in the list's kept entries, the one made last first. One taken off the list is not here. */
-export function teamBoards(ids: readonly string[], entries: readonly unknown[]): { id: string; title: string; at: number }[] {
+export function teamBoards(ids: readonly string[], entries: readonly unknown[], max = TEAM_BOARDS): { id: string; title: string; at: number }[] {
   return entries.flatMap((e, i) => {
     const id = ids[i] ?? "", v = (e as { value?: { title?: unknown; at?: unknown; gone?: unknown } } | null | undefined)?.value;
     return TEAM_BOARD.test(id) && v && typeof v === "object" && typeof v.title === "string" && v.title.trim() && num(v.at) && !v.gone ? [{ id, title: v.title.trim().slice(0, 80), at: v.at }] : [];
-  }).sort((a, b) => b.at - a.at).slice(0, TEAM_BOARDS);
+  }).sort((a, b) => b.at - a.at).slice(0, max);
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

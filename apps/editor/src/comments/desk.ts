@@ -6,7 +6,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { formatShortcut } from "@mini/kit";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { basename } from "../paths";
 import { didShared, nameShared } from "../sharedItem";
 import { textHash } from "../undo";
@@ -71,6 +71,8 @@ export interface Snap {
   full: boolean;
   clearable: number;
   unsent: Unsent[];
+  /** Replies this person was writing to comments that are deleted now. */
+  left: { of: string; text: string }[];
   said: string;
   /** Rises each time the panel should take the focus, to what `focus` names. */
   asked: number;
@@ -397,9 +399,16 @@ export class Desk {
       open, tab, active, compose, busy, said, asked, focus,
       readers: room && this.readable() ? m.readersOf(room.freshPresence?.() ?? room.presence(), this.threadsIn(front), room.scope.self?.id ?? "") : [],
       ...this.space,
+      left: this.leftReplies(),
       unsent: room ? room.unsent().filter((w) => !w.id.startsWith("k.")).map(unsentOf) : [],
     };
   }
+  private leftReplies(): Snap["left"] {
+    if (!this.room || this.room.status === "loading" || !this.readable()) return [];
+    const on = this.draftKey("reply", "");
+    return [...drafts].filter(([key, text]) => key.startsWith(on) && text.trim() && !this.threads.some((t) => t.id === key.slice(on.length))).map(([key, text]) => ({ of: key.slice(on.length), text }));
+  }
+  putAway(of: string): void { this.keepDraft("reply", of, ""); this.changed(); }
   /** The window is in sight again: what it shows counts as read now. */
   poke(): void { this.changed(); }
   private changed(): void {
@@ -549,6 +558,12 @@ export class Desk {
     if (text === null || text === quote) suggested.delete(key); else suggested.set(key, { quote, text });
     return text;
   }
+  /** Some words have arrived. Those typed after them while they were on their way were not sent: they stay as the draft, and come back. */
+  private sent(kind: "new" | "reply", of: string, words: string): string {
+    const now = this.draft(kind, of), more = now.startsWith(words) ? now.slice(words.length).trimStart() : now;
+    this.keepDraft(kind, of, more);
+    return more;
+  }
   private draftKey(kind: string, of: string): string { return `${this.scope?.key ?? ""}\n${kind}\n${of}`; }
 
   /** Begin a comment on the selected lines, or the caret's. */
@@ -622,12 +637,14 @@ export class Desk {
     if (!this.fits(value)) return;
     const ok = await this.write((room, by) => room.update(m.threadKey(id), { ...value, by }));
     if (!ok) return;
-    this.keepDraft("new", c.path, "");
+    const more = this.sent("new", c.path, c.text);
     this.keepSuggest("new", c.path, "", null);
     this.ui.said = "Comment posted";
     this.did(m.threadKey(id), c.path, suggest === undefined ? "added a comment" : "suggested a change");
     // Sending can take a while. Who has gone on to another file, perhaps to write there, is left alone.
     if (this.front() !== c.path) { this.changed(); return; }
+    // Still writing: the next comment on the same lines is under way.
+    if (more && this.ui.compose) { this.ui.compose = { ...this.ui.compose, text: more, suggest: null }; this.changed(); return; }
     this.ui.compose = null;
     this.show(id, "thread");
   }
@@ -647,7 +664,7 @@ export class Desk {
     if (this.snap.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones, then try again."); return false; }
     const to = this.named("reply", id, text);
     const ok = await this.write((room, by) => room.update(m.replyKey(id, m.newId()), { t: "reply", on: id, text, ...(to.length ? { people: to } : {}), by, at: Date.now() }));
-    if (ok) { this.keepDraft("reply", id, ""); this.ui.said = "Reply posted"; this.changed(); }
+    if (ok) { this.sent("reply", id, words); this.ui.said = "Reply posted"; this.changed(); }
     return ok;
   }
   /** Change one's own words, and for a first comment what it suggests: null takes that back, and leaving it out leaves it. */
@@ -663,7 +680,8 @@ export class Desk {
     if (!next.text && next.t === "thread" && next.suggest !== undefined) next.text = sg.ONLY_SUGGESTED;
     if (!next.text || next.text.length > m.MAX_TEXT || !this.fits(next)) return false;
     const ok = await this.write((room) => room.update(note.key, next));
-    if (ok) { this.keepDraft("edit", note.key, ""); this.keepSuggest("edit", note.key, "", null); this.ui.said = "Changes saved"; this.changed(); }
+    // Changed again while it was on its way: that stays, still to be saved.
+    if (ok) { if (this.draft("edit", note.key) === words) this.keepDraft("edit", note.key, ""); this.keepSuggest("edit", note.key, "", null); this.ui.said = "Changes saved"; this.changed(); }
     return ok;
   }
   /** Delete one's own words. A first comment with replies leaves its place, so the replies still say what they are about. */

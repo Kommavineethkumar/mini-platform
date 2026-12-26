@@ -1,15 +1,19 @@
 /* "Add to a session" (AddToSession.tsx): the sheet's two lists. The cards on their way are small paper cards, as they will look on the
    board; one left out goes faint and flat. The places they can go are plain rows, and the chosen one is filled with the kit's
    selection. */
-.creative-add .offer-cards.paper .offer-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-2); flex: none; max-height: min(34vh, 288px); padding: var(--sp-05, 3px); margin-top: var(--sp-05); }
+.creative-add .offer-cards.paper .offer-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-2); flex: none; max-height: min(34vh, 288px); padding: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); }
+/* With places to choose from below, the cards leave room for them and the lane, so the whole choice is in sight. */
+.creative-add .offer:has(.add-where) .offer-cards.paper .offer-list { max-height: min(34vh, 216px); }
 .creative-add .offer-cards.paper li { min-width: 0; display: flex; }
 .creative-add .offer-cards.paper .mini-check { flex: 1; min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground-solid); box-shadow: var(--card-shadow); cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .creative-add .offer-cards.paper .mini-check:has(input:not(:checked)) { background: transparent; box-shadow: none; outline: 1px dashed var(--line-2); outline-offset: -1px; color: var(--muted); }
-.creative-add .paper-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh, 1.4); }
+.creative-add .paper-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; text-wrap: wrap; overflow-wrap: anywhere; line-height: var(--lh, 1.4); }
 .creative-add .paper-from { display: inline-flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); font-size: var(--fs-meta); }
 .creative-add .offer-cards.paper .mini-check:focus-within:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+/* One ring, round the card, not a second one round its tick. */
+.creative-add .offer-cards.paper .mini-check > input:focus-visible + .box { outline: none; }
 @media (hover: hover) { .creative-add .offer-cards.paper .mini-check:has(input:checked):hover { box-shadow: var(--hover-shadow); transform: translateY(-1px); } }
-.creative-add .link-quiet { margin-inline-start: var(--sp-2); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.creative-add .link-quiet { margin-inline-start: var(--sp-2); padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 .creative-add .add-where { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05, 3px); }
 .creative-add .add-where > .offer-label { margin-bottom: var(--sp-1); }
@@ -17,7 +21,8 @@
 .creative-add .add-row input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 @media (hover: hover) { .creative-add .add-row:hover { background: var(--hover); } }
 .creative-add .add-row:has(input:checked) { background: var(--sel); }
-.creative-add .add-row:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+/* The arrow keys move the choice, and `data-keys` (keysMark.ts) draws the ring where they land. */
+.creative-add .add-row:has(input:focus-visible), .creative-add .add-where[data-keys] .add-row:has(input:focus) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 .creative-add .add-row-icon { flex: none; display: inline-flex; color: var(--muted); }
 .creative-add .add-row:has(input:checked) .add-row-icon { color: var(--ink); }
 .creative-add .add-row-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }

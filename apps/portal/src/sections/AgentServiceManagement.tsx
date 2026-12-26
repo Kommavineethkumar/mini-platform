@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, NumberField, Pill, TextArea } from "@mini/kit";
+import { Failed } from "../kitx";
 import { agentServices, getAccount, type ManagedAgentService, type ServiceListingDraft, type ServiceStewardship, type ServiceTransfer, type StewardshipAction } from "../portal";
 import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
 import { mini, toPortalError } from "../host";
@@ -272,7 +273,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
 
   return <section aria-label="Manage service listings" aria-busy={busy}>
     <h3>Manage your team’s listings</h3>
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {notice && <p role="status">{notice}</p>}
     {pending && <p>Mini has an ownership decision to check. Checking does not send it again.{" "}
       <Button size="sm" disabled={busy} onClick={() => void checkDecision()}>Check ownership decision</Button>

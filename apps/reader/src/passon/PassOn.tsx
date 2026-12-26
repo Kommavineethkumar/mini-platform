@@ -18,9 +18,10 @@ import { inOrder, KIND_WORD, KINDS, LIMITS, markId, nextMark, pathOf, readMarks,
 import { Note, PagePens, ReadingPens, type OnPen, type Pen } from "./Pens";
 import { blockFor, selectionEnd, takeSelection, type Taken } from "./place";
 import { Slip, type Ask, type Hooks } from "./Slip";
-import type { PassApi, PassPage } from "./switch";
+import type { PassApi, Passage, PassPage, Rings } from "./switch";
 import { oneClean } from "./text";
 import { contextNow, keepForLater, useMarks, type Shelf } from "./useMarks";
+import { usePlaced } from "./usePlaced";
 import { pdfName } from "./words";
 import "./passon.css";
 
@@ -40,6 +41,11 @@ export interface PassOnProps {
   stage: { current: HTMLElement | null };
   /** Nothing is offered over a presentation. */
   quiet: boolean;
+  /** Selected words rise to the pill (`labsPassOn`). Off, this is here for dates/: its rings, and the tasks made from duties. */
+  words: boolean;
+  rings: Rings | null;
+  /** Goes up when what is kept for a PDF was moved in storage. */
+  moves: number;
   /** Study's Excerpt button, for words Study can keep; it joins the pill, or stands alone when the pill has nothing else. */
   chip: ComponentChildren;
   onExcerpt?: () => void;
@@ -55,7 +61,9 @@ export interface PassOnProps {
   onApi(api: PassApi | null): void;
 }
 
-interface Open { id: string; kind: Kind; taken: Taken; from: From; end: NonNullable<ReturnType<SelectionEnd>>; shelf: Shelf; team: boolean; board: string }
+interface Open { id: string; kind: Kind; taken: Taken; from: From; end: NonNullable<ReturnType<SelectionEnd>>; shelf: Shelf; team: boolean; board: string;
+  /** The control in a list it was opened from: the slip stays by it while the page moves, and the keyboard goes back there. */
+  back?: HTMLElement }
 
 /** Words are selected on the pages and the person has paused. */
 function useWordsSelected(stage: { current: HTMLElement | null }, on: boolean): boolean {
@@ -80,7 +88,7 @@ export function PassOn(p: PassOnProps) {
   const deps = useRef(p);
   deps.current = p;
   const here = useActionsHere(true, WANTED);
-  const kept = useMarks({ session, s, here, problem: p.problem });
+  const kept = useMarks({ session, s, here, moves: p.moves, problem: p.problem });
   const { shelf, marks, statuses, at, change, setStatus } = kept;
   const now = useRef({ kept, here });
   now.current = { kept, here };
@@ -90,21 +98,25 @@ export function PassOn(p: PassOnProps) {
   const [slip, setSlip] = useState<Open | null>(null);
   const slipNow = useRef(slip);
   slipNow.current = slip;
-  const offered = !quiet && kinds.length > 0 && !!shelf && s.status === "ready";
+  const can = !quiet && !!shelf && s.status === "ready", offered = p.words && can && kinds.length > 0;
   const selected = useWordsSelected(stage, offered && !slip);
   const place = contextNow(), placeKey = JSON.stringify([place?.account, place?.org, place?.workspace, place?.project]);
   // What the slip would send was for this PDF, in this place.
   useEffect(() => { setSlip(null); setCard(null); }, [s.generation, shelf?.key, placeKey, view, quiet]);
   const openSlip = (kind: Kind) => {
-    const taken = takeSelection(stage.current, s.model ?? s.preview), end = selectionEnd(stage)(), context = contextNow();
-    if (!taken || !shelf) { deps.current.tell("Select some words on the page first."); return; }
+    const taken = takeSelection(stage.current, s.model ?? s.preview);
+    if (taken) begin(kind, taken, selectionEnd(stage)()); else deps.current.tell("Select some words on the page first.");
+  };
+  const begin = (kind: Kind, taken: Taken, end: Open["end"] | null, back?: HTMLElement) => {
+    const context = contextNow();
+    if (!shelf) return;
     if (marks.length >= LIMITS.marks) { deps.current.tell(`This PDF keeps ${LIMITS.marks} marks at most. Take one off the page first.`); return; }
     setSlip({
-      id: markId(), kind, taken, shelf, team: isTeamWorkspace(context), board: boardHere(context), end: end ?? { x: 0, y: 0, top: 0 },
+      id: markId(), kind, taken, shelf, team: isTeamWorkspace(context), board: boardHere(context), end: end ?? { x: 0, y: 0, top: 0 }, ...(back ? { back } : {}),
       from: { pdf: pdfName(s.title, s.name), page: taken.page, passage: taken.passage },
     });
   };
-  const closeSlip = useCallback(() => { setSlip(null); stage.current?.focus({ preventScroll: true }); }, []);
+  const closeSlip = useCallback(() => { const back = slipNow.current?.back; setSlip(null); (back?.isConnected ? back : stage.current)?.focus({ preventScroll: true }); }, []);
 
   const [fresh, setFresh] = useState<string | null>(null);
   const isHere = (shelf: Shelf) => now.current.kept.shelf?.key === shelf.key;
@@ -155,7 +167,9 @@ export function PassOn(p: PassOnProps) {
 
   // ---- the card of one mark ------------------------------------------------------------------------------------------------
   const [card, setCard] = useState<{ id: string; x: number; y: number; from: HTMLElement | null } | null>(null);
-  const onPen = useCallback<OnPen>((id, to, from) => setCard({ id, ...to, from }), []);
+  const ringed = useRef(p.rings);
+  ringed.current = p.rings;
+  const onPen = useCallback<OnPen>((id, to, from) => { const r = ringed.current; if (r?.list.some((x) => x.id === id)) r.open(); else setCard({ id, ...to, from }); }, []);
   const cardMark = card && marks.find((m) => m.id === card.id);
   const closeCard = () => { const from = card?.from; setCard(null); (from?.isConnected ? from : stage.current)?.focus({ preventScroll: true }); };
   const openItem = (m: Mark) => {
@@ -176,6 +190,7 @@ export function PassOn(p: PassOnProps) {
   };
 
   // ---- on the pages ----------------------------------------------------------------------------------------------------------
+  const rings = p.rings?.list ?? NO_RINGS, ringAt = usePlaced(session, s.generation, rings);
   const pens = useMemo(() => {
     const pages = new Map<number, Pen[]>(), put = (page: number, pen: Pen) => { pages.set(page, [...pages.get(page) ?? [], pen]); };
     for (const m of marks) {
@@ -185,9 +200,14 @@ export function PassOn(p: PassOnProps) {
         look: to ? { text: to.text, nth: to.page === m.page ? m.nth : 0 } : known ? null : { text: m.quote, nth: m.nth },
       });
     }
+    for (const r of rings) {
+      const to = ringAt.get(r.id);
+      // Words that are gone have no ring: the list says so.
+      if (to) put(to.page, { id: r.id, kind: "event", title: "", bare: true, look: { text: to.text, nth: to.page === r.page ? r.nth : 0, mark: r.mark }, ...(r.done ? { status: { word: "", done: true } } : {}), ...(r.fresh ? { fresh: true } : {}) });
+    }
     if (slip && !marks.some((m) => m.id === slip.id)) put(slip.taken.page, { id: slip.id, kind: slip.kind, title: "", look: { text: slip.taken.quote, nth: slip.taken.nth }, draft: true });
     return pages;
-  }, [marks, statuses, at, fresh, slip]);
+  }, [marks, statuses, at, fresh, slip, rings, ringAt]);
   const model = view === "reflow" ? s.model ?? s.preview : null;
   // A page where nothing changed keeps its object, so the reading view does not draw it again.
   const drawn = useRef(new Map<number, { of: string; page: PassPage }>());
@@ -199,7 +219,7 @@ export function PassOn(p: PassOnProps) {
       const side = new Map<string, Pen[]>(), top: Pen[] = [];
       for (const pen of list) {
         const block = pen.look && blockFor(text.blocks, pen.look);
-        if (pen.draft || (pen.pending && !block)) continue;
+        if (pen.draft || pen.bare || (pen.pending && !block)) continue;
         if (block) side.set(block, [...side.get(block) ?? [], pen]); else top.push(pen);
       }
       const of = JSON.stringify([list, [...side.keys()]]), was = drawn.current.get(n);
@@ -247,12 +267,22 @@ export function PassOn(p: PassOnProps) {
   }, [asked]);
 
   // ---- what the App draws ---------------------------------------------------------------------------------------------------------
-  const count = marks.length, rotation = s.rotation, open = !!slip || !!cardMark;
+  const count = marks.length, rotation = s.rotation, open = !!slip || !!cardMark, canTask = can && here.has(NEEDS.task);
+  const making = useRef(begin);
+  making.current = begin;
+  const task = useMemo<PassApi["task"]>(() => (!canTask ? null : {
+    of: (x: Passage) => {
+      const m = marks.find((k) => k.kind === "task" && k.page === x.page && k.quote === x.quote && k.nth === x.nth);
+      return m ? { id: m.id, words: noteWords("task", statuses.get(m.id)) } : null;
+    },
+    make: (x, from) => { const b = from.getBoundingClientRect(); making.current("task", x, { x: b.right, y: b.bottom, top: b.top }, from); },
+    open: (id, from) => { const b = from.getBoundingClientRect(); onPen(id, { x: b.left, y: b.bottom + 4 }, from); },
+  }), [canTask, marks, statuses]);
   const api = useMemo<PassApi>(() => ({
     over: (d) => { const list = pens.get(d.page); return list && <PagePens key={`pass-${d.page}`} drawn={d} pens={list} rotation={rotation} onOpen={onPen} />; },
     reading: (n) => reading.get(n)?.page,
-    row: count ? { label: "Made from this PDF", run: step } : null, open,
-  }), [pens, reading, count, rotation, open]);
+    row: count ? { label: "Made from this PDF", run: step } : null, open, task,
+  }), [pens, reading, count, rotation, open, task]);
   useLayoutEffect(() => { onApi(api); }, [api, onApi]);
   useEffect(() => () => onApi(null), [onApi]);
 
@@ -260,7 +290,7 @@ export function PassOn(p: PassOnProps) {
   return (
     <>
       {offered ? selected && !slip && <Pill kinds={kinds} root={root} stage={stage} onExcerpt={p.onExcerpt} onPick={openSlip} /> : !slip && p.chip}
-      {slip && <Slip key={slip.id} kind={slip.kind} id={slip.id} from={slip.from} team={slip.team} end={slip.end} canAskTimes={here.has(ACTIONS.openTimes)} root={root} stage={stage} onSend={(ask, hooks) => send(slip, ask, hooks)} onClose={closeSlip} />}
+      {slip && <Slip key={slip.id} kind={slip.kind} id={slip.id} from={slip.from} team={slip.team} end={slip.end} still={!!slip.back} canAskTimes={here.has(ACTIONS.openTimes)} root={root} stage={stage} onSend={(ask, hooks) => send(slip, ask, hooks)} onClose={closeSlip} />}
       {card && cardMark && (
         <Popover x={Math.max(8, Math.min(card.x, window.innerWidth - CARD_W - 8))} y={card.y} width={CARD_W} role="dialog" label={`What came of these words: ${cardMark.title}`} onClose={closeCard}>
           <div class="pass-card">
@@ -280,6 +310,7 @@ export function PassOn(p: PassOnProps) {
 }
 
 const CARD_W = 260;
+const NO_RINGS: Rings["list"] = [];
 
 /** Icon and word for each thing the words can become. A press keeps the words selected until they are read. */
 function Pill({ kinds, root, stage, onExcerpt, onPick }: { kinds: readonly Kind[]; root: PassOnProps["root"]; stage: PassOnProps["stage"]; onExcerpt?: () => void; onPick(kind: Kind): void }) {

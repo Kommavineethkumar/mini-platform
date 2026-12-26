@@ -7,6 +7,7 @@ import type { QuestionKind } from "../question";
 import { keyLabel } from "../readable";
 import type { FoundList } from "../stepEach";
 import { type FieldProblem, type Offers, readInput, refProblems, withValue } from "../stepFields";
+import { under } from "./StepFields";
 import { type Place, TokenField } from "./TokenField";
 
 const OTHER = "other", NONE = "";
@@ -43,9 +44,8 @@ export function QuestionStep({ input, place, offers, lists, problem, onInput }: 
       ]} />
       {kind === "choice" && <div data-field="options"><TextArea label="Choices, one on each line" value={shown} rows={Math.min(8, Math.max(3, shown.split("\n").length))} placeholder={"Work\nHome"} error={wrong("options")} onInput={(v) => { setTyped(v); set("options", read(v)); }} /></div>}
       {kind === "list" && <div data-field="from">
-        <Select label="Choose from" value={other ? OTHER : from} invalid={!!wrong("from")} onChange={(v) => { setOwn(v === OTHER); if (v !== OTHER) set("from", v || undefined); }}
+        <Select label="Choose from" value={other ? OTHER : from} hint={wrong("from") && under(undefined, wrong("from"))} invalid={!!wrong("from")} onChange={(v) => { setOwn(v === OTHER); if (v !== OTHER) set("from", v || undefined); }}
           options={[...(!from && !other ? [{ value: NONE, label: "Choose…" }] : []), ...lists.map((l) => ({ value: l.value, label: `The ${keyLabel(l.key).toLowerCase()} step ${l.step + 1} finds` })), { value: OTHER, label: "Something else…" }]} />
-        {wrong("from") && <div class="hint rc-err">{wrong("from")}</div>}
       </div>}
       {kind === "list" && other && <Field label="The list to choose from" value={from} mono placeholder="{{steps.0.output.files}}" hint="Name a list that a step before this one finds." onInput={(v) => set("from", v)} />}
       {kind === "words" && <div data-field="start"><TokenField label="Start with" name="Start with" value={text("start")} place={place} offers={() => offers("start")} error={wrong("start")}

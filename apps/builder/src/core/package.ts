@@ -1,14 +1,19 @@
 import teamSource from "@mini/sdk/team-records.iife?raw";
 import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
-import { MAX_USES, actionIdOk, usedActions } from "./app/crossApp";
+import { agentActions, reachedActions } from "./app/crossApp";
 import { jobsOf } from "./app/jobs";
+import { NEWS_KEY, type NewsConfig, newsLine } from "./app/news";
 import { appKitStyle } from "./app/kit";
 import { PANEL_FILE, recordsPanelSource, recordsWaySource } from "./app/recordsPanel";
-import { appBootSource } from "./app/runtime";
+import { appBootSource, KV_PREFIX } from "./app/runtime";
+import { RECORD_PREFIX } from "./app/records";
 import { sanitize } from "./app/sanitize";
 import { teamKeyFor } from "./app/team";
+import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
+import { withoutCalls } from "./app/siteCalls";
+import { withoutWeb } from "./app/webData";
 import { appWorkerSource, surfacesOf } from "./app/surfaces";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
@@ -38,7 +43,7 @@ export function installPackage(draft: Draft): Uint8Array {
   const manifest = draftToManifest(draft);
   const compiled: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest),
-    "icon.svg": files["icon.svg"]!,
+    "icon.svg": files["icon.svg"],
     "worker.js": draft.files.worker,
   };
   for (const [path, text] of Object.entries(files))
@@ -60,16 +65,19 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const caps = asked.map((c) => c.id);
   // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
-  const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
+  const use = reachedActions(app.html), setup = agentActions(app.html).length > 0;
   const page = sanitize(app.html).html;
   const surfaces = surfacesOf(page);
   // Changes made behind the open page (the Agent, a job, another pane) reach an app that keeps records or has jobs.
   const team = teamKeyFor(draft, surfaces);
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv") || use.length > 0, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
+  const notes = caps.includes("storage.kv") ? draft.sent?.find((x) => x.version === draft.version)?.news ?? [] : [];
+  const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
   const worker = appWorkerSource(draft, app, reach.sites);
-  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": faceSvg(faceOf(draft)),
@@ -77,7 +85,8 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...iconLayerFiles(draft),
     ...(worker ? { "worker.js": worker } : {}),
     ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App") } : {}),
-    "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
+    // What it reads from websites is in the boot script by now.
+    "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });
 }
 

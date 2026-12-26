@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { specToText } from "../src/core/render";
 import { Session } from "../src/core/session";
+import { draw, rowsOf } from "../src/core/together";
 import { workspaceOver } from "../src/workspace";
 import { must } from "./ui-helpers";
 
@@ -82,6 +83,35 @@ describe("what a script changes", () => {
       const s = new Session({ give: read, many: () => [Function] });
       await expect(value(held, s), what).rejects.toThrow("not available in scripts");
     }
+  });
+});
+
+describe("what every script shares", () => {
+  const WAYS: Record<string, string> = {
+    "a list function called on it": "[].fill.call(TO, words, 0, 1)", "one bound to it": "[].fill.bind(TO)(words, 0, 1)", "a callback with it as `this`": "[words].forEach([].push, TO)",
+    "one that sorts": "[].splice.apply(TO, [0, 0, words])",
+  };
+  const PLACES = ["parseFloat", "isNaN", "[].map", "''.trim", "(1).toFixed", "Math.max", "Object.keys", "Object.assign", "JSON.parse", "Promise.all", "Array.from", "new Map().get", "new Set().add", "new Date().getTime", "[].values().next", "/a/.exec", "isNaN.call", "Promise.resolve(1).then", "table", "list", "Number"];
+
+  it("keeps nothing one of them puts on it", async () => {
+    for (const to of PLACES) for (const [what, way] of Object.entries(WAYS)) {
+      await value(`(() => { const words = "kept"; try { ${way.replace("TO", to)}; } catch (e) {} })()`);
+      expect(await value(`${to}[0]`), `${to}: ${what}`).toBeUndefined();
+    }
+  });
+
+  it("does not carry a word from one place a view is used in to the next", async () => {
+    const s = new Session();
+    await s.saveTool({ id: "t", title: "T", enabled: true, source: `defineView({ title: "T", together: (team) => {
+      const seen = team.all().map((x) => x.value)[0];
+      if (seen) try { [seen].forEach([].push, isNaN); } catch (e) {}
+      return { say: isNaN[0] ?? "nothing" }; } })` });
+    const at = (value?: string) => ({ me: "usr_sam", canWrite: true, rows: rowsOf(value ? [{ id: "k/a", value: { v: 1, value, by: "Kim", made: 1 }, by: "usr_kim" }] : [], "usr_sam") });
+    const start = must(s.togetherOf("t")), one = start();
+    expect(rowsOf([{ id: "k/a", value: { v: 1, value: 1, by: "Kim", made: 1 }, by: "usr_kim" }], "usr_sam")).toHaveLength(1);
+    draw(one, at("only for the first"));
+    one.end();
+    expect(draw(start(), at()).say).toBe("nothing");
   });
 });
 

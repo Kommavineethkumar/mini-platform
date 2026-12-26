@@ -73,7 +73,7 @@ try {
 
   const { page, frame } = await t.open(APP, { w: 1300, h: 800, shell: "Canvas" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const canvasOf = (f) => f.getByRole("img", { name: /^Canvas with/ });
+  const canvasOf = (f) => f.getByRole("application", { name: /^Canvas with/ });
   const canvas = canvasOf(frame);
   const label = async (f = frame) => (await canvasOf(f).getAttribute("aria-label")) ?? "";
   const waitLabel = async (re, f = frame) => {
@@ -166,13 +166,13 @@ try {
     await draw("r", 300, 200, 420, 280);
     await waitLabel(/with 1 shape/);
     let said = "";
-    for (let i = 0; i < 14 && !/Moment 1 of 1/.test(said); i++) {
+    for (let i = 0; i < 14 && !/Version 1 of 1/.test(said); i++) {
       await page.waitForTimeout(i ? 3000 : 16000);
       await openHistory();
       said = (await history.textContent()) ?? "";
-      if (!/Moment 1 of 1/.test(said)) await closeHistory();
+      if (!/Version 1 of 1/.test(said)) await closeHistory();
     }
-    assert.match(said, /Moment 1 of 1/, `no moment after a minute of quiet; history says: ${said.slice(0, 200)}`);
+    assert.match(said, /Version 1 of 1/, `no moment after a minute of quiet; history says: ${said.slice(0, 200)}`);
     assert.match(said, /1 shape/);
     await closeHistory();
   });
@@ -181,7 +181,8 @@ try {
     await draw("o", 600, 380, 700, 460);
     await waitLabel(/with 2 shapes/);
     await openHistory();
-    await history.getByRole("button", { name: "Fit", exact: true }).click();
+    await history.getByRole("button", { name: "Zoom to fit", exact: true }).click();
+    await page.waitForTimeout(500); // it glides there
     const past = history.locator("canvas").first();
     const b = await past.boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); // the moment's one shape, centred by Fit
@@ -192,14 +193,14 @@ try {
 
   await check("history: restoring a moment asks first, puts the board back, and Undo takes the restore back", async () => {
     await openHistory();
-    await history.getByRole("button", { name: "Restore this moment" }).click();
-    const ask = frame.getByRole("alertdialog", { name: "Restore this moment?" });
+    await history.getByRole("button", { name: "Restore this version" }).click();
+    const ask = frame.getByRole("alertdialog", { name: "Restore this version?" });
     await ask.waitFor();
     assert.match(await label(), /with 3 shapes/, "nothing is restored before the person confirms");
     await ask.getByRole("button", { name: "Restore", exact: true }).click();
     await waitLabel(/^Canvas with 1 shape/);
     if (await history.count()) await closeHistory();
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await frame.getByRole("button", { name: "Undo", exact: true }).first().click(); // the bar's; the notice has one too
     await waitLabel(/with 3 shapes/);
   });
 

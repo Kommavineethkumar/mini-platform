@@ -1,8 +1,7 @@
 // The quiet line over a shared note that a teammate changed since this person last read it, and, when asked, the changed lines.
 // It only shows: the note under it stays open to write in, and writing puts this away.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, ago } from "@mini/kit";
-import { useMakesRoom } from "../ui/motion";
+import { Button, IconButton, ago, useMakesRoom } from "@mini/kit";
 import { sinceRows } from "./model";
 import type { SinceLine } from "./useSinceRead";
 import "./since.css";
@@ -16,7 +15,7 @@ export function SinceRead({ line, draft, onClose }: { line: SinceLine; draft: st
   const drawn = useMemo(() => sinceRows(line.before, draft), [line.before, draft]);
   const shown = open && drawn;
   const room = useRef<HTMLDivElement>(null);
-  useMakesRoom(room, shown ? "changes" : "", (el) => [...el.children] as HTMLElement[]);
+  useMakesRoom(room, shown ? "changes" : "");
   // Changed, and changed back while it was open: there is nothing to say any more.
   if (line.before === draft) return null;
   return (

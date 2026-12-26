@@ -588,7 +588,7 @@ describe("the page structure", () => {
     const user = calls[1].messages[1].content;
     expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail"))}`)).toBe(true);
     expect(user).not.toContain("STYLE");
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail rust compact rounded"));
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail @mini"));
   });
 
   it("keeps the brief inside the budget with the page counted first", () => {
@@ -603,17 +603,17 @@ describe("the page structure", () => {
     const made = await runTurn(turn(small.model, { ask: "A habit tracker", contextWindow: 8192 }).req);
     expect(small.calls).toHaveLength(1);
     expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(DEFAULT_STYLE)}`);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
 
     const off = fakeModel([APP]);
     const plain = await runTurn(turn(off.model, { plan: false }).req);
-    expect(readStyle(plain.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+    expect(readStyle(plain.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
   });
 
   it("sends no page on an edit, and keeps the app's style whatever the reply does to its element", async () => {
     const made = await runTurn(turn(fakeModel([`${BRIEF}\nSTYLE: board teal`, APP]).model).req);
     const style = readStyle(made.draft.app?.html ?? "");
-    expect(style).toEqual(parseStyle("board teal"));
+    expect(style).toEqual(parseStyle("board @mini"));
     // A whole-file reply that writes its own style element: the words and the CSS are code's again.
     const forged = APP.replace("<head>", '<head><style data-mini-style="canvas red">body{--accent:#ff00ff}</style>');
     const edit = fakeModel([forged]);
@@ -627,7 +627,7 @@ describe("the page structure", () => {
 
   it("moves an app to another layout only when a large change's plan picks one, and then sends the new page", async () => {
     const made = await runTurn(turn(fakeModel([BRIEF, APP]).model).req);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
     const edit = fakeModel([`${CHANGE_PLAN}\nSTYLE: board`, EDIT]);
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE }).req);
     expect(changed.status).toBe("done");

@@ -2,7 +2,8 @@
 // A window that starts, or comes back, takes in the live entries the host kept (docs/CONTRACT.md § 3.11 "What is up now").
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyActivities } from "@mini/sdk/activities";
-import { activityState, catchUp, forgetApp, givenBack, receiveActivity, routeAct, sweepNow, type RouteEnv } from "./islandActivities";
+import { LOST_AFTER_MS } from "@mini/sdk/activities";
+import { activityState, buildPresented, catchUp, closedElsewhere, endedLately, forgetApp, givenBack, receiveActivity, routeAct, showClosed, sweepNow, type RouteEnv } from "./islandActivities";
 
 const T = Date.now();
 const KEY = "a.focus/block";
@@ -72,12 +73,32 @@ describe("a window that starts", () => {
     for (const bad of [null, {}, { v: 2, since: 1, activities: [] }, { v: 1, activities: [] }]) expect(await catchUp(async () => bad)).toBe(false);
     expect(await catchUp(answer(null, { appId: "a" }, row("x", {}, { title: 3 })))).toBe(true);
   });
-  it("drops one that nobody keeps up to date any more, and leaves an alert until its own end", async () => {
+  it("dims one that is out of date, lets it go when nobody brings it up to date, and leaves an alert until its own end", async () => {
     await catchUp(answer(row("dl", {}, { kind: "download", staleAt: T + 100 }), row("p.a", {}, { kind: "generic", staleAt: T + 100, expiresAt: T + 200 })));
     sweepNow(T + 100);
-    expect(keys()).toEqual(["a.focus/p.a"]);
+    expect(keys()).toEqual(["a.focus/dl", "a.focus/p.a"]);
     sweepNow(T + 200);
+    expect(keys()).toEqual(["a.focus/dl"]);
+    sweepNow(T + 100 + LOST_AFTER_MS);
     expect(keys()).toEqual([]);
+  });
+});
+
+describe("another window of Mini", () => {
+  it("closes here what the person closed there, that life of it only, and tells the app once", async () => {
+    receiveActivity(start());
+    const told = vi.mocked(env.command).mock.calls.length;
+    closedElsewhere(JSON.stringify({ [KEY]: T - 5000, "a.focus/gone": T }));
+    expect(keys()).toEqual([KEY]);
+    closedElsewhere(JSON.stringify({ [KEY]: T }));
+    expect(keys()).toEqual([]);
+    receiveActivity(ev("update", { patch: { progress: 0.5 } }));
+    expect(keys()).toEqual([]);
+    expect(vi.mocked(env.command).mock.calls.length).toBe(told);
+    receiveActivity(start(T + 10)); // its next start shows, in both windows
+    expect(keys()).toEqual([KEY]);
+    for (const raw of [null, "", "[1]", "{"]) closedElsewhere(raw);
+    expect(keys()).toEqual([KEY]);
   });
 });
 
@@ -118,10 +139,32 @@ describe("a window that comes back", () => {
     await catchUp(answer(row("block", { at: T + 7 }, { title: "Focus is paused" })));
     expect(keys().sort()).toEqual([KEY, "core.timer/t"]);
     expect(activityState.value.items[KEY]?.title).toBe("Focus is paused");
-    // One that is out of date is not in the list, and stays dimmed.
+    // One the same host no longer has is over, also when it was out of date.
     receiveActivity(ev("update", { patch: { staleAt: T - 1 } }));
     await catchUp(answer());
-    expect(keys().sort()).toEqual([KEY, "core.timer/t"]);
+    expect(keys()).toEqual(["core.timer/t"]);
+  });
+  it("after Mini was started again, work nobody spoke of since is dimmed without buttons, until its app does", async () => {
+    const stop = { id: "stop", label: "Stop", action: "focus.stop.v1" };
+    await catchUp(answer(row("run", { resumedAt: T + 50 }, { kind: "progress", endsAt: undefined, actions: [stop] }), row("block", { resumedAt: T + 50 }, { actions: [stop] })));
+    const shown = () => Object.fromEntries(buildPresented(activityState.value, [], (x) => x, T + 60).map((a) => [a.id, [a.stale, a.actions?.length ?? 0]]));
+    expect(shown()).toEqual({ run: [true, 0], block: [false, 1] });
+    expect(routeAct(env, "action", "a.focus/run", "stop")).toBe("ignored");
+    receiveActivity(ev("update", { id: "run", patch: { progress: 0.5, actions: [stop] } }));
+    expect(shown()).toEqual({ run: [false, 1], block: [false, 1] });
+  });
+  it("shows again what was put away, as the host has it now", async () => {
+    await catchUp(answer(row()));
+    routeAct(env, "dismiss", KEY);
+    await catchUp(answer(row()));
+    expect(keys()).toEqual([]);
+    await showClosed(answer(row("block", {}, { title: "Focus, later" })), KEY);
+    expect(activityState.value.items[KEY]?.title).toBe("Focus, later");
+  });
+  it("takes what ended lately, and only what it can read of it", async () => {
+    const e = { appId: "a.focus", id: "run", kind: "progress", title: "Copied", startedAt: T, endedAt: T + 9, how: "cut", more: 1 };
+    await catchUp(async () => ({ v: 1, since, activities: [], ended: [e, { appId: "a" }, null, { ...e, id: "x", how: "later" }] }));
+    expect(endedLately.value).toEqual([{ key: "a.focus/run", appId: "a.focus", kind: "progress", title: "Copied", startedAt: T, endedAt: T + 9, how: "cut" }, expect.objectContaining({ key: "a.focus/x", how: "done" })]);
   });
   it("loses nothing when the host is another process, which has not heard of what is up", async () => {
     await catchUp(answer(row()));

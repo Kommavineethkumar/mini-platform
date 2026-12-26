@@ -12,18 +12,18 @@ export function Problems({ issues, onFix, onFixAll }: { issues: Issue[]; onFix: 
   const repairs = issues.flatMap((i) => (i.fix ? [i.fix] : []));
   const clean = issues.length === 0;
   return (
-    <section class="problems" aria-label="Manifest check">
+    <section class="problems" aria-label="Problems">
       <div class="pb-h">
         <h3 class="cap-t">Problems · {issues.length}</h3>
         <span class={`pb-sum ${c.error ? "bad" : "good"}`} role="status" aria-live="polite">
           <Icon name={c.error ? "x" : "check"} size={13} />
-          {c.error ? `${c.error} to fix` : "Valid manifest"}
+          {c.error ? `${c.error} to fix` : "Nothing to fix"}
           {c.warn > 0 && <span class="muted"> · {c.warn} to check</span>}
           {c.hint > 0 && <span class="muted"> · {c.hint} tip{c.hint === 1 ? "" : "s"}</span>}
         </span>
       </div>
       {onFixAll && repairs.length > 1 && <div class="pb-all"><button type="button" class="btn primary sm" onClick={() => onFixAll(repairs)}>Repair all safe ones</button></div>}
-      {clean ? <p class="muted small">Everything the host checks at install passes, and every permission has a reason.</p> : (
+      {clean ? <p class="muted small">It is ready to install, and every permission says why.</p> : (
         <ul class="issues">
           {issues.map((i, k) => (
             <li key={`${i.code}-${i.path}-${k}`} class={`issue ${i.severity}`}>

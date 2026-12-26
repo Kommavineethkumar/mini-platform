@@ -6,14 +6,14 @@ import type { Run, Step } from "../core/types";
 import { childRequest, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 
-/** Free of the system's, the shell's, the Browser's and the Agent's other keys on every platform (test/waiting-card.ui.test.tsx). */
-export const WAITING_KEYS = "mod+shift+x";
+/** Free of the system's, the shell's, the apps' and the Agent's other keys on every platform (test/waiting-card.ui.test.tsx), and the same key on every keyboard layout. */
+export const WAITING_KEYS = "mod+shift+f8";
 
 /** The key as a screen reader should say it (the glyphs ⌘⇧ are not read by all of them). */
-export const waitingKeysSaid = (): string => `${isApplePlatform() ? "Command" : "Control"} Shift X`;
+export const waitingKeysSaid = (): string => `${isApplePlatform() ? "Command" : "Control"} Shift F8`;
 
 export const isWaitingKey = (e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): boolean =>
-  !e.isComposing && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "x";
+  !e.isComposing && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key === "F8";
 
 /** The step the run is held on, the run's own first, else the first of its sub-agents', and who asks. */
 export function askedOf(view: FamilyView, run: Run, name: string, now = Date.now()): { name: string; step: Step } | undefined {

@@ -22,6 +22,7 @@ const LEAVES: Record<string, string> = {
   "notes.copy.v1": "a new note in Notes",
   "notes.append.v1": "text in a note in Notes",
   "files.copy.v1": "a copy in Files",
+  "files.move.v1": "a file moved to another folder",
   "files.write.many.v1": "new files in Files",
   "files.tidy.apply.v1": "files moved to other folders",
   "browser.open.v1": "new tabs in the Browser",

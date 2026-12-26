@@ -41,7 +41,7 @@ describe("context review panel (Prompt 35)", () => {
     await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: review() } as never} />, root); });
     const region = root.querySelector('[role="region"]')!;
     expect(region.getAttribute("aria-label")).toMatch(/what this run will read/i);
-    const text = region.textContent!;
+    const text = region.textContent;
     expect(text).toContain("2 of 2 items");
     expect(text).toContain("w / alpha");
     expect(text).toContain("mock · test-model");
@@ -185,6 +185,10 @@ describe("context review panel (Prompt 35)", () => {
     expect(previews[0].querySelector("pre")).toBeNull();
     expect(previews[0].textContent).toContain("No excerpt was attached.");
     expect(previews[1].querySelector("pre")?.textContent).toBe(excerpt);
+    // A long excerpt scrolls in its box: the keyboard can reach it, and it says what it is.
+    expect(previews[1].querySelector("pre")?.tabIndex).toBe(0);
+    expect(previews[1].querySelector("pre")?.getAttribute("role")).toBe("region");
+    expect(previews[1].querySelector("pre")?.getAttribute("aria-label")).toMatch(/^Captured excerpt of \S/);
     expect(root.textContent).not.toContain("review-marker");
     expect(c.launchReview).not.toHaveBeenCalled();
     expect(c.refreshReview).not.toHaveBeenCalled();
@@ -356,7 +360,7 @@ describe("what this run received (Prompt 35)", () => {
   it("shows what was sent and what was left out, from the consumed record", async () => {
     await act(() => { render(<ConsumedContextView c={controller() as never} run={{} as never} consumed={consumed} />, root); });
     expect(root.querySelector('[aria-label="Sent items"]')!.textContent).toContain("AGENTS.md · revision 12345678 · 2 secrets redacted");
-    const left = root.querySelector('[aria-label="Left out items"]')!.textContent!;
+    const left = root.querySelector('[aria-label="Left out items"]')!.textContent;
     expect(left).toContain("Draft: removed by you");
     expect(left).toContain("CLAUDE.md: access lost");
   });

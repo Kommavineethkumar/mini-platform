@@ -5,16 +5,17 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { forgetUnsent } from "./unsent";
 import type { Session } from "./session";
 
 const w = vi.hoisted(() => ({
-  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: any) => void>>(), refuse: false, asked: [] as any[], bots: [] as any[], tasks: new Map<string, any>(), calls: [] as any[], lose: null as any, answer: { ok: true, status: "ok" } as any,
+  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: unknown) => void>>(), refuse: false, asked: [] as unknown[], bots: [] as unknown[], tasks: new Map<string, any>(), calls: [] as any[], lose: null as unknown, answer: { ok: true, status: "ok" } as unknown,
   settings: {} as Record<string, unknown>,
 }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), people: async () => null, orgFederation: async () => null }));
 vi.mock("@mini/sdk", async (orig) => {
   const conv = (id: string) => w.convs.find((c) => c.id === id);
-  const messages: any = {
+  const messages: unknown = {
     conversations: async () => w.convs.map((c) => ({ ...c })), get: async (id: string) => ({ ...conv(id) }), mail: { inbox: async () => [] }, pending: async () => [], flush: async () => {}, at: () => messages,
     open: (id: string) => ({
       id, subscribe: () => () => {}, close() {}, markRead: async () => {},
@@ -31,11 +32,11 @@ vi.mock("@mini/sdk", async (orig) => {
   const mini = {
     messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" },
     get settings() { return w.settings; },
-    on(type: string, cb: (e: any) => void) { const s = w.on.get(type) ?? new Set(); s.add(cb); w.on.set(type, s); return () => s.delete(cb); },
-    ui: { openView: (o: any) => { w.asked.push(o); } },
+    on(type: string, cb: (e: unknown) => void) { const s = w.on.get(type) ?? new Set(); s.add(cb); w.on.set(type, s); return () => s.delete(cb); },
+    ui: { openView: (o: unknown) => { w.asked.push(o); } },
     portal: { request: async (_a: string, method: string, path: string, body?: any) => {
       if (path === "/orgs/org1/bots/members") return { bots: w.bots };
-      if (!path.includes("/tasks?")) w.calls.push({ method, path, body });
+      if (!/\/((tasks|polls|thanks)\?|(later|saved)$)/.test(path)) w.calls.push({ method, path, body });
       if (w.lose) throw w.lose;
       if (path.startsWith("/orgs/org1/tasks?")) return { tasks: path.includes("assignee=mybots") ? [...w.tasks.values()].filter((t) => String(t.assignee).startsWith("bot:amy/")) : [] };
       if (method === "POST" && path === "/workspaces/ws1/tasks") { const task = { createdAt: Date.now(), createdBy: { id: "amy" }, id: `t${w.tasks.size + 1}`, work: { state: "queued" }, comments: [], ...body }; w.tasks.set(task.id, task); return { task }; }
@@ -44,8 +45,8 @@ vi.mock("@mini/sdk", async (orig) => {
       if (work) task.work = { state: body.to }; else if (method === "PATCH") Object.assign(task, body);
       return { task, comments: task.comments, standing: task.standing };
     } },
-    intents: { send: async (r: any) => { w.asked.push(r); return w.answer; } },
-    invoke: async (action: string, input: any) => { w.asked.push({ action, input }); return w.answer; },
+    intents: { send: async (r: unknown) => { w.asked.push(r); return w.answer; } },
+    invoke: async (action: string, input: unknown) => { w.asked.push({ action, input }); return w.answer; },
     kv: { get: async (k: string) => w.kv.get(k), set: async (k: string, v: unknown) => { w.kv.set(k, v); }, delete: async (k: string) => { w.kv.delete(k); }, list: async (p = "") => [...w.kv.keys()].filter((k) => k.startsWith(p)) },
   };
   return { ...(await orig<object>()), mini };
@@ -76,6 +77,7 @@ async function mount(params: Record<string, string> = {}) {
 // The screen is large: loading it is not part of any one test's time.
 beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
 beforeEach(() => {
+  forgetUnsent();
   const now = Date.now(), day = 864e5;
   w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.asked = []; w.bots = []; w.tasks.clear(); w.calls = []; w.lose = null; w.answer = { ok: true, status: "ok" }; w.settings = { labsMessagesBrief: true };
   const m = (c: string, seq: number, from: string, body: string, at: number, o = {}) => ({ id: `${c}-m${seq}`, conversation: c, seq, from, body, mentions: [], hops: 0, at, ...o });
@@ -164,7 +166,7 @@ it("puts one aside, says nothing waits, and brings it back with Undo", async () 
   await open("c1");
   await click(root.querySelector('.msg-thread button[aria-label="Done"]'));
   expect(ids()).toEqual(["c2", "c3"]);
-  expect([...w.kv.keys()]).toEqual([`inbox-aside:acct/org1/${ME}/c1`]);
+  expect([...w.kv.keys()].filter((k) => k.startsWith("inbox-"))).toEqual([`inbox-aside:acct/org1/${ME}/c1`]);
   expect(root.querySelector(".brief-first h2")?.textContent).toBe("Nothing waits for your reply");
   await click(root.querySelector(".brief-undo button"));
   expect(ids()).toEqual(["c1", "c2", "c3"]);
@@ -221,7 +223,7 @@ it("makes a task from a line only when Add is pressed, says who sees it, and mar
   expect(w.asked.at(-1)).toEqual({ intent: "create.task", data: { title: "Move the tasting", due: expect.stringMatching(/^\d{4}-12-28$/) } });
   expect(root.querySelector('[data-line="c1-m3:0"] + .brief-kept')?.textContent).toBe("Made a task");
   expect(w.sent).toEqual([]);
-  expect([...w.kv.values()]).toEqual([{ v: 1, lines: { "c1-m3:0": "task" } }]);
+  expect([...w.kv].filter(([k]) => k.startsWith("inbox-")).map(([, v]) => v)).toEqual([{ v: 1, lines: { "c1-m3:0": "task" } }]);
 });
 
 it("puts a line in the person's own Schedule, and shows Schedule's own answer when it says no", async () => {

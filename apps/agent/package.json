@@ -17,13 +17,16 @@
   },
   "dependencies": {
     "@mini/boardkit": "workspace:*",
+    "@mini/bring": "workspace:*",
     "preact": "10.29.8",
     "@mini/deck": "workspace:*",
     "@mini/filetext": "workspace:*",
     "@mini/genui": "workspace:*",
     "@mini/draw": "workspace:*",
     "@mini/kit": "workspace:*",
+    "@mini/moldscript": "workspace:*",
     "@mini/sdk": "workspace:*",
+    "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*"
   },
   "devDependencies": {
@@ -31,5 +34,8 @@
     "vite": "7.3.7",
     "@preact/preset-vite": "2.10.6",
     "vitest": "3.2.7"
+  },
+  "mini": {
+    "runtime": "tools"
   }
 }

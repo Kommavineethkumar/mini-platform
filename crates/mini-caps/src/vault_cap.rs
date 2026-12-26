@@ -1,19 +1,19 @@
 //! `vault` capability for apps: manage metadata, fill a login into a webview, and (host-internal) use a secret.
 //! Apps never receive a secret from here.
 use crate::util::*;
-use crate::vault::Vault;
+use crate::vault::{minis_own, Vault};
 use mini_contract::*;
 use rand::{seq::SliceRandom, Rng};
 use serde_json::{json, Value};
 
 pub struct VaultCap;
 
-fn vault_item_id(args: &Value) -> MiniResult<String> {
+pub(crate) fn vault_item_id(args: &Value) -> MiniResult<String> {
     let field = if args.get("id").is_some() { "id" } else { "itemId" };
     Ok(arg_str(args, field)?.to_string())
 }
 
-fn open_unlocked_vault(dir: &std::path::Path) -> MiniResult<Vault> {
+pub(crate) fn open_unlocked_vault(dir: &std::path::Path) -> MiniResult<Vault> {
     let vault = Vault::open(dir)?;
     if vault.status().locked {
         return Err(MiniError::forbidden("the vault is locked"));
@@ -29,6 +29,7 @@ impl Capability for VaultCap {
         &[
             "status",
             "list",
+            "health",
             "fill",
             "use",
             "totpCode",
@@ -37,14 +38,25 @@ impl Capability for VaultCap {
             "delete",
             "generatePassword",
             "checkPassword",
+            "deleted",
+            "restore",
+            "purge",
+            "earlier",
+            "putBack",
+            "forgetEarlier",
+            "totpCodes",
+            "setTotp",
+            "update",
+            "organise",
+            "renameTag",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "list" | "generatePassword" | "checkPassword" => SideEffect::None,
-            "create" | "saveLogin" => SideEffect::Local,
-            "delete" => SideEffect::Destructive,
-            "fill" | "use" | "totpCode" => SideEffect::External,
+            "status" | "list" | "health" | "deleted" | "earlier" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "create" | "saveLogin" | "restore" | "putBack" | "organise" | "renameTag" => SideEffect::Local,
+            "update" | "setTotp" | "delete" | "purge" | "forgetEarlier" => SideEffect::Destructive,
+            "fill" | "use" | "totpCode" | "totpCodes" => SideEffect::External,
             _ => SideEffect::External,
         }
     }
@@ -52,13 +64,14 @@ impl Capability for VaultCap {
         Box::pin(async move {
             match call.op.as_str() {
                 // Whether the vault is locked and how many items it holds, and nothing about any item: no names,
-                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does.
+                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does. What
+                // Mini keeps there for itself is not counted: Vault shows it apart from the person's things.
                 "status" => {
                     let dir = call.env.profile_dir();
                     let (locked, count) = blocking(move || {
                         let vault = Vault::open(&dir)?;
                         let locked = vault.status().locked;
-                        Ok((locked, if locked { 0 } else { vault.list(None).len() }))
+                        Ok((locked, if locked { 0 } else { vault.list(None).iter().filter(|m| !minis_own(&m.kind, m.username.as_deref())).count() }))
                     })
                     .await?;
                     json(json!({ "locked": locked, "count": count }))
@@ -79,6 +92,14 @@ impl Capability for VaultCap {
                     })
                     .await?;
                     json(json!({ "items": items, "locked": locked }))
+                }
+                // How good each saved password is and which are the same, by item id: never a password or anything one could be found by.
+                "health" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not read how strong saved passwords are"));
+                    }
+                    let dir = call.env.profile_dir();
+                    json(blocking(move || crate::vault_health::health(&Vault::open(&dir)?)).await?)
                 }
                 "totpCode" => {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
@@ -146,19 +167,40 @@ impl Capability for VaultCap {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
                         return Err(MiniError::forbidden("agents may not delete vault items"));
                     }
-                    let id = vault_item_id(&call.args)?;
+                    // One item, or several at once: all of them or none.
+                    let ids = match call.args.get("ids") {
+                        Some(_) => crate::vault_order::ids(&call.args)?,
+                        None => vec![vault_item_id(&call.args)?],
+                    };
+                    // Asked for in so many words, or else it goes to Recently deleted.
+                    let forever = option_bool(&call.args, "forever", false)?;
                     let dir = call.env.profile_dir();
                     blocking(move || {
                         let vault = open_unlocked_vault(&dir)?;
-                        let item = vault.list(None).into_iter().find(|item| item.id == id)
-                            .ok_or_else(|| MiniError::not_found("no such vault item"))?;
-                        if item.kind == "portal_token" {
-                            return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                        let all = vault.list(None);
+                        for id in &ids {
+                            let item = all.iter().find(|item| item.id == *id).ok_or_else(|| MiniError::not_found("no such vault item"))?;
+                            if item.kind == "portal_token" {
+                                return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                            }
                         }
-                        vault.delete(&id)?;
-                        Ok(json!({ "ok": true, "id": id }))
+                        if forever {
+                            for id in &ids {
+                                vault.delete(id)?;
+                            }
+                        } else {
+                            vault.trash(&ids)?;
+                        }
+                        Ok(match &ids[..] {
+                            [id] => json!({ "ok": true, "id": id }),
+                            _ => json!({ "ok": true, "ids": ids }),
+                        })
                     }).await.map(json)?
                 }
+                "deleted" | "restore" | "purge" | "earlier" | "putBack" | "forgetEarlier" => crate::vault_kept::call(call).await,
+                "totpCodes" | "setTotp" => crate::vault_codes::call(call).await,
+                "update" => crate::vault_edit::call(call).await,
+                "organise" | "renameTag" => crate::vault_order::call(call).await,
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
@@ -275,7 +317,7 @@ fn save_login(vault: &Vault, site: String, username: String, password: String) -
     Ok(json!({ "status": "created", "item": meta_json(vault.create(item)?)? }))
 }
 
-fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
+pub(crate) fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
     match args.get(name) {
         None => Ok(default),
         Some(v) => v
@@ -380,6 +422,8 @@ fn check_password(password: &str) -> Value {
     if unique <= 2 {
         entropy = entropy.min(count as f64);
     }
+    // The same password gets the same word here and in `health`, which also knows words, runs and repeats.
+    entropy = entropy.min(crate::vault_health::rate(password, &[]).bits);
     let score = if entropy < 28.0 {
         0
     } else if entropy < 36.0 {

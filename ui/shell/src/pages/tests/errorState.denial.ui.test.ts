@@ -83,7 +83,7 @@ describe("the error card", () => {
     const retry = vi.fn();
     await mount(h(ErrorState, { error: humanError(blocked), cause: blocked, onRetry: retry }));
     expect(must(root.querySelector(".mini-error-card"), "the error card").getAttribute("data-rule")).toBe("gone");
-    expect(fact(1)).toBe("A rule stopped it, and that rule is no longer in Agent and access.");
+    expect(fact(1)).toBe("A rule stopped it, and that rule is no longer in Settings › Agent › Access.");
     expect(buttons()).toEqual(["Try again"]);
     act(() => { button("Try again").click(); });
     expect(retry).toHaveBeenCalledTimes(1);
@@ -116,10 +116,10 @@ describe("the error card", () => {
     labPremended.value = true;
     vi.spyOn(api, "policy").mockResolvedValue({ org: null, account: null, role: null, fetchedAt: null, stale: false, policy: {}, enforcement: {}, warnings: [] });
     const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
-    const e = new HostError(403, { code: "denied_by_rule", message: "Your organization doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
+    const e = new HostError(403, { code: "denied_by_rule", message: "Your organisation doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
     await mount(h(ErrorState, { error: humanError(e), cause: e }));
     expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("policy");
-    expect(fact(1)).toMatch(/^Your organization doesn't allow openai models here\. /);
+    expect(fact(1)).toMatch(/^Your organisation doesn't allow openai models here\. /);
     expect(rules).not.toHaveBeenCalled();
   });
 });

@@ -14,10 +14,11 @@ import type { CollabScope } from "@mini/types";
 import { cardOf } from "./cards";
 import { isBox, textOf, type Shape, type ShapeId } from "./model";
 import { thingOf } from "./things";
+import { isTeamBoard } from "./teamBoards";
 
 export const TASKS_ROOM = "canvas-tasks";
 export const BOARD_APP = "dev.mini.teamboard";
-export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", LIST_PEOPLE = "teamboard.project.people.v1";
+export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", UPDATE_TASK = "teamboard.task.update.v1", LIST_PEOPLE = "teamboard.project.people.v1";
 /** The most the Board lists at once. A task that is missing from a full list may still be there. */
 export const LIST_MAX = 500;
 export const TITLE_MAX = 200, NOTES_MAX = 4000;
@@ -130,6 +131,14 @@ export function standingSentence(s: Standing): string {
 // ------------------------------------------------------------------ making one
 
 export interface NewTask { title: string; notes?: string; assignee?: string; due?: string }
+/** The way back from a task to its shape: what `teamboard.task.create.v1` takes as `work` and shows on the task, with Open. */
+export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId; /** Another of the team's boards, by its room; without it the first one. */ board?: string } }
+const WORK_TITLE_MAX = 120;
+export const madeFrom = (board: string | undefined, shape: ShapeId, room?: string): TaskWork => {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the Board refuses a title with one
+  const title = oneLine(`From the canvas ${board ?? ""}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
+  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape, ...(isTeamBoard(room) ? { board: room } : {}) } };
+};
 export interface LinkRoom {
   readonly status: string;
   get(id: string): LinkEntry | undefined;
@@ -157,7 +166,7 @@ export type Outcome =
 const refused = (why: string): Outcome => ({ is: "refused", why });
 const OFFLINE = "You are offline, so no task was made. Try again when you are back online.";
 /** Failures after which the task may be there all the same: only the answer was lost. */
-const UNSURE = new Set(["timeout", "network_error", "upstream_error"]);
+export const UNSURE = new Set(["timeout", "network_error", "upstream_error"]);
 export const codeOf = (e: unknown): string => String((e as { collabCode?: unknown; code?: unknown } | null)?.collabCode ?? (e as { code?: unknown } | null)?.code ?? "");
 const sentence = (e: unknown): string => { const s = oneLine(e instanceof Error ? e.message : String(e)); return !s ? "" : /[.?!]$/.test(s) ? s : `${s}.`; };
 const sameWords = (a: string, b: string): boolean => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
@@ -181,7 +190,7 @@ export async function makeShapeTask(o: MakeShapeTask): Promise<Outcome> {
   }
   const giveUp = () => room.remove(key, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
+  if (place.pending) { await room.remove(key, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
   /** A task on the Board under these words that no other shape has. */
@@ -253,31 +262,43 @@ export interface BoardReads {
   /** A look that asked for this task has ended, whatever came of it. Before that a mark would only flicker. */
   tried(task: string): boolean;
   read: BoardRead | null;
+  /** Look again now, when the person asks. */
+  again(): void;
 }
+/** A list of tasks that is on screen (`watch`) looks again this often: a teammate may finish one while somebody reads it. */
+export const WATCH_MS = 30_000;
 /** Coming back to the board twice in this time reads once. */
-const AGAIN_MS = 3000;
+export const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
-const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
+export const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
 export const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).visible !== false && !(typeof document !== "undefined" && document.hidden); } catch { return true; } };
+
+/** Runs `back` when the person comes back to this view: it is shown again, or its window has the keyboard. Returns what stops it. */
+export function whenBack(back: () => void): () => void {
+  let first = true, off = () => {};
+  try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
+  window.addEventListener("focus", back);
+  return () => { off(); window.removeEventListener("focus", back); };
+}
 
 /**
  * Where these tasks stand on the Board at `place`: read once for all of them when it opens, when there is one it has not read
- * yet, and when the person comes back to this view. Nothing is read while nobody can see it, or while there is no task to show.
+ * yet, when the person comes back to this view, and, with `watch`, every WATCH_MS while it is on screen. Nothing is read while nobody can see it, or while there is no task to show.
  */
-export function useBoardReads(place: TaskPlace | undefined, tasks: readonly string[]): BoardReads {
+export function useBoardReads(place: TaskPlace | undefined, tasks: readonly string[], watch = false): BoardReads {
   const here = place ? JSON.stringify([place.account, place.org, place.workspace, place.project]) : "";
   const want = [...new Set(tasks)].sort().join(" ");
   const [state, setState] = useState<{ here: string; installed: boolean; tried: ReadonlySet<string>; read: BoardRead | null }>({ here: "", installed: false, tried: new Set(), read: null });
   const now = useRef({ here, place, want });
   now.current = { here, place, want };
   const self = useMemo(() => {
-    let alive = true, busy = false, again = false, at = 0, last: { here: string; asked: Set<string> } | null = null;
-    const load = async (why: "new" | "back"): Promise<void> => {
+    let alive = true, busy = false, again: "new" | "asked" | null = null, at = 0, last: { here: string; asked: Set<string> } | null = null;
+    const load = async (why: "new" | "back" | "asked"): Promise<void> => {
       const { here: from, place: where, want: names } = now.current;
       if (!alive || !where || !onScreen()) return;
       const ids = names ? names.split(" ") : [], known = last?.here === from && ids.every((id) => last?.asked.has(id));
       if (why === "new" ? known : why === "back" && known && Date.now() - at < AGAIN_MS) return;
-      if (busy) { if (why === "new") again = true; return; }
+      if (busy) { if (why !== "back" && again !== "asked") again = why; return; }
       busy = true;
       at = Date.now();
       last = { here: from, asked: new Set(ids) };
@@ -291,19 +312,18 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
         // An answer that did not come says nothing: what was read before stays.
         return { here: from, installed: actions ? can : old?.installed ?? false, tried: new Set(ids), read: read === undefined ? old?.read ?? null : read };
       });
-      if (again) { again = false; void load("new"); }
+      if (again) { const next = again; again = null; void load(next); }
     };
     return { load, start: () => { alive = true; }, stop: () => { alive = false; } };
   }, []);
   useEffect(() => { self.start(); return self.stop; }, [self]);
   useEffect(() => { void self.load("new"); }, [self, here, want]);
   useEffect(() => {
-    const back = () => { void self.load("back"); };
-    let first = true, off = () => {};
-    try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
-    window.addEventListener("focus", back);
-    return () => { off(); window.removeEventListener("focus", back); };
-  }, [self]);
+    if (!watch || !want) return;
+    const timer = setInterval(() => { void self.load("back"); }, WATCH_MS);
+    return () => clearInterval(timer);
+  }, [self, watch, !want]);
+  useEffect(() => whenBack(() => { void self.load("back"); }), [self]);
   const mine = state.here === here ? state : null;
-  return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null };
+  return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null, again: () => { void self.load("asked"); } };
 }

@@ -28,6 +28,9 @@
   "shield": "shield",
   "book": "book",
   "pin": "pin",
+  "megaphone": "megaphone",
+  "bold": "bold",
+  "italic": "italic",
   "clock": "clock",
   "bookmark": "bookmark",
   "window": "app-window",
@@ -79,6 +82,7 @@
   "map": "map",
   "flag": "flag",
   "zap": "zap",
+  "pulse": "activity",
   "layers": "layers",
   "move": "move",
   "columns": "columns-3",
@@ -114,5 +118,8 @@
   "share": "share-2",
   "grip": "grip-vertical",
   "print": "printer",
-  "fit": "maximize"
+  "fit": "maximize",
+  "text": "type",
+  "sign": "signature",
+  "bag": "shopping-bag"
 }

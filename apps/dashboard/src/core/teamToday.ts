@@ -66,31 +66,43 @@ export function whenWords(at: number, now: number): string {
 
 // ---------------------------------------------------------------- what the team has together
 
-export interface TogetherEvent { id: string; at: number; time: string; title: string }
+/** `late`: who said in Schedule that they will be late, and for how long, as one line. */
+export interface TogetherEvent { id: string; at: number; time: string; title: string; late?: string }
 export interface Together { events: TogetherEvent[]; more: boolean }
-const EVENTS_SHOWN = 3;
+const EVENTS_SHOWN = 3, LATE_SHOWN = 2;
 /** The kinds Schedule shares today. A kind this page does not know may be somebody's own time, so it is left out. */
 const SHARED_KINDS: ReadonlySet<unknown> = new Set([undefined, "meeting", "brainstorm", "build", "review"]);
 
-function localTime(v: unknown): number | null {
+export function localTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v) : null;
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime() : null;
 }
 
 /**
- * Today's shared events that have not started, from `schedule.events.list.v1`. An event only the person can see comes back
- * `busy` and with no id, and is dropped. When the person lets Chat read those in full, the whole answer is marked `private` and
- * a private event looks like any other: then nothing is taken from it.
+ * The shared events in an answer of `schedule.events.list.v1`, soonest first. An event only the person can see comes back `busy` and
+ * with no id, and is dropped. When the person lets Chat read those in full, the whole answer is marked `private` and a private event
+ * looks like any other: then nothing is taken from it.
  */
-export function togetherToday(out: unknown, now: number): Together {
-  const none: Together = { events: [], more: false };
-  if (!isObj(out) || !Array.isArray(out.events) || out.private !== undefined || out.problem !== undefined) return none;
-  const end = dayEnd(now);
-  const events = out.events.flatMap((e): TogetherEvent[] => {
+export function sharedEvents(out: unknown): { id: string; at: number; title: string; late?: string; waits?: number }[] {
+  if (!isObj(out) || !Array.isArray(out.events) || out.private !== undefined || out.problem !== undefined) return [];
+  return out.events.flatMap((e) => {
     if (!isObj(e) || typeof e.id !== "string" || !e.id || (e.busy !== undefined && e.busy !== false) || !SHARED_KINDS.has(e.kind)) return [];
     const at = localTime(e.start);
-    if (at === null || at <= now || at >= end) return [];
-    return [{ id: e.id, at, time: new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), title: plain(e.title, 160) || "An event" }];
+    return at === null ? [] : [{ id: e.id, at, title: plain(e.title, 160) || "An event", ...lateOf(e.answers) }];
   }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-  return { events: events.slice(0, EVENTS_SHOWN), more: events.length > EVENTS_SHOWN };
+}
+/** Who is running late, as Schedule says it ("Ben, about 10 min"), and until how long after the start the longest of them is waited for. */
+function lateOf(answers: unknown): { late: string; waits: number } | null {
+  const said = !isObj(answers) || !Array.isArray(answers.late) ? [] : answers.late.flatMap((w) => {
+    const m = /, about (\d{1,3}) min$/.exec(plain(w, 100));
+    return m ? [{ words: plain(w, 100), waits: Number(m[1]) * 60_000 }] : [];
+  });
+  if (!said.length) return null;
+  const more = said.length - LATE_SHOWN;
+  return { late: `Late: ${said.slice(0, LATE_SHOWN).map((s) => s.words).join("; ")}${more > 0 ? `; ${more} more` : ""}`, waits: Math.max(...said.map((s) => s.waits)) };
+}
+/** Today's shared events that have not started, and one that has while somebody on it is still on their way. */
+export function togetherToday(out: unknown, now: number): Together {
+  const end = dayEnd(now), events = sharedEvents(out).filter((e) => e.at + (e.waits ?? 0) > now && e.at < end);
+  return { events: events.slice(0, EVENTS_SHOWN).map(({ waits: _, ...e }) => ({ ...e, time: new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) })), more: events.length > EVENTS_SHOWN };
 }

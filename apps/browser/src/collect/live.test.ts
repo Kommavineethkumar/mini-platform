@@ -95,7 +95,7 @@ describe("saving", () => {
     await open(w);
     expect(collect.value?.folder).toBe("Course 2");
     await save();
-    expect(w.calls.find((c) => c.action === "files.page.keep.v1")?.input).toMatchObject({ folder: "Course 2", fresh: true });
+    expect(w.calls.find((c) => c.action === "files.page.keep.v1")?.input).toMatchObject({ folder: "Course 2", fresh: true, source: { url: expect.stringContaining("a.example") } });
   });
   it("says for each file why it did not arrive, and Try again brings those into the same save", async () => {
     const site: Parameters<typeof world>[1] = { "w1.pdf": PDF, "w2.pdf": { body: "<!doctype html><title>Sign in</title>", type: "text/html" }, "book.pdf": { status: 500 } };
@@ -202,7 +202,7 @@ describe("what it leaves alone", () => {
     expect(openCollect("t1", w.d)).toBe(false);
     put(tab()); orgPolicy.value = { ...orgPolicy.peek(), downloads: "block" };
     expect(openCollect("t1", w.d)).toBe(false);
-    expect(w.said).toEqual([expect.stringContaining("agent’s"), "Your organization doesn't allow downloads in the Browser."]);
+    expect(w.said).toEqual([expect.stringContaining("agent’s"), "Your organisation doesn't allow downloads in the Browser."]);
     expect(collect.value).toBeNull();
   });
   it("a private tab: the files are saved, and nothing says where they are from", async () => {
@@ -222,7 +222,7 @@ describe("what it leaves alone", () => {
     noteMoved();
     expect(collect.value).toMatchObject({ phase: "problem", problem: "changed" });
   });
-  it("sites the organization blocks", async () => {
+  it("sites the organisation blocks", async () => {
     orgPolicy.value = { ...orgPolicy.peek(), blockedDomains: ["library.example"] };
     const w = world([...course, { ...file("", "Atlas"), u: "https://library.example/atlas.pdf" }], {});
     await open(w);

@@ -302,7 +302,7 @@ it("never says the block before was the one that ended, while the record of this
   await emit("storage.changed", changed("focus.session"));
   expect(host.querySelector(".done")?.textContent).toBe("Your focus block is complete. Take a breath.");
   mocks.status = { ...mocks.status, todayCount: 2, lastDigest: { id: startedAt, summary: 'Focused 58 min on "Quick things"' } };
-  await emit("storage.changed", changed("focus.count.1/1/2026"));
+  await emit("storage.changed", changed("focus.digests"));
   expect(host.querySelector(".done")?.textContent).toBe('Focused 58 min on "Quick things". Take a breath.');
 });
 
@@ -491,7 +491,7 @@ it("does not announce an old workspace's delayed completion", async () => {
 
 it("does not start a Focus block on IME confirmation or a repeated Enter", async () => {
   await mount();
-  const input = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
+  const input = host.querySelector<HTMLInputElement>("input[placeholder^='What will you work on']")!;
   const count = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
   await act(() => {
     input.value = "日本語で作業";
@@ -525,7 +525,7 @@ it("submits one Focus start for rapid Enter and click, keeping the intention if 
   const held = new Promise((_resolve, reject) => { refuse = reject; });
   mocks.starting = held;
   await mount();
-  const title = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
+  const title = host.querySelector<HTMLInputElement>("input[placeholder^='What will you work on']")!;
   const start = host.querySelector<HTMLButtonElement>(".setup .cta")!;
   await act(() => {
     title.value = "Review deployment notes";
@@ -595,7 +595,7 @@ it("keeps a typed preset private until saving can build on a verified list", asy
   await act(() => { save.click(); save.click(); });
   expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
     expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
-    presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+    presets: [{ title: "My new preset", minutes: 25 }, { title: "Deep work", minutes: 50 }],
   } }]);
 });
 
@@ -619,7 +619,7 @@ it("preserves the custom preset if another view changed the saved list", async (
   expect(requests()).toHaveLength(1);
   await act(() => { save().click(); });
   expect(requests()[1]?.input).toEqual({
-    presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
+    presets: [{ title: "Keep my draft", minutes: 25 }, { title: "Other view", minutes: 30 }],
     expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
   });
 });
@@ -663,7 +663,7 @@ it("saves only a finished custom preset name", async () => {
     save.click();
   });
   expect(saves()).toEqual([{ name: "focus.presets.save.v1", input: {
-    presets: [{ title: "Deep work", minutes: 50 }, { title: "執筆時間", minutes: 45 }],
+    presets: [{ title: "執筆時間", minutes: 45 }, { title: "Deep work", minutes: 50 }],
     expectedPresets: [{ title: "Deep work", minutes: 50 }], expectedWorkspace: "local:one",
   } }]);
   await vi.waitFor(() => expect(host.querySelector(".setup .cta")?.textContent).toContain("Start 45m focus"));
@@ -751,7 +751,7 @@ it.each(["Pause", "Finish early"] as const)("sends only the first Focus timer ac
 it("starts once with the current intention and chosen duration before repaint", async () => {
   mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
   await mount();
-  const title = host.querySelector<HTMLInputElement>('input[placeholder="Task or intention (optional)"]');
+  const title = host.querySelector<HTMLInputElement>('input[placeholder="What will you work on? (optional)"]');
   const long = host.querySelector<HTMLButtonElement>('button.duration[title="Deep work"]');
   const start = host.querySelector<HTMLButtonElement>(".cta");
   if (!title || !long || !start) throw new Error("Focus start controls missing");
@@ -900,9 +900,11 @@ describe("Focus calm setup", () => {
     await mount();
     const custom = need(host.querySelector<HTMLDetailsElement>(".custom"), "preset form");
     expect(custom.open).toBe(false);
+    const mins = need(custom.querySelector<HTMLInputElement>(".mins input"), "minutes");
+    await act(() => { mins.value = "5"; mins.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { need(custom.querySelector<HTMLButtonElement>(".custom-row button"), "save").click(); });
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(custom.querySelector('.custom-error[role="alert"]')?.textContent).toBe("Enter a name and 15–180 minutes.");
+    expect(custom.querySelector('.custom-error[role="alert"]')?.textContent).toBe("Choose 10 to 180 minutes.");
     expect(custom.open).toBe(true);
     expect(mocks.calls).not.toContain("focus.presets.save.v1");
   });

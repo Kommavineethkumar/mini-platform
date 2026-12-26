@@ -3,9 +3,10 @@
 import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { CollabPeer, CollabRoom } from "@mini/sdk";
-import { between, type Copy, copyAt, unsent } from "./copy";
+import { between, type Copy, copyAt, unsent, wordsOf } from "./copy";
 import { Engine, type Port, type Row, type Wrote } from "./engine";
 import { attach, copyNow, detach, type Hooks, LIVE_MAX, mayType, type Peer, peersNow, receive, scrollTo, showPeers } from "./field";
+import type { Words } from "./keep";
 import { plain, readCaret } from "./model";
 
 /** What a session needs of the Editor. */
@@ -89,9 +90,15 @@ export class Session {
   private freshUntil = new Map<string, number>();
   private heads = new Map<string, string>();
   private known = new Set<string>();
+  /** The text as this person last changed it: with another workspace the buffers are gone before the shared space is. */
+  private last: Copy | null = null;
+  private kept = "";
+  private wasStep = 0;
+  /** The words kept aside are from an earlier time, when the text was closed before they could go out. */
+  back = false;
 
   /** `at`: the text everyone has at version `v`; the buffer may have gone on from it since. */
-  constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void) {
+  constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void, /** Keep on this device what nobody else has yet; null when there is nothing. */ private readonly note: (words: Words | null) => void = () => {}) {
     this.path = info.path;
     this.port = new RoomPort(room, () => !this.stopped);
     this.open = info.mine || !this.readOnly;
@@ -103,9 +110,9 @@ export class Session {
     this.engine = new Engine(this.port, {
       copy: () => this.left ?? copyNow(this.buffers.state(this.path)),
       put: (next, changes, by) => {
-        if (!this.left) { this.buffers.change(this.path, receive(next, changes, by)); return; }
+        if (!this.left) { this.last = next; this.buffers.change(this.path, receive(next, changes, by)); return; }
         this.left = next;
-        if (!unsent(next)) this.close();
+        if (!unsent(next)) this.close(); else this.save();
       },
       holding: () => this.composing,
     }, { now: () => Date.now(), after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } }, this.me, at.seen, () => this.follow());
@@ -124,7 +131,7 @@ export class Session {
 
   private readonly hooks: Hooks = {
     // Not at once: the view is still being updated.
-    onTyped: () => queueMicrotask(() => { if (this.stopped) return; if (this.info.mine && (this.buffers.state(this.path)?.doc.length ?? 0) > LIVE_MAX * 1.2) this.tooLong(false); else this.engine.wake(); }),
+    onTyped: () => queueMicrotask(() => { if (this.stopped) return; this.last = copyNow(this.buffers.state(this.path)); if (this.stuck) this.save(); if (this.info.mine && (this.buffers.state(this.path)?.doc.length ?? 0) > LIVE_MAX * 1.2) this.tooLong(false); else this.engine.wake(); }),
     onMoved: () => this.tell(),
     onComposed: () => { if (!this.stopped) this.engine.wake(); },
     onTooLong: () => this.tooLong(true),
@@ -138,13 +145,30 @@ export class Session {
   /** They may not write here, or their Mini is too old to. */
   get readOnly(): boolean { return !this.port.writable(); }
   get aside(): string | null { return this.engine.aside; }
-  letGo(): void { this.engine.aside = null; this.changed(); }
+  letGo(): void { this.engine.aside = null; this.back = false; this.save(); this.changed(); }
   /** Typing that nobody else has yet. */
   get holding(): boolean { const c = copyNow(this.buffers.state(this.path)); return !!c && !!unsent(c); }
+
+  /** What is typed now will not go out in a moment. */
+  private get stuck(): boolean { return this.offline || this.ended || this.readOnly || this.engine.failing; }
+  /** Keep on this device what the others do not have yet, or nothing once they have it. One's own file has its drafts. */
+  save(): void {
+    if (this.info.mine) return;
+    const copy = this.left ?? copyNow(this.buffers.state(this.path)) ?? this.last;
+    if (!copy) return;
+    const words: Words = { me: this.me, n: this.engine.steps, sent: copy.sent ? wordsOf(copy.sent) : "", waiting: copy.waiting ? wordsOf(copy.waiting) : "", aside: this.aside ?? "" };
+    const some = !!(words.sent || words.waiting || words.aside), is = some ? JSON.stringify(words) : "";
+    if (is === this.kept) return;
+    this.kept = is;
+    this.note(some ? words : null);
+  }
+  /** They were asked about their last words, and let them go. */
+  forget(): void { this.left = null; this.last = null; if (this.kept) this.note(null); this.kept = ""; }
 
   /** End it here. The text stays in its tab as it is. */
   stop(): void {
     if (this.stopped) return;
+    this.save();
     this.stopped = true;
     this.engine.stop();
     this.unhook();
@@ -168,6 +192,7 @@ export class Session {
       this.room.subscribe("status", () => { if (this.shut) { this.close(); lost(); } else this.engine.hurry(); }),
     ];
     this.leaving = setTimeout(() => { this.close(); lost(); }, LEAVE_MS);
+    this.save();
     this.engine.wake();
   }
 
@@ -180,6 +205,9 @@ export class Session {
   private tick(): void {
     // A change to a buffer that is not in front (a file read again from the disk) is heard of here.
     if (this.holding) this.engine.wake();
+    // While all goes well a step is gone within a moment, and nothing needs to be written down.
+    if (this.kept || this.aside || (this.holding && (this.stuck || this.wasStep === this.engine.steps))) this.save();
+    this.wasStep = this.engine.steps;
     const copy = copyNow(this.buffers.state(this.path));
     if (copy && copy.v > this.toldAt.v + 100) this.tell(true);
     this.follow();

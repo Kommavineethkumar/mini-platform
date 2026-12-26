@@ -137,7 +137,7 @@ describe("Put an ask back", () => {
     await act(async () => { render(h(Thread, { turns: [turn("Make it blue", 0), turn("Add a total", 1)], head: 1, onSend, onStop: vi.fn() }), root); });
     const btns = root.querySelectorAll<HTMLButtonElement>('[aria-label="Put this ask back in the box"]');
     expect(btns).toHaveLength(2);
-    await act(async () => { btns[0]!.click(); });
+    await act(async () => { btns[0].click(); });
     expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')!.value).toBe("Make it blue");
     expect(onSend).not.toHaveBeenCalled();
   });

@@ -7,8 +7,9 @@ import { Fragment, type ComponentChildren } from "preact";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { SbEntry } from "../../state/sidebarModel";
 import { askToRenameGroup } from "../../state/renameTab";
-import { toggleFold } from "../../state/sidebar";
+import { entries, toggleFold } from "../../state/sidebar";
 import { groupMenuOf, type GroupMenuItem } from "../../state/groupMenu";
+import { AcrossMenuItem, acrossMenuFor, refreshAcrossOnOpen } from "./AcrossMenu";
 import { compareRows } from "./pickedActs";
 import { runRowAction } from "./placeUndo";
 
@@ -36,7 +37,9 @@ export function GroupMenuHost({ rows, fold, children }: {
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const menu = groupMenuOf(rows, { fold });
-  const open = (ev: Event, x: number, y: number) => { if (!menu) return; ev.preventDefault(); setAt({ x, y }); };
+  const open = (ev: Event, x: number, y: number) => { if (!menu) return; ev.preventDefault(); refreshAcrossOnOpen(); setAt({ x, y }); };
+  // Pages across workspaces (labs.pagesacross): every tab of the group, whichever of them this header lists.
+  const across = at && menu ? acrossMenuFor(entries.value.filter((e) => e.group?.id === menu.groupId), at, true) : null;
   const handlers: GroupMenuHandlers = {
     onContextMenu: (ev) => open(ev, ev.clientX, ev.clientY),
     onKeyDown: (ev) => {
@@ -53,10 +56,12 @@ export function GroupMenuHost({ rows, fold, children }: {
         <Popover x={at.x} y={at.y} width={200} onClose={close} label={`${menu.title || "Group"}, group`}>
           {menu.items.map((item) => (
             <Fragment key={item.kind}>
+              {across && item.kind === "close" && <><MenuSep /><AcrossMenuItem row={across} onPick={close} /></>}
               {item.sep && <MenuSep />}
               <MenuItem icon={actIcon(item.label)} danger={item.danger} onClick={() => { close(); perform(item, fold); }}>{item.label}</MenuItem>
             </Fragment>
           ))}
+          {across && !menu.items.some((item) => item.kind === "close") && <AcrossMenuItem row={across} onPick={close} />}
         </Popover>
       )}
     </>

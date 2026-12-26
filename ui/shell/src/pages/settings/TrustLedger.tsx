@@ -77,7 +77,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { memo } from "preact/compat";
 import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, textPx, useFocusScope } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, useFocusScope } from "@mini/kit";
 import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
@@ -187,7 +187,7 @@ export function useSaid(): [{ text: string; n: number }, (text: string) => void]
 
 /** The ledger's status line (a polite live region): each result once, drawn afresh each time it is said. */
 export function StatusLine({ said }: { said: { text: string; n: number } }) {
-  return <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
+  return <div role="status" class="tl-said" style={{ fontSize: "var(--fs-sm)" }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
 }
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
@@ -989,7 +989,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         : view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
-            : <Empty icon="shield" title="Nothing yet" sub="When you always allow something, it shows here." action={modeLink} />
+            : <Empty icon="shield" title="Nothing yet" sub="When you allow something for longer than once, it shows here." action={modeLink} />
           : source !== "all"
             ? (
               <div class="tl-elsewhere">

@@ -127,7 +127,7 @@ pub fn publish(
     let audience = tx
         .workspace_by_id(&body.audience_workspace_id)?
         .filter(|w| w.org_id == publisher.org_id && w.id != publisher.id)
-        .ok_or_else(|| MiniError::invalid("Choose another team in this organization."))?;
+        .ok_or_else(|| MiniError::invalid("Choose another team in this organisation."))?;
     if let Some(existing) = tx.shared_action_fixture(owner, revision)? {
         if !existing.retired
             && existing.audience_workspace_id == audience.id

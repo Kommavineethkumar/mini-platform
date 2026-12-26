@@ -6,46 +6,46 @@ use super::*;
 const NOTES: &str = "app:dev.mini.notes:local:ws_1";
 const TASKS: &str = "app:dev.test.tasks:local:ws_1";
 
-async fn backup(t: &T) -> String {
+pub(super) async fn backup(t: &T) -> String {
     let (s, r) = t.post("/api/v1/data/backup", json!({ "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");
     r["file"].as_str().unwrap().to_string()
 }
 
 /// `body` with the file and its passphrase added.
-fn with(file: &str, mut body: Value) -> Value {
+pub(super) fn with(file: &str, mut body: Value) -> Value {
     body["file"] = json!(file);
     body["passphrase"] = json!(PASSPHRASE);
     body
 }
 
-async fn preview(t: &T, file: &str) -> Value {
+pub(super) async fn preview(t: &T, file: &str) -> Value {
     let (s, r) = t.post("/api/v1/data/restore/preview", with(file, json!({}))).await;
     assert_eq!(s, 200, "{r}");
     r
 }
-async fn restore(t: &T, file: &str, body: Value) -> Value {
+pub(super) async fn restore(t: &T, file: &str, body: Value) -> Value {
     let (s, r) = t.post("/api/v1/data/restore", with(file, body)).await;
     assert_eq!(s, 200, "{r}");
     r["restored"].clone()
 }
-async fn undo(t: &T) -> Value {
+pub(super) async fn undo(t: &T) -> Value {
     let (s, r) = t.post("/api/v1/data/restore/undo", json!({})).await;
     assert_eq!(s, 200, "{r}");
     r["undone"].clone()
 }
-async fn status(t: &T) -> Value {
+pub(super) async fn status(t: &T) -> Value {
     let (s, r) = t.get("/api/v1/data/backup").await;
     assert_eq!(s, 200, "{r}");
     r
 }
-fn kv(t: &T, ns: &str, key: &str) -> Option<Value> {
+pub(super) fn kv(t: &T, ns: &str, key: &str) -> Option<Value> {
     t.host().env().kv_get(ns, key).unwrap()
 }
-fn put(t: &T, ns: &str, key: &str, v: Value) {
+pub(super) fn put(t: &T, ns: &str, key: &str, v: Value) {
     t.host().env().kv_set(ns, key, &v).unwrap();
 }
-fn app<'a>(seen: &'a Value, id: &str) -> &'a Value {
+pub(super) fn app<'a>(seen: &'a Value, id: &str) -> &'a Value {
     seen["apps"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or(&Value::Null)
 }
 
@@ -313,4 +313,59 @@ async fn as_agent(url: &str, token: &str, body: Value) -> u16 {
     })
     .await
     .unwrap()
+}
+
+/// Automatic backups through the running host: only Mini's own window may set them up, the command line may read how they do,
+/// nobody is handed a secret, and the file they make comes back on another computer.
+#[tokio::test]
+async fn automatic_backups_are_set_up_by_the_window_only_and_the_file_restores_elsewhere() {
+    let mut a = T::start().await;
+    write_things(&a.host().env());
+    let key = a.recovery_key().await;
+    let folder = a.dir.path().join("Backups");
+    std::fs::create_dir(&folder).unwrap();
+    let plan = json!({ "on": true, "every": "day", "folder": folder, "keep": 3, "includeVault": false, "recoveryKey": key });
+    install(&a, manifest_with(json!([]))).await;
+    let (_, r) = a.post("/api/v1/apps/dev.test.ret/token", json!({})).await;
+    let app_token = r["token"].as_str().unwrap().to_string();
+    let cli = a.host().cli_token.clone();
+    let url = |p: &str| format!("{}{p}", a.host().url());
+    const AUTO: &str = "/api/v1/data/backup/auto";
+    const RUN: &str = "/api/v1/data/backup/auto/run";
+    for (who, token) in [("an app", &app_token), ("the command line", &cli)] {
+        assert_eq!(call("PUT", url(AUTO), token, Some(plan.clone())).await.0, 403, "{who}");
+        assert_eq!(call("PUT", url(AUTO), token, Some(json!({ "on": false }))).await.0, 403, "{who}");
+        assert_eq!(call("POST", url(RUN), token, Some(json!({}))).await.0, 403, "{who}");
+    }
+    assert_eq!(as_agent(&url(RUN), &cli, json!({})).await, 403, "an outside agent");
+    assert_eq!(call("GET", url(AUTO), &app_token, None).await.0, 403);
+    let (s, off) = call("GET", url(AUTO), &cli, None).await;
+    assert_eq!((s, &off["on"], &off["canChange"]), (200, &json!(false), &json!(false)), "{off}");
+    assert_eq!(a.post(RUN, json!({})).await.0, 409, "nothing to run while it is off");
+
+    let mut inside = plan.clone();
+    inside["folder"] = json!(a.profile());
+    let (s, r) = a.put(AUTO, inside).await;
+    assert_eq!((s, &r["error"]["detail"]["reason"]), (400, &json!("folder_in_mini")), "{r}");
+    let (s, on) = a.put(AUTO, plan).await;
+    assert_eq!((s, &on["on"], &on["opensWith"], &on["canChange"]), (200, &json!(true), &json!("recovery"), &json!(true)), "{on}");
+    let (s, done) = a.post(RUN, json!({})).await;
+    assert_eq!((s, &done["problem"], &done["last"]["vault"]), (200, &Value::Null, &json!("off")), "{done}");
+    assert!(!done.to_string().contains(&key));
+    let (_, export) = a.post("/api/v1/data/export", json!({})).await;
+    assert!(!export.to_string().contains("core:auto-backup"), "the key of the backups is in no export");
+    let file = std::fs::read(folder.join(done["last"]["name"].as_str().unwrap())).unwrap();
+
+    let mut b = T::start().await;
+    let file = base64::engine::general_purpose::STANDARD.encode(file);
+    let (s, r) = b.post("/api/v1/data/restore", json!({ "file": file, "recoveryKey": key })).await;
+    assert_eq!(s, 200, "{r}");
+    assert!(r["restored"]["kv"]["added"].as_u64().unwrap() > 0, "{r}");
+    let places = &r["restored"]["workspaces"];
+    assert_eq!(places["ids"].as_array().map(Vec::len), places["names"].as_array().map(Vec::len), "{r}");
+    assert_eq!(b.get(AUTO).await.1["on"], false, "a restore does not turn them on here");
+    assert_eq!(a.put(AUTO, json!({ "on": false })).await.1["on"], false);
+    a.stop().await;
+    b.stop().await;
+    logs_are_clean();
 }

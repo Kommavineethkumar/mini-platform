@@ -155,8 +155,8 @@ try {
   await page.goto(base);
   const click = (name) => page.getByRole("button", { name, exact: true }).first().click({ timeout: 6000 });
   const fill = (name, value) => page.locator(`input[name="${name}"]`).fill(value, { timeout: 6000 });
-  await click("Choose each step"); await click("Continue");
-  await page.locator('[data-mode="org"] button').click({ timeout: 6000 });
+  await page.locator('[data-path="org"] [role="radio"]').click({ timeout: 6000 });
+  await page.locator('[data-onb-continue="org"]').click({ timeout: 6000 });
   await click("Continue");
   const link = issued.url;
   assert(typeof link === "string", "Disposable Portal did not issue the link.");

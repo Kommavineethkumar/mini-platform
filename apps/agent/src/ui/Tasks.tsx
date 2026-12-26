@@ -3,7 +3,7 @@
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
 import { agoInline } from "./agoInline";
-import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Segmented, Skeleton, ago, Waiting, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
@@ -16,6 +16,7 @@ import { runErrorShown, runTitleShown } from "./numbersShown";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
+import { layOnBoard, Together, worthShowing } from "./work/Together";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
@@ -115,7 +116,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
   const mine = c.ownsWaiting(q);
   const removable = mine && c.canRemoveWaiting(q);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`queued-${q.id}`} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
         <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
@@ -133,7 +134,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
 /** A run just taken out of the queue, with Undo while its message is still held unsent in its chat. */
 function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string }) {
   return (
-    <div class="trow" role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`removed-${id}`} role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={title}>{title}</div>
         <div class="s muted">Removed from the queue. It never started; its message waits in its chat, unsent.</div>
@@ -222,7 +223,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
     : going ? `started ${agoInline(r.startedAt)}`
     : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={r.id} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={name}>{name}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
@@ -255,6 +256,10 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
 }
 
 let nextTasksOpening = 0;
+type Look = "list" | "setup";
+/** Kept with the Agent's own things: a page in Mini has no storage of its own. */
+const LOOK_KEY = "ui:tasks-look";
+let lastLook: Look | undefined;
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
@@ -356,24 +361,35 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
     if (gone.matches(".ag-look-reset")) return page.current?.querySelector<HTMLElement>(".tasks-picks .pick");
     return same || firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page.current]);
   }, { rows: ".trow" });
+  // Remove, Undo, Dismiss and Stop: the row goes, and what is under it closes up. Recent runs are a list of their own, so another choice of them settles that list alone.
+  useListMotion(page, [...going.map((r) => r.id), ...shownQueued.map((q) => `queued-${q.id}`), ...removed.map((r) => `removed-${r.id}`), ...interrupted.map((r) => r.id)],
+    { ready: t.loaded, selector: ":not(.tasks-recent) > .trow[data-flip-key]" });
+  const recentBox = useRef<HTMLDivElement>(null);
+  useListMotion(recentBox, recentShown.map((r) => r.id), { ready: t.loaded, view: recentPick });
   // With nothing going on, the empty page itself offers the one next step, and the head does not say it twice.
   const idle = t.loaded && !t.readError && !t.queueReadError && !slotsWithoutRow && going.length === 0 && shownQueued.length === 0;
   const newChat = (kind?: "primary") => <Button {...(kind ? { kind } : { size: "sm" as const })} icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>;
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
+  // Side by side by setup, once there is a chat that works by one. Which of the two was looked at last is kept for next time.
+  const can = worthShowing(s), [look, setLook] = useState<Look>(lastLook ?? "list"), bySetup = can && look === "setup";
+  useEffect(() => { if (can && lastLook === undefined) void c.store.kv.get<unknown>(LOOK_KEY).then((v) => { lastLook ??= v === "setup" ? "setup" : "list"; setLook(lastLook); }).catch(() => { /* the list */ }); }, [c, can]);
+  const pick = (v: Look) => { lastLook = v; setLook(v); void Promise.resolve(c.store.kv.set(LOOK_KEY, v)).catch(() => { /* kept until the page closes */ }); };
   return (
     <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
-      <div class="ag-thread" style={{ maxWidth: 820 }}>
+      <div class="ag-thread" style={{ maxWidth: bySetup ? 1180 : 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          {(totalsStatus || totals.length > 0) && (
-            <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
+          {can && <Segmented kind="choice" label="Show tasks" value={look} onChange={pick} items={[{ value: "list", label: "List" }, { value: "setup", label: "By setup" }]} />}
+          {!bySetup && (totalsStatus || totals.length > 0) && (
+            <span class="muted" style={{ fontSize: "var(--fs-sm)" }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
               {totalsStatus ?? totals.join(" · ")}
             </span>
           )}
           <span style={{ flex: 1 }} />
-          {!idle && newChat()}
+          {bySetup && hosted && <Button size="sm" icon="columns" title="As live cards on a board of your own in Canvas, to arrange and add to" onClick={() => layOnBoard(c)}>Lay out on a board</Button>}
+          {(!idle || bySetup) && newChat()}
         </div>
         {t.readError && (
           <div class="trow">
@@ -387,8 +403,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             <Button size="sm" disabled={refreshing} onClick={() => void retryTasks("queue")}>Retry shared queue</Button>
           </div>
         )}
-        {!t.loaded ? (
-          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
+        {bySetup ? <Together c={c} s={s} onOpenChat={onOpenChat} /> : !t.loaded ? (
+          !t.readError && <Waiting style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}><Skeleton width="70%" /><Skeleton width="50%" /></Waiting>
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" count={going.length} sub={`up to ${limit} at once`}>
@@ -420,7 +436,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
                   ))}
                 </span>
               )}>
-                {recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}
+                <div ref={recentBox} class="tasks-group tasks-recent">{recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}</div>
               </Group>
             )}
           </>

@@ -24,7 +24,7 @@ import {
   Table, Tabs, TextArea, Thinking, Ticks, Tile, Toast, ToastStack, Toggle, WidgetBody, WidgetCard, WidgetDetail,
   WidgetSkeleton, WidgetStateLine, WidgetSummary, Who,
   ApprovalCard, Banner, BecauseLine, ButtonLink, Chip, ChipGroup, EmptyPanel, FailureCard, LinkButton, ListRow, PaneMark,
-  PermissionMark, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
+  PermissionMark, SideHead, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
   formatShortcut, setTooltipMode,
   type CollabPeerLike, type CollabScopeLike, type LiveSessionLike, type WgData,
 } from "@mini/kit";
@@ -386,6 +386,7 @@ function App() {
         <Cell id="kit-collab--pill-edit" half><CollabStatusPill scope={scope("workspace", "developer", true)} peers={PEERS.slice(0, 3)} status="live" /></Cell>
         <Cell id="kit-collab--pill-readonly" half><CollabStatusPill scope={scope("project", "viewer", false)} peers={PEERS.slice(0, 2)} status="live" askWhom="Ada" onFork={noop} /></Cell>
         <Cell id="kit-collab--pill-personal" half><CollabStatusPill scope={scope("personal", "owner", true)} compact /></Cell>
+        <Cell id="kit-collab--pill-waiting" half><CollabStatusPill scope={scope("workspace", "member", true)} status="offline" waiting={3} /></Cell>
         <Cell id="kit-collab--pill-offline" half><CollabStatusPill scope={scope("workspace", "member", true)} status="offline" personalCopy onPersonalCopy={noop} /></Cell>
         <Cell id="kit-collab--selection" half col><PeerSelection peer={PEERS[0]!} editing block><div style={{ padding: 8 }}>Edited block</div></PeerSelection><PeerSelection peer={PEERS[1]!}><span>Selected text</span></PeerSelection></Cell>
         <Cell id="kit-collab--cursor" half><div style={{ position: "relative", height: 60, width: 220 }}><PeerCursor peer={PEERS[1]!} x={40} y={14} /></div></Cell>
@@ -439,6 +440,13 @@ function App() {
         <Cell id="kit-parts-empty--compact" half col><EmptyPanel size="compact" title="Nothing matches" body="Try another word." /></Cell>
         <Cell id="kit-parts-empty--inline" half col><EmptyPanel size="inline" title="No items" /></Cell>
         <Cell id="kit-parts-empty--error" half col><EmptyPanel kind="error" title="Couldn't load" body="Check your connection." /></Cell>
+      </Sec>
+
+      <Sec id="parts-side-head" title="SideHead">
+        <Cell id="kit-parts-side-head--plain"><SideHead title="Pinned" /></Cell>
+        <Cell id="kit-parts-side-head--open"><SideHead title="Billing" icon="folder" count={3} open onToggle={noop} /></Cell>
+        <Cell id="kit-parts-side-head--folded"><SideHead title="Billing" icon="folder" count={3} open={false} onToggle={noop} /></Cell>
+        <Cell id="kit-parts-side-head--attention"><SideHead title="Needs you" count={2} tone="attention" /></Cell>
       </Sec>
 
       <Sec id="parts-link" title="LinkButton, ButtonLink">

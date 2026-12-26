@@ -1,0 +1,112 @@
+/* The panel beside a part that was picked in the app (HandPanel.tsx). In a narrow window it is a sheet along the foot of the app. */
+.bd-hand { position: absolute; z-index: 4; /* style-ok: over the app and its outline, inside the stage */ display: flex; flex-direction: column; box-sizing: border-box; max-height: min(500px, 100% - var(--sp-4)); border-radius: var(--r-3xl); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); outline: none; overflow: hidden; visibility: hidden; font-size: var(--fs-body); }
+.bd-hand[data-placed] { visibility: visible; animation: bd-hand-in var(--dur-enter) var(--ease) backwards; transition: left var(--dur-slow) var(--ease), top var(--dur-slow) var(--ease); }
+.bd-hand:has(.bd-hand-head:active) { transition: none; }
+@keyframes bd-hand-in { from { opacity: 0; transform: translateY(var(--motion-shift)) scale(.98); } }
+@keyframes bd-hand-up { from { transform: translateY(100%); } }
+.bd-hand:focus-visible { outline: 2px solid var(--focus-ring); }
+.bd-hand-head { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-3) var(--sp-2) var(--sp-2) var(--sp-3); cursor: grab; touch-action: none; }
+.bd-hand-head:active { cursor: grabbing; }
+.bd-hand-kind { flex: none; display: grid; place-items: center; width: var(--sp-8); height: var(--sp-8); margin-inline-end: var(--sp-15); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent-ink, var(--accent)); }
+.bd-hand-name { flex: 1; display: grid; min-width: 0; line-height: 1.35; }
+.bd-hand-name > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-hand-name > .muted { font-size: var(--fs-sm); }
+.bd-hand-tabs { padding: 0 var(--sp-3) var(--sp-2); }
+.bd-hand-tabs > .mini-seg { display: flex; }
+.bd-hand-tabs > .mini-seg > button { flex: 1; }
+.bd-hand-arrange { padding: 0 var(--sp-3) var(--sp-2) var(--sp-2); }
+.bd-hand-arrange-row { display: flex; align-items: center; gap: var(--sp-05); }
+.bd-hand-arrange-row > .bd-hand-tip { flex: 1 1 auto; display: block; margin-inline-start: var(--sp-1); font-size: var(--fs-sm); }
+.bd-hand-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-3) var(--sp-3); animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.bd-hand-body[inert] { opacity: .5; }
+.bd-hand-words { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bd-hand-row { position: relative; display: grid; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
+.bd-hand-row > legend { padding: 0; margin-bottom: var(--sp-15); }
+.bd-hand-row > .muted, .bd-hand-fixed p, .bd-hand-tip, .bd-hand-aim p, .bd-hand-hidden p { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-hand-row > .inp { width: 100%; box-sizing: border-box; }
+.bd-hand-row > textarea.inp { height: auto; padding-block: var(--sp-2); resize: vertical; line-height: var(--lh); }
+.bd-hand-tip { display: flex; gap: var(--sp-15); color: var(--muted); }
+.bd-hand-tip[data-warn] { color: var(--warn-ink, var(--ink)); }
+.bd-hand-tip > svg { flex: none; margin-top: var(--sp-05); }
+/* Words the app writes itself: shown, with why they are not typed over here. */
+.bd-hand-fixed { display: flex; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--fill); }
+.bd-hand-fixed > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.bd-hand-fixed > div { display: grid; justify-items: start; gap: var(--sp-1); min-width: 0; }
+.bd-hand-fixed .bd-hand-said { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.bd-hand-fixed .mini-btn { margin-top: var(--sp-15); }
+
+.bd-hand-is { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
+.bd-hand-colours > .bd-hand-line { min-height: var(--sp-6); }
+.bd-hand-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-hand-swatch { position: relative; display: inline-grid; place-items: center; box-sizing: border-box; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--swatch); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); cursor: pointer; transition: transform var(--dur-base) var(--ease); }
+.bd-hand-swatch:hover { transform: scale(1.12); }
+.bd-hand-swatch:is([aria-pressed="true"], [data-on]) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bd-hand-swatch:is(:focus-visible, :focus-within) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.bd-hand-swatch[data-none] { background: linear-gradient(to top right, transparent 47%, var(--danger) 47% 53%, transparent 53%), var(--ground); }
+.bd-hand-own > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+.bd-hand-line { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-8); }
+.bd-hand-line > .lbl { flex: 1; margin: 0; }
+.bd-hand-line > .bd-hand-choice { flex: none; width: 204px; box-sizing: border-box; }
+.bd-hand-stepper { display: grid; grid-template-columns: var(--sp-8) var(--sp-10) var(--sp-8); align-items: center; border-radius: var(--r-md); background: var(--fill2); }
+.bd-hand-stepper > button { height: 30px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-size: var(--fs-lg); cursor: pointer; }
+.bd-hand-stepper > button:hover:not(:disabled) { background: var(--hover); }
+.bd-hand-stepper > button:disabled { color: var(--faint); cursor: default; }
+.bd-hand-stepper > output { text-align: center; font-weight: var(--fw-medium); }
+.bd-hand-choice { display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--fill2); }
+.bd-hand-choice > button { flex: 1; min-width: 0; height: 28px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bd-hand-choice > button:hover { color: var(--ink); }
+.bd-hand-choice > button[data-now] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.bd-hand-choice > button[aria-pressed="true"] { background: var(--pill); color: var(--ink); font-weight: var(--fw-medium); box-shadow: var(--pill-shadow); }
+.bd-hand :is(.bd-hand-choice, .bd-hand-stepper, .bd-hand-quick) > button:focus-visible, .bd-hand summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.bd-hand-more > summary { padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.bd-hand-more > summary:hover { color: var(--ink); }
+.bd-hand-more > div { display: grid; gap: var(--sp-3); padding-top: var(--sp-2); }
+.bd-hand-ends { display: flex; align-items: center; margin-inline: calc(-1 * var(--sp-2)); }
+.bd-hand-hidden { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-4) var(--sp-3); text-align: center; }
+.bd-hand-hidden > .mini-btn { margin-top: var(--sp-2); }
+.bd-hand-hidden-mark { display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); border-radius: var(--r-round); background: var(--fill2); color: var(--muted); }
+
+.bd-hand-does { display: grid; gap: var(--sp-05); margin-inline: calc(-1 * var(--sp-1)); }
+.bd-hand-does > label { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: 34px; padding-inline: var(--sp-25); border-radius: var(--r-lg); cursor: pointer; }
+.bd-hand-does > label > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.bd-hand-does > label > svg { color: var(--muted); }
+.bd-hand-does > label:hover { background: var(--hover); }
+.bd-hand-does > label:has(:checked) { background: color-mix(in srgb, var(--accent) 11%, transparent); font-weight: var(--fw-medium); }
+.bd-hand-does > label:has(:checked) > svg { color: var(--accent-ink, var(--accent)); }
+.bd-hand-does > label:has(:focus-visible) { outline: 2px solid var(--focus-ring); }
+.bd-hand-aim, .bd-hand-target { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--fill); }
+.bd-hand-aim { box-shadow: inset 0 0 0 1px var(--accent); }
+.bd-hand-aim > svg { flex: none; color: var(--accent-ink, var(--accent)); }
+.bd-hand-target { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2); }
+.bd-hand-target > .muted { font-size: var(--fs-sm); }
+.bd-hand-target > b { grid-row: 2; font-weight: var(--fw-medium); }
+.bd-hand-target > .mini-btn { grid-column: 2; grid-row: 1 / 3; }
+.bd-hand-asks { display: grid; gap: var(--sp-25); padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
+
+.bd-hand-ask { padding: var(--sp-2) var(--sp-3) 0; border-top: 1px solid var(--hair-0); }
+.bd-hand-askbox { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); padding-inline: var(--sp-25) var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); }
+.bd-hand-askbox:focus-within { outline: 2px solid var(--focus-ring); }
+.bd-hand-askbox > input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.bd-hand-askbox > input::placeholder { color: var(--muted); }
+.bd-hand-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding-top: var(--sp-2); }
+.bd-hand-quick > button { height: 26px; padding-inline: var(--sp-25); border: 0; border-radius: var(--r-pill); background: none; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bd-hand-quick > button:hover { background: var(--hover); }
+.bd-hand-foot { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.bd-hand-foot > .mini-btn:first-child:not(:last-child) { margin-inline-start: calc(-1 * var(--sp-2)); }
+.bd-hand-note { margin: 0; padding: 0 var(--sp-3) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+
+/* On the same line as the hint, at its start, where the answer over the box for words never stands on it. */
+.bd-hand-count { align-self: flex-start; margin-top: calc(-1 * var(--sp-8)); }
+.bd-hand-made { display: grid; gap: var(--sp-2); padding: var(--sp-3); }
+.bd-hand-made > ul { display: grid; gap: var(--sp-2); max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.bd-hand-made li { display: flex; align-items: center; gap: var(--sp-2); }
+
+@media (max-width: 720px) {
+  .bd-hand, .bd-hand[data-placed] { inset: auto 0 0 !important; /* style-ok: a sheet, wherever it stood in a wider window */ width: auto !important; max-height: 62%; border-radius: var(--r-3xl) var(--r-3xl) 0 0; visibility: visible; animation: bd-hand-up var(--dur-slow) var(--ease) backwards; }
+  .bd-hand-head { cursor: default; }
+  .bd-hand-count { margin-top: 0; }
+}
+:root[data-motion="reduced"] :is(.bd-hand, .bd-hand[data-placed]) { animation-name: mini-fade; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.bd-hand, .bd-hand[data-placed]) { animation-name: mini-fade; transition: none; } }
+@media (forced-colors: active) { .bd-hand { border: 1px solid CanvasText; } .bd-hand-swatch { forced-color-adjust: none; } .bd-hand :is(.bd-hand-choice > button[aria-pressed="true"], .bd-hand-does > label:has(:checked)) { outline: 2px solid Highlight; } }

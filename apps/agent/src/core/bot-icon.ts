@@ -56,7 +56,7 @@ const ANSWER = ICON_ANSWER.replace("@@back\n", "@@FACE <x> <y>\n@@back\n");
 export interface BotIconArt { art: IconArt; face: readonly [x: number, y: number] }
 type Drawn = BotIconArt & { shapes: Shape[][] };
 
-const EYE = { w: 5.5, h: 9, gap: 14 } as const;
+const EYE = { w: 5.5, h: 9, gap: 14 } as const; /* style-ok: drawing units inside the icon, not page spacing */
 const eyes = ([x, y]: readonly [number, number]): Shape[] => {
   const one = (at: number) => `<rect x="${at - EYE.w / 2}" y="${y - EYE.h / 2}" width="${EYE.w}" height="${EYE.h}" rx="${EYE.w / 2}" fill="shade"/>`;
   const read = readShapes(one(x - EYE.gap / 2) + one(x + EYE.gap / 2), TONES);
@@ -144,7 +144,7 @@ export type DrawnBotIcon = { ok: true; src: string } | { ok: false; why: "no-mod
 
 /** Asks the model for an icon and gives it as a picture. Never throws: a drawing that does not come out leaves the bot the icon it has. */
 export async function drawBotIcon(m: DraftModel | undefined, ask: BotIconAsk, signal: AbortSignal): Promise<DrawnBotIcon> {
-  if (!m) return { ok: false, why: "no-model", message: "There is no model to draw with. Add one in Settings › Models, or choose one of Mini's icons." };
+  if (!m) return { ok: false, why: "no-model", message: "There is no model to draw with. Add one in Settings › Agent › Models, or choose one of Mini's icons." };
   try {
     const d = await draw(drawModel(m), BOT_ICON_KIND, botIconAsk(ask), signal);
     if (signal.aborted) return { ok: false, why: "stopped", message: "Drawing was stopped. The icon is as it was." };

@@ -19,12 +19,14 @@ use std::sync::Mutex;
 #[cfg(unix)]
 mod dirs;
 mod guard;
+mod held;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "macos", test))]
 mod macos;
 
 pub(crate) use guard::{is_kept, Guard};
+pub use held::{can_hold, end_held, hold, too_much, Held, Opens};
 
 /// How far a command may reach.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -224,7 +226,12 @@ impl Plan {
 
     /// The command, ready to start behind the walls. Its environment is set here and holds nothing of the host's.
     pub fn command(&self, mode: Mode, program: &str, args: &[String]) -> MiniResult<tokio::process::Command> {
-        let mut cmd = self.walled(mode, program, args)?;
+        self.start(mode, program, args, false)
+    }
+
+    /// `ends_with_mini`: where the system can, it ends the program when Mini is gone without saying goodbye.
+    fn start(&self, mode: Mode, program: &str, args: &[String], ends_with_mini: bool) -> MiniResult<tokio::process::Command> {
+        let mut cmd = self.walled(mode, program, args, ends_with_mini)?;
         cmd.current_dir(&self.cwd).env_clear();
         for k in ["PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ"] {
             if let Some(v) = std::env::var_os(k) {
@@ -246,17 +253,22 @@ impl Plan {
     }
 
     #[cfg(target_os = "linux")]
-    fn walled(&self, mode: Mode, program: &str, args: &[String]) -> MiniResult<tokio::process::Command> {
+    fn walled(&self, mode: Mode, program: &str, args: &[String], ends_with_mini: bool) -> MiniResult<tokio::process::Command> {
         let walls = linux::prepare(self, mode).map_err(|e| unsupported(&format!("Linux refused to set the limits up ({e}).")))?;
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args);
+        if ends_with_mini {
+            // Before the walls: they leave a process waiting outside, and it is that one that must go. The rest goes with it.
+            // SAFETY: one system call, on the child itself.
+            unsafe { cmd.pre_exec(|| if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }) };
+        }
         // SAFETY: `raise` makes system calls only; see its module.
         unsafe { cmd.pre_exec(move || walls.raise()) };
         Ok(cmd)
     }
 
     #[cfg(target_os = "macos")]
-    fn walled(&self, _mode: Mode, program: &str, args: &[String]) -> MiniResult<tokio::process::Command> {
+    fn walled(&self, _mode: Mode, program: &str, args: &[String], _ends_with_mini: bool) -> MiniResult<tokio::process::Command> {
         let mut cmd = tokio::process::Command::new(macos::SANDBOX_EXEC);
         cmd.arg("-p").arg(macos::profile(self).ok_or_else(|| unsupported("A folder's name has characters the macOS sandbox does not take."))?);
         cmd.arg(program).args(args).process_group(0);
@@ -264,7 +276,7 @@ impl Plan {
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn walled(&self, _mode: Mode, _program: &str, _args: &[String]) -> MiniResult<tokio::process::Command> {
+    fn walled(&self, _mode: Mode, _program: &str, _args: &[String], _ends_with_mini: bool) -> MiniResult<tokio::process::Command> {
         Err(unsupported(NOT_HERE))
     }
 }

@@ -97,3 +97,14 @@ it("is not offered to someone who can only look", async () => {
   await key(row("s1").querySelector(".session-open"), "F2");
   expect(field()).toBeNull();
 });
+
+it("shows a web address in a title in short, and gives the whole of it back to edit", async () => {
+  const whole = "Review https://github.com/mini/mini/pull/474?diff=split";
+  rows = [{ id: "s1", value: { title: whole, kind: "review", by: amy, at: 1_700_000_000_000 } }];
+  await show();
+  const short = row("s1").querySelector(".t")?.textContent ?? "";
+  expect(short).toMatch(/^Review github\.com › /);
+  expect(short).not.toContain("://");
+  await inRowMenu(short, "Rename");
+  expect(field()?.value).toBe(whole);
+});

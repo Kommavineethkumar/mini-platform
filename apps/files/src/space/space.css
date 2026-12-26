@@ -3,9 +3,10 @@
 .space-wait p { margin: 0; font-variant-numeric: tabular-nums; }
 .space-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); margin: 0 0 var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; outline: none; }
 .space-h > span { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.space-over { margin-bottom: var(--sp-2); }
 .space-undo { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
 .space-undo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.space-note { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.space-note { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .space-note.warn { align-items: flex-start; margin: 0 0 var(--sp-2); color: var(--ink2); }
 
 .space-trail { display: flex; align-items: center; min-width: 0; margin: 0 0 var(--sp-1) calc(var(--sp-15) * -1); color: var(--muted); font-size: var(--fs-sm); }

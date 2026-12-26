@@ -2,13 +2,16 @@
 // personal thing comes first and is the only one said:
 //
 //     Ben mentioned you                  a comment (Comment pins, Labs) not read on this device, nor answered since
+//     Asha asked you to look at 2 things until you answered them (askLook.ts)
+//     2 answers in since you looked      from people you asked to look
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (cameTo.ts)
+//     Decided: Warm Oven                 what it came to, quietly, when nothing above waits there (result.ts saidOf)
+//     5 actions                          the same for the other kinds of session
 //     12 cards                           when it has come to nothing yet
 //
-// What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
+// What you wrote yourself never counts. A line about something that waits never quotes a card. When you last had a session open is kept on this device
 // (`markLooked`); a trace you left from another one, a card, a vote or an answer of yours, moves that on.
 //
 // The newest few sessions are read (`readWaiting`) as feedbackLink.ts reads them: each room opened with presence off, so nobody is
@@ -20,9 +23,10 @@ import { lastSeen } from "./catchUp";
 import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
+import { answersSince, answersText, askedText, looksOf } from "./askLook";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
-import { count, resultOf } from "./result";
+import { count, saidOf } from "./result";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
 import { roomSettled } from "./trail";
@@ -54,6 +58,7 @@ export interface WaitingIn {
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
   let at = looked;
   for (const { value } of entries) {
+    if (value.t === "asklook" && value.to.id === me && value.answer && (at === null || value.answer.at > at)) at = value.answer.at;
     // Someone's action brought in from last time carries their name, but they may not have been here yet.
     if (!("by" in value) || value.by?.id !== me || (value.t === "card" && value.last)) continue;
     const wrote = Math.max(value.at, value.t === "answer" ? value.edited ?? 0 : 0);
@@ -83,6 +88,10 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const since = lastThere(entries, me, looked);
   // Cards face down in a writing round (Labs) are not read yet by anyone but their writer: no question of theirs is open.
   const up = withoutDown([...entries], downOf(entries, roundOf(entries), me, now));
+  const looks = looksOf(up, me), first = looks.mine[0]?.value;
+  if (first) return { text: askedText(looks.mine), ...(first.card ? { to: { card: first.card } } : {}) };
+  const came = since === null ? [] : answersSince(looks, me, since), seen = came.find((l) => l.value.card)?.value.card;
+  if (came.length) return { text: answersText(came.length), ...(seen ? { to: { card: seen } } : {}) };
   const q = questionsOf(up, kind, me);
   const cards = entries.filter((e): e is Entry<Extract<Item, { t: "card" }>> => e.value.t === "card");
   const answered: { card: string; at: number }[] = [];
@@ -94,12 +103,12 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const newest = answered.sort((a, b) => b.at - a.at)[0];
   if (newest) return { text: answered.length === 1 ? "Your question was answered" : `${answered.length} of your questions were answered`, to: { card: newest.card } };
   const theirs = cards.filter((e) => e.value.by?.id !== me).sort((a, b) => a.value.at - b.value.at);
-  const open = openIn(q, theirs), first = theirs.find((e) => openIn(q, [e]) > 0);
-  if (first) return { text: count(open, "question open", "questions open"), to: { card: first.id } };
+  const open = openIn(q, theirs), ask = theirs.find((e) => openIn(q, [e]) > 0);
+  if (ask) return { text: count(open, "question open", "questions open"), to: { card: ask.id } };
   const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since).length;
   if (fresh > 0) return { text: `${count(fresh, "new card", "new cards")} since you looked` };
   // Cards still face down are nobody's result yet.
-  const result = resultOf(up, kind, me);
+  const result = saidOf(up, kind, me);
   return result ? { text: result, quiet: true } : null;
 }
 

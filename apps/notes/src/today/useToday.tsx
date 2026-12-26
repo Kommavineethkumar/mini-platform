@@ -3,35 +3,55 @@
 //
 // Only for the notes on this device. In a team room two people pressing Today at once would each make a note for the same day,
 // and moving a to-do writes two shared notes with no way to do both or neither: a team has its own, useTeamToday.tsx.
+//
+// The Journal (useJournal.tsx) shows these days on a calendar. It opens and makes the note of any day through `openDay` here, so
+// that there is one way a day's note is found and made, and never two notes for one day.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button } from "@mini/kit";
+import { Button, IconButton } from "@mini/kit";
 import { api, explain } from "../api";
-import { CHANGED_SINCE, LISTED, extractActionItemLines, titleOf, type NoteView } from "../core";
+import { CHANGED_SINCE, LISTED, LISTED_MOST, extractActionItemLines, titleOf, type NoteView } from "../core";
+import { applyEditInPlace } from "../insert/textEdit";
 import { useLabSwitch } from "../labSwitch";
-import { showSpot } from "../placeView";
-import type { NotesRefs, Sel } from "../ui/types";
+import { lineStart, showSpot } from "../placeView";
+import type { Todo } from "../todos/model";
+import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { DayRow, DayStrip } from "./DayParts";
-import { DAY_KEY, addTodos, dayBook, dayName, dayNotes, dayOf, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type Moved } from "./model";
+import { DayStart } from "./DayStart";
+import { bodyOfDay, onThisDay, readDay, wrote, type Before, type Day } from "./days";
+import { DAY_KEY, addTodos, dayBook, dayBookOver, dayName, dayNotes, dayOf, dayOfTitle, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type DayNote, type Moved } from "./model";
+import { moodOf, withMood, type Mood } from "./mood";
+import { withQuestion } from "./questions";
+import { useJournal, type JournalLinks } from "./useJournal";
 
 export const TODAY_LAB = "labsToday";
 
 export interface Today { row: ComponentChildren; strip: ComponentChildren }
+/** The Journal, in the editor's place while it is open. `close`: another page takes its place. */
+export interface TodayJournal extends Today { page: ComponentChildren; shown: boolean; close: () => void; /** Open the Journal, as a widget asks for. */ show: () => void; /** For the start page: today's note, and what was written on this day before. */ start?: ForStart }
+export interface ForStart { entry: Day | undefined; before: Before[]; open: (start?: Start) => void; openNote: (id: string) => void }
+/** How a day's note starts when it is made: its mood, a question to answer. */
+export interface Start { mood?: Mood; question?: string }
 interface Brought { noteId: string; oldId: string; name: string; moved: Moved[]; before: string; after: string }
 
 const missing = (e: unknown): boolean => /^No note with id|in Trash/.test(String((e as Error)?.message));
 
 export function useToday(
-  { selRef, draftRef, taRef, previewRef, workspace, store, readOnlyRef, navigation }: NotesRefs,
-  { sel, notes, personal, upsert, onInput, flush, openNote, setError }: {
-    sel: Sel; notes: NoteView[] | null;
+  { selRef, draftRef, taRef, previewRef, workspace, store, readOnlyRef, navigation, conflictRef }: NotesRefs,
+  { sel, notes, draft, personal, compact, blocked, others, closeOthers, leaveNote, links, tick, openTag, composing, announce, upsert, onInput, flush, openNote, setError }: {
+    sel: Sel; notes: NoteView[] | null; draft: string; compact: boolean;
+    /** Trash or another app's source is in view. */
+    blocked: boolean;
+    /** Another page (To-dos, Connections) is in the editor's place, and how to close it. */
+    others: boolean; closeOthers: () => void;
+    leaveNote: () => Promise<boolean>; links: JournalLinks; tick: (todo: Todo, done: boolean) => Promise<string | null>; openTag: (tag: string) => void; composing: () => boolean; announce: Announce;
     /** This device's own notes are shown, not a team room or a copy of one. */
     personal: boolean;
     upsert: (n: NoteView, keepNewer?: boolean) => void; onInput: (text: string) => void; flush: () => Promise<boolean>;
     openNote: (id: string, byId?: boolean) => Promise<boolean>; setError: (e: string | null) => void;
   },
-): Today {
+): TodayJournal {
   const on = useLabSwitch(TODAY_LAB) && personal;
   const ws = workspace.current;
   const [book, setBook] = useState<{ ws: string | undefined; book: DayBook } | null>(null);
@@ -52,10 +72,19 @@ export function useToday(
     mini.kv.get(DAY_KEY, ws).then((v) => { if (live) setBook({ ws, book: dayBook(v) }); }, () => { if (live) setBook({ ws, book: { notes: {} } }); });
     return () => { live = false; };
   }, [on, ws]);
+  // Another window or pane of Notes may make a day's note too.
+  useEffect(() => {
+    if (!on) return;
+    return mini.on("storage.changed", (e) => {
+      const { workspace: at, key } = (e ?? {}) as { workspace?: string; key?: string };
+      if (key !== DAY_KEY || (at && at !== ws)) return;
+      void mini.kv.get(DAY_KEY, ws).then((v) => { if (ws === workspace.current) setBook({ ws, book: dayBook(v) }); }, () => { /* what was read before stays */ });
+    });
+  }, [on, ws]);
   /** Change what is kept, on top of what storage holds now (another pane may have written it). A failed read writes nothing. */
   const keep = async (at: string | undefined, change: (b: DayBook) => DayBook) => {
-    const next = change(dayBook(await mini.kv.get(DAY_KEY, at)));
-    await mini.kv.set(DAY_KEY, next, at);
+    const stored = await mini.kv.get(DAY_KEY, at), next = change(dayBook(stored));
+    await mini.kv.set(DAY_KEY, dayBookOver(stored, next), at);
     if (at === workspace.current) setBook({ ws: at, book: next });
   };
 
@@ -73,35 +102,58 @@ export function useToday(
     showSpot(draftRef.current, at, at, taRef.current, previewRef.current);
   }, 0);
 
-  const openToday = async () => {
-    if (working.current) return;
-    if (readOnlyRef.current) { setError("View only: a note for today can't be made here."); return; }
+  /**
+   * The id of a day's note, made with `text` when there is none. The book says which it is; without a word there, the title does,
+   * looked for in every note, since a day long ago may be past the listed ones. Null when this view went elsewhere meanwhile.
+   */
+  const noteOfDay = async (day: string, text: string): Promise<{ id: string; made: boolean } | null> => {
+    const at = workspace.current, source = store.current;
+    let id: string | undefined, unsure: unknown;
+    try { id = dayBook(await mini.kv.get(DAY_KEY, at)).notes[day]; } catch (e) { unsure = e; }
+    if (id) {
+      // Only a note that is really gone is made again: a read that failed for another reason must not make a second one.
+      try { await api.get(id, at); } catch (e) { if (!missing(e)) throw e; id = undefined; }
+    }
+    const known = id;
+    if (!id) {
+      const title = titleOf(dayTitle(day)), its = (list: readonly NoteView[]) => (list.find((n) => titleOf(n.text) === title) ?? list.find((n) => dayOfTitle(titleOf(n.text)) === day))?.id;
+      const listed = await api.list();
+      id = its(listed) ?? (listed.length >= LISTED ? its(await api.search(title)) : undefined);
+    }
+    if (!here(at, source)) return null;
+    // Its title may have been changed, and which note it is could not be read: another one for the same day is not made.
+    if (!id && unsure) throw unsure;
+    let made = false;
+    if (!id) {
+      const now = await api.create(text, false, at);
+      id = now.id; made = true;
+      if (here(at, source)) upsert(now.note);
+    }
+    const found = id;
+    if (found !== known) await keep(at, (b) => ({ ...b, notes: { ...b.notes, [day]: found } })).catch(() => { /* its title still finds it */ });
+    return here(at, source) ? { id: found, made } : null;
+  };
+  const startOf = (day: string, { mood, question }: Start): string => {
+    const text = withMood(`${dayTitle(day)}\n\n`, mood ?? null);
+    return question ? withQuestion(text, question) : text;
+  };
+  /** Open a day's note, made on the way if there is none, with the keyboard at its end. `on`: the note is known and about to open. */
+  const openDay = async (day: string, start: Start = {}, on?: (id: string) => void): Promise<boolean> => {
+    if (working.current) return false;
+    if (readOnlyRef.current) { setError("View only: a note for a day can't be made here."); return false; }
     working.current = true;
-    const at = workspace.current, source = store.current, day = dayOf(new Date());
+    const at = workspace.current, source = store.current;
     try {
-      if (!await flush()) return;
-      const nav = navigation.current;
-      let id: string | undefined;
-      try { id = dayBook(await mini.kv.get(DAY_KEY, at)).notes[day]; } catch { /* the title finds it below */ }
-      if (id) {
-        // Only a note that is really gone is made again: a read that failed for another reason must not make a second one.
-        try { await api.get(id, at); } catch (e) { if (!missing(e)) throw e; id = undefined; }
-      }
-      const title = dayTitle(day);
-      const known = id;
-      id ??= (await api.list()).find((n) => titleOf(n.text) === titleOf(title))?.id;
-      if (!here(at, source)) return;
-      if (!id) {
-        const made = await api.create(`${title}\n\n`, false, at);
-        id = made.id;
-        if (here(at, source)) upsert(made.note);
-      }
-      const found = id;
-      if (found !== known) await keep(at, (b) => ({ ...b, notes: { ...b.notes, [day]: found } })).catch(() => { /* its title still finds it */ });
-      if (!here(at, source) || nav !== navigation.current) return;
-      if (selRef.current.kind === "note" && selRef.current.id === found) { toEnd(found); return; }
-      if (await openNote(found, true)) toEnd(found);
-    } catch (e) { if (here(at, source)) setError(explain(e)); }
+      if (!await flush()) return false;
+      const nav = navigation.current, found = await noteOfDay(day, startOf(day, start));
+      if (!found || nav !== navigation.current) return false;
+      on?.(found.id);
+      if (!(selRef.current.kind === "note" && selRef.current.id === found.id) && !await openNote(found.id, true)) return false;
+      // A question chosen for a note that was there already goes to its end.
+      if (start.question && !found.made) await write(withQuestion(draftRef.current, start.question));
+      toEnd(found.id);
+      return true;
+    } catch (e) { if (here(at, source)) setError(explain(e)); return false; }
     finally { working.current = false; }
   };
 
@@ -180,14 +232,53 @@ export function useToday(
   });
   const notNow = () => { const day = today; if (book) setBook({ ...book, book: { ...book.book, later: day } }); void keep(ws, (b) => ({ ...b, later: day })).catch(() => { /* asked again next time */ }); taRef.current?.focus(); };
 
-  if (!on) return { row: null, strip: null };
+  /** Change the open note from a control beside it, so that the text box's own undo takes it back. */
+  const changeOpen = (make: (text: string) => string): void => {
+    if (readOnlyRef.current || conflictRef.current || composing()) return;
+    const was = draftRef.current, now = make(was), ta = taRef.current;
+    if (now === was) return;
+    if (!ta?.isConnected || ta.disabled || ta.readOnly || ta.value !== was) { void write(now); return; }
+    let from = 0, end = 0;
+    const most = Math.min(was.length, now.length);
+    while (from < most && was[from] === now[from]) from++;
+    while (end < most - from && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+    const insert = now.slice(from, now.length - end), to = from + insert.length;
+    applyEditInPlace(ta, { from, to: was.length - end, insert, selFrom: to, selTo: to });
+  };
+  /** The mood of a day, from the Journal: said in its note, which is made if there is none. Answers why not, or null. */
+  const setMood = async (day: string, mood: Mood | null): Promise<string | null> => {
+    if (working.current) return null;
+    working.current = true;
+    const at = workspace.current;
+    try {
+      const found = await noteOfDay(day, startOf(day, { mood: mood ?? undefined }));
+      return !found || found.made ? null : await rewrite(found.id, at, (text) => withMood(text, mood));
+    } catch (e) { return explain(e); }
+    finally { working.current = false; }
+  };
+  const journal = useJournal({
+    on, ws, sel, notes, book: book && book.ws === ws ? book.book : null, today, compact, blocked, others, closeOthers, leaveNote, links, openNote, openDay, setMood, upsert, announce, tick, openTag,
+    showLine: (id, line) => requestAnimationFrame(() => { if (selRef.current.kind === "note" && selRef.current.id === id) { const at = lineStart(draftRef.current, line); showSpot(draftRef.current, at, at, taRef.current, previewRef.current); } }),
+    list: () => api.list(undefined, LISTED_MOST),
+  });
+  if (!on) return { row: null, strip: null, page: null, shown: false, close: () => {}, show: () => {} };
+  const read = (): Pick<ForStart, "entry" | "before"> => {
+    const by = new Map(notes?.map((n) => [n.id, n])), all = new Map(days.flatMap((d) => { const n = by.get(d.id); return n ? [[d.day, readDay(d.day, n)] as const] : []; })), entry = all.get(today);
+    return { entry: wrote(entry) ? entry : undefined, before: onThisDay(today, all) };
+  };
+  const openingOf = (d: DayNote): string => { const n = notes?.find((x) => x.id === d.id); return n ? readDay(d.day, n).opening : ""; };
   const moved = brought && brought.noteId === selId ? brought : null;
   const words = notice && notice.noteId === selId ? notice.text : null;
   const things = (n: number) => `${n} ${n === 1 ? "to-do" : "to-dos"}`;
   return {
-    row: notes && <DayRow today={today} current={mine?.day === today} title="Open the note for today" onPress={() => void openToday()} />,
-    strip: mine && (before || after || left || moved || words) && (
-      <DayStrip box={strip} before={before} after={after} busy={busy} open={(id) => openNote(id, true)}
+    start: sel.kind === "none" && notes ? { ...read(), open: (start) => void openDay(today, start), openNote: (id) => void openNote(id, true) } : undefined,
+    page: journal.page, shown: journal.shown, close: journal.close, show: () => void journal.show(),
+    row: notes && <><DayRow today={today} current={mine?.day === today} title="Open the note for today" onPress={() => void openDay(dayOf(new Date()))} />{journal.row}</>,
+    strip: mine && (
+      <DayStrip box={strip} before={before} after={after} busy={busy} open={(id) => openNote(id, true)} opening={openingOf}
+        lead={<IconButton icon="cal" label="Open in Journal" onClick={() => void journal.show(mine.day)} />}
+        start={<DayStart day={mine.day} mood={moodOf(draft)?.mood} empty={!bodyOfDay(draft)} disabled={busy} onMood={(m) => changeOpen((text) => withMood(text, m))}
+          onQuestion={(q) => { changeOpen((text) => withQuestion(text, q)); toEnd(mine.id); }} />}
         words={words ?? (moved ? `Brought ${things(moved.moved.length)} here from ${moved.name}.` : left ? `${things(left.count)} left from ${dayName(left.day, today)}` : dayWord(mine.day, today))}>
         {moved ? <Button size="sm" class="day-act" disabled={busy} onClick={() => void undo()}>Undo</Button>
           : left && <><Button size="sm" class="day-act" busy={busy} disabled={busy} onClick={() => void bring()}>{left.count === 1 ? "Bring it here" : "Bring them here"}</Button><Button size="sm" kind="ghost" disabled={busy} onClick={notNow}>Not now</Button></>}

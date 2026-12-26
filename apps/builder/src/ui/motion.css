@@ -3,6 +3,17 @@
 .bd-step[data-ticked] .bd-step-mark > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
 :root[data-motion="reduced"] .bd-step[data-ticked] .bd-step-mark > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-step[data-ticked] .bd-step-mark > svg { animation-name: mini-fade; } }
+/* The empty sheet that draws the app's ground from one size to another (useStageSize), under the app itself. */
+.bd-stage-view > .bd-stage-sheet { position: absolute; transform-origin: 0 0; border-radius: var(--r-lg); background: var(--ground); box-shadow: var(--card-shadow); pointer-events: none; }
+.bd-stage-view > .bd-stage-frame { position: relative; }
+/* A panel beside the app comes in from its edge, and goes back there (usePanelLeaves). */
+.bd-fields { animation: bd-beside-in var(--dur-overlay) var(--ease-settle) backwards; }
+.bd-stage-view > :is(.bd-fields, .bd-sb) { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
+@keyframes bd-beside-in { from { opacity: 0; transform: translateX(calc(var(--motion-shift) * 2)); } }
+/* The words of a choice, and how a field is worked out, open in the row: the rows under it slide (FieldRows.tsx). */
+:is(.bd-words, .bd-calc) { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] .bd-fields { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-fields { animation-name: mini-fade; } }
 /* A change in line stands at the end of a row as wide as the chat, so one that changes place, and loses or gains Do next, travels
    straight up or down. */
 .bd-line-row { display: flex; justify-content: flex-end; width: 100%; }

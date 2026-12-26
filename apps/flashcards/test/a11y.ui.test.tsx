@@ -110,3 +110,18 @@ it("a card saved is said, what is missing belongs to its field, and a search say
   await write("Search this deck", "bread");
   expect(said()).toEqual(["1 card found"]);
 });
+
+it("a front that the deck has is said while it is typed, also after something else was said", async () => {
+  await add("Italian", ["the bread"]);
+  await open();
+  await press(/^Italian/);
+  await press("Add cards");
+  await write("Front", "the bread");
+  await write("Back", "the bread back");
+  await press("Add card");
+  expect(said()).toEqual(["Italian already has this card, so it was not added again."]);
+  await write("Front", "the bread");
+  await act(async () => { await new Promise((r) => setTimeout(r, 320)); });
+  expect(said()).toHaveLength(1);
+  expect(said()[0]).toContain("the bread back");
+});

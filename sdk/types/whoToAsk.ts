@@ -5,6 +5,7 @@
 // The list is one entry of the place's core room `starters`, `who-to-ask`. Any teammate's Mini can write the room, so each part is
 // checked, cut, and drawn as text.
 import type { CoreEntry } from "./coreRoom";
+import { oneLine as line } from "./oneLine";
 
 export const ASK_ID = "who-to-ask";
 export const TOPICS_MAX = 30;
@@ -12,7 +13,6 @@ export const TOPIC_MAX = 60;
 export const NOTE_MAX = 120;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 
 export interface Topic { id: string; /** "Billing". */ topic: string; /** More words it is found by: "Invoices, the company card". */ note?: string; who: { id: string; name: string } }

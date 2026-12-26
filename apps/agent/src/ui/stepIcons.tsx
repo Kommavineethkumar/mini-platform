@@ -69,6 +69,7 @@ const AGENT_OWN: [RegExp, StepGlyph][] = [
   [/^agent\.(todo|todo\.update|plan\.step\.update|goal(\.\w+)?)$/, "todo"],
   [/^agent\.(plan\.submit|task_graph\.submit)$/, "map"],
   [/^agent\.review\.submit$/, "eye"],
+  [/^agent\.run\.script$/, "list"],
   [/^agent\.show\.ui$/, "window"],
   [/^agent\.report\.issue$/, "flag"],
   [/^agent\.board\.(draw|respond)$/, "edit"],

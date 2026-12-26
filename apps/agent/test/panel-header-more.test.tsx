@@ -83,11 +83,11 @@ it("keeps Open chat, New chat and More in the header, with Memory under More", a
   await settle();
   const shown = names();
   for (const name of ["Open chat", "New chat", "More"]) expect(shown).toContain(name);
-  for (const name of ["Memory", "Open run inspector", "View options", "Close agent panel"]) expect(shown).not.toContain(name);
+  for (const name of ["Memory", "Prompts", "See steps", "View options", "Close agent panel"]) expect(shown).not.toContain(name);
   expect(more().getAttribute("aria-haspopup")).toBe("menu");
   await act(() => { more().click(); });
   expect(more().getAttribute("aria-expanded")).toBe("true");
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory"]);
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "Prompts"]);
   await act(async () => { row("Memory").click(); });
   await settle();
   expect(rows()).toEqual([]);
@@ -103,8 +103,8 @@ it("adds the run's inspector once there is a run", async () => {
   await act(() => render(<Panel c={c} />, root));
   await settle();
   await act(() => { more().click(); });
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "Open run inspector"]);
-  await act(() => { row("Open run inspector").click(); });
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "Prompts", "See steps"]);
+  await act(() => { row("See steps").click(); });
   expect(views).toContainEqual(expect.objectContaining({ view: "run", params: { runId } }));
 });
 
@@ -117,7 +117,7 @@ it("merged, keeps Close in the bar and opens the pane's View options from the Mo
   const post = vi.spyOn(window.parent, "postMessage");
   vi.spyOn(more(), "getBoundingClientRect").mockReturnValue({ left: 170, top: 4, right: 200, bottom: 30, width: 30, height: 26, x: 170, y: 4, toJSON() {} } as DOMRect);
   await act(() => { more().click(); });
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "View options…"]);
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "Prompts", "View options…"]);
   await act(() => { row("View options…").click(); });
   expect(post).toHaveBeenCalledWith({ type: "mini:plane-menu", x: 200, y: 30 }, "*");
   expect(rows()).toEqual([]);

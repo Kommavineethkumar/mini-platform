@@ -6,6 +6,7 @@
 //   shell → app   mic.pending {re}        at once, so an app can tell a slow permission prompt from a shell without the bridge
 //                 mic.started {re, mime}  recording; then unsolicited  mic.level {value}  (raw RMS 0..1; 25 a second, or `levelHz` up to 60 on a shell that understands it)
 //                 mic.clip {re, mime, audio (base64), durationMs, peak}   after mic.stop, or by itself at maxMs
+//                 mic.part {re, n, mime, audio, durationMs, peak}         with `partMs` in mic.start: a finished part of a recording that goes on
 //                 mic.devices {re, devices:[{id,label}]}      mic.error {re, name, message}
 //
 // Every message carries `mini: 1`, like the rest of the bridge.
@@ -45,7 +46,7 @@ const unsupported = () => Object.assign(new Error("This version of Mini cannot g
 function ask(type: string, id: string, payload: Record<string, unknown>, ackMs: number, doneMs: number, final: string[]): Promise<Msg> {
   ensureListener();
   return new Promise<Msg>((resolve, reject) => {
-    let ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
+    const ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
     let doneTimer = 0;
     waiters.set(id, (m) => {
       if (m.type === "mic.pending") {
@@ -94,6 +95,33 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
       onLevel = null;
       waiters.delete(id);
       post("mic.cancel", { id });
+    },
+  };
+}
+
+export interface PartClip { mime: string; audio: string; durationMs: number; peak: number }
+/** Why a recording in parts is over. `max`: it is as long as one may be. `hidden`: Mini went to the background. `user`: the person pressed "Mic in use". */
+export type PartsEnd = "stop" | "max" | "hidden" | "user" | "error";
+export interface PartsOptions { deviceId: string; partMs: number; maxMs: number; onRaw(v: number): void; /** A finished part, in order; the last one comes before `onEnd`. */ onPart(p: PartClip): void; onEnd(why: PartsEnd, e?: Error): void }
+export interface PartsRecording { stop(): void }
+
+/** A long recording, handed over part by part (`mic.part`). A shell that knows no parts gives all of it at the end, two minutes at most. */
+export async function startShellParts(o: PartsOptions): Promise<PartsRecording> {
+  const id = `mic${++seq}`, level = (raw: number) => o.onRaw(raw);
+  onLevel = level;
+  const quiet = () => { waiters.delete(id); if (onLevel === level) onLevel = null; };
+  const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, partMs: o.partMs, levelHz: 25 }, 1500, 60_000, ["mic.started"]).catch((e) => { quiet(); throw e; });
+  let late = 0;
+  waiters.set(id, (m) => {
+    if (m.type === "mic.error") { window.clearTimeout(late); quiet(); o.onEnd("error", micError(m)); return; }
+    if (m.type !== "mic.part" && m.type !== "mic.clip") return;
+    o.onPart({ mime: String(m.mime ?? started.mime ?? "audio/webm"), audio: String(m.audio ?? ""), durationMs: Number(m.durationMs ?? 0), peak: Number(m.peak ?? 0) });
+    if (m.type === "mic.clip") { window.clearTimeout(late); quiet(); o.onEnd(m.reason === "max" || m.reason === "hidden" || m.reason === "user" ? m.reason : "stop"); }
+  });
+  return {
+    stop() {
+      post("mic.stop", { id });
+      late = window.setTimeout(() => { quiet(); o.onEnd("error", Object.assign(new Error("The last seconds did not come back from Mini."), { name: "AbortError" })); }, 15_000);
     },
   };
 }

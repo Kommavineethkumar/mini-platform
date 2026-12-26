@@ -11,7 +11,7 @@ const LONG = `Item,Cost\n${Array.from({ length: 400 }, (_, i) => `row ${i + 1},1
 const h = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, workspace: "one", listeners: new Map<string, Set<(v: unknown) => void>>(), read: vi.fn(), toast: vi.fn(), texts: {} as Record<string, string>, oversize: false }));
 vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
   list: async (path: string) => ({ path, entries: Object.keys(h.texts).map((p) => ({ path: p, name: p, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false })) }),
-  read: async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "Preview limited to 976.6 KB." } : previewOf(path, h.texts[path]), revision: "r" }),
+  read: async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "At 2.9 MB, it is too large to show here." } : previewOf(path, h.texts[path]), revision: "r" }),
   recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
 } }));
 vi.mock("@mini/sdk", () => ({ mini: {

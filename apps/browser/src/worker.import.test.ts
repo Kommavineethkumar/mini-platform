@@ -18,7 +18,7 @@ function ctx(initial: Record<string, unknown> = {}) {
         kv.set(args.key, structuredClone(args.replacement.value));
         return { swapped: true };
       }
-      throw new Error("unexpected op " + op);
+      throw new Error(`unexpected op ${op}`);
     },
   };
 }
@@ -60,8 +60,8 @@ describe("browser.bookmarks.import.v1", () => {
     expect(b.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
     const batches = c.kv.get(KV.bookmarkImports) as { id: string; source: string; ids: string[]; folderIds: string[] }[];
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.source).toBe("Chromescript");
-    expect(batches[0]!.ids).toHaveLength(2);
+    expect(batches[0].source).toBe("Chromescript");
+    expect(batches[0].ids).toHaveLength(2);
     expect(JSON.stringify(batches)).not.toContain("soup.example");
   });
 

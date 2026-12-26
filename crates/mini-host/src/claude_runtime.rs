@@ -32,11 +32,24 @@ pub(crate) fn configure(command: &mut Command) {
     command.args(SHARED).args(["--safe-mode", "--tools", ""]);
 }
 
-/// For a turn: Claude Code's own tools, each asked about over this transport before it runs.
-pub(crate) fn configure_turn(command: &mut Command) {
+/// For a turn in a project folder that the person gave the chat: Claude Code may write and edit files in the folder it was
+/// started in, and still asks about the rest. It is one allow rule and not `--permission-mode acceptEdits`, because that mode
+/// also lets `rm`, `mv`, `cp` and `sed` run there without asking (https://code.claude.com/docs/en/permission-modes.md,
+/// "Auto-approve file edits with acceptEdits mode"). What the rule covers, from https://code.claude.com/docs/en/permissions.md:
+/// a `/path` pattern in a command-line rule starts at the folder Claude Code was started in ("Where a pattern anchors"); a
+/// file reached through a link counts only when both the link and what it leads to match ("Symlinks"). Its own protected files,
+/// such as `.git` and `.claude`, still ask. Tried with Claude Code 2.1.358 (docs/AGENT_HARNESSES.md, "In a project folder").
+const PROJECT_EDITS: [&str; 2] = ["--allowedTools", "Edit(/**)"];
+
+/// For a turn: Claude Code's own tools, each asked about over this transport before it runs. `edit` leaves out the question
+/// for file edits inside the folder it is started in ([`PROJECT_EDITS`]).
+pub(crate) fn configure_turn(command: &mut Command, edit: bool) {
     command
         .args(SHARED)
         .args(["--safe-mode", "--permission-prompt-tool", "stdio"]);
+    if edit {
+        command.args(PROJECT_EDITS);
+    }
 }
 
 async fn read(output: &mut (impl AsyncBufRead + Unpin)) -> Result<Value, &'static str> {
@@ -103,10 +116,10 @@ pub(crate) async fn inspect(
 }
 
 /// Shown when the signed-in Claude account is not one of the accounts an organization approves.
-pub(crate) const ACCOUNT_NOT_ALLOWED: &str = "Your organization only allows Claude accounts it has approved, and the one signed in isn't on its list. Sign in to Claude with an approved account, then try again.";
+pub(crate) const ACCOUNT_NOT_ALLOWED: &str = "Your organisation only allows Claude accounts it has approved, and the one signed in isn't on its list. Sign in to Claude with an approved account, then try again.";
 
 /// Shown when an organization limits Claude accounts and the signed-in one cannot be read.
-pub(crate) const ACCOUNT_NOT_READABLE: &str = "Your organization only allows approved Claude accounts, and Mini couldn't tell which account is signed in. Sign in to Claude with an approved account, then try again.";
+pub(crate) const ACCOUNT_NOT_READABLE: &str = "Your organisation only allows approved Claude accounts, and Mini couldn't tell which account is signed in. Sign in to Claude with an approved account, then try again.";
 
 /// Whether `error` is one of the two account refusals above (the process is still running then, unlike for a failed start).
 pub(crate) fn is_account_refusal(error: &str) -> bool {
@@ -398,6 +411,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_a_project_turn_edits_without_asking_and_no_turn_skips_the_questions() {
+        let args = |edit: bool| -> Vec<String> {
+            let mut command = Command::new("claude");
+            configure_turn(&mut command, edit);
+            command.as_std().get_args().map(|arg| arg.to_str().unwrap().to_owned()).collect()
+        };
+        let (plain, project) = (args(false), args(true));
+        assert_eq!(project.strip_prefix(plain.as_slice()), Some(&["--allowedTools".to_owned(), "Edit(/**)".to_owned()][..]));
+        for args in [plain, project] {
+            assert!(args.windows(2).any(|pair| pair == ["--permission-prompt-tool", "stdio"]), "{args:?}");
+            assert!(!args.iter().any(|arg| arg.contains("dangerously") || arg.contains("bypass") || arg == "--permission-mode"), "{args:?}");
+        }
+    }
+
     const ORG: &str = "9d1f3c1e-2b4a-4c6d-8e0f-123456789abc";
 
     fn answer(email: Value, provider: &str) -> Value {
@@ -425,7 +453,7 @@ mod tests {
         assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &acme), Ok(()));
         assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &acme), Err(ACCOUNT_NOT_ALLOWED));
         assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &rules(&[&["acme.com"], &["beta.io"]])), Err(ACCOUNT_NOT_ALLOWED), "every list must have it");
-        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[ORG]])), Ok(()), "an organization id on the list is enough");
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[ORG]])), Ok(()), "an organisation id on the list is enough");
         assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[]])), Err(ACCOUNT_NOT_ALLOWED), "a list that names nobody refuses everyone");
     }
 
@@ -446,7 +474,7 @@ mod tests {
             // An address that comes with anything but a Claude login is not taken as proof of who is signed in.
             assert_eq!(check_account(&answer(json!("ana@acme.com"), provider), &acme), Err(ACCOUNT_NOT_READABLE), "{provider}");
         }
-        assert_eq!(check_account(&answer(json!(null), "bedrock"), &rules(&[&[ORG]])), Ok(()), "unless its organization is on the list");
+        assert_eq!(check_account(&answer(json!(null), "bedrock"), &rules(&[&[ORG]])), Ok(()), "unless its organisation is on the list");
     }
 
     #[test]

@@ -397,3 +397,35 @@ fn portfolio_review_does_not_mark_a_newer_unseen_commitment_as_reviewed() {
     // Another session's review advances the baseline even without a further milestone edit.
     assert_eq!(f.p.post(&path, &f.c.w.op, json!({"reviewVersion": current["reviewVersion"]})).0, 409);
 }
+
+#[test]
+fn a_portfolio_opens_for_active_members_and_shows_the_lead_what_their_projects_allow() {
+    let f = fx();
+    let (org, at) = (&f.c.w.org, format!("/portfolios/{}", f.pf));
+    let olga = id_of(&f.p.ok(f.p.get("/me", &f.c.outsider)), "user");
+    f.p.ok(f.p.delete(&format!("/orgs/{org}/members/{olga}"), &f.c.w.op));
+    let again = f.p.login("olga@acme.test");
+    assert_eq!(f.p.get(&at, &again).0, 404, "a listed viewer who left the organization");
+    // back in the organization, the portfolio is not among what came back with them
+    f.p.ok(f.p.post(&format!("/orgs/{org}/members/{olga}/restore"), &f.c.w.op, json!({})));
+    let again = f.p.login("olga@acme.test");
+    assert_eq!(f.p.get(&at, &again).0, 404, "the seat ended with the membership");
+    assert!(f.p.ok(f.p.get(&format!("/orgs/{org}/portfolios"), &again))["portfolios"].as_array().unwrap().is_empty());
+
+    // Rahul leads one over the same two projects, then keeps a seat in one of them, then in none
+    let made = f.p.ok(f.p.post(&format!("/orgs/{org}/portfolios"), &f.c.rahul, json!({"name": "Mine", "projectIds": [f.a, f.b]})));
+    let mine = format!("/portfolios/{}", id_of(&made, "portfolio"));
+    assert_eq!(f.p.ok(f.p.get(&mine, &f.c.rahul))["view"], "lead");
+    f.p.ok(f.p.post(&format!("/projects/{}/members", f.a), &f.c.w.op, json!({"userId": f.c.rahul_id, "role": "member"})));
+    f.p.ok(f.p.delete(&format!("/workspaces/{}/members/{}", f.c.w.eng, f.c.rahul_id), &f.c.w.op));
+    if f.p.get(&format!("/projects/{}", f.a), &f.c.rahul).0 != 200 {
+        f.p.ok(f.p.post(&format!("/projects/{}/members", f.a), &f.c.w.op, json!({"userId": f.c.rahul_id, "role": "member"})));
+    }
+    let seen = f.p.ok(f.p.get(&mine, &f.c.rahul));
+    assert_eq!(seen["view"], "limited", "the whole view needs every project");
+    let role = |t: &str| f.p.ok(f.p.get(&format!("/orgs/{org}/portfolios"), t))["portfolios"].clone();
+    assert_eq!(role(&f.c.rahul)[0]["role"], "viewer");
+    f.p.ok(f.p.delete(&format!("/projects/{}/members/{}", f.a, f.c.rahul_id), &f.c.w.op));
+    assert_eq!(f.p.get(&mine, &f.c.rahul).0, 404);
+    assert_eq!(role(&f.c.rahul), json!([]));
+}

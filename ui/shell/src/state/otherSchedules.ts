@@ -6,6 +6,7 @@ import { resolveContext, sameContext } from "./contextSwitch";
 import { dayNumber, isEventId } from "./otherSchedulesMsg";
 import { colorOf } from "./sidebarModel";
 import { lookOf } from "./teamLook";
+import { oneLine } from "@mini/types/oneLine";
 
 /** The action each place's Schedule answers (apps/schedule/src/agentEvents.ts), the days one call can be about, and the most it gives. */
 export const EVENTS_ACTION = "schedule.events.list.v1";
@@ -42,7 +43,6 @@ export function placeKey(c: Context): string {
   const s = [c.account ?? "", c.org ?? "", c.workspace, c.project ?? ""].join("\n");
   return `p${hash(s, 0x811c9dc5)}${hash(`${s}\n`, 0x5bd1e995)}`;
 }
-const oneLine = (v: string, max: number): string => [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("");
 
 /**
  * Every workspace and team project of the person's but the one the view is in (`own`): what is in the same workspace first, then the same

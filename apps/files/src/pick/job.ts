@@ -11,10 +11,10 @@ export interface JobItem { path: string; name?: string; to?: string }
 export interface Done { from: string; to: string; trashId?: string; skipped?: number; trackingIncomplete?: boolean }
 export interface Failed { path: string; why: string }
 export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean;
-  /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[];
+  /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[]; /** That tidy, by which its Undo finds it. */ tidy?: string;
   /** A job that says how it ended in its own words (zip/): the line, and what heads the list of what did not work. */ said?: string; missed?: string;
   /** `folder` is the one file it made, not a folder. */ file?: true;
-  /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number;
+  /** Of an Undo: how many of those are gone again, and how many stay because something is in them. */ cleared?: number; kept?: number;
   /** Copies made ready to send (sendready/): what they weighed, what they weigh now, and the folder or file to show. */ ready?: { before: number; after: number; show: string } }
 
 export interface JobSteps {
@@ -137,7 +137,9 @@ export function resultWords(job: JobResult): string {
   else if (job.kind === "copy") said.push(`Copied ${some} to ${place(job.folder)}.`);
   else if (job.kind === "rename") said.push(`Renamed ${some}.`);
   else said.push(`Moved ${some} to Trash.`);
-  if (job.cleared) said.push(job.cleared === 1 ? "The folder made for them went to Trash." : `The ${job.cleared} folders made for them went to Trash.`);
+  // A tidy takes its empty folders away itself; the folder of some copies goes to Trash with them.
+  if (job.cleared && job.kind === "copy") said.push("The folder made for them went to Trash.");
+  else if (job.cleared) said.push(job.cleared === 1 ? "The empty folder made for them is gone." : `The ${job.cleared} empty folders made for them are gone.`);
   if (job.kept) said.push(job.kept === 1 ? "1 folder stays, because it is not empty." : `${job.kept} folders stay, because they are not empty.`);
   if (job.ready && did) said.push(`${roughly(job.ready.before)} became ${roughly(job.ready.after)}.`);
   if (job.stopped) said.push(did ? "Stopped before the rest." : "Stopped before the first item.");

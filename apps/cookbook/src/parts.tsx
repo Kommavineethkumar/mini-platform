@@ -4,7 +4,7 @@ import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
-export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((fact, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{fact}</Fragment>)}</>;
+export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((fact, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"><span class="dot"> ·</span> </span><span class="sr-only">, </span></>}{fact}</Fragment>)}</>;
 
 /** Text a person wrote, in its own direction (Arabic and Hebrew run from the right). */
 export const Words = ({ children, class: extra }: { children: string; class?: string }) => <span dir="auto" class={["words", extra].filter(Boolean).join(" ")}>{children}</span>;
@@ -42,7 +42,7 @@ export function Top({ title, back, children, focus = true }: { title: string; ba
   return (
     <header class="top">
       <IconButton icon="left" label={back.label} onClick={back.go} />
-      <h1 ref={h1} tabIndex={-1}><Words>{title}</Words></h1>
+      <h1 ref={h1} class="mini-home-figure" tabIndex={-1}><Words>{title}</Words></h1>
       {children && <span class="top-acts">{children}</span>}
     </header>
   );

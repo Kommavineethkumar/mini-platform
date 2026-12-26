@@ -11,6 +11,7 @@
 //
 // A row can have a saved copy of the article's words beside it, under its own key (core/laterCopy.ts); the row says when it was
 // taken, and where the person stopped reading.
+import { oddRows } from "./unread";
 import { bookmarkUrlKey } from "./bookmarks";
 import { cleanPlace, type LaterPlace } from "./laterCopy";
 import { STORE_PREFIX, validKey } from "./identity";
@@ -105,6 +106,12 @@ export function readLaterList(raw: unknown): LaterList | undefined {
   }
   return { v: 1, items: out };
 }
+
+/** `next` as it is stored: with the rows of the stored value that cannot be read behind it, so that no change takes them away. */
+export const laterOver = (raw: unknown, next: LaterList): LaterList => {
+  const odd = oddRows((raw as { items?: unknown } | null | undefined)?.items, (x) => !!readItem(x), "Read later");
+  return odd.length ? { ...next, items: [...next.items, ...odd as LaterItem[]] } : next;
+};
 
 // Menus and the bar ask on every draw, so the addresses of one list are worked out once.
 const byKey = new WeakMap<readonly LaterItem[], Map<string, LaterItem>>();

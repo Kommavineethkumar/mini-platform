@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import type { OrgNotification } from "@mini/types";
-import { handoverBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, movedBody } from "@mini/briefs/handover";
 import type { Session } from "./session";
 import { team, until } from "../../../tools/e2e/two-people";
 
@@ -85,6 +85,24 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answers in the row reach the person who
     await page.says("Replied");
     expect((await comments()).filter((c: { body: string }) => c.body === `@{${ben.id}} Thank you`)).toHaveLength(1);
     expect((await inbox(B)).some(n => n.kind === "task" && n.body.endsWith("Thank you") && !n.readAt)).toBe(true);
+    await page.leave(); pages.length = 0;
+
+    // She asks how it is going. Ben moves the date; the Portal refuses his first try, since she changed it while he was choosing.
+    await A("PATCH", `/tasks/${task.id}`, { due: "2099-01-05" });
+    await A("POST", `/tasks/${task.id}/comments`, { body: askHowBody(ben.id) });
+    page = await needsYou(b, ben.account);
+    await page.press("Need more time…");
+    await page.type("2099-01-09");
+    await A("PATCH", `/tasks/${task.id}`, { due: "2099-01-06" });
+    await page.press("Move it and tell Asha");
+    await page.says("It is Tuesday 6 January now, and Asha was not told.");
+    await page.press("Move it and tell Asha");
+    await page.says("Told Asha");
+    expect((await A("GET", `/tasks/${task.id}`)).task.due).toBe("2099-01-09");
+    const { board, tasks: all } = await A("GET", `/projects/${t.project}/board`), columnOf = board.columns.find((c: { id: string }) => c.id === all.find((x: { id: string }) => x.id === task.id).column).name;
+    const moved = movedBody(asha.id, "2099-01-06", "2099-01-09", columnOf);
+    expect((await comments()).at(-1)).toMatchObject({ body: moved, author: { id: ben.id } });
+    expect((await inbox(A)).some(n => n.kind === "task" && n.body === moved && !n.readAt)).toBe(true);
     await page.leave(); pages.length = 0;
 
     // A message that mentions her is answered in its conversation.

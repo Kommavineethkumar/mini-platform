@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, click, lab, me, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, click, lab, me, openFolds, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -22,6 +22,7 @@ const openEvent = async (title: string, nth = 0) => {
   const cards = [...root.querySelectorAll<HTMLElement>("button[data-event]")].filter((b) => b.textContent?.includes(title));
   await click(cards[nth], title);
   await settle(5);
+  await openFolds();
 };
 const box = () => document.querySelector<HTMLElement>(".bring");
 const rows = () => [...document.querySelectorAll(".bring-list .bring-row")].map((r) => r.textContent);
@@ -181,4 +182,23 @@ it("says so when this device cannot keep it, and keeps the search open", async (
   expect(box()?.querySelector('[role="alert"]')?.textContent).toContain("This device could not keep that just now. Try again.");
   expect(field()).toBeTruthy();
   expect(rows()).toEqual([]);
+});
+
+it("what a newer Schedule brought stays when a thing is added, and a list that cannot be read is not written over", async () => {
+  const at = `schedule.bring.v1/${encodeURIComponent(String((lab.shared.scope as { key?: string }).key))}/a`;
+  const newer = { id: "z", title: "Recording", what: { kind: "recording", ref: "r1" }, at: 1 };
+  lab.kv.set(at, { v: 1, items: [newer] });
+  await start();
+  await openEvent("Workshop");
+  await press("Add something to have ready");
+  await settle();
+  await key("ArrowDown"); await key("Enter");
+  await settle();
+  expect(stored("a")?.items).toMatchObject([{ title: expect.any(String) }, newer]);
+  const whole = { v: 2, things: { z: newer } };
+  lab.kv.set(at, whole);
+  await key("ArrowDown"); await key("Enter");
+  await settle();
+  expect(lab.kv.get(at)).toEqual(whole);
+  expect(box()?.textContent).toContain("could not be read. Nothing was changed");
 });

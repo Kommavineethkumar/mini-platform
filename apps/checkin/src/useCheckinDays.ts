@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
+import { meanwhile, todayHere, type DaysAway } from "./away";
 import { awayId, dayNow, daysProblem, KEY, outdated, postedId, ROOM, samePlan, showsFrom, type CheckinDay, type DaysEntry, type DaysValue, type Plan, type PlanValue } from "./checkinDays";
 import { explain, type Context, type Update } from "./core";
 import { canRemind, dropReminder, isStale, readReminder, setReminder } from "./dayReminder";
@@ -13,6 +14,7 @@ import type { Client } from "./service";
 import { usePeople } from "./usePeople";
 import { useNames, useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 
+const NONE: DaysEntry[] = [];
 const DAYS: RoomSpec = { name: ROOM, validate: daysProblem, failed: "Check-in days could not be opened." };
 const FULL = "This project cannot keep any more about its check-in days right now.";
 const LOST = "What you said for this check-in day was not saved while you were offline.";
@@ -34,20 +36,24 @@ export interface CheckinDays {
   /** The check-in day that is on, or the next one, and who has checked in once it shows as today's. */
   day: CheckinDay | null; status: DayStatus | null;
   me: string; zone: string; now: number;
+  /** What the room holds, for the days before this one (calendar.ts). */
+  entries: readonly DaysEntry[];
   /** `seq`: the agreement as it was when the person began to change it, 0 when there was none. */
   save(plan: Plan, seq: number): Went;
   stop(seq: number): Went;
   away(yes: boolean): Went;
+  /** What happened while this person was away, when they have just come back and written nothing since. */
+  meanwhile: string;
   /** What was said offline and then refused, once Mini was back online. */
   lost: string | null;
   /** The person's own reminder. Null while it is not known, or nothing here can show one. */
   reminder: boolean | null; remind(on: boolean): Went;
 }
 
-export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null; refresh(): void }): CheckinDays {
+export function useCheckinDays({ on, ctx, client, feed, out, refresh }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null; /** Who is away, by Schedule. */ out: DaysAway; refresh(): void }): CheckinDays {
   const { room, problem, retry } = useRoom<DaysValue>(on, ctx, DAYS);
   const state = useCollabRoom<DaysValue, never>(room);
-  const same = !!room && state.room === room, entries = same ? state.entries as DaysEntry[] : [];
+  const same = !!room && state.room === room, entries = same ? state.entries as DaysEntry[] : NONE;
   const self = room?.scope.self, me = self?.id ?? "me", zone = myZone(), place = room?.scope.label.project || "this project";
   const ready = same && state.status !== "loading" && state.status !== "access-removed" && room.capabilities.canRead;
   const canWrite = !!room && !state.readOnly && state.status !== "access-removed" && state.status !== "closed";
@@ -70,7 +76,7 @@ export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean
   });
 
   const people = usePeople(ctx, client, feed, shows);
-  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute]);
+  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now, offOn: out.on }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute, out]);
 
   // This app is not told when a teammate posts. So a page says which check-in is its own person's newest, and a page that does
   // not know that one reads the list again, once.
@@ -171,13 +177,14 @@ export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean
   return {
     ready, canWrite, offline: state.status === "offline", place, problem, retry,
     plan: agreed && found && seq !== undefined ? { ...agreed, by: found.by === me ? "You" : names.get(found.by) || found.value.name || "Someone", mine: found.by === me, at: found.at, seq } : null,
-    day, status, me, zone, now,
+    day, status, me, zone, now, entries,
     save: (plan, over) => {
       const there = () => { const v = room?.get(KEY)?.value; return v?.kind === "days" && samePlan(v, plan); };
       return agree("The check-in days were not saved.", r => put({ kind: "days", days: plan.days, time: plan.time, zone: plan.zone, name: nameToKeep(self?.name) }, r, over), there);
     },
     stop: over => agree("The check-in days were not taken away.", r => r.get(KEY) ? r.remove(KEY, { ifSeq: over }) : Promise.resolve(), () => !room?.get(KEY)),
     away: awayNow,
+    meanwhile: agreed && canWrite && feed ? meanwhile(out.before(me, todayHere()), feed, me, id => names.get(id)) : "",
     lost: lost && lost.room === room && lost.day === day?.day ? LOST : null,
     reminder: reminder?.ctx === ctx && reminder.me === me ? reminder.on : null,
     remind: async yes => {

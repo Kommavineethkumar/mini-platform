@@ -17,7 +17,7 @@ function rule(css: string, selector: string, has?: string): Map<string, string> 
   for (let at = css.indexOf(`${selector} {`); at >= 0; at = css.indexOf(`${selector} {`, at + 1)) {
     const open = css.indexOf("{", at);
     const out = new Map<string, string>();
-    for (const m of css.slice(open + 1, css.indexOf("}", open)).matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+    for (const m of css.slice(open + 1, css.indexOf("}", open)).matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], m[2].trim());
     if (!has || out.has(has)) return out;
   }
   throw new Error(`no rule "${selector}"`);
@@ -26,7 +26,7 @@ const themes = { light: rule(tokens, "\n:root, .mini", "--ink-fill"), dark: rule
 function token(theme: keyof typeof themes, v: string, depth = 0): string {
   const ref = /^var\((--[\w-]+)\)$/.exec(v);
   if (!ref) return v;
-  const next = themes[theme].get(ref[1]!);
+  const next = themes[theme].get(ref[1]);
   if (!next || depth > 8) throw new Error(`${theme}: ${ref[1]} is not a literal colour token`);
   return token(theme, next, depth + 1);
 }

@@ -367,7 +367,7 @@ fn expiry(tx: &mut Tx<'_>, snap: &SnapshotRow, raw: Option<i64>, now: i64) -> Mi
         None => Ok((now + DEFAULT_WINDOW_MS).min(latest)),
         Some(at) if at < now + MIN_WINDOW_MS => Err(MiniError::invalid("expiresAt must be at least one minute from now.")),
         Some(at) if at > latest => Err(MiniError::invalid(
-            "expiresAt is later than this evidence may be lent for: at most 30 days, and no longer than its snapshot or the organization's snapshot retention allow.",
+            "expiresAt is later than this evidence may be lent for: at most 30 days, and no longer than its snapshot or the organisation's snapshot retention allow.",
         )
         .with_detail(json!({"latest": latest}))),
         Some(at) => Ok(at),

@@ -14,6 +14,10 @@
       "reason": "The system prompt for generated html apps: its colours are the palette the model is told to write into each app's own :root, not styles Builder itself uses, and the text is pinned verbatim by a snapshot test."
     },
     {
+      "path": "apps/builder/src/core/arrange.ts",
+      "reason": "The markup of a new part added by hand to a generated html app: it is styled for that app's own page, with the app kit's variables, not with styles Builder itself uses."
+    },
+    {
       "path": "apps/builder/src/core/app/kit.ts",
       "reason": "The stylesheet Mini supplies to generated html apps: it is CSS for those apps' own pages, with the palette names and sizes their prompt has always taught, not styles Builder itself uses."
     },
@@ -24,6 +28,14 @@
     {
       "path": "apps/builder/src/core/app/saving.ts",
       "reason": "The line Mini draws in a generated html app when it cannot save: it is in that app's own page, in a shadow root, which has the app kit's variables and none of Mini's tokens."
+    },
+    {
+      "path": "apps/belongings/src/printPlace.ts",
+      "reason": "The sheet that is printed for a place, where none of Mini's tokens are: white paper with dark ink in every theme, in a shadow root of its own, so it brings its own colours and sizes."
+    },
+    {
+      "path": "apps/checkin/src/sharePaper.ts",
+      "reason": "The page that is saved, printed and pasted outside Mini, where none of Mini's tokens are: it stands alone, on white paper in every theme, so it brings its own colours."
     }
   ]
 }

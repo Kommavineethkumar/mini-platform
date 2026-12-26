@@ -40,7 +40,6 @@ const hear = (l: object | undefined, over: { bye?: true; id?: string; name?: str
 };
 const at = (key: string, over: object = {}) => ({ v: 1, app: CANVAS, view: "main", key, title: `The ${key}`, since: Date.now(), ...over });
 let hidden = false;
-const setHidden = (h: boolean) => { hidden = h; document.dispatchEvent(new Event("visibilitychange")); };
 /** Wire it with the choice read, and let the first heartbeat go. */
 const start = async (settings: Record<string, unknown> = {}) => {
   vi.spyOn(api, "coreSettings").mockResolvedValue(settings as never);

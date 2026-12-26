@@ -2,6 +2,7 @@
 import { Checkbox, Icon, Select } from "@mini/kit";
 import type { Recipe, Routine } from "../core";
 import { type AfterRef, canBeFirst, followersOf, givesOf } from "../chain";
+import { runsWords } from "../routineWords";
 import { watchesPage } from "../watchPage";
 import type { RoutineRow } from "./api";
 import { useLab } from "./useLab";
@@ -48,6 +49,21 @@ export function AfterPick({ value, onChange, recipes, routines, self }: {
       {first && !!first.prompt.trim() && <div class="rc-sub">Its last part is done by the agent. If you run it yourself and go on in the Agent, this does not start.</div>}
     </>
   );
+}
+
+/** "When: every Friday at 17:00", in the recipe's sheet: what makes it run by itself, and the way to change that. */
+export function WhenLines({ rows, onOpen }: { rows: readonly RoutineRow[]; onOpen: (r: RoutineRow) => void }) {
+  const own = rows.filter((r) => !r.note);
+  return own.length ? (
+    <ul class="rc-then" aria-label="When it runs by itself">
+      {own.map((r) => (
+        <li key={r.id}><button type="button" class="rc-then-row" title="Change when it runs" onClick={() => onOpen(r)}>
+          <span class="rc-then-what"><b>When:</b> {runsWords(r)}{!r.enabled && <span class="rc-sub"> · paused</span>}</span>
+          <Icon name="right" size={12} />
+        </button></li>
+      ))}
+    </ul>
+  ) : null;
 }
 
 /** "Then: “Say what is in it”", in the first recipe's sheet. Nothing when nothing follows it. */

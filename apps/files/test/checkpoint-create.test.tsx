@@ -152,7 +152,7 @@ it.each(["already editing", "typing before confirmation"] as const)("discloses t
     await vi.waitFor(() => expect(root.querySelector('[role="dialog"][aria-label="Checkpoints"]')).not.toBeNull());
     const { checkpoints } = await worker["files.checkpoint.list.v1"]({ path }, ctx);
     expect(checkpoints).toHaveLength(1);
-    expect(store.get(checkpoints[0]!.contentKey)).toBe(original);
+    expect(store.get(checkpoints[0].contentKey)).toBe(original);
     expect(files.get(path)?.content).toBe(original);
     expect(root.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe(draft);

@@ -2,7 +2,7 @@
 // goes: the keyboard lands on that button (kit `focusToast`), the notification waits while it is there (Overlays.tsx `toastsHeld`),
 // and pressing the button, Escape or the same key again puts the keyboard back where the person was, in an app's frame or a native
 // web page too. It is told to every app frame and native page as the sidebar's key is (runKeys.ts).
-import { focusToast } from "@mini/kit";
+import { focusNear, focusPlace, focusToast } from "@mini/kit";
 import { announce } from "../state/announce";
 import { postDesktop } from "../state/popWindows";
 import { keyFor } from "../state/shortcuts";
@@ -19,13 +19,17 @@ let waiting = 0;
 let back: (() => void) | null = null;
 
 const inToasts = (el: Element | null): boolean => !!el?.closest(".toasts .mini-toasts");
-/** A dialog is open over the page (a sidebar over it is no dialog). */
-const covered = (): boolean => [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !el.matches(".sidebar"));
+/** Something is open over the notifications, like the command bar. A sidebar is not, and neither is a dialog of the kit: a
+ *  notification is drawn over it and can be pressed there, as "Rule taken out" is, which the dialog itself raised. */
+const covered = (): boolean => [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !el.matches(".sidebar") && !el.closest(".mini-dialog"));
 
 function wayBack(el: HTMLElement | null, page: boolean): () => void {
+  // In a dialog the button pressed last may be gone once an Undo has run: the keyboard stays in the dialog then.
+  const dialog = el ? el.closest<HTMLElement>(".mini-dialog") : [...document.querySelectorAll<HTMLElement>(".mini-dialog")].pop() ?? null;
+  const place = dialog && focusPlace(el, dialog);
   return () => {
     back = null;
-    if (!returnFocus(el)) focusFront();
+    if (!returnFocus(el) && !focusNear(place, dialog) && !returnFocus(dialog)) focusFront();
     // A native page is not in this document: the desktop hands the keyboard to the one this view shows.
     const view = focused.peek()?.id;
     if (page && view) postDesktop({ type: "window", op: "pageKeyboard", instance: view });

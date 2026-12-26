@@ -97,9 +97,9 @@ describe("the Places section", () => {
     state.folded.value = new Set(["open:places"]);
     await show();
     const rows = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r");
-    await act(async () => { rows[0]!.click(); });
-    await act(async () => { rows[1]!.click(); });
-    await act(async () => { rows[2]!.click(); });
+    await act(async () => { rows[0].click(); });
+    await act(async () => { rows[1].click(); });
+    await act(async () => { rows[2].click(); });
     expect(vi.mocked(sidebarCommand).mock.calls).toEqual([
       [expect.objectContaining({ id: "k" }), "activate"], [expect.objectContaining({ id: "k" }), "action", { action: "place" }],
       [expect.objectContaining({ id: "w" }), "activate"], [expect.objectContaining({ id: "w" }), "action", { action: "home" }],
@@ -111,7 +111,7 @@ describe("the Places section", () => {
     state.folded.value = new Set(["open:places"]);
     await show();
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
-    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1]!;
+    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1];
     expect(x.getAttribute("aria-label")).toBe("Remove Bulk API from places");
     await act(async () => { x.click(); });
     expect(vi.mocked(sidebarCommand).mock.calls).toEqual([[expect.objectContaining({ id: "w" }), "action", { action: "unpin" }]]);
@@ -123,13 +123,13 @@ describe("the Places section", () => {
     await show();
     expect([...root.querySelectorAll(".sb-place .t")].map((n) => n.textContent)).toEqual(["Bulk API", "Note n_1", "Note n_2"]);
     const rows = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r");
-    await act(async () => { rows[1]!.click(); });
-    await act(async () => { rows[2]!.click(); });
+    await act(async () => { rows[1].click(); });
+    await act(async () => { rows[2].click(); });
     expect(vi.mocked(sidebarCommand).mock.calls).toEqual([
       [expect.objectContaining({ id: "n_1" }), "activate"], [expect.objectContaining({ id: "n_1" }), "action", { action: "place" }],
       [expect.objectContaining({ id: "n_2" }), "activate"],
     ]);
-    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1]!;
+    const x = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1];
     expect(x.getAttribute("title")).toBe("Remove place (unpins it)");
     await act(async () => { x.click(); });
     expect(vi.mocked(sidebarCommand).mock.calls.at(-1)).toEqual([expect.objectContaining({ id: "n_1" }), "action", { action: "unpin" }]);

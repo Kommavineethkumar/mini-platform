@@ -83,11 +83,13 @@
   border-radius: var(--r-md);
   background: var(--warn-wash);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 35%, transparent);
+  /* It asks where the row's own buttons stood: it fades in, and its buttons are at once where they are pressed. */
+  animation: mini-fade var(--dur-enter) var(--ease);
 }
 .pal-confirm-why { display: flex; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); }
 
 /* Why a row is where it is ("Verb ranking must stay explainable"): a quiet note in the row's detail. */
-.pal-why { font-size: var(--fs-sm); line-height: 1.4; }
+.pal-why { font-size: var(--fs-sm); line-height: var(--lh); }
 .pal-why .lbl { margin-bottom: var(--sp-1); }
 
 /* Pinned commands (SRC-15): how often it was used, and Pin or Unpin, under the row's detail. */

@@ -38,7 +38,7 @@ Turning the switch off keeps the details and says so once, with a button to dele
 3. A numbered address line in the field's own name.
 4. The label, then the name and id, then the hint, in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Turkish, Russian, Japanese, Chinese and Korean, with the common words in Swedish, Danish and Norwegian.
 
-Then `core/details.ts` writes one set into the form: street and house number apart, a phone behind its country code or in three boxes, a Japanese postcode in two, "Nom" beside "Prénom" as the family name, a region by its code or its name. A value that doesn't fit a field is left out, not cut. Delivery and billing are told apart by the page's marks, the field's name or the caption above it, else by a second name or address beginning. One press fills one of them.
+Then `core/pageDetails.ts` writes one set into the form: street and house number apart, a phone behind its country code or in three boxes, a Japanese postcode in two, "Nom" beside "Prénom" as the family name, a region by its code or its name. A value that doesn't fit a field is left out, not cut. Delivery and billing are told apart by the page's marks, the field's name or the caption above it, else by a second name or address beginning. One press fills one of them.
 
 ## How it works
 

@@ -2,8 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { FOCUS_NOTE, FOCUS_TITLE } from "../src/holdFocus";
 import { MINUTE, expandEvents, addDays, startOfDay, type ScheduleEvent, type Span, type Stored } from "../src/model";
-import { aroundOf, dayIsEnding, delaysFor, laterDay, missedPress, missedSaid, missedToday, ownBlocks, parseLeft, restOfToday, runLate, runLateSaid, whereSaid, withLeft } from "../src/planShift";
-import { overlaps } from "../src/freeTime";
+import { aroundOf, dayIsEnding, laterDay, missedPress, missedSaid, missedToday, otherTimes, ownBlocks, parseLeft, whereSaid, withLeft } from "../src/planShift";
 import { blocksOf, type BoardTask } from "../src/taskBlocks";
 
 // February 2024: the 5th is a Monday.
@@ -18,12 +17,7 @@ const taken = (stored: Stored[], now: number) => expandEvents(stored, { start: s
 const task = (id: string, o: Partial<BoardTask> = {}): BoardTask => ({ id, title: `Work ${id}`, column: "To do", done: false, mine: true, ...o });
 const when = (s: Span | null | undefined) => (s ? `${new Date(s.start).getDate()} ${new Date(s.start).getHours()}:${String(new Date(s.start).getMinutes()).padStart(2, "0")}` : null);
 /** Everything at once, as the screen puts it together. */
-const see = (stored: Stored[], now: number, tasks: BoardTask[] = []) => {
-  const blocks = ownBlocks(stored, false), all = taken(stored, now), done = new Set(tasks.filter((t) => t.done).map((t) => t.id));
-  const rest = restOfToday(blocks, missedToday(blocks, tasks, blocksOf(stored, false, startOfDay(now)), now), done, now);
-  return { blocks, all, rest, late: (by: Parameters<typeof runLate>[1]) => runLate(rest, by, aroundOf(rest, blocks, all, now)) };
-};
-const moved = (l: ReturnType<ReturnType<typeof see>["late"]>) => l.moves.map((m) => `${m.block.id} ${when(m.to)}`);
+const see = (stored: Stored[], now: number) => ({ blocks: ownBlocks(stored, false), all: taken(stored, now) });
 
 describe("the person's own blocks", () => {
   it("are time for a Board task and held focus time, and never another event, a shared one, one that repeats or one they cannot change", () => {
@@ -39,81 +33,14 @@ describe("the person's own blocks", () => {
   });
 });
 
-describe("running late", () => {
-  const day = [block("a", at(5, 10)), block("b", at(5, 11)), meeting("Lunch talk", at(5, 12), at(5, 13)), block("c", at(5, 16))];
-  it("moves the first block and what it pushes, in order, over the meetings, and leaves what need not move", () => {
-    const s = see(day, at(5, 10, 12));
-    expect(s.rest.map((b) => b.id)).toEqual(["a", "b", "c"]);
-    // Back to back they stay back to back; the hour that no longer fits before the talk goes after it.
-    expect(moved(s.late("now"))).toEqual(["a 5 10:15", "b 5 13:00"]);
-    expect(moved(s.late("60"))).toEqual(["a 5 11:00", "b 5 13:00"]);
-    expect(runLateSaid(s.late("60"), new Set())).toBe("2 blocks move later today. Meetings stay where they are.");
-  });
-  it("keeps the order of two blocks when the first jumps over a meeting", () => {
-    const s = see([block("a", at(5, 10), 90), block("b", at(5, 13)), meeting("M", at(5, 11, 45), at(5, 12, 45))], at(5, 10, 20));
-    expect(moved(s.late("30"))).toEqual(["a 5 12:45", "b 5 14:30"]);
-  });
-  it("offers each delay once, and starting now only when the time has come", () => {
-    const open = [block("a", at(5, 10)), block("b", at(5, 11))];
-    const offered = (stored: Stored[], now: number, tasks: BoardTask[] = []) => { const s = see(stored, now, tasks); return delaysFor(s.rest, aroundOf(s.rest, s.blocks, s.all, now)); };
-    expect(offered(open, at(5, 9))).toEqual(["15", "30", "60"]);
-    expect(offered(open, at(5, 10, 5))).toEqual(["now", "30", "60"]);
-    expect(offered(open, at(5, 10, 40))).toEqual(["now", "60"]);
-    // One that is over counts from now, and when another has started, from that one.
-    expect(offered(open, at(5, 11, 10), [task("a"), task("b")])).toEqual(["now", "30", "60"]);
-    expect(moved(see(open, at(5, 11, 10), [task("a"), task("b")]).late("60"))).toEqual(["a 5 12:00", "b 5 13:00"]);
-    expect(offered(open, at(5, 12, 10), [task("a"), task("b")])).toEqual(["now", "15", "30", "60"]);
-    // In a meeting until two, it is all the same.
-    expect(offered([...open, meeting("M", at(5, 10), at(5, 14))], at(5, 10, 40))).toEqual(["now"]);
-  });
-  it("gives what no longer fits today the next day, in order", () => {
-    const s = see([block("a", at(5, 15), 120), block("b", at(5, 17)), meeting("T", at(6, 8), at(6, 9)), block("x", at(6, 9))], at(5, 15, 50));
-    const l = s.late("now");
-    expect(moved(l)).toEqual(["a 5 16:00"]);
-    expect(l.over.map((m) => `${m.block.id} ${when(m.to)}`)).toEqual(["b 6 10:15"]);
-    expect(runLateSaid(l, new Set())).toBe("1 block moves later today, 1 goes to another day. Meetings stay where they are.");
-    expect(runLateSaid(l, new Set(["b"]))).toBe("1 block moves later today, 1 comes off. Meetings stay where they are.");
-  });
-  it("counts a block that passed with its task open, and not one whose task is done", () => {
-    const tasks = [task("a"), task("b", { done: true }), task("c")];
-    const s = see(day, at(5, 11, 20), tasks);
-    expect(s.rest.map((b) => b.id)).toEqual(["a", "c"]);
-    expect(moved(s.late("now"))).toEqual(["a 5 13:00"]);
-  });
-  it("never puts a block on a meeting, on another block or out of order, whatever the day", () => {
-    let seed = 7;
-    const roll = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
-    for (let run = 0; run < 400; run++) {
-      const stored: Stored[] = [];
-      for (let t = 8 * 4 + roll(4); t < 17 * 4; t += 2 + roll(8)) {
-        const start = at(5, 0, t * 15), long = (1 + roll(6)) * 15;
-        stored.push(roll(2) ? block(`b${t}`, start, long) : meeting(`m${t}`, start, start + long * MINUTE));
-        t += long / 15;
-      }
-      const now = at(5, 8, roll(560)), s = see(stored, now);
-      const l = s.late((["now", "15", "30", "60"] as const)[roll(4)] ?? "now");
-      const meetings = stored.filter((x) => !x.private).map((x) => x.value as Span);
-      const end = new Map(l.moves.map((m) => [m.block.id, m.to]));
-      const final = s.rest.filter((b) => !l.over.some((m) => m.block.id === b.id)).map((b): Span => end.get(b.id) ?? b.value);
-      for (const m of l.moves) {
-        expect(m.to.start).toBeGreaterThanOrEqual(now);
-        expect(m.to.end - m.to.start).toBe(m.block.value.end - m.block.value.start);
-        expect(m.to.end).toBeLessThanOrEqual(at(5, 18));
-        expect(meetings.some((x) => overlaps(x, m.to))).toBe(false);
-      }
-      for (const [i, x] of final.entries()) { const next = final[i + 1]; if (next) expect(x.end).toBeLessThanOrEqual(next.start); }
-    }
-  });
-});
-
 describe("the end of the day", () => {
   it("is the last working hour and what comes after it", () => {
-    expect([at(5, 16, 59), at(5, 17), at(5, 21)].map(dayIsEnding)).toEqual([false, true, true]);
+    expect([at(5, 16, 59), at(5, 17), at(5, 21)].map((t) => dayIsEnding(t))).toEqual([false, true, true]);
   });
   it("brings up today's blocks that passed with their tasks open, and gives them the next working day", () => {
     const tasks = [task("a"), task("b"), task("done", { done: true }), task("again"), task("old")];
     const stored = [block("a", at(9, 9)), block("b", at(9, 11)), block("done", at(9, 13)), block("again", at(9, 14)), { ...block("more", at(12, 14)), value: { ...block("again", at(12, 14)).value } }, block("old", at(8, 9))];
-    const now = at(9, 17, 5), s = see(stored, now, tasks);
+    const now = at(9, 17, 5), s = see(stored, now);
     const list = missedToday(s.blocks, tasks, blocksOf(stored, false, startOfDay(now)), now);
     expect(list.map((b) => b.id)).toEqual(["a", "b"]);
     const moves = laterDay(list, aroundOf(list, s.blocks, s.all, now));
@@ -122,6 +49,11 @@ describe("the end of the day", () => {
     expect(missedSaid(list.slice(0, 1))).toBe("“Work a” did not happen today.");
     expect(missedPress(moves, now)).toBe("Move to Monday");
     expect(missedPress(moves, at(11, 17))).toBe("Move to tomorrow");
+    // Another time for one of them is never its own, a meeting, or right beside another block.
+    const [a] = list, around = aroundOf(a ? [a] : [], s.blocks, s.all, now);
+    const others = otherTimes({ at: a?.value ?? { start: 0, end: 0 }, busy: around.busy, blocks: around.blocks, from: startOfDay(now), now });
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((o) => o.start >= now && o.end - o.start === 60 * MINUTE)).toBe(true);
   });
 });
 

@@ -1,0 +1,54 @@
+/* Make something from a file (Labs, labsMakeFrom). One page, and the sheets that come out from under it. Each sheet starts where the
+   page is and settles below it, a little turned; pointing at one or reaching it with the keyboard lays it straight. */
+/* Written after the sheets, so it lies over them; shown before them. */
+.make-stage { display: flex; flex-direction: column-reverse; align-items: center; padding: var(--sp-2) 0 var(--sp-3); }
+.make-page {
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 148px; height: 158px; padding: var(--sp-3); overflow: hidden;
+  border-radius: var(--r-sm); background: var(--pop); box-shadow: var(--card-lift); color: var(--ink); font-size: var(--fs-meta);
+}
+.make-page > b { display: -webkit-box; overflow: hidden; margin-bottom: var(--sp-05); font-weight: var(--fw-semibold); line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.make-kind { color: var(--muted); }
+.make-said { overflow: hidden; color: var(--muted); font-style: normal; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.make-rule { flex: none; height: 1px; margin-top: var(--sp-15); background: var(--hair2); }
+.make-rule:nth-child(3n) { width: 70%; }
+
+.make-fan { display: flex; justify-content: center; gap: var(--sp-2); width: 100%; margin: calc(var(--sp-3) * -1) 0 0; padding: 0; list-style: none; }
+.make-fan > li { --turn: 0deg; --from: 0px; flex: 0 1 124px; min-width: 0; }
+.make-fan > li:first-child:not(:only-child) { --turn: -5deg; --from: 70%; }
+.make-fan > li:last-child:not(:only-child) { --turn: 5deg; --from: -70%; }
+.make-out {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); box-sizing: border-box; width: 100%; height: 100%; min-height: 128px; padding: var(--sp-6) var(--sp-3) var(--sp-3);
+  border: 0; border-radius: var(--r-sm); background: var(--pop); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer;
+  transform: rotate(var(--turn)); transform-origin: 50% 0;
+  animation: make-out var(--dur-slow) var(--ease) backwards;
+  transition: transform var(--dur-layout) var(--ease);
+}
+:root[data-motion="reduced"] .make-out { animation-name: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .make-out { animation-name: none; transition: none; } }
+.make-fan > li:nth-child(2) .make-out { animation-delay: var(--t-stagger); }
+.make-fan > li:nth-child(3) .make-out { animation-delay: calc(var(--t-stagger) * 2); }
+.make-out:hover, .make-out:focus-visible, .make-out[aria-busy] { transform: rotate(0deg) translateY(var(--sp-1)); }
+.make-out:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.make-out[aria-disabled]:not([aria-busy]) { color: var(--muted); cursor: default; }
+.make-mark { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: var(--sp-1); color: var(--ink2); }
+.make-says { color: var(--muted); font-size: var(--fs-meta); line-height: 1.3; }
+.make-out > b { font-weight: var(--fw-semibold); }
+/* A task's box to tick, and a calendar's leaf with the day in the file's name. */
+.make-task .make-mark { box-sizing: border-box; border: 1.5px solid var(--hair3); border-radius: var(--r-sm); }
+.make-event .make-mark:has(b) { box-sizing: border-box; border: 1px solid var(--hair3); border-top-width: 5px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums; }
+.make-event .make-mark b { font-size: var(--fs-sm); line-height: 1; }
+.make-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+@keyframes make-out { from { opacity: 0; transform: translate(var(--from), -60%) rotate(0deg) scale(.8); } }
+
+/* No room to fan out: the sheets lie under the page as rows. */
+@media (max-width: 380px) {
+  .make-fan { flex-direction: column; margin-top: var(--sp-2); }
+  .make-fan > li:is(:first-child, :last-child):not(:only-child) { --turn: 0deg; --from: 0px; flex: none; }
+  .make-out { min-height: 0; padding: var(--sp-3); }
+}
+
+/* What was made from the open file: one quiet line under what the preview says about it. */
+.made-from { display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); margin: 0; padding: var(--sp-1) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.made-one { display: inline-flex; min-width: 0; max-width: 100%; gap: var(--sp-1); white-space: nowrap; }
+.made-one > button { min-width: 0; overflow: hidden; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-overflow: ellipsis; text-underline-offset: 2px; white-space: nowrap; cursor: pointer; }
+.made-one > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }

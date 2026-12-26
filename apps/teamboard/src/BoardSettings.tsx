@@ -1,7 +1,8 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { AskLeave, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -16,6 +17,11 @@ const SOURCE_WORDS: Record<string, string> = {
   workspace: "this workspace's setup",
   project: "this project's own setup",
 };
+
+const LEVELS = ["default", "org", "workspace", "project"];
+const SETUP_WORDS = { columns: "Columns", fields: "Fields", cardFields: "Card fields", reviewWorkflow: "The review workflow" };
+type SetupKey = keyof typeof SETUP_WORDS;
+const SETUP_KEYS = Object.keys(SETUP_WORDS) as SetupKey[];
 
 /** The dot each column wears on the board: by its place, and green for the last one, where finished work goes. */
 const COLUMN_HUES = ["var(--faint)", "var(--progress)", "var(--private)", "var(--agent)", "var(--warn)"];
@@ -37,7 +43,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
-  const [originalRule] = useState(board.reviewWorkflow);
+  // What a save is made from: the setup as this sheet opened, or a teammate's newer one once the person has been shown it.
+  const [originalRule, setOriginalRule] = useState(board.reviewWorkflow);
   const reviewRevision = originalRule?.revision ?? "none";
   const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
@@ -46,7 +53,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const latestFields = useRef(fields);
   const [cardFields, paintCardFields] = useState<string[]>(board.cardFields ?? []);
   const latestCardFields = useRef(cardFields);
-  const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const setupOf = (b: Pick<BoardData["board"], "columns" | "fields" | "cardFields">) => cleanSetup({ columns: b.columns, fields: b.fields ?? [], cardFields: b.cardFields ?? [] });
+  const [originalSetup, setOriginalSetup] = useState(() => setupOf(board));
+  // A teammate's newer setup as it was last shown, and what the board had then: the portal says it before the board has read it.
+  const [met, setMet] = useState<Partial<Record<SetupKey, { from: string; now: unknown }>>>({});
+  const [newer, setNewer] = useState<SetupKey[]>([]);
+  const onBoard = { ...setupOf(board), reviewWorkflow: board.reviewWorkflow ?? null };
+  const latest = <K extends SetupKey>(key: K) => { const m = met[key]; /* A setting the board lacks is undefined, as `m` is. */ return (m && m.from === JSON.stringify(onBoard[key]) ? m.now : onBoard[key]) as (typeof onBoard)[K]; };
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -103,13 +116,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     (!sameRule(draftRule, originalRule) && !sameRule(draftRule, board.reviewWorkflow)));
   const ruleChanged = hasReviewSetting && projectReviewDirty;
   const hiddenReviewDraft = !hasReviewSetting && projectReviewDirty;
-  const ruleConflict = ruleChanged && (!sameRule(originalRule, board.reviewWorkflow) ||
-    originalRule?.revision !== board.reviewWorkflow?.revision);
+  const latestRule = latest("reviewWorkflow");
+  const ruleConflict = ruleChanged && (!sameRule(originalRule, latestRule) || originalRule?.revision !== latestRule?.revision);
   const effectiveRule = ruleChanged ? draftRule : board.reviewWorkflow;
   const reviewInvalid = hasReviewSetting && !!effectiveRule && (effectiveRule.reviewColumn === effectiveRule.doneColumn ||
     !columns.some((c) => c.id === effectiveRule.reviewColumn) || !columns.some((c) => c.id === effectiveRule.doneColumn) || !effectiveRule.reviewerId);
   const clean = cleanSetup(draft);
-  const latestSetup = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
+  const latestSetup = { columns: latest("columns"), fields: latest("fields"), cardFields: latest("cardFields") };
   const setupKeys = ["columns", "fields", "cardFields"] as const;
   const different = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const changes = setupKeys.filter(key => different(clean[key], originalSetup[key]) && different(clean[key], latestSetup[key]));
@@ -122,6 +135,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     setRowMenu((m) => m?.kind === kind && m.id === id ? null : { kind, id, x: Math.max(8, r.right - 220), y: r.bottom + 4 });
   };
   const closeRowMenu = () => setRowMenu(null);
+  const [placed, setPlaced] = useState("");
+  const sayPlace = (name: string, place: number, of: number) => setPlaced(`${name} is ${place} of ${of} now.`);
   // Remove takes the row's own menu button with it: the keyboard goes to the next row's.
   const focusAfter = useFocusAfter();
   const rowLists = { column: useRef<HTMLUListElement>(null), field: useRef<HTMLUListElement>(null) };
@@ -136,16 +151,9 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const save = async () => {
     if (closed.current || columnComposition.current !== undefined || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
-    if (ruleConflict) {
-      setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
-      return;
-    }
-    const conflicting = changes.find(key => different(originalSetup[key], latestSetup[key]));
-    if (conflicting) {
-      const label = { columns: "Columns", fields: "Fields", cardFields: "Card fields" }[conflicting];
-      setError(`${label} changed since you opened settings. Your draft is still here. Reopen settings to review the latest setup before saving.`);
-      return;
-    }
+    const moved: Partial<Record<SetupKey, unknown>> = ruleConflict ? { reviewWorkflow: latestRule } : {};
+    for (const key of changes) if (different(originalSetup[key], latestSetup[key])) moved[key] = latestSetup[key];
+    if (Object.keys(moved).length) { showNewer(moved); return; }
     savingNow.current = true;
     setSaving(true); setError(null);
     try {
@@ -159,12 +167,39 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         } : null;
         if (reviewEnabled) values.columns = changes.includes("columns") ? clean.columns : latestSetup.columns;
       }
-      await api.putConfig(targetOf(board, level), values);
+      // The screen shows what the board follows. Saved for a level above where that was set, nothing here says what that level had.
+      const base: Record<string, unknown> = {};
+      for (const key of SETUP_KEYS) {
+        if (!(key in values) || LEVELS.indexOf(board.sources?.[key] ?? "default") > LEVELS.indexOf(level)) continue;
+        base[key] = key === "reviewWorkflow" ? originalRule ?? null : changes.includes(key) ? originalSetup[key] : latestSetup[key];
+      }
+      await api.putConfig(targetOf(board, level), values, base);
       mini.ui.toast("Board settings saved");
       onSaved();
       leave();
-    } catch (e) { setError(explain(e)); setSaving(false); }
-    finally { savingNow.current = false; }
+    } catch (e) {
+      const now = newerValues(e);
+      if (now) showNewer(now); else setError(explain(e));
+      setSaving(false);
+    } finally { savingNow.current = false; }
+  };
+  /** A teammate saved these first. The draft stays, theirs is shown, and the next save is made from theirs. */
+  const showNewer = (now: Partial<Record<SetupKey, unknown>>) => {
+    setError(null);
+    const keys = SETUP_KEYS.filter(key => key in now);
+    setNewer(keys);
+    setMet(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, { from: JSON.stringify(onBoard[key]), now: now[key] }])) }));
+    setOriginalSetup(was => ({ ...was, ...Object.fromEntries(keys.filter(key => key !== "reviewWorkflow").map(key => [key, now[key]])) }));
+    if (keys.includes("reviewWorkflow")) setOriginalRule((now.reviewWorkflow ?? undefined) as typeof originalRule);
+  };
+  const newerWords = (key: SetupKey, now: unknown): string => {
+    if (key === "reviewWorkflow") {
+      const rule = now as BoardData["board"]["reviewWorkflow"];
+      const column = (id: string) => [...originalSetup.columns, ...columns].find(c => c.id === id)?.name ?? "another column";
+      return rule ? `${data.people.find(p => p.id === rule.reviewerId)?.name ?? "Another teammate"} reviews, from ${column(rule.reviewColumn)} to ${column(rule.doneColumn)}` : "no review";
+    }
+    const names = (Array.isArray(now) ? now : []).map(v => typeof v === "string" ? [...originalSetup.fields, ...fields].find(f => f.id === v)?.name ?? v : String((v as { name?: unknown })?.name ?? ""));
+    return names.join(", ") || "none";
   };
   const close = () => {
     if (closed.current || savingNow.current || !layoutCurrent()) return;
@@ -180,7 +215,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
   const removeField = (i: number) => {
-    const gone = fields[i]!;
+    const gone = fields[i];
     setFields((fs) => fs.filter((_, k) => k !== i));
     setCardFields((c) => c.filter((id) => id !== gone.id));
   };
@@ -194,7 +229,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
+          <AskLeave question="Discard your changes?" stay="Keep editing" leave="Discard"
+            onStay={() => { if (discardReview.current === discard) setDiscard(); }} onLeave={() => { if (discardReview.current === discard) leave(); }} />
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="layers" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
@@ -216,7 +252,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 ? <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
                     onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
                     options={levelAllowed ? choices : [{ value: "", label: "Choose where to save" }, ...choices]} width={250} />
-                : <span class="muted">Saves for {choices[0]?.label}</span>}
+                : null}
             </div>
             {hiddenReviewDraft && <p class="hint" role="status">{choices.some(choice => choice.value === "project")
               ? "Return to the project to review its unsaved workflow changes before saving here."
@@ -254,7 +290,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Fields</h3><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
             <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
-            {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet." />}
+            {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet" />}
             <ul ref={fieldList} class="bs-list">
               {fields.map((f, i) => (
                 <li key={f.id} data-flip-key={f.id} class={f.hidden ? "off" : ""}>
@@ -274,7 +310,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Shown on cards</h3></div>
-            <div class="bs-card-pick">
+            {/* biome-ignore lint/a11y/useSemanticElements: the title above already names it on the page */}
+            <div class="bs-card-pick" role="group" aria-label="Shown on cards">
               {[0, 1].map((slot) => (
                 <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}
                   onChange={(v) => setCardFields((c) => { const next = c.slice(0, 2); next[slot] = v; return next.filter(Boolean).filter((x, k, a) => a.indexOf(x) === k); })}
@@ -322,7 +359,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
+          {newer.length > 0 && <div class="bs-problems" role="alert">
+            {newer.map(key => <div key={key}>{SETUP_WORDS[key]} changed since you opened settings. Now: <b>{newerWords(key, met[key]?.now)}</b></div>)}
+            <div>Nothing was saved, and your draft is still here. Save again to use it instead.</div>
+          </div>}
         </fieldset>
+        {/* Move up and Move down give the keyboard back to the row's button, and where the row went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         {rowMenu && (() => {
           if (rowMenu.kind === "field") {
             const i = fields.findIndex((f) => f.id === rowMenu.id);
@@ -330,8 +373,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             if (!f) return null;
             return (
               <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${f.name || "Field"} actions`} onClose={closeRowMenu}>
-                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); }}>Move up</MenuItem>
-                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); }}>Move down</MenuItem>
+                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); sayPlace(f.name || "Field", i, fields.length); }}>Move up</MenuItem>
+                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); sayPlace(f.name || "Field", i + 2, fields.length); }}>Move down</MenuItem>
                 <MenuItem icon={f.hidden ? "eye" : "eyeoff"} disabled={saving}
                   onClick={() => { closeRowMenu(); setFields((fs) => fs.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x))); }}>{f.hidden ? "Show again" : "Hide on cards and sheet"}</MenuItem>
                 <MenuSep />
@@ -345,10 +388,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           const n = tasksIn(c.id);
           return (
             <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${c.name || "Column"} actions`} onClose={closeRowMenu}>
-              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); }}>Move up</MenuItem>
-              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
+              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); sayPlace(c.name || "Column", i, columns.length); }}>Move up</MenuItem>
+              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); sayPlace(c.name || "Column", i + 2, columns.length); }}>Move down</MenuItem>
               <MenuSep />
-              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? `Move the ${n} tasks out first` : undefined}
+              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? n === 1 ? "Move its task out first" : `Move its ${n} tasks out first` : undefined}
                 onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
             </Popover>
           );
@@ -413,7 +456,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const optionList = useRef<HTMLUListElement>(null);
   useListMotion(optionList, hasOptions ? options.map((o) => o.id) : []);
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
-  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
+  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1].id }] });
   const validate = (field: FieldDef) => {
     const name = field.name.trim();
     const folded = name.toLowerCase();
@@ -453,7 +496,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       <div>
         <label class="lbl" for="fe-name">Name</label>
         <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} aria-describedby={nameError ? "fe-name-bad" : undefined} {...textEvents(name => set({ name }))} />
-        {nameError && <div id="fe-name-bad" class="hint err">{nameError}</div>}
+        {nameError && <div id="fe-name-bad" class="hint err" role="alert">{nameError}</div>}
       </div>
       <div>
         <div class="lbl" id="fe-type-l">Type</div>
@@ -520,7 +563,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
         <Checkbox checked={!!d.hidden} onChange={(v) => set({ hidden: v })} label="Hidden" sub="Not shown on the board or in tasks. Values are kept." />
       </details>
       {d.hidden && d.required && <Pill kind="warn" icon="warn">A hidden field is not asked for, even when required.</Pill>}
-      {dismissHint && <p class="muted" role="status">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
+      {dismissHint && <p class="muted" role="alert">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
     </Dialog>
   );
 }

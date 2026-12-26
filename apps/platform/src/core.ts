@@ -1,5 +1,6 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
-import { readDays } from "@mini/types/reminderDays";
+import { dayKept, readDays, readRepeats, wallAt, type InZone, type Repeats } from "@mini/types/reminderDays";
+import { canonicalZone } from "@mini/types/zones";
 
 export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
 /** Longest text one shorten call takes, as the host's condense capability sets it. */
@@ -79,7 +80,7 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
 
 /** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
 export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
-export const STACKS = ["react-python", "react-node"] as const;
+export const STACKS = ["react-python", "react-node", "react-web"] as const;
 const PROJECT = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
 /** npm's own rule for a name, with an optional version: never an address, a path or an option. */
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\^~]?[0-9a-z][0-9a-z.+-]*)?$/;
@@ -155,7 +156,7 @@ export function bounded(value: unknown, fallback: number, min: number, max: numb
 const ID_RE = /^[A-Za-z0-9._-]{1,40}$/;
 /** A reminder id: the one given, or a new one from the clock. */
 export function reminderId(id: unknown, now: number): string {
-  if (id == null || id === "") return `r${now.toString(36)}`;
+  if (id == null || id === "") return `r${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`; // two may be set in the same moment
   if (typeof id !== "string" || !ID_RE.test(id)) throw invalid("A reminder id is 1 to 40 letters, digits, dots, dashes or underscores.");
   return id;
 }
@@ -190,6 +191,7 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; days?: u
  *  shown. A day further than the host's longest wait is reached in steps. */
 const ONCE_MAX_MINUTES = 7 * 24 * 60;
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 /** The moment a one-time reminder is for (unix ms), or null when it repeats. It has to say its offset, so no time zone is guessed. */
 export function reminderAt(at: unknown, now: number): number | null {
@@ -200,10 +202,37 @@ export function reminderAt(at: unknown, now: number): number | null {
   if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
   return t;
 }
+/** How a reminder for a moment comes again: by the month or the year, on which day of the month, at which minute of the day, and where. */
+export interface Again { repeats: Repeats; day: number; minute: number; zone: InZone }
+export function reminderAgain(input: { at?: unknown; repeats?: unknown; day?: unknown; timeZone?: unknown }, at: number | null): Again | null {
+  if (input.repeats == null || input.repeats === "") return null;
+  const repeats = readRepeats(input.repeats);
+  if (!repeats) throw invalid('repeats is "month" or "year".');
+  if (at === null || typeof input.at !== "string") throw invalid("repeats goes with at, the first time it shows.");
+  if (input.day != null && !(Number.isInteger(input.day) && Number(input.day) >= 1 && Number(input.day) <= 31)) throw invalid("day is a day of the month, from 1 to 31.");
+  const named = input.timeZone == null || input.timeZone === "" ? undefined : typeof input.timeZone === "string" ? canonicalZone(input.timeZone) : null;
+  if (named === null) throw invalid('timeZone is a time zone such as "Asia/Kolkata".');
+  const [, sign, h, m] = /([+-])(\d{2}):(\d{2})$/.exec(input.at) ?? [];
+  const zone = named ?? (sign ? (Number(h) * 60 + Number(m)) * (sign === "-" ? -1 : 1) : 0), wall = wallAt(at, zone);
+  return { repeats, day: dayKept(wall, input.day == null ? undefined : Number(input.day)), minute: wall.minute, zone };
+}
 /** How many minutes the timer waits: to the moment itself, or as far towards it as one wait goes. The host counts from the start of this minute. */
 export const reminderWait = (at: number, now: number): number => Math.max(1, Math.min(ONCE_MAX_MINUTES, Math.ceil(at / MINUTE_MS) - Math.floor(now / MINUTE_MS)));
 /** Its time has come, as closely as a timer that looks once a minute can tell. */
 export const reminderDue = (at: number, now: number): boolean => at - now < MINUTE_MS;
+
+/** One time left out of a reminder that repeats: the moment that is not shown, and the one after it, which is (unix ms). */
+export interface Skip { at: number; next: number }
+const EVERY_MS: Record<string, number> = { m: MINUTE_MS, h: 60 * MINUTE_MS, d: DAY_MS };
+/** Leaves out `at`, the next time the host gave. The one after it is counted the way the host counts: by the clock, that many minutes ahead of UTC. */
+export function skipOf(when: { every?: string; daily?: string; days?: number[] }, at: number, ahead: number): Skip {
+  if (when.every) return { at, next: at + Number.parseInt(when.every, 10) * (EVERY_MS[when.every.slice(-1)] ?? MINUTE_MS) };
+  let next = at + DAY_MS;
+  while (when.days?.length && !when.days.includes(new Date(next + ahead * MINUTE_MS).getUTCDay())) next += DAY_MS;
+  return { at, next };
+}
+/** True until the one after the skipped one is due. The host counts "every" from the minute it woke in, so that one can come a little early. */
+export const stillSkipping = (skip: Skip | undefined, at: number): skip is Skip => !!skip && at < skip.next - Math.min(1.5 * MINUTE_MS, (skip.next - skip.at) / 2);
 
 /** The answer text from a worker model call: the chunks' text joined; an `error` chunk is thrown as written. */
 export function modelAnswer(chunks: unknown): string {

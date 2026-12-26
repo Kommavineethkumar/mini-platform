@@ -8,7 +8,14 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { OtherModel, WaitWords } from "../run/ModelDown";
+import { onToNew, useScrollStop } from "../keyFocus";
+import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { lazyModule } from "../lazy";
+import { AppsUsed } from "../AppsUsed";
+import { PageAfter } from "../pageafter/PageAfter";
+import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -21,13 +28,20 @@ import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { MeetingOffers } from "../MeetingOffer";
 import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
+import { ReceiptCard } from "../ReceiptCard";
+import { reviewOf } from "../../core/receipt";
 import { SurfaceCard } from "../SurfaceCard";
+import { TogetherCard } from "../TogetherCard";
+import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
+
+const LazyWorkDone = lazyModule(() => import("../work/WorkDone").then((m) => m.WorkDone));
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -312,13 +326,14 @@ export function replyPieces(run: Pick<Run, "segments">, at: ReadonlySet<string>)
 
 /**
  * What the person answered, per step of the run it came up through: the step's own question or request, and those of the
- * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was.
+ * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was. The card of a list of
+ * changes stays, and says itself that they were made or that the person said no.
  */
 export function answeredBy(run: Pick<Run, "steps">, runs: Readonly<Record<string, Pick<Run, "steps"> | undefined>> | undefined): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const sub = (id: string | undefined) => (id ? runs?.[id]?.steps ?? [] : []).flatMap((x) => answeredLine(x) ?? []);
   for (const st of run.steps) {
-    const lines = [answeredLine(st) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
+    const lines = [(st.together ? undefined : answeredLine(st)) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
     if (lines.length) out.set(st.id, lines);
   }
   return out;
@@ -367,7 +382,8 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
-      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
       <ResultCards c={c} run={run} />
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {writing && <StreamingReply c={c} run={run} />}
@@ -376,8 +392,12 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {!live && <MeetingOffers run={run} c={c} />}
+      <PutBack c={c} run={run} showSources />
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
+      {run.status === "running" && run.modelWait && <div class="pn-wait muted"><WaitWords wait={run.modelWait} c={c} /></div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailure(run)?.text ?? run.error}</div>}
+      <OtherModel run={run} c={c} />
     </div>
     </>
   );
@@ -421,7 +441,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
         {agents.length > 0 && <AgentFaceStack s={s} agents={agents} max={2} size="xs" />}
-        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
+        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 helper" : `Used ${agents.length} helpers`}</span>}
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
@@ -528,7 +548,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
           {n ? (
             <div class="chips">{run.grantsUsed.map((a) => <Pill key={a} kind="ok">{a.replace(/\.v\d+$/, "")}</Pill>)}</div>
           ) : (
-            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
+            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Look only: it can read, and change nothing." : "Anything that sends something out or deletes asks you first."}</div>
           )}
           <LinkButton tone="muted" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
         </div>
@@ -541,12 +561,14 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
 function Asked({ at, text }: { at: number; text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useSentMotion(ref, at);
+  const words = useRef<HTMLDivElement>(null);
+  useScrollStop(words, { role: "group", label: "Your message" }, text);
   const when = new Date(at);
   return (
     <div ref={ref} class="pn-ask">
       <h2 class="visually-hidden">You said</h2>
       <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
-      <div class="pn-prompt">{text}</div>
+      <div ref={words} class="pn-prompt">{text}</div>
     </div>
   );
 }
@@ -581,7 +603,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     <>
       {past.length > 0 && (
         <div class="pn-earlier">
-          {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
+          {start > 0 && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".pn-earlier", ".pn-past-row", 0); setExtra(extra + PAST_WINDOW); }}>Show earlier turns ({start})</Button>}
           {/* biome-ignore lint/a11y/useSemanticElements: see PastTurn: a <ul> here would restyle the lists of an opened reply */}
           <div class="pn-past-list" role="list" aria-label="Earlier turns">
             {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}
@@ -594,7 +616,11 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
+      {s.workPanel?.w.outcome && !s.session.running && current.runIds.includes(s.workPanel.w.outcome.run) && <LazyWorkDone key={s.workPanel.w.outcome.run} c={c} s={s} runId={s.workPanel.w.outcome.run} />}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
+      {run && runEnded(run) && current.runIds.includes(run.id) && <div class="run-foot"><AppsUsed c={c} run={run} /></div>}
+      <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

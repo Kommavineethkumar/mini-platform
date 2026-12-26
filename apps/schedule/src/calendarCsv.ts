@@ -4,6 +4,7 @@
 // event as its own row. Pure.
 import { readTable } from "@mini/bring/csv";
 import { ICS_LIMITS, hash16, type IcsRead } from "./ics";
+import { cleanWhere } from "./where";
 import { LIMITS, addDays, eventProblem, isJoinLink, startOfDay, type Person, type ScheduleEvent } from "./model";
 
 export interface CalendarCsv {
@@ -21,7 +22,8 @@ const partsOf = (cell: string): { parts: Parts; yearFirst: boolean; dots: boolea
   return { parts: [a, b, c], yearFirst: (m[1] ?? "").length === 4, dots: m[2] === "." };
 };
 const realDay = (y: number, mo: number, d: number): number | null => {
-  const year = y < 100 ? 2000 + y : y;
+  // Two digits: 99 has been.
+  const year = y < 100 ? (y >= 70 ? 1900 : 2000) + y : y;
   const date = new Date(year, mo - 1, d);
   return date.getFullYear() === year && date.getMonth() === mo - 1 && date.getDate() === d ? date.getTime() : null;
 };
@@ -104,12 +106,14 @@ export function parseCalendarCsv(text: string, o: { host: Person; dayFirst?: boo
     let shortened = title.length > LIMITS.title;
     title = title.slice(0, LIMITS.title);
     const place = oneLine(cell(cells, at.place)), link = isJoinLink(place) ? place : undefined;
-    let notes = [place && !link ? `Where: ${place}` : "", cell(cells, at.notes).replace(/\r\n?/g, "\n")].filter(Boolean).join("\n");
+    const where = link ? "" : cleanWhere(place);
+    // A place that is longer than its field is whole in the notes.
+    let notes = [where.length < place.length && !link ? place : "", cell(cells, at.notes).replace(/\r\n?/g, "\n")].filter(Boolean).join("\n");
     if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
     const guests = new Map([...people(cell(cells, at.must)), ...people(cell(cells, at.may))].map((p) => [p.id, p]));
     const value: ScheduleEvent = {
       title, kind: "meeting", start, end, host: o.host, attendees: [...guests.values()].filter((p) => p.id !== o.host.id && p.name !== o.host.name).slice(0, LIMITS.attendees),
-      ...(notes ? { notes } : {}), ...(link ? { link } : {}),
+      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}),
     };
     const problem = eventProblem(value);
     if (problem) { skip(problem); continue; }

@@ -48,14 +48,14 @@ const press = (key: string, o: KeyboardEventInit = {}) => {
   void act(() => { (document.activeElement ?? document.body).dispatchEvent(e); });
   return e;
 };
-const go = () => press("X", { ctrlKey: true, shiftKey: true });
+const go = () => press("F8", { ctrlKey: true, shiftKey: true });
 
 describe.each(["full", "panel"] as const)("the way to the card that waits (%s)", (where) => {
   it.each([["request", NOTE, "Agent asks to: Create a note, in Notes"], ["question", ASK, "The agent asks: Which folder?"]] as const)("goes to a %s by the key that is said", async (_kind, step, name) => {
     await show(run({ status: "running" }), where);
     box().focus();
     await show(run({ steps: [step] }), where);
-    expect(said()).toMatch(/ Press (Control|Command) Shift X to go to it\.$/);
+    expect(said()).toMatch(/ Press (Control|Command) Shift F8 to go to it\.$/);
     // It is only said: the person's place is theirs until they press it.
     expect(document.activeElement).toBe(box());
     expect(go().defaultPrevented).toBe(true);
@@ -126,11 +126,12 @@ it("does nothing and promises nothing with no card, no focus here, or a dialog i
 
 it("is a key nothing else uses, and is in the shortcuts list", () => {
   for (const os of ["mac", "windows", "linux"] as const) {
-    const chord = canonical("Mod+Shift+X", os);
-    expect(checkChord("Mod+Shift+X", "someCommand", "key", {}, { os, hyper: false }), os).toEqual({ kind: "ok", chord });
+    const chord = canonical("Mod+Shift+F8", os);
+    expect(checkChord("Mod+Shift+F8", "someCommand", "key", {}, { os, hyper: false }), os).toEqual({ kind: "ok", chord });
     expect([...SHELL_KEYS, ...LAB_KEYS].map((k) => canonical(k, os)), os).not.toContain(chord);
   }
-  expect(shortcutFor({ key: "X", metaKey: false, ctrlKey: true, shiftKey: true, altKey: false, isComposing: false })).toBeUndefined();
+  expect(shortcutFor({ key: "F8", metaKey: false, ctrlKey: true, shiftKey: true, altKey: false, isComposing: false })).toBeUndefined();
+  for (const os of ["mac", "windows", "linux"] as const) expect(SHORTCUTS.filter((s) => canonical(s.keys, os) === canonical(WAITING_KEYS, os)), os).toHaveLength(1);
   expect(SHORTCUTS.filter((s) => s.keys === WAITING_KEYS).map((s) => s.label)).toEqual(["Go to the request or question the run is waiting on"]);
 });
 
@@ -141,8 +142,8 @@ it("says once that a request was blocked from its card, in a line that was there
   const card = must(root.querySelector(".req-card"));
   const line = must(card.querySelector(':scope > [role="status"]'));
   expect(line.textContent).toBe("");
-  const block = must([...card.querySelectorAll("button")].find((b) => b.textContent === "Block in this chat"));
-  expect(block.getAttribute("aria-label")).toBe("Block in this chat: create a note");
+  const block = must([...card.querySelectorAll("button")].find((b) => b.textContent === "Always say no in this chat"));
+  expect(block.getAttribute("aria-label")).toBe("Always say no in this chat: create a note");
   await act(async () => { block.click(); });
   await vi.waitFor(() => expect(line.textContent).toMatch(/^Blocked: the agent will not create a note in this chat\./));
 });

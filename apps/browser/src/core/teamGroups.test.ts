@@ -112,6 +112,16 @@ describe("a group that keeps step", () => {
     expect(s.groups[0]?.team).toEqual(["pg01", "pg02"]);
   });
 
+  it("keeps the way back to the note its links came from while it is shared, handed pages, saved and left", () => {
+    const from = { appId: "dev.mini.notes", view: "main", params: { noteId: "n_1" }, title: "Trip plan" };
+    const s = run(trip(), { type: "setGroupFrom", id: "gtrip", from }, hand(team, { follow: true }), hand(row([["pg09", "https://z.example/"]])));
+    expect(s.groups[0]).toMatchObject({ team: ["pg01", "pg02", "pg09"], from });
+    expect(restoreTabs(JSON.parse(JSON.stringify(s)), "shared").groups[0]).toMatchObject({ team: ["pg01", "pg02", "pg09"], from });
+    const left = run(s, { type: "leaveTeam", groupId: "gtrip" }).groups[0];
+    expect(left?.team).toBeUndefined();
+    expect(left?.from).toEqual(from);
+  });
+
   it("knows a page by its address, whatever its sign-in", () => {
     const s = run(trip(), open("t", "https://me:pw@c.example/", { group: "gtrip" }));
     expect(missingTabs(team.pages, "gtrip", s.tabs)).toEqual([]);

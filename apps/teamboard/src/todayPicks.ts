@@ -4,13 +4,14 @@
 //
 // The picks are the person's own: they stay in `storage.kv` on this device, per board and per day, and never go on the board.
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
+import { cannotRead } from "./boardParts";
 import type { BoardData, Column, Ctx, Task } from "./core";
 import { readPicked, standing, todoTask } from "./noteTodos";
 import type { NotesSaid, PickedTodo } from "./noteTodos";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
 import type { KvStore } from "./personal";
 import { readPlanned } from "./taskTime";
-import type { PlannedSlot, Slot } from "./taskTime";
+import type { PlannedSlot } from "./taskTime";
 import { waitingColumns } from "./waiting";
 
 /** How long a task may be planned for, in minutes. */
@@ -103,16 +104,42 @@ export function leftOver(k: Kept, today: string, open: (id: string) => boolean):
 /** "Not finished yesterday", or the day it was when the last plan is older. */
 export const leftOverWords = (day: string, today: string): string => `Not finished ${day === addDays(today, -1) ? "yesterday" : `on ${dayLabel(day, { weekday: "long" })}`}`;
 
+const matters = (day: string, today: string): boolean => isDay(day) && day >= addDays(today, -KEEP_DAYS) && day <= addDays(today, KEEP_DAYS + 1);
+/**
+ * What to store in place of `raw`: a pick or a day in it that cannot be read stays with the rest. Throws when none of it can be
+ * and it is about a day that still matters; later it is in nobody's way.
+ */
+function keptOver(raw: unknown, next: Kept, today: string): unknown {
+  if (raw === undefined || raw === null) return next;
+  const o = record(raw), stored = o?.v === 1 ? record(o.days) : null, was = parseKept(raw, today), days: Record<string, unknown> = { ...next.days };
+  if (!stored) {
+    if ((JSON.stringify(raw).match(/\d{4}-\d\d-\d\d/g) ?? []).some((day) => matters(day, today))) throw cannotRead("What you picked for today");
+    return next;
+  }
+  for (const [day, value] of Object.entries(stored)) {
+    if (!matters(day, today) || value === null) continue;
+    const picks = record(value)?.picks, now = next.days[day];
+    if (!Array.isArray(picks)) {
+      if (now && JSON.stringify(now) !== JSON.stringify(was.days[day])) throw cannotRead("What you picked for that day");
+      days[day] = value;
+      continue;
+    }
+    const known = new Set(picksOn(was, day).map((p) => p.id)), odd = picks.filter((p) => p !== null && !known.has(String(record(p)?.id)));
+    if (odd.length) days[day] = { ...now, picks: [...(now?.picks ?? []), ...odd] };
+  }
+  return { v: 1, days };
+}
+
 /** One change over what is stored now. A write of another window in between is kept: the change is made again on top of it. */
 export async function writeKept(store: KvStore, key: string, today: string, edit: (k: Kept) => Kept): Promise<Kept> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const raw = await store.get(key), next = edit(parseKept(raw, today));
-    if (JSON.stringify(raw ?? null) === JSON.stringify(next)) return next;
+    const raw = await store.get(key), next = edit(parseKept(raw, today)), all = keptOver(raw, next, today);
+    if (JSON.stringify(raw ?? null) === JSON.stringify(all)) return next;
     if (store.compareExchange) {
-      try { if (await store.compareExchange(key, raw ?? undefined, next)) return next; continue; }
+      try { if (await store.compareExchange(key, raw ?? undefined, all)) return next; continue; }
       catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
     }
-    await store.set(key, next);
+    await store.set(key, all);
     return next;
   }
   throw new Error("The picks kept changing in another window.");
@@ -252,7 +279,7 @@ export interface Span { from: number; to: number }
 const DAY = 24 * 60;
 
 /** A local `YYYY-MM-DDTHH:mm` as minutes of `day`, held to that day. */
-function minuteOf(stamp: unknown, day: string): number | null {
+export function minuteOf(stamp: unknown, day: string): number | null {
   const m = typeof stamp === "string" ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(stamp) : null;
   if (!m?.[1]) return null;
   return m[1] < day ? 0 : m[1] > day ? DAY : Number(m[2]) * 60 + Number(m[3]);
@@ -269,26 +296,38 @@ export function busyOn(answer: unknown, day: string): Span[] | null {
     return from === null || to === null || to <= from || to - from >= DAY ? [] : [{ from, to }];
   });
 }
-/** The planned times that fall on `day`, as minutes of it. */
-export const spansOn = (slots: readonly Slot[], day: string): Span[] => slots.flatMap((s) => {
+/** The planned times that fall on `day`, as minutes of it. One block set aside for several of them is one time. */
+export const spansOn = (slots: readonly PlannedSlot[], day: string): Span[] => slots.flatMap((s, i) => {
+  if (slots.findIndex((x) => x.eventId === s.eventId && x.start === s.start) !== i) return [];
   const from = s.day === day ? minuteOf(s.stamp, day) : null, long = Math.round((s.end - s.start) / 60_000);
   return from === null || from + long > DAY ? [] : [{ from, to: from + long }];
 });
-/** When each of these tasks is planned next (`schedule.about.list.v1`). */
-export const plannedNext = (answer: unknown, ids: readonly string[], now: number): Map<string, PlannedSlot> =>
-  new Map(ids.flatMap((id) => { const [first] = readPlanned(answer, id, now); return first ? [[id, first] as const] : []; }));
+/** When each of these picks is planned (`schedule.about.list.v1`), soonest first; one with no time is left out. */
+export const plannedTimes = (answer: unknown, ids: readonly string[], now: number): Map<string, PlannedSlot[]> =>
+  new Map(ids.flatMap((id) => { const all = readPlanned(answer, id, now); return all.length ? [[id, all] as const] : []; }));
+/** What Schedule is asked for these picks: tasks by their id, to-dos from notes by their note and words, which is how a block names them. */
+export function plannedAsk(app: string, picks: readonly Planned[]) {
+  const todos = picks.flatMap((p) => (p.todo ? [{ id: p.id, noteId: p.todo.noteId, text: p.todo.title }] : []));
+  return { app, tasks: picks.flatMap((p) => (p.todo ? [] : [p.id])), ...(todos.length ? { todos } : {}) };
+}
 
 /** A gap shorter than the shortest task is no time to plan with. */
 const GAP = LENGTHS[0];
-/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. */
-export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = []): number {
+/** The stretches worked on a day by someone who has not set their own hours in Schedule. */
+export const COMMON_WORK: readonly Span[] = [{ from: DAY_STARTS, to: DAY_ENDS }];
+/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for what is in the plan, whose time is theirs to use. `work`: the stretches worked, with lunch between two of them. */
+export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = [], work: readonly Span[] = COMMON_WORK): number {
   const taken = [...busy];
   for (const m of mine) { const i = taken.findIndex((b) => b.from === m.from && b.to === m.to); if (i >= 0) taken.splice(i, 1); }
-  let at = Math.max(now, DAY_STARTS), free = 0;
-  for (const b of [...taken.sort((x, y) => x.from - y.from), { from: DAY_ENDS, to: DAY_ENDS }]) {
-    const gap = Math.min(b.from, DAY_ENDS) - at;
-    if (gap >= GAP) free += gap;
-    at = Math.max(at, b.to);
+  taken.sort((x, y) => x.from - y.from);
+  let free = 0;
+  for (const { from, to } of work) {
+    let at = Math.max(now, from);
+    for (const b of [...taken, { from: to, to }]) {
+      const gap = Math.min(b.from, to) - at;
+      if (gap >= GAP) free += gap;
+      at = Math.max(at, b.to);
+    }
   }
   return free - (free % 5);
 }
@@ -306,18 +345,18 @@ export function clockWords(minute: number, locale?: string): string {
 }
 
 /** What is known of the day: no Schedule here, one that could not be read, or the free minutes left. */
-export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number };
+export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number; /** When the working day ends, where the person set their own hours. */ end?: number | undefined };
 /** A sentence or two: how much is picked, and whether it fits. `elsewhere`: tasks with a time on another day, which need none today. */
 export function fitWords(list: readonly TodayTask[], free: Free, locale?: string, elsewhere: ReadonlySet<string> = new Set()): string {
   const open = list.filter((x) => !x.done), total = open.reduce((n, x) => n + x.minutes, 0), away = open.filter((x) => elsewhere.has(x.task.id));
-  const need = total - away.reduce((n, x) => n + x.minutes, 0), end = clockWords(DAY_ENDS, locale);
+  const need = total - away.reduce((n, x) => n + x.minutes, 0), ends = (free.kind === "free" ? free.end : undefined) ?? DAY_ENDS, end = ends === DAY ? "midnight" : clockWords(ends, locale);
   if (!list.length) return free.kind === "free" && free.minutes > 0 ? `You have ${lengthWords(free.minutes)} free before ${end}.` : "";
   if (!open.length) return list.length === 1 ? "The task you picked is done." : `All ${list.length} tasks you picked are done.`;
   const sum = `${open.length} ${open.length === 1 ? "task" : "tasks"}${open.length < list.length ? " left" : ""}, ${lengthWords(total)}.${away.length ? ` ${away.length === open.length ? (away.length === 1 ? "It is" : "All are") : away.length === 1 ? "1 is" : `${away.length} are`} planned for another day.` : ""}`;
   if (!need) return sum;
   if (free.kind === "none") return sum;
   if (free.kind === "unread") return `${sum} Your schedule could not be read, so free time is not counted.`;
-  if (free.now >= DAY_ENDS) return `${sum} It is past ${end}, so no working time is left today.`;
+  if (free.now >= ends) return `${sum} It is past ${end}, so no working time is left today.`;
   if (free.minutes === 0) return `${sum} You have no free time left before ${end}.`;
   return `${sum} You have ${lengthWords(free.minutes)} free before ${end}${need > free.minutes ? `, so ${lengthWords(need - free.minutes)} of it does not fit` : ""}.`;
 }

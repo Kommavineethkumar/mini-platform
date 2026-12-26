@@ -49,7 +49,7 @@ export function StoppedBox({ id, output, stopped, here, changes, ticks, doing, o
       {rules.length > 0 && <ul class="gc-rules">{rules.map((r) => <li key={r}>{r}</li>)}</ul>}
       {short ? <details class="gc-more"><summary>All it said</summary>{printed}</details> : printed}
       {ofMessage && looking ? null : ofMessage ? <p>Change the message below, then commit again.</p>
-        : <div class="gc-stop-row">{stopped?.since && <p role="status">{SINCE_WORDS}</p>}{output && <Button size="sm" icon="agent" disabled={asking} title="Puts what the check said in the Agent's box, for you to read and send" onClick={ask}>Ask the Agent to fix it</Button>}</div>}
+        : <div class="gc-stop-row">{stopped?.since && <p>{SINCE_WORDS}</p>}{output && <Button size="sm" icon="agent" disabled={asking} title="Puts what the check said in the Agent's box, for you to read and send" onClick={ask}>Ask the Agent to fix it</Button>}</div>}
     </div>
   );
 }

@@ -2,8 +2,10 @@
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
-import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type BoxShape, type Doc, type Shape, type ShapeId } from "./model";
+import { sizedTable } from "./table";
 import type { LiveView } from "./follow";
+import type { LiveInk } from "./ink/live";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
 import type { LiveSpot } from "./spotlight";
@@ -44,7 +46,7 @@ type Source = Pick<CanvasRoom, "entries" | "arrangement">;
  */
 export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<ShapeId, Shape>; coords: Coords | null } {
   const entries = room.entries(), coords = coordsOf(room.arrangement());
-  const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, e.value]));
+  const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, sizedTable(e.value)]));
   const absolute = new Set(entries.filter((e) => isAbsolute(e, coords)).map((e) => e.id));
   const tree = buildTree(stored), world = new Map<ShapeId, Mat>();
   const doc = new Map<ShapeId, Shape>(), stale = new Map<ShapeId, Shape>();
@@ -89,10 +91,20 @@ export function conversion(room: Source): CanvasOp[] {
   return ops;
 }
 
+/** The board with what the room just said of some shapes. A table comes with the size it was made at: the one it has follows from its cells (table.ts). */
+export function heard(doc: Doc, e: { entries: readonly { id: string; value: Shape }[]; removed: readonly string[] }): Map<ShapeId, Shape> {
+  const next = new Map(doc);
+  for (const x of e.entries) next.set(x.id as ShapeId, sizedTable(x.value));
+  for (const id of e.removed) next.delete(id as ShapeId);
+  return next;
+}
+
 /** Compare only the properties an inverse would touch, or the entire shape for a deletion. */
 export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
   if (a === b) return true;
-  const keys = Object.keys(fields ?? { ...a, ...b }) as (keyof Shape)[];
+  // A table's size is not written, it follows from its cells (table.ts): what the room holds of it says nothing.
+  const sized = a.kind === "table" && b.kind === "table";
+  const keys = (Object.keys(fields ?? { ...a, ...b }) as (keyof Shape | "w" | "h")[]).filter((k) => !(sized && (k === "w" || k === "h"))) as (keyof Shape)[];
   return keys.every((k) => k === "parent" ? a.parent.id === b.parent.id && a.parent.pos === b.parent.pos : sameValue(a[k], b[k]));
 }
 
@@ -106,6 +118,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
+/** A changed table as it is written: with the size the room already has, on both sides, so two people who each made it larger never clash over it. */
+function unsized(now: Shape, was: Shape, held: Shape | undefined): { value: Shape; base: Shape } {
+  const { w, h } = (held?.kind === "table" ? held : was) as BoxShape;
+  return { value: { ...now, w, h } as Shape, base: { ...was, w, h } as Shape };
+}
+
 /** Capture a delete's revision before any writes start. A restore, like a create, must never replace
  *  a live entry. Ordinary edits retain three-way merging for changes to independent fields. */
 export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: Pick<CanvasRoom, "get"> | false): CanvasWrite[] {
@@ -113,7 +131,7 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
   for (const id of new Set(ids)) {
     const was = before.get(id), now = after.get(id);
     if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
-    else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
+    else if (now && was && now !== was) ops.push({ op: "set", id, ...(now.kind === "table" && was.kind === "table" ? unsized(now, was, room ? room.get(id)?.value : undefined) : { value: now, base: was }) });
     else if (!now && was) {
       const seen = room ? room.get(id) : undefined;
       if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
@@ -144,15 +162,25 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
   return { slide: p.slide, index: p.index };
 }
 
+/** The cell of a table (table.ts) this person is in, by "row.column", and whether they are typing there. */
+export interface LiveCell { id: ShapeId; cell: string; typing?: true }
+/** A peer's cell, when their presence carries a well-formed one. */
+export function liveCell(peer: Pick<CollabPeer, "live">): LiveCell | null {
+  const c = (peer.live as { cell?: unknown } | null | undefined)?.cell as Partial<LiveCell> | null | undefined;
+  return c && typeof c === "object" && isShapeId(c.id) && typeof c.cell === "string" && c.cell.length <= 32 ? { id: c.id, cell: c.cell, ...(c.typing === true ? { typing: true } : {}) } : null;
+}
+
 /**
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
-  if (!drag && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
+export function liveOf(parts: { ink?: LiveInk | null | undefined; drag?: LiveDrag | null | undefined; cell?: LiveCell | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
+  const { drag, cell, present, say, laser, view, spot, cheer, timer, vote, ballot, ink } = parts;
+  if (!ink && !drag && !cell && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
   return {
-    ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
+    ...(drag ? { drag } : {}), ...(cell ? { cell } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
+    // The stroke this person is drawing (ink/live.ts).
+    ...(ink ? { ink } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
     ...(say ? { say: { text: say.text, done: say.done } } : {}),
     // Laser (Labs, laser.ts): the latest points of this person's trail, and the shapes a loop of theirs ringed.

@@ -1,0 +1,15 @@
+/* Copy an app to another workspace (CarryApp.tsx). */
+.cya { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); }
+.cya p { margin: 0; }
+.cya-app { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-weight: var(--fw-semibold); }
+.cya-app img { width: 32px; height: 32px; flex: none; }
+.cya-app span { min-width: 0; overflow-wrap: anywhere; }
+.cya-part { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.cya-part > legend, .cya-h { padding: 0; margin: 0 0 var(--sp-2); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.cya-rows { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-05); }
+.cya-rows.long { max-height: 240px; overflow-y: auto; }
+.cya-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-4); }
+.cya-lists ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.cya-lists li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.cya-lists li svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.cya-notes { display: flex; flex-direction: column; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }

@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.14.0",
+ "version": "0.22.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -220,9 +220,68 @@
          "type": "string",
          "description": "The id of the trip in the Trips app that these costs are for"
         },
+        "settleBy": {
+         "type": "string",
+         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+        },
+        "budget": {
+         "type": "object",
+         "description": "What the group wants to spend, in all or each month. Only there when they set one",
+         "properties": {
+          "amount": {
+           "type": "number",
+           "description": "For everyone together"
+          },
+          "spent": {
+           "type": "number"
+          },
+          "left": {
+           "type": "number",
+           "description": "Below 0 when they are over it"
+          },
+          "text": {
+           "type": "string",
+           "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+          },
+          "each": {
+           "type": "number",
+           "description": "The amount for each person, when it was set like that"
+          },
+          "month": {
+           "type": "string",
+           "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+          },
+          "from": {
+           "type": "string",
+           "description": "Its first day, or the first of the month"
+          },
+          "to": {
+           "type": "string",
+           "description": "Its last day"
+          },
+          "days": {
+           "type": "integer",
+           "description": "How many days there are"
+          },
+          "daysLeft": {
+           "type": "integer",
+           "description": "How many are left, with today"
+          },
+          "perDay": {
+           "type": "number",
+           "description": "About what is left for each of those days"
+          }
+         },
+         "required": [
+          "amount",
+          "spent",
+          "left",
+          "text"
+         ]
+        },
         "shared": {
          "type": "object",
-         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+         "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
          "properties": {
           "with": {
            "type": "string"
@@ -410,9 +469,68 @@
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
      },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+     },
+     "budget": {
+      "type": "object",
+      "description": "What the group wants to spend, in all or each month. Only there when they set one",
+      "properties": {
+       "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
+       }
+      },
+      "required": [
+       "amount",
+       "spent",
+       "left",
+       "text"
+      ]
+     },
      "shared": {
       "type": "object",
-      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
       "properties": {
        "with": {
         "type": "string"
@@ -520,6 +638,132 @@
      "groups",
      "count",
      "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.mine.v1",
+   "title": "See my own part between two days",
+   "description": "What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. Nothing is converted. Use this when they ask what shared costs cost them. For what is left of the month's money, use spending.overview.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "First day, like 2026-12-01"
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day, included. At most 400 days in all"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "group": {
+         "type": "string"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code"
+        },
+        "kind": {
+         "type": "string",
+         "description": "cost or payment"
+        },
+        "date": {
+         "type": "string"
+        },
+        "what": {
+         "type": "string"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What the person paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their own part of a cost. For a payment: what they got"
+        },
+        "person": {
+         "type": "string",
+         "description": "For a payment: the other one"
+        }
+       },
+       "required": [
+        "id",
+        "group",
+        "currency",
+        "kind",
+        "date",
+        "what",
+        "paid",
+        "part"
+       ]
+      }
+     },
+     "sums": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "paid": {
+         "type": "number"
+        },
+        "part": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "currency",
+        "paid",
+        "part"
+       ]
+      },
+      "description": "The costs together. Payments between people only settle them, so they are not in here"
+     },
+     "leftOut": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "group": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "group",
+        "why"
+       ]
+      },
+      "description": "Groups nothing can be said about"
+     }
+    },
+    "required": [
+     "lines",
+     "sums",
+     "leftOut"
     ]
    },
    "sideEffect": "none",
@@ -763,6 +1007,10 @@
         "note": {
          "type": "string"
         },
+        "category": {
+         "type": "string",
+         "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+        },
         "inSpending": {
          "type": "boolean",
          "description": "True when the person's share was written into the Spending app"
@@ -848,9 +1096,68 @@
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
      },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+     },
+     "budget": {
+      "type": "object",
+      "description": "What the group wants to spend, in all or each month. Only there when they set one",
+      "properties": {
+       "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
+       }
+      },
+      "required": [
+       "amount",
+       "spent",
+       "left",
+       "text"
+      ]
+     },
      "shared": {
       "type": "object",
-      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
       "properties": {
        "with": {
         "type": "string"
@@ -893,9 +1200,457 @@
    "handler": "worker"
   },
   {
+   "id": "sharedcosts.insights.v1",
+   "title": "See where a group's money went",
+   "description": "What a group spent in all or in a period: by month, week or day, by kind, what each person paid and their share of it, what each balance is made of, and how the budget stands. Use this when the person asks what a trip or a flat cost, who paid most, or whether they are within their budget. For one balance line by line use sharedcosts.explain.v1; for all groups together sharedcosts.mine.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "Which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
+     },
+     "costs": {
+      "type": "boolean",
+      "description": "Also the ids of the costs behind each figure, as sharedcosts.costs.list.v1 has them."
+     },
+     "weekStart": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7,
+      "description": "The day a week starts on, 1 for Monday to 7 for Sunday. Without it, Monday."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code. Everything here is in it"
+     },
+     "from": {
+      "type": "string",
+      "description": "First day of the period"
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day of the period"
+     },
+     "label": {
+      "type": "string",
+      "description": "The period in words"
+     },
+     "text": {
+      "type": "string",
+      "description": "The main figures in a sentence"
+     },
+     "total": {
+      "type": "number",
+      "description": "All costs together"
+     },
+     "costs": {
+      "type": "integer",
+      "description": "How many"
+     },
+     "myPart": {
+      "type": "number",
+      "description": "The person's own share. Not there in a shared group where they have not said who they are"
+     },
+     "usual": {
+      "type": "object",
+      "description": "What an ordinary month or day came to. Not there when there is too little to say",
+      "properties": {
+       "unit": {
+        "type": "string",
+        "description": "month: the middle one of the months that are over. day: the average, for a short time like a trip"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "of": {
+        "type": "integer",
+        "description": "How many months or days"
+       }
+      },
+      "required": [
+       "unit",
+       "amount",
+       "of"
+      ]
+     },
+     "before": {
+      "type": "object",
+      "description": "The same length of time before it. Only there where the two can be compared fairly",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "called": {
+        "type": "string"
+       },
+       "total": {
+        "type": "number"
+       },
+       "change": {
+        "type": "number",
+        "description": "Above 0: more was spent in this period"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "called",
+       "total",
+       "change"
+      ]
+     },
+     "by": {
+      "type": "string",
+      "description": "What one row of over is: day, week or month"
+     },
+     "over": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "from": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "open": {
+         "type": "boolean",
+         "description": "It is not over yet"
+        }
+       },
+       "required": [
+        "from",
+        "to",
+        "label",
+        "total",
+        "costs"
+       ]
+      },
+      "description": "Spending over time, oldest first"
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "description": "food, groceries, stay, transport, home, fun, other"
+        },
+        "name": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "percent": {
+         "type": "integer",
+         "description": "Of all costs in the period"
+        }
+       },
+       "required": [
+        "kind",
+        "name",
+        "total",
+        "costs",
+        "percent"
+       ]
+      },
+      "description": "By kind: what the person chose, else what the name of the cost says"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean",
+         "description": "The person using Mini here"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What they paid for costs in the period"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their share of those costs"
+        },
+        "difference": {
+         "type": "number",
+         "description": "paid less part"
+        },
+        "costs": {
+         "type": "integer",
+         "description": "Costs they are in"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "difference",
+        "costs"
+       ]
+      }
+     },
+     "balances": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean"
+        },
+        "paid": {
+         "type": "number",
+         "description": "Costs they paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their part of all costs"
+        },
+        "gave": {
+         "type": "number",
+         "description": "Payments they made"
+        },
+        "got": {
+         "type": "number",
+         "description": "Payments they received"
+        },
+        "balance": {
+         "type": "number",
+         "description": "paid - part + gave - got. Above 0 gets money back, below 0 owes"
+        },
+        "state": {
+         "type": "string",
+         "description": "The same in words"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "gave",
+        "got",
+        "balance",
+        "state"
+       ]
+      },
+      "description": "What each balance is made of, from the first day on, whichever period was asked for"
+     },
+     "payments": {
+      "type": "object",
+      "description": "Payments between people in the period. They settle costs and are not in the total",
+      "properties": {
+       "total": {
+        "type": "number"
+       },
+       "costs": {
+        "type": "integer",
+        "description": "How many payments"
+       },
+       "ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Only with costs: the ids of the payments"
+       }
+      },
+      "required": [
+       "total",
+       "costs"
+      ]
+     },
+     "budget": {
+      "type": "object",
+      "description": "How the budget stands, for all costs or for a month, whatever period was asked for. Only there when the group has one",
+      "properties": {
+       "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
+       },
+       "day": {
+        "type": "integer",
+        "description": "Which of the days today is, 0 before the first"
+       },
+       "pace": {
+        "type": "string",
+        "description": "before, early (too soon to say), within, about, above, or over (the last day has passed)"
+       },
+       "expected": {
+        "type": "number",
+        "description": "What it comes to in the end if it goes on like this. Large single costs, and ones paid outside the days, are counted once"
+       },
+       "once": {
+        "type": "number",
+        "description": "How much was counted once"
+       },
+       "myPart": {
+        "type": "number",
+        "description": "With an amount for each person: the person's own share so far"
+       },
+       "today": {
+        "type": "string",
+        "description": "The day these figures are of"
+       }
+      },
+      "required": [
+       "amount",
+       "spent",
+       "left",
+       "text",
+       "today"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "from",
+     "to",
+     "label",
+     "text",
+     "total",
+     "costs",
+     "by",
+     "over",
+     "kinds",
+     "people",
+     "balances",
+     "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.explain.v1",
    "title": "Explain a balance",
-   "description": "How one person's balance came about: every cost and payment that changed it, oldest first. The changes add up to the balance. Use this when someone doubts a balance.",
+   "description": "How one person's balance came about, from zero: every cost and payment that changed it, oldest first, with the balance after each. Use this when someone doubts a balance. For everyone's totals at once use sharedcosts.insights.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -927,6 +1682,34 @@
      "state": {
       "type": "string"
      },
+     "made": {
+      "type": "object",
+      "description": "All of it together: paid - part + gave - got is the balance",
+      "properties": {
+       "paid": {
+        "type": "number",
+        "description": "Costs they paid"
+       },
+       "part": {
+        "type": "number",
+        "description": "Their part of all costs"
+       },
+       "gave": {
+        "type": "number",
+        "description": "Payments they made"
+       },
+       "got": {
+        "type": "number",
+        "description": "Payments they received"
+       }
+      },
+      "required": [
+       "paid",
+       "part",
+       "gave",
+       "got"
+      ]
+     },
      "lines": {
       "type": "array",
       "items": {
@@ -955,6 +1738,10 @@
         "change": {
          "type": "number",
          "description": "paid less part"
+        },
+        "balance": {
+         "type": "number",
+         "description": "Their balance after this one"
         }
        },
        "required": [
@@ -964,7 +1751,8 @@
         "what",
         "paid",
         "part",
-        "change"
+        "change",
+        "balance"
        ]
       }
      }
@@ -975,7 +1763,8 @@
      "currency",
      "balance",
      "state",
-     "lines"
+     "lines",
+     "made"
     ]
    },
    "sideEffect": "none",
@@ -984,7 +1773,7 @@
   {
    "id": "sharedcosts.summary.v1",
    "title": "Write a summary to share",
-   "description": "Plain text that says who pays whom, for the person to paste into a chat. Nothing is sent.",
+   "description": "Plain text that says who pays whom, for the person to paste into a chat. With totals also what was spent, by kind and by person, in all or in a period. Nothing is sent.",
    "input": {
     "type": "object",
     "properties": {
@@ -1000,6 +1789,28 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name the person goes by in the text."
+     },
+     "totals": {
+      "type": "boolean",
+      "description": "Also what was spent, by kind, what each person paid and their share, and how the budget stands."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "With totals: which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
      }
     }
    },
@@ -1056,7 +1867,7 @@
   {
    "id": "sharedcosts.cost.add.v1",
    "title": "Add a cost",
-   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
+   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. For a group shared with a workspace use sharedcosts.team.cost.add.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -1194,6 +2005,19 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
      "monthly": {
       "type": "boolean",
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
@@ -1330,6 +2154,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -1449,9 +2277,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -1681,6 +2568,20 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
      "monthly": {
       "type": [
        "boolean",
@@ -1689,6 +2590,10 @@
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
       "minimum": 1,
       "maximum": 31
+     },
+     "expected": {
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -1821,6 +2726,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -1940,9 +2849,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2173,6 +3141,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -2292,9 +3264,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2533,6 +3564,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -2652,9 +3687,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2889,6 +3983,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3008,9 +4106,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -3102,7 +4259,7 @@
   {
    "id": "sharedcosts.payment.add.v1",
    "title": "Record a payment",
-   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
+   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. For a group shared with a workspace use sharedcosts.team.payment.add.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -3269,6 +4426,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3388,9 +4549,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -3512,6 +4732,10 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "expected": {
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -3644,6 +4868,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3763,9 +4991,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4000,6 +5287,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4119,9 +5410,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4208,6 +5558,594 @@
    "preview": {
     "kind": "text",
     "template": "Confirms that a payment came"
+   }
+  },
+  {
+   "id": "sharedcosts.team.cost.add.v1",
+   "title": "Add a cost to a shared group",
+   "description": "Writes down something that was paid, in a group that a workspace or project shares. Use this when the person says who paid what and the group has “shared” in sharedcosts.groups.list.v1. Everyone in it sees the cost at once. It moves no money. For the person's own group use sharedcosts.cost.add.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The shared group's name or id. Without it: the only group in use."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
+     "monthly": {
+      "type": "boolean",
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
+     }
+    },
+    "required": [
+     "what",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down {what}, {amount}, for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
+  },
+  {
+   "id": "sharedcosts.team.cost.update.v1",
+   "title": "Change a cost in a shared group",
+   "description": "Changes the given fields of a cost in a group that a workspace or project shares; the rest stays. Everyone in it sees the change at once. For the person's own group use sharedcosts.cost.update.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The entry's id, from sharedcosts.costs.list.v1."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
+     "monthly": {
+      "type": [
+       "boolean",
+       "integer"
+      ],
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
+      "minimum": 1,
+      "maximum": 31
+     },
+     "expected": {
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Changes a cost for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
+  },
+  {
+   "id": "sharedcosts.team.payment.add.v1",
+   "title": "Record a payment in a shared group",
+   "description": "Writes down that one person gave another money, in a group that a workspace or project shares. Use this when the person says someone paid someone back. Everyone in it sees it at once. It moves no money. For the person's own group use sharedcosts.payment.add.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The shared group's name or id. Without it: the only group in use."
+     },
+     "from": {
+      "type": "string",
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "to": {
+      "type": "string",
+      "description": "Who got the money, by name."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, in the group's currency."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "owed": {
+      "type": "boolean",
+      "description": "True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice."
+     }
+    },
+    "required": [
+     "to",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down that {from} paid {to} {amount}, for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
    }
   },
   {
@@ -4352,6 +6290,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4471,9 +6413,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4708,6 +6709,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4827,9 +6832,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4935,7 +6999,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The others, by name."
+      "description": "The others, by name. Never the person's own name: they are in it already."
      },
      "currency": {
       "type": "string",
@@ -5008,9 +7072,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5100,7 +7223,7 @@
   {
    "id": "sharedcosts.group.update.v1",
    "title": "Change a group",
-   "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
+   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget, or changes its currency while it has no costs. A budget is for all costs, perhaps with a first and last day, or for each month, and for everyone together or for each person. Use this when the person names something about the group itself to change or to set.",
    "input": {
     "type": "object",
     "properties": {
@@ -5122,10 +7245,49 @@
       "type": "boolean",
       "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
      },
+     "spendFrom": {
+      "type": "string",
+      "description": "For an undo, with intoSpending true: the day, YYYY-MM-DD, that it had started on"
+     },
      "trip": {
       "type": "string",
       "maxLength": 64,
       "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
+     },
+     "budget": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "What the group wants to spend, in its currency: in all, unless budgetMonthly. 0 takes it away."
+     },
+     "budgetEach": {
+      "type": "boolean",
+      "description": "True: budget is the amount for each person, counted for everyone in the group. False: for everyone together. Without it, as it was."
+     },
+     "budgetMonthly": {
+      "type": "boolean",
+      "description": "True: budget is for each month, from this one on; months before have none. False: for all costs. Without it, as it was."
+     },
+     "budgetFrom": {
+      "type": "string",
+      "description": "With a budget for all costs, the first day of the trip or event, YYYY-MM-DD. Give budgetTo as well. Costs before it count too. Empty for no days."
+     },
+     "budgetTo": {
+      "type": "string",
+      "description": "The last day, included. Empty for no days."
+     },
+     "budgetSince": {
+      "type": "string",
+      "description": "For an undo: the month, YYYY-MM, that a monthly budget counted from"
+     },
+     "expected": {
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -5188,9 +7350,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5349,9 +7570,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5510,9 +7790,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5618,6 +7957,18 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name."
+     },
+     "again": {
+      "type": "string",
+      "description": "Only from the undo of a removal: who came back"
+     },
+     "other": {
+      "type": "boolean",
+      "description": "True only when the person said that this is someone else who has their own name."
+     },
+     "expected": {
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -5681,9 +8032,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5847,9 +8257,68 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
+         }
+        },
+        "required": [
+         "amount",
+         "spent",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -6117,9 +8586,79 @@
    }
   },
   {
+   "id": "sharedcosts.coming.v1",
+   "title": "See what is coming up",
+   "description": "The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. In a group shared with a team, only what the person has a part in. A date that is over is one that still waits: the cost was not added yet, or nobody settled up. Use this when the person asks what is coming up or which cost they still have to add. It writes nothing down.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "to": {
+      "type": "string",
+      "description": "The last day, YYYY-MM-DD. 31 days from today when left out"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "today": {
+      "type": "string"
+     },
+     "coming": {
+      "type": "array",
+      "description": "The earliest first",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "monthly",
+          "settle"
+         ]
+        },
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string",
+         "description": "What the cost is for"
+        },
+        "group": {
+         "type": "string",
+         "description": "The group's id"
+        },
+        "groupName": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        }
+       },
+       "required": [
+        "kind",
+        "id",
+        "name",
+        "group",
+        "groupName",
+        "date"
+       ]
+      }
+     }
+    },
+    "required": [
+     "today",
+     "coming"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.dates.list.v1",
    "title": "Give Schedule its dates",
-   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.coming.v1 instead.",
    "input": {
     "type": "object",
     "properties": {
@@ -6506,7 +9045,7 @@
   },
   {
    "id": "sharedcosts.launcher.balances.v1",
-   "title": "Who owes whom, for the launcher",
+   "title": "Who owes whom, for the command bar",
    "description": "The groups in use as a launcher screen.",
    "input": {
     "type": "object",
@@ -6521,8 +9060,8 @@
   },
   {
    "id": "sharedcosts.launcher.find.v1",
-   "title": "Find a group in the launcher",
-   "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+   "title": "Find a group in the command bar",
+   "description": "The groups in use by name and by who is in them, for Mini's command bar.",
    "input": {
     "type": "object",
     "properties": {
@@ -6552,9 +9091,83 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.linked.items.v1",
+   "title": "Name groups and costs for a link",
+   "description": "For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. Never an amount, or who owes what. Only Mini's own linking asks this. To find out more, use sharedcosts.costs.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "keys": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "type": "string",
+       "maxLength": 120
+      },
+      "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+     },
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "In place of keys: words of the item's name."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "With query: the most to answer. 8 when left out."
+     },
+     "unattended": {
+      "type": "boolean",
+      "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+     }
+    },
+    "additionalProperties": false
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "key": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "key",
+        "title",
+        "kind"
+       ]
+      }
+     }
+    },
+    "required": [
+     "items"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
   }
  ],
  "provides": [
+  {
+   "id": "linked.items",
+   "version": "1.0.0"
+  },
   {
    "id": "dates.items",
    "version": "1.0.0"

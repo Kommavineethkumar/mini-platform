@@ -50,6 +50,24 @@ describe("semantic zoom", () => {
     expect(calls).toEqual([]);
   });
 
+  it("keeps the keyboard on the item when the link that was pressed goes", async () => {
+    const { c } = fakeCondenser();
+    const press = async (words: string) => {
+      const link = [...root.querySelectorAll<HTMLButtonElement>(".zoom-link")].find((b) => b.textContent === words);
+      link?.focus();
+      act(() => { link?.click(); });
+      await flush();
+    };
+    act(() => { render(<Thread condenser={c} start="short" locked />, root); });
+    await press("Shorten");
+    expect(document.activeElement?.textContent).toBe("Show all");
+    await press("Show all");
+    expect(document.activeElement?.textContent).toBe("Shorten again");
+    // It is private, so it asks again.
+    await press("Shorten again");
+    expect(document.activeElement?.textContent).toBe("Shorten");
+  });
+
   it("a pinch shortens the long item, keeps the short one and shows the way back", async () => {
     const { c, calls } = fakeCondenser();
     act(() => { render(<Thread condenser={c} />, root); });
@@ -129,7 +147,7 @@ describe("kept passages", () => {
     }
     act(() => { render(<One />, root); });
     await flush();
-    expect(calls[0]!.keep).toEqual(["revenue is up 12% on last week", "up 12% on last week."]);
+    expect(calls[0].keep).toEqual(["revenue is up 12% on last week", "up 12% on last week."]);
     const keepers = [...root.querySelectorAll(".zoom-keep")].map((e) => e.textContent).join("");
     expect(keepers).toBe("up 12% on last week.");
   });

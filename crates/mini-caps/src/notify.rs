@@ -105,11 +105,16 @@ const ACTIVITY_SUBTITLE_MAX: usize = 120;
 const ACTIVITY_ACTIONS_MAX: usize = 3;
 const ACTIVITY_ACTION_LABEL_MAX: usize = 24;
 const ACTIVITY_ACTION_NAME_MAX: usize = 128;
+/// As a widget button's `done` (CONTRACT § 3.7).
+const ACTIVITY_ACTION_DONE_MAX: usize = 80;
 const ACTIVITY_COMPACT_TEXT_MAX: usize = 24;
 const ACTIVITY_BODY_MAX: usize = 300;
 const ACTIVITY_ROWS_MAX: usize = 4;
 const ACTIVITY_ROW_LABEL_MAX: usize = 32;
 const ACTIVITY_ROW_VALUE_MAX: usize = 80;
+const ACTIVITY_STEPS_MIN: u64 = 2;
+const ACTIVITY_STEPS_MAX: u64 = 12;
+const ACTIVITY_STEP_LABEL_MAX: usize = 40;
 /// Like ActivityKit's 4 KB: the whole normalised activity, serialised.
 const ACTIVITY_BYTES_MAX: usize = 4096;
 /// Largest time stamp accepted (year 2100, in ms).
@@ -118,7 +123,7 @@ pub const ACTIVITY_DISMISS_MAX_MS: u64 = 30_000;
 pub const ACTIVITY_DISMISS_DEFAULT_MS: u64 = 5_000;
 const ACTIVITY_FIELDS: &[&str] = &[
     "op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint",
-    "compact", "expanded", "final", "dismissAfterMs",
+    "compact", "expanded", "steps", "final", "dismissAfterMs",
 ];
 
 fn activity_id(args: &Value) -> MiniResult<String> {
@@ -201,6 +206,12 @@ fn activity_actions(v: &Value) -> MiniResult<Value> {
                     Some(v) if v.is_object() => one["input"] = v.clone(),
                     Some(_) => return Err(MiniError::invalid("an action's `input` must be an object")),
                 }
+                // What is said once it worked. Without `action` the app itself answers the press and says what it did.
+                if let Some(v) = a.get("done").filter(|v| !v.is_null()) {
+                    if let Some(t) = activity_text(v, "done", ACTIVITY_ACTION_DONE_MAX)? {
+                        one["done"] = json!(t);
+                    }
+                }
             }
             Some(_) => return Err(MiniError::invalid("an action's `action` must name one of the app's own actions")),
         }
@@ -251,6 +262,28 @@ fn activity_expanded(v: &Value) -> MiniResult<Value> {
     Ok(Value::Object(out))
 }
 
+/// How far a piece of work of known steps is: `total` of them, `done` finished, and what each is called.
+fn activity_steps(v: &Value) -> MiniResult<Value> {
+    let bad = || {
+        MiniError::invalid(format!(
+            "`steps` must be {{total, done, labels?}}: {ACTIVITY_STEPS_MIN} to {ACTIVITY_STEPS_MAX} steps, `done` at most `total`"
+        ))
+    };
+    let o = v.as_object().ok_or_else(bad)?;
+    let total = o.get("total").and_then(Value::as_u64).filter(|n| (ACTIVITY_STEPS_MIN..=ACTIVITY_STEPS_MAX).contains(n)).ok_or_else(bad)?;
+    let done = o.get("done").and_then(Value::as_u64).filter(|n| *n <= total).ok_or_else(bad)?;
+    let mut out = json!({ "total": total, "done": done });
+    if let Some(x) = o.get("labels").filter(|x| !x.is_null()) {
+        let list = x.as_array().filter(|a| a.len() as u64 == total).ok_or_else(|| MiniError::invalid("`steps.labels` must name every step, in order"))?;
+        let mut labels = Vec::new();
+        for l in list {
+            labels.push(activity_text(l, "steps.labels", ACTIVITY_STEP_LABEL_MAX)?.ok_or_else(|| MiniError::invalid("every step needs a name in `steps.labels`"))?);
+        }
+        out["labels"] = json!(labels);
+    }
+    Ok(out)
+}
+
 /// Normalise the fields shared by `start` (all of them) and `update` (any subset; `null` clears an optional one).
 /// `clearable` keeps a literal `null` in the result so the shell can drop the field.
 fn activity_fields(args: &Value, keys: &[&str], clearable: bool) -> MiniResult<serde_json::Map<String, Value>> {
@@ -278,6 +311,7 @@ fn activity_fields(args: &Value, keys: &[&str], clearable: bool) -> MiniResult<s
             "tint" => json!(activity_choice(v, "tint", STATUS_TINTS)?),
             "compact" => activity_compact(v)?,
             "expanded" => activity_expanded(v)?,
+            "steps" => activity_steps(v)?,
             _ => continue,
         };
         out.insert((*k).into(), val);
@@ -291,7 +325,7 @@ fn activity_fields(args: &Value, keys: &[&str], clearable: bool) -> MiniResult<s
 }
 
 const ACTIVITY_SHARED: &[&str] =
-    &["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
+    &["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "steps"];
 
 /// Validate a `notify/activity` call and build the event payload (without `appId`, which the caller adds).
 /// Returns the payload and the names of fields it did not know (reported back to the caller, never an error:

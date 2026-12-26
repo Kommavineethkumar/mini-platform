@@ -46,7 +46,7 @@ describe("what counts as seen since everyone was asked", () => {
 
 it("forgets when I last saw something once it is no longer shared", () => {
   const mine = at("s:1", seen(DAY), "u2");
-  expect([leftOver([mine], "u2"), leftOver([mine], "u1"), leftOver([at("i:1", drill), mine], "u2")]).toEqual([[mine], [], []]);
+  expect([leftOver([mine], "u2", DAY), leftOver([mine], "u1", DAY), leftOver([at("i:1", drill), mine], "u2", DAY)]).toEqual([[mine], [], []]);
 });
 
 it("says it in words", () => {

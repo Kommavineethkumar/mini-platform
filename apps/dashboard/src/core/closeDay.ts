@@ -25,10 +25,27 @@ export function plannedOf(out: unknown, now: number): Planned[] {
   });
 }
 
-/** Schedule's own form, filled in for the task at the same hour of `day`. `at` keeps a restored window from asking again. */
-export function planAgain(t: { id: string; title: string }, p: Planned, day: string, now: number): OpenTarget {
+/** A time of the person's own today that is on now or still to come. */
+export interface Ahead { title: string; start: number; end: number }
+/** A time set aside for a task has the task's name, as long as an event's title can be (`titleOf` in Schedule's taskBlocks.ts). Schedule does not say here which task it is for. */
+export const sameName = (event: string, task: string): boolean => { const name = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120).trim(); return !!name(event) && name(event) === name(task); };
+/** The person's own times in what `schedule.day.v1` says of today that are not over, soonest first. One with its title kept back tells nothing. */
+export function aheadOf(out: unknown, now: number): Ahead[] {
+  const today = dayOf(now);
+  return (isObj(out) && Array.isArray(out.events) ? out.events : []).flatMap((x): Ahead[] => {
+    if (!isObj(x) || x.private !== true || x.busy === true || typeof x.title !== "string" || typeof x.start !== "string" || typeof x.end !== "string" || !STAMP.test(x.start) || !STAMP.test(x.end)) return [];
+    const start = new Date(x.start).getTime(), end = new Date(x.end).getTime();
+    return x.start.startsWith(today) && end > now && end > start ? [{ title: x.title, start, end }] : [];
+  }).sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Schedule's own form, filled in for the task at the same hour of `day`. `at` keeps a restored window from asking again. `project`:
+ * whose board the task is on, as the Board says it, so that the new time leads back to that one.
+ */
+export function planAgain(t: { id: string; title: string }, p: Planned, day: string, now: number, project?: string): OpenTarget {
   const title = t.title.slice(0, 120).replace(/[\ud800-\udbff]$/, "").trim();
-  return { app: SCHEDULE_APP, view: "main", params: { planFor: { app: BOARD_APP, task: t.id, title, minutes: p.minutes, start: `${day}${p.start.slice(10)}` }, at: now } };
+  return { app: SCHEDULE_APP, view: "main", params: { planFor: { app: BOARD_APP, task: t.id, title, ...(project !== undefined ? { project } : {}), minutes: p.minutes, start: `${day}${p.start.slice(10)}` }, at: now } };
 }
 
 /** Check-ins, asked to gather today: the date and when it was asked, nothing of what the day held. */

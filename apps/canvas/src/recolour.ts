@@ -8,9 +8,9 @@ import type { Viewport } from "./tools";
 export const BAR_FILLS = ["neutral", "accent", "ok", "progress", "danger", "private"] as const satisfies readonly Fill[];
 export type BarFill = (typeof BAR_FILLS)[number];
 
-/** Whether the bar can colour this shape: boxes (but not plain text, which has no colour of its own) and connectors. */
+/** Whether the bar can colour this shape: boxes (but not plain text, which has no colour of its own, nor a sticker, which keeps its own) and connectors. */
 export const colourable = (s: Shape | undefined): boolean =>
-  !!s && (isConnector(s) || (isBox(s) && s.kind !== "text"));
+  !!s && (isConnector(s) || (isBox(s) && s.kind !== "text" && s.kind !== "sticker"));
 
 /** A shape's colour as a person sees it: a box's fill (its outline when it has no fill), a connector's line. */
 function colourOf(s: Shape): Fill {
@@ -74,6 +74,13 @@ export function screenBounds(rects: readonly ScreenRect[], vp: Viewport): Screen
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/** Whether any of the selection shows on the stage: with all of it scrolled away, a bar would float over shapes it is not about. */
+export const inSight = (sel: ScreenRect, stage: { w: number; h: number }): boolean =>
+  !stage.w || !stage.h || (sel.x + sel.w > 0 && sel.x < stage.w && sel.y + sel.h > 0 && sel.y < stage.h);
+
+/** The room at the foot of the stage that the agent's pill takes (boardDock.css --dock-h): the bar stays above it. */
+export const dockRoom = (stage: Element): number => (stage.querySelector(".board-dock") ? 60 : 0);
+
 /** Space between the bar and the selection, and between the bar and the stage's edge. */
 export const BAR_GAP = 10, BAR_MARGIN = 8;
 
@@ -114,6 +121,8 @@ export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: 
 export const BAR_SIZE = { w: BAR_FILLS.length * 28 + (BAR_FILLS.length - 1) * 2 + 8, h: 36 } as const;
 /** The same under a finger (pointer: coarse in styles.css): each swatch is a 44px target (--hit there). */
 export const BAR_TOUCH_SIZE = { w: BAR_FILLS.length * 44 + (BAR_FILLS.length - 1) * 2 + 8, h: 52 } as const;
+/** The size of a bar of `n` buttons, each as large as a swatch: the colours, the text size, or both. */
+export const barSize = (n: number, touch: boolean): { w: number; h: number } => ({ w: n * (touch ? 44 : 28) + (n - 1) * 2 + 8, h: (touch ? BAR_TOUCH_SIZE : BAR_SIZE).h });
 
 /** Whether a bar placed here covers the Add pill (Labs, pour), which rests at the top middle of the board: about 80 by 40 pixels there. */
 export const overAdd = (x: number, y: number, w: number, stageW: number): boolean => y < 40 && x < stageW / 2 + 40 && x + w > stageW / 2 - 40;

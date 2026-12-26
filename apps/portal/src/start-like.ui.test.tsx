@@ -99,6 +99,25 @@ it("starts one like it: what comes along, moved by the same days, and the way to
   expect(fx.go).toHaveBeenCalledWith("projects", { project: "new-projects-1" });
 });
 
+it("counts from the target date the portal has now, not from one the page had", async () => {
+  fx.projects = [{ id: "p1", slug: "spring-launch", name: "Spring launch", targetDate: "2027-03-08", description: null }];
+  await open();
+  // The project is picked already, so what to start from is not asked again.
+  expect(field("Start from")).toBeNull();
+  await type("Target date (optional)", "2027-03-11");
+  expect(said()).toContain("Milestones and due dates move 3 days later.");
+  expect(said()).not.toContain("The description");
+});
+
+it("goes by what the page knows for someone who may not list the workspace", async () => {
+  const answer = fx.request.getMockImplementation();
+  fx.request.mockImplementation(async (...a: [string, string, string, Record<string, unknown>]) => { if (a[1] === "GET" && a[2] === "/workspaces/Eng/projects") throw new PortalError("forbidden", "No.", 403); return answer?.(...a); });
+  await open();
+  await type("Target date (optional)", "2027-03-11");
+  expect(said()).toContain("Milestones and due dates move 10 days later.");
+  expect(said()).toContain("The description");
+});
+
 it("brings only what is ticked", async () => {
   await open();
   for (const label of ["1 milestone", "The board's columns", "The description"]) await tick(label);

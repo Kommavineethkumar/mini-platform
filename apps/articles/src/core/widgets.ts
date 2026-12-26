@@ -4,6 +4,7 @@ import type { WidgetData } from "@mini/types";
 import { isNew, orderQuietFirst } from "./cadence";
 import { watchedFirst } from "./chosen";
 import { openPost } from "./open";
+import { ICON, playsText } from "./plays";
 import type { FreshSite } from "./store";
 import { ARTICLES_APP } from "./types";
 
@@ -20,8 +21,8 @@ export function newWidget(fresh: Record<string, FreshSite>, following: boolean, 
   const base = { title: "New to read", updatedAt: now, private: true };
   if (!rows.length) return { ...base, kind: "empty", empty: { text: following ? "Nothing new. New posts show here when a site you follow has one." : "Follow a site in Articles, and its new posts show here." }, footer: { text: "Open Articles", open: OPEN }, glance: { text: "Nothing new", icon: "reader" } };
   return {
-    ...base, kind: "list", unit: "to read",
-    items: rows.map(({ site, post }) => ({ id: `${post.siteId}.${post.id}`, title: post.title, subtitle: post.watched ? `${site} · You watch for: ${post.watched.join(", ")}` : site, icon: "reader", time: post.at, open: { ...OPEN, params: openPost(post.siteId, post.id) }, private: true })),
+    ...base, kind: "list", unit: rows.some(({ post }) => post.plays) ? "new" : "to read",
+    items: rows.map(({ site, post }) => ({ id: `${post.siteId}.${post.id}`, title: post.title, subtitle: [site, ...(post.plays ? [playsText(post.plays)] : []), ...(post.watched ? [`You watch for: ${post.watched.join(", ")}`] : [])].join(" · "), icon: post.plays ? ICON[post.plays.kind] : "reader", time: post.at, open: { ...OPEN, params: openPost(post.siteId, post.id) }, private: true })),
     footer: { text: "Open Articles", open: OPEN }, glance: { text: "New posts to read", icon: "reader" },
   };
 }

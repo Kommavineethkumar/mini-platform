@@ -98,34 +98,34 @@ describe("reading loose time words", () => {
 describe("finding what is half remembered", () => {
   it("finds the one with the PDF and notes, and says why in plain words", () => {
     const hits = find("tuesday afternoon, the one with the PDF and notes");
-    expect(hits[0]!.entry.id).toBe(e1.id);
-    expect(hits[0]!.reason).toBe(`Notes and a PDF, ${describeWhen(at(8, 15), NOW)}`);
-    expect(hits[0]!.reason).toMatch(/^Notes and a PDF, Yesterday /); // Tuesday was yesterday
-    expect(hits[0]!.misses).toEqual([]);
-    expect(hits[0]!.panes).toEqual([0, 1]);
+    expect(hits[0].entry.id).toBe(e1.id);
+    expect(hits[0].reason).toBe(`Notes and a PDF, ${describeWhen(at(8, 15), NOW)}`);
+    expect(hits[0].reason).toMatch(/^Notes and a PDF, Yesterday /); // Tuesday was yesterday
+    expect(hits[0].misses).toEqual([]);
+    expect(hits[0].panes).toEqual([0, 1]);
     // This morning's Notes and Reader fits the apps but not the time: still listed, lower, saying what missed.
     const later = hits.find((h) => h.entry.id === e5.id)!;
     expect(later.misses).toEqual(["not Tuesday afternoon"]);
-    expect(later.score).toBeLessThan(hits[0]!.score);
+    expect(later.score).toBeLessThan(hits[0].score);
   });
 
   it("reads misspelled app names and time words", () => {
     expect(ids("termnal mondy")[0]).toBe(e3.id);
     expect(ids("termnal monday")[0]).toBe(e3.id);
-    expect(find("termnal monday")[0]!.reason).toMatch(/^Terminal, Monday /);
+    expect(find("termnal monday")[0].reason).toMatch(/^Terminal, Monday /);
     expect(ids("nots tusday")).toEqual([e1.id, e2.id, e5.id, e3.id]);
-    expect(find("broswer")[0]!.reason).toMatch(/^Browser, /);
+    expect(find("broswer")[0].reason).toMatch(/^Browser, /);
   });
 
   it("finds a page by its site or a file by its name, from the kept params", () => {
     expect(ids("atlas")).toEqual([e1.id, e2.id]);
     expect(find("atlas plan")[0]).toMatchObject({ entry: { id: e2.id }, panes: [0] });
-    expect(find("atlas plan")[0]!.reason).toMatch(/^atlas\.example, /i);
-    expect(find("atlas report")[0]!.reason).toMatch(/^Atlas report\.pdf, /);
+    expect(find("atlas plan")[0].reason).toMatch(/^atlas\.example, /i);
+    expect(find("atlas report")[0].reason).toMatch(/^Atlas report\.pdf, /);
   });
 
   it("finds by room and lists last week's layouts for last week", () => {
-    expect(find("write")[0]!.reason).toMatch(/^Room Write, /);
+    expect(find("write")[0].reason).toMatch(/^Room Write, /);
     expect(ids("browser last week")[0]).toBe(e4.id);
     expect(ids("last week")).toEqual([e4.id]);
   });
@@ -141,7 +141,7 @@ describe("finding what is half remembered", () => {
     expect(ids("pdf notes")[0]).toBe(e5.id); // the newest first on a tie
     const marks = markNotIt({}, e5.sig, NOW);
     expect(ids("pdf notes", { notIt: marks })).toEqual([e1.id, e5.id]);
-    expect(find("pdf notes", { notIt: marks })[1]!.notIt).toBe(1);
+    expect(find("pdf notes", { notIt: marks })[1].notIt).toBe(1);
   });
 
   it("seeds the clue form's apps from misspellings and kinds of thing", () => {
@@ -160,7 +160,7 @@ describe("a partial restore", () => {
     expect(notesAndAgent.sig).not.toBe(e3.sig);
     const both = recallSubset(e3, [0, 1])!;
     expect(both.dock).toBeUndefined();
-    expect(both.weights[0]).toBeGreaterThan(both.weights[1]!); // Terminal kept the wider column
+    expect(both.weights[0]).toBeGreaterThan(both.weights[1]); // Terminal kept the wider column
     expect(recallSubset(e3, [0, 1, 2])).toBe(e3);
     expect(recallSubset(e3, [])).toBeNull();
     expect(recallSubset(e3, [7])).toBeNull();
@@ -199,12 +199,12 @@ describe("round thirteen: how sure, in typed words", () => {
   it("filters the palette's rows by what is typed as sure and says it the way a chip does", () => {
     // Maybe: the Monday and the today layouts with Notes still show, a day off Tuesday.
     expect(ids("notes tuesday").sort()).toEqual(["e1", "e2", "e3", "e5"]);
-    expect(find("notes tuesday")[0]!.howSure).toBe(false);
+    expect(find("notes tuesday")[0].howSure).toBe(false);
     // Sure of Tuesday: only Tuesday's layouts are left, and each says which clue was sure.
     const sure = find("notes definitely tuesday");
     expect(sure.map((h) => h.entry.id).sort()).toEqual(["e1", "e2"]);
     expect(sure.every((h) => h.howSure)).toBe(true);
-    expect(clueLine(sure[0]!)).toBe("Sure: Tuesday. Maybe, fits: Notes.");
+    expect(clueLine(sure[0])).toBe("Sure: Tuesday. Maybe, fits: Notes.");
     // A sure name has to be there: Tuesday morning's page has no Reader.
     expect(ids("notes reader tuesday")).toContain("e2");
     expect(ids("notes definitely reader tuesday")).not.toContain("e2");

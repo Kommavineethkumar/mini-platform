@@ -163,7 +163,7 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   // ---- 6. fullscreen refused or missing -----------------------------------------------------------------------------------------
   await page.evaluate(() => {
     window.__fs = 0;
-    HTMLElement.prototype.requestFullscreen = function () { window.__fs++; return window.__fsResult(); };
+    HTMLElement.prototype.requestFullscreen = () => { window.__fs++; return window.__fsResult(); };
     window.__fsResult = () => Promise.resolve();
     Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
   });

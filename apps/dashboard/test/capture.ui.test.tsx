@@ -10,7 +10,7 @@ vi.mock("@mini/sdk", async () => ({
 }));
 import { redactWidgetOutput } from "@mini/types";
 import type { SentIntent } from "../src/client";
-import { draftKey } from "../src/ui/Capture";
+import { draftKey, without } from "../src/ui/Capture";
 import { button, decl, key, labHost, mountLab, press, settle } from "./labKit";
 
 let root: HTMLElement;
@@ -67,7 +67,7 @@ it("a date suggests an event and says which day; the Down key goes to the next p
   expect(box().value).toBe("");
   await type("What is due this week?");
   await key(box(), "Enter");
-  expect(m.host.askAgent).toHaveBeenCalledWith("What is due this week?");
+  expect(m.host.askAgent).toHaveBeenCalledWith("What is due this week?", undefined, true);
   m.store.dispose();
 });
 
@@ -83,6 +83,7 @@ it("Down inside the text is the cursor's own", async () => {
 it("keeps the words and says what happened when they did not arrive", async () => {
   let answer: SentIntent = { ok: false, status: "cancelled" };
   const m = await mount("t.four", () => answer);
+  await act(async () => { m.store.minute.value = new Date(2026, 11, 24, 9).getTime(); });
   await type("Lunch tomorrow");
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
@@ -91,6 +92,9 @@ it("keeps the words and says what happened when they did not arrive", async () =
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
   expect(said()).toMatch(/^Your words are still here\. Enter makes a task, due .*25/);
+  const opened = vi.spyOn(m.host, "openView");
+  await press("Get Schedule"); // the app that takes them, one press away
+  expect(opened).toHaveBeenCalledWith({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule" } });
   // Nobody takes events here: a date does not lead Enter there again.
   await type("Lunch on Monday");
   expect(places()).toContain("Task, what Enter does");
@@ -102,6 +106,36 @@ it("keeps the words and says what happened when they did not arrive", async () =
   expect(said()).toContain("Waiting for your yes in Requests.");
   await press("Clear");
   expect(box().value).toBe("");
+  m.store.dispose();
+});
+
+it("does not lead Enter to a place that no app here has, and only says so when it is sure", () => {
+  const mini = ["core", "dev.mini.agent", "dev.mini.notes", "dev.mini.teamboard"];
+  expect(without(mini)).toEqual(["event"]);
+  expect(without([...mini, "dev.mini.schedule"])).toEqual([]);
+  expect(without([...mini, "com.example.calendar"])).toEqual([]); // it may take events
+  expect(without(null)).toEqual([]);
+  expect(without([])).toEqual([]);
+});
+
+it("a day makes a task at the first Enter where Schedule is not here", async () => {
+  const calls: string[] = [];
+  const h = labHost([decl("dev.mini.notes", "pinned"), decl("dev.mini.teamboard", "due")], { sendIntent: async (i) => { calls.push(i); return ok("dev.mini.teamboard/x"); } });
+  const m = await mountLab(root, { host: h, items: [TILE], mem: new Map() });
+  await act(async () => { m.store.minute.value = new Date(2026, 11, 24, 9).getTime(); });
+  await type("Call the printer tomorrow at 10");
+  expect(said()).toMatch(/^Enter makes a task, due .*25/);
+  await key(box(), "Enter");
+  expect(calls).toEqual(["create.task"]);
+  m.store.dispose();
+});
+
+it("what was sent from here shows in Recent activity at once", async () => {
+  const m = await mount("t.recent", () => ok("dev.mini.teamboard/x"), new Map(), [TILE, { id: "act", ref: { t: "builtin", id: "activity" }, size: "m" } as never]);
+  const read = vi.spyOn(m.store, "refresh");
+  await type("Paint the fence");
+  await press("Task");
+  expect(read).toHaveBeenCalledWith("act");
   m.store.dispose();
 });
 

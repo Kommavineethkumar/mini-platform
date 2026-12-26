@@ -2,16 +2,17 @@
 // useFitTasks.ts keeps what was proposed, FitPanel.tsx and the grid draw it, and nothing is written until the person adds it.
 //
 // The rules, in the order they bind:
-//  - weekdays, 8 AM to 6 PM (freeTime.ts), never before now, and never over an event that takes the person's time;
+//  - weekdays, 8 AM to 6 PM, or the person's own hours and never over lunch (workHours.ts), never before now, and never over an event that takes the person's time;
 //  - a start on a quarter hour, and ten minutes between one block of task time and the next;
 //  - at most four hours of task blocks on a day, the ones already there included;
 //  - the task that is due first is placed first, and every task before its date. One whose date has passed takes the first open time;
 //  - in one piece when it can be, else in two, neither under half an hour.
 // What does not fit before its date is never put after it unasked: it comes back with the nearest time after, for the person to take.
-import { openStretches, overlaps, quarterFrom, spacedTimes } from "./freeTime";
+import { openStretches, overlaps, quarterFrom } from "./freeTime";
 import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay, type Span } from "./model";
 import { askedNow, isTaskId } from "./about";
 import { clean } from "./reminders";
+import type { WorkHours } from "./workHours";
 
 /** The lengths a task can be given, in minutes, and the one it starts with. */
 export const LENGTHS = [15, 30, 45, 60, 90, 120] as const;
@@ -51,8 +52,12 @@ export interface FitAsk {
   now: number;
   /** Look from this day on first (the week shown), when it is still ahead. */
   from?: number | undefined;
-  /** Only on this day, whatever the dates of the tasks; a weekend day counts when it is asked for. */
+  /** Only on this day, whatever the dates of the tasks; a day off counts when it is asked for. */
   only?: number | undefined;
+  /** The person's own working hours; the common ones when they are left out. */
+  hours?: WorkHours | undefined;
+  /** The most time of task blocks, in minutes, on the day of `only` (or on each day without one) when it is not the usual four hours. */
+  most?: number | undefined;
 }
 
 /** A length in whole quarter hours, between a quarter hour and a full day of task time. Anything else reads as the usual hour. */
@@ -78,8 +83,7 @@ class Days {
   private readonly taken: Span[];
   private readonly used = new Map<string, number>();
   private readonly open = new Map<number, Span[]>();
-  /** `asked`: days that were asked for by name, so a weekend counts there. */
-  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly asked: ReadonlySet<number>) {
+  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly only: number | null, private readonly hours?: WorkHours, private readonly most = DAY_MOST) {
     this.taken = [...busy];
     for (const b of blocks) this.put(b);
   }
@@ -92,20 +96,20 @@ class Days {
   private stretches(day: number): Span[] {
     const known = this.open.get(day);
     if (known) return known;
-    const fresh = openStretches(this.taken, day, Math.max(this.now, day), this.asked.has(day));
+    const fresh = openStretches(this.taken, day, Math.max(this.now, day), day === this.only, this.hours);
     this.open.set(day, fresh);
     return fresh;
   }
   /**
    * The first time of up to `length` (at least `least`) between `from` and `until`. It takes as much as the stretch, and what is
-   * left of the day's four hours (`most`, in minutes), allow.
+   * left of the day's four hours, allow.
    */
-  first(length: number, least: number, from: number, until: number, most = DAY_MOST): Span | null {
+  first(length: number, least: number, from: number, until: number): Span | null {
     const start = startOfDay(from);
     for (let i = 0; i <= FIT_DAYS; i++) {
       const day = addDays(start, i);
       if (day >= until) return null;
-      const left = most * MINUTE - (this.used.get(dayKey(day)) ?? 0);
+      const left = (this.only === null || day === this.only ? this.most : DAY_MOST) * MINUTE - (this.used.get(dayKey(day)) ?? 0);
       if (left < least) continue;
       for (const s of this.stretches(day)) {
         const at = quarterFrom(Math.max(s.start, from));
@@ -152,7 +156,7 @@ const slots = (taskId: string, spans: Span[]): Slot[] =>
 /** A place for each task, and what has none before its date. The answer depends only on what is asked, never on the clock or the locale. */
 export function fitTasks(o: FitAsk): Fitted {
   const only = o.only === undefined ? null : startOfDay(o.only);
-  const days = new Days(o.busy, o.blocks, o.now, new Set(only === null ? [] : [only]));
+  const days = new Days(o.busy, o.blocks, o.now, only, o.hours, o.most);
   const ahead = Math.max(o.now, o.from ?? o.now);
   // Nothing past the days whose events were read: an open time there would only be one that is not known to be taken.
   const last = fitRange(o.now, Math.max(ahead, only ?? 0)).end;
@@ -191,37 +195,14 @@ export function fitTasks(o: FitAsk): Fitted {
   return { placed: placed.sort((a, b) => a.start - b.start || a.part - b.part), short };
 }
 
-/** Where to look for one block's place, the first window that holds all of it first. */
-export interface Look {
-  length: number;
-  /** `own`: the day the block is on already. Its four hours are not counted again there, and a weekend is as good as any day. */
-  windows: (Span & { own?: true })[];
-}
-
-/** An open time of exactly its length for each block, one after the other and never split. */
-export function placeEach(o: { looks: Look[]; busy: Span[]; blocks: Span[]; now: number }): (Span | null)[] {
-  const days = new Days(o.busy, o.blocks, o.now, new Set(o.looks.flatMap((l) => l.windows.flatMap((w) => (w.own ? [startOfDay(w.start)] : [])))));
-  return o.looks.map(({ length, windows }) => {
-    for (const w of windows) {
-      const at = days.first(length, length, Math.max(o.now, w.start), w.end, w.own ? Infinity : DAY_MOST);
-      if (at) { days.put(at); return at; }
-    }
-    return null;
+/** The next open time of exactly this length for each block, one after the other and never split: where blocks that slipped go. */
+export function nextOpen(o: { lengths: number[]; busy: Span[]; blocks: Span[]; now: number; hours?: WorkHours | undefined }): (Span | null)[] {
+  const days = new Days(o.busy, o.blocks, o.now, null, o.hours);
+  return o.lengths.map((length) => {
+    const at = days.first(length, length, o.now, addDays(startOfDay(o.now), FIT_DAYS));
+    if (at) days.put(at);
+    return at;
   });
-}
-
-/** The next open time for each block, from now or from a later day on: where blocks that slipped go. */
-export const nextOpen = (o: { lengths: number[]; busy: Span[]; blocks: Span[]; now: number; from?: number }): (Span | null)[] => {
-  const start = Math.max(o.now, o.from ?? o.now);
-  return placeEach({ ...o, looks: o.lengths.map((length) => ({ length, windows: [{ start, end: addDays(startOfDay(o.now), FIT_DAYS) }] })) });
-};
-
-/** How many other times a block is offered, and how many days are looked through for them. */
-const OTHER_TIMES = 6, OTHER_DAYS = 28;
-/** A few other open times for one block, around what is taken and ten minutes from the other blocks. Its own time now counts as taken. */
-export function otherTimes(o: { at: Span; busy: Span[]; blocks: Span[]; from: number; now: number }): Span[] {
-  const round = (s: Span): Span => ({ start: s.start - GAP * MINUTE, end: s.end + GAP * MINUTE });
-  return spacedTimes({ busy: [...o.busy, o.at, ...o.blocks.map(round)], length: o.at.end - o.at.start, from: Math.max(startOfDay(o.now), o.from), now: o.now, days: OTHER_DAYS, most: OTHER_TIMES });
 }
 
 /** What a block put here by hand would lie over, or null: the grid lets a person do it, and says so. */

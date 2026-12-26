@@ -19,13 +19,59 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
-  changed something since the person was last here, **3 new changes**. That opens a list of up to eight, newest first: "Asha added
-  Acme", "Ben changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
-  2027", two fields at most). A press on one opens that record in the app. **Got it** clears the list.
+  changed something since the person was last here, **3 new changes**. That opens a list, newest first, eight at a time with **Show 12 more**
+  under them: "Asha added Acme", "Asha added Beta, Ben changed it", "Ben and Lee changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
+  2027", two fields at most) or, for a new one, what it belongs to ("Request: Door lock sticks" under a note). A press on one opens that record in the app. **Got it** clears the list.
+- A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
+  changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
+  the record does not count, so a contact called Kim is not work for Kim.
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
-  everyone, as it was, and the others read who did. A guest or viewer sees what was removed and has no button.
+  everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
+
+- When a teammate works on the same records with another version of the app, the line says so: "Kim has a newer version of this app."
+  **Manage** says which one, and that Mini's Library or Kim has it. Whoever has the newer one reads there who is still on an older one, before they
+  take a field away. A maker often has the next version first, so with more than two people the line waits until a second person has it.
+
+- **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
+  name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
+  app, whatever the app looks like. A change in the list above has **Comment** beside it too.
+- The app's own page can lead there: `mini.comments("deals", deal.id)` is `null` where nobody can comment, else `{ count, open(), hand() }`, `hand` only for someone who may hand it over. `open()`
+  opens Mini's comments at that record, after a press only, and closing them goes back to what was pressed. The app learns how many there are and no word of
+  them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
+- A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
+  pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
+  new "with your name" only for that one of them.
+- **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
+  there when the comments are opened again, until the app is closed. Guests and viewers read.
+- Someone who removes a record takes its comments out of sight. They come back with it.
+- **While the app is closed**, Mini's own **What changed** ([collaboration-framework.md](collaboration-framework.md)) says that something was
+  done here: "Priya added a deal", "commented on a deal", "shared these records". One line for each kind of record, never which one or
+  what it says. A press opens the app with the list above already open, one's own name first.
+
+- The line is drawn again when a teammate comes or goes. The keyboard stays on the button it was on; where that button is gone it
+  goes to the last one, which only closes.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
+
+### A record is one of the team's items
+
+While records are shared, the one a person has open is a shared item of Mini's, as a board or a note is (CONTRACT § 5, "Shared items").
+
+- Teammates see who has it open, in "Here now" and as faces in the view's header, and can go there. It can be kept on the team shelf and
+  linked to: **Copy link** in the view's options, and it can be put in a message in any app.
+- **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
+  view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
+- Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
+- Putting a teammate's name on a record ("Owner: Ben") does the same: **You put Ben's name on Acme.** with **Hand it to Ben…** and **Not now**, for two
+  minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
+- The form then has Ben chosen already, and so it has from any of the ways above in the app when Ben is the one teammate named on the record. The app gives
+  Mini the name and id it knows; Mini chooses only somebody the team has under both, and nothing is sent before **Hand over** is pressed.
+- So that the name is the one the team has, a box for a person ("Taken by", "Owner", or a field that holds a teammate's name already) offers the
+  teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
+- Whoever is sent a record and still keeps their own in this app reads "What you opened is in the records Asha shares with Design.", with
+  **Open the shared records** and **Not now**. Nothing is joined without the press. When the records are not shared any more, it says that.
+- The talk about a record stays in the app's comments. Mini's own discussion of the item holds only what goes with a hand-over or a look.
 
 ## How it works
 
@@ -40,23 +86,27 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 | The way from a built page to the rooms | `bridge()` in `apps/builder/src/core/installedRuntime.ts` |
 
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
-- Rooms: `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
+- Rooms: `<key>.comments` holds what people say about records. `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
   the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
 - `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone.
   Each person's own app writes their entry (`p-<id>` beside `sharing`) when they join and takes it off when they go back to their
-  own records; stopping clears them all. It is not the workspace's member list, which an app does not get. Someone taken out of
+  own records; stopping clears them all. The entry also says which version of the app they have, as Mini told the page; for someone with two devices, the newer. It is not the workspace's member list, which an app does not get. Someone taken out of
   the workspace stays named until sharing stops.
 - Sharing turns the switch on first, straight to the Portal, and only then sends the person's own records. If the connection goes
   before the switch is on, nothing left the device and nothing waits to be sent. After it, they wait like any change.
 - An app open twice on one computer follows one choice: joining or leaving in one counts for both.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
   stands, and the second person is told. An edit form that saves every field says what the record was when
-  it opened, `update(id, values, opened)`, so a field the person left alone does not go over a teammate's change. An app that
+  it opened, `update(id, values, opened)`, so a field the person left alone does not go over a teammate's change. A field that both
+  changed is not replaced in silence either: the first Save says what is there now ("Changed since you opened this: details (now “Blue
+  lanyard”). Save again to use yours instead."), and the second one saves. An app that
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
+  A change made offline that the Portal does not take then (a teammate changed the same field first, or the person may only look by now)
+  is said with why, and the person can copy what they wrote, as for one that is refused at once.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
   changed it since.
@@ -64,13 +114,32 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - What is new comes from the room itself: each entry says who changed it last, and when. The app keeps, on this device, up to
   when the person has seen the records; what is on screen for three seconds counts as seen. The list grows until **Got it**, or
   until they come back after more than half an hour away: then it starts from what they had seen when they left. One's own
-  changes are never in it, and joining does not make every old record new.
+  changes are never in it, and joining does not make every old record new. That is kept under a key of its own
+  (`team/v1/<key>/<scope>/visit`), written when something came and otherwise every ten minutes, never together with what the
+  person chose: the app may be open twice, and one that only looks must not put an older choice back. **Got it** in one window
+  reaches the other.
+- Someone else's record is **added** when it was made since, or when this device never had it (made on a device that was
+  offline, or brought along when its maker shared). One's own that a teammate changed is **changed**. The room keeps only who
+  changed a record last, so everyone who changed it is named only for what came while the app was open.
 - What a changed record was, and what a removed one held, the room does not say. Each device knows how it last had a record: from
   what is open, or, for what happened while the app was closed, from its own copy before the Portal's answer replaces it. That is
   kept beside the rest (`team/v1/<key>/<scope>/was`: the newest 100, 512 KB together) until it is read, and goes when sharing
-  stops. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
+  stops. A record that this person removed is kept there for a week, so they hear when someone puts it back. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
   that someone else brought back first.
+- Comments are entries of one more room, `<key>.comments`: the table, the record's id and the words, 1,000 letters at most. Who said it is the
+  Portal's word; the entry also holds the name they had, shown only once Mini no longer knows them. The record itself is not touched, so nobody's edit meets a comment. They are not sent while the
+  Portal is away: a question that arrives a day later answers nothing. When the connection goes at that very moment, it waits and says
+  **Not sent yet**. The room takes 2,000; close to that, those on records that are gone make place. They are deleted with the shared records.
+  An app's own code is not given them, and does not write any: the line answers only a person's key or press. The Agent does not read them.
+  An app published before this shows no comments until it is published again.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
+
+**On show.** The app says which record's page is open (`mini.viewing(table, id)`); Mini's own window for a record and the comments say it
+themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and only then sends `shared.show`, with the key
+`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. Comments come before the
+window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
+form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
+only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
 
 ## The Agent, other apps and scheduled work
 
@@ -109,7 +178,13 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
-- Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
+- What changed is told only of what a person did by hand: within a few seconds of a press or a key, and once the Portal has it. What the
+  app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
+  until it is published again.
+- An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
+- An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
+- A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
+- Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 
 ## Other ways, and what a switch would take
 

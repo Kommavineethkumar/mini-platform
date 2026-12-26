@@ -160,7 +160,7 @@ export function walledHistory(history: readonly ModelMessage[], room: string | u
   const hides = (t: ResultRoom) => !!t.room && (o.hideAllTagged || (!!room && !readableIn(t, room)));
   const roomFor = (t: ResultRoom): WalledRoom => {
     let r = rooms.get(t.room!);
-    if (!r) rooms.set(t.room!, (r = { room: t.room!, ...(t.roomName ? { roomName: t.roomName } : {}), count: 0 }));
+    if (!r) { r = { room: t.room!, ...(t.roomName ? { roomName: t.roomName } : {}), count: 0 }; rooms.set(t.room!, r); }
     return r;
   };
   for (const m of history) {
@@ -287,7 +287,7 @@ function eachKept(histories: readonly ModelMessage[][], from: string, change: (t
       let reply = false;
       let message = false;
       for (let i = 0; i < m.content.length; i++) {
-        const b = m.content[i]!;
+        const b = m.content[i];
         if (!carriesRoom(b, m.role)) continue;
         const t = tagOf(b);
         if (t.room !== from) continue;

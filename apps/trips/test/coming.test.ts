@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { comingOf } from "../src/coming";
-import type { Booking, Teammate, TripTeam } from "../src/core";
+import { readContents, type Booking, type Teammate, type TripTeam } from "../src/core";
 
 const [asha, ben, cara, dan] = ["Asha", "Ben", "Cara", "Dan"].map((name): Teammate => ({ id: name[0] ?? "", name })) as [Teammate, Teammate, Teammate, Teammate];
 const trip = (...going: Teammate[]) => ({ from: "2027-05-14", to: "2027-05-17", team: { scope: "s", project: "", place: "HQ", by: asha, self: asha, going } satisfies TripTeam });
@@ -51,6 +51,41 @@ describe("getting there", () => {
     expect(comingOf({ from: F, to: M }, { bookings: one }, F)).toBeNull();
     expect(comingOf({ team: trip(asha, ben).team }, { bookings: one }, F)).toBeNull();
     expect(read(one, [asha, ben], "2027-05-18")).toBeNull();
+  });
+});
+
+describe("free seats", () => {
+  const car = (more: Partial<Booking> = {}) => ride("Van", F, "08:00", "", { type: "car", for: [asha], seats: 3, ...more });
+  const flight = (id: string, day: string, who: Teammate) => ride(id, day, "10:00", "12:00", { for: [who] });
+  it("says how many are left, whose car it is, and for whom one would do", () => {
+    expect(read([car({ who: asha })])).toMatchObject({ none: ["B", "C"], ways: [{ booking: "Van", who: ["A"], free: 2, driver: "A", fits: ["B", "C"] }] });
+    // Whoever booked it does not have to be in it.
+    expect(read([car({ who: ben, for: [asha, cara] })])?.ways[0]).toMatchObject({ free: 1, driver: "A", fits: ["B"] });
+  });
+  it("offers none where the driver does not go", () => {
+    expect(read([car({ for: [asha, ben] })], [ben, cara])?.ways).toEqual([{ booking: "Van", title: "Van", type: "car", text: expect.any(String), who: ["B"] }]);
+  });
+  it("forgets the seats of what is no longer a car for some", () => {
+    const kept = (b: Booking) => readContents({ bookings: [b] }).bookings[0]?.seats;
+    expect([kept(car()), kept(car({ type: "stay" })), kept(car({ for: undefined }))]).toEqual([3, undefined, undefined]);
+  });
+  it("offers none in a full car, or in one that nobody offers seats in", () => {
+    for (const full of [car({ seats: 1 }), car({ seats: undefined })]) expect(Object.keys(read([full])?.ways[0] ?? {})).toEqual(["booking", "title", "type", "text", "who"]);
+    expect(read([car(), flight("AF 1", F, ben), flight("AF 2", F, cara)])?.ways[0]).not.toHaveProperty("fits");
+  });
+  it("brings along someone who only has a flight home, who then still flies home", () => {
+    const home = flight("LH 9", M, ben), all = [car(), home, flight("AF 2", F, cara)];
+    expect(read(all)).toMatchObject({ none: ["B"], ways: [{ fits: ["B"] }, {}] });
+    const taken = [car({ for: [asha, ben] }), home, flight("AF 2", F, cara)];
+    expect(read(taken)).toMatchObject({ none: [], ways: [{ who: ["A", "B"], free: 1 }, {}] });
+    expect(read(taken, [asha, ben, cara], "2027-05-16")).toMatchObject({ way: "home", none: ["C"], ways: [{ title: "Van" }, { title: "LH 9", who: ["B"] }] });
+  });
+  it("does not take a car that is rented at the airport for the way there", () => {
+    expect(read([car({ fromTime: "13:00" }), flight("AF 1", F, asha)])?.ways).toMatchObject([{ title: "AF 1", who: ["A"] }]);
+  });
+  it("takes someone home in a car that leaves on the last day", () => {
+    const back = car({ from: M }), there = [flight("AF 1", F, asha), flight("AF 2", F, ben)];
+    expect(read([...there, back], [asha, ben], "2027-05-16")).toMatchObject({ way: "home", none: ["B"], ways: [{ title: "Van", fits: ["B"] }] });
   });
 });
 

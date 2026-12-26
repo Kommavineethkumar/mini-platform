@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import type { RiskRule } from "./policy";
-import { COMMON_ACTIONS, actionWords, ruleChange, ruleErrors, ruleWords } from "./ruleWords";
+import { COMMON_ACTIONS, actionWords, audienceOptions, audienceValue, nobodyWords, ruleAudience, ruleChange, ruleErrors, ruleWords } from "./ruleWords";
 
 const rule = (over: Partial<RiskRule> = {}): RiskRule => ({ action: "email.send", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes: 240, ...over });
 
@@ -21,6 +21,23 @@ it("says who answers and how soon, that it is blocked, or that the person decide
   expect(ruleWords(rule({ decision: "blocked", appliesTo: "Guests" }))).toBe("For Guests: sending mail is blocked.");
   expect(ruleWords(rule({ decision: "member" }))).toBe("Sending mail waits for the person’s own yes.");
   expect(ruleWords(rule({ slaMinutes: Number.NaN }))).toBe("Sending mail needs an approver.");
+});
+
+it("reads who a rule is for as the host does, and says when that is nobody", () => {
+  for (const all of ["", " Everyone ", "all", "ANYONE"]) expect(ruleAudience(all), all).toBe("everyone");
+  for (const guests of ["guest", "Guests", " GUESTS "]) expect([ruleAudience(guests), audienceValue(guests)], guests).toEqual(["guest", "Guests"]);
+  for (const none of ["Engineering", "guestss", "Guests, Members"]) expect(ruleAudience(none), none).toBeNull();
+  expect(nobodyWords(rule({ appliesTo: "members" }))).toBe("");
+  expect(nobodyWords(rule({ appliesTo: "Engineering" }))).toBe("This rule applies to nobody: “Engineering” is not a role.");
+  expect(ruleWords(rule({ decision: "blocked", appliesTo: "anyone" }))).toBe("Sending mail is blocked.");
+});
+
+it("offers everyone and the roles, and keeps an older word until another is chosen", () => {
+  const roles = ["Everyone", "Owners", "Admins", "Approvers", "Developers", "Members", "Guests"];
+  expect(audienceOptions("guest").map((o) => o.value)).toEqual(roles);
+  expect(audienceOptions("Engineering").map((o) => o.value)).toEqual([...roles, "Engineering"]);
+  // Every role offered is one the host matches.
+  for (const v of roles) expect(ruleAudience(v), v).not.toBeNull();
 });
 
 it("finds a missing or repeated action and a time out of range", () => {

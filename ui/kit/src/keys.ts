@@ -37,7 +37,7 @@ export function matchTypeahead(labels: readonly string[], query: string, from: n
   const find = (needle: string, start: number): number => {
     for (let i = 0; i < n; i++) {
       const at = (((start + i) % n) + n) % n;
-      if (items[at]!.startsWith(needle)) return at;
+      if (items[at].startsWith(needle)) return at;
     }
     return -1;
   };
@@ -45,7 +45,7 @@ export function matchTypeahead(labels: readonly string[], query: string, from: n
   if (chars.length === 1) return find(q, from + 1);
   const exact = find(q, Math.max(0, from));
   if (exact >= 0 || chars.some((c) => c !== chars[0])) return exact;
-  return find(chars[0]!, from + 1);
+  return find(chars[0], from + 1);
 }
 
 /** Characters typed within `timeoutMs` of each other join into one typeahead query (500 ms, as in WAI-ARIA's examples). */
@@ -112,13 +112,13 @@ function gridRows(count: number, columns: number, rects: readonly GridRect[] | u
     return rows;
   }
   if (!rects) return [all];
-  const midY = (i: number) => rects[i]!.top + rects[i]!.height / 2;
-  const midX = (i: number) => rects[i]!.left + rects[i]!.width / 2;
+  const midY = (i: number) => rects[i].top + rects[i].height / 2;
+  const midX = (i: number) => rects[i].left + rects[i].width / 2;
   const rows: number[][] = [];
   let bottom = -Infinity; // the bottom edge of this row's shortest cell: a cell centred above it belongs to the row
   for (const i of [...all].sort((a, b) => midY(a) - midY(b) || a - b)) {
-    const end = rects[i]!.top + rects[i]!.height;
-    if (rows.length && midY(i) <= bottom) { rows[rows.length - 1]!.push(i); bottom = Math.min(bottom, end); }
+    const end = rects[i].top + rects[i].height;
+    if (rows.length && midY(i) <= bottom) { rows[rows.length - 1].push(i); bottom = Math.min(bottom, end); }
     else { rows.push([i]); bottom = end; }
   }
   for (const row of rows) row.sort((a, b) => (rtl ? midX(b) - midX(a) : midX(a) - midX(b)) || a - b);
@@ -142,28 +142,28 @@ export function gridStep(key: string, index: number, count: number, options: Gri
   const rects = columns > 0 || !options.rects || options.rects.length < count ? undefined : options.rects;
   const rows = gridRows(count, columns, rects, !!options.rtl);
   const order = rows.flat();
-  const first = order[0]!, last = order[order.length - 1]!;
+  const first = order[0], last = order[order.length - 1];
   const next = options.rtl ? "ArrowLeft" : "ArrowRight";
   if (index < 0) return key === next || key === "ArrowDown" || key === "Home" ? first : last;
   const i = Math.min(index, count - 1);
   const r = rows.findIndex((row) => row.includes(i));
-  const row = rows[r]!;
+  const row = rows[r];
   const c = row.indexOf(i);
   switch (key) {
-    case "Home": return options.ctrl ? first : row[0]!;
-    case "End": return options.ctrl ? last : row[row.length - 1]!;
+    case "Home": return options.ctrl ? first : row[0];
+    case "End": return options.ctrl ? last : row[row.length - 1];
     case "ArrowLeft":
     case "ArrowRight": {
       const step = key === next ? 1 : -1;
-      if (options.wrap === false) return row[Math.max(0, Math.min(row.length - 1, c + step))]!;
-      return order[Math.max(0, Math.min(order.length - 1, order.indexOf(i) + step))]!;
+      if (options.wrap === false) return row[Math.max(0, Math.min(row.length - 1, c + step))];
+      return order[Math.max(0, Math.min(order.length - 1, order.indexOf(i) + step))];
     }
     default: {
       const to = rows[r + (key === "ArrowDown" ? 1 : -1)];
       if (!to) return i;
-      if (!rects) return to[Math.min(c, to.length - 1)]!;
-      const x = (k: number) => rects[k]!.left + rects[k]!.width / 2;
-      return to.reduce((best, k) => (Math.abs(x(k) - x(i)) < Math.abs(x(best) - x(i)) ? k : best), to[0]!);
+      if (!rects) return to[Math.min(c, to.length - 1)];
+      const x = (k: number) => rects[k].left + rects[k].width / 2;
+      return to.reduce((best, k) => (Math.abs(x(k) - x(i)) < Math.abs(x(best) - x(i)) ? k : best), to[0]);
     }
   }
 }

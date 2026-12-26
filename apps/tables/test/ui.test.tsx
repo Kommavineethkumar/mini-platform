@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The app as a person meets it: choose a file, find, type, save, and what the one line under the bar says when something is off.
+import { makeAppSwitch } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { book, openBook, TestGrid } from "./book";
 import { FakeHost } from "./host";
 
 const fx = vi.hoisted(() => ({ host: null as unknown as FakeHost }));
-vi.mock("@mini/sdk", () => ({ get mini() { return fx.host.mini; } }));
+vi.mock("@mini/sdk", async (load) => ({ ...(await load<typeof import("@mini/sdk")>()), get mini() { return fx.host.mini; } }));
 vi.mock("../src/parts", async (load) => {
   const real = await load<typeof import("../src/parts")>();
   return { ...real, Grid: TestGrid, openTable: (b: Uint8Array, n: string, o?: object) => (n.endsWith(".xlsx") ? openBook(b) : real.openTable(b, n, o)) };
@@ -40,7 +41,49 @@ beforeEach(() => {
 // What waits to be written is written now, not into the next test.
 afterEach(async () => { unmount(); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
+describe("a table made from files", () => {
+  it("opens the file a row was read from: a PDF at its page, any other in Files", async () => {
+    host.put("Bills to pay.csv", "\ufeffFrom,Amount,File\r\nPower,\"1,840\",\"Bills/march.pdf, page 2\"\r\nWater,620,Bills/water.txt\r\nBo,1200,\r\nPhone,499,Bills/gone.pdf\r\n");
+    host.put("Bills/march.pdf", "%PDF"); host.put("Bills/water.txt", "x");
+    await mount(); await open("Bills to pay.csv");
+    await press("Open march.pdf (row 1)"); await press("Open water.txt (row 2)");
+    expect(host.opened).toEqual([
+      { app: "dev.mini.reader", view: "main", slot: "pane", params: { path: "Bills/march.pdf", page: 2 } },
+      { app: "dev.mini.files", view: "main", slot: "pane", params: { path: "Bills/water.txt" } },
+    ]);
+    expect(button("Open (row 3)")).toBeUndefined();
+    await press("Open gone.pdf (row 4)");
+    expect(host.opened).toHaveLength(2);
+    expect(JSON.stringify(host.toasts) + line()).toContain("no longer there");
+  });
+
+  it("takes no word for a file in a table that has no File column", async () => {
+    host.put("t.csv", "Name,Site\r\nAnna,example.com\r\n");
+    await mount(); await open("t.csv");
+    expect(all("button").some((b) => /^Open example/.test(b.textContent ?? ""))).toBe(false);
+  });
+});
+
 describe("the start screen", () => {
+  it("goes from the box to the files with Down, opens the first one found with Enter, and is emptied by Escape", async () => {
+    for (let i = 0; i < 9; i++) host.put(`list-${i}.csv`, CSV);
+    await mount();
+    const box = () => document.querySelector<HTMLInputElement>('[aria-label="Find a file"]') as HTMLInputElement, names = () => all(".files-open .files-name").map((n) => n.textContent);
+    const plain = (k: string) => key(k, { ctrlKey: false });
+    box().focus();
+    await fill(box(), "list-4");
+    expect(names()).toEqual(["list-4.csv"]);
+    await plain("Escape");
+    expect([box().value, document.activeElement === box(), names().length > 1]).toEqual(["", true, true]);
+    await plain("Enter");
+    expect(document.querySelector("tbody")).toBeNull();
+    await plain("ArrowDown");
+    expect(document.activeElement).toBe(all(".files-open")[0]);
+    box().focus();
+    await fill(box(), "list-4"); await plain("Enter");
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(3);
+  });
+
   it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
     await mount();
     expect(all(".files-open").map((b) => b.querySelector(".files-name")?.textContent)).toEqual(["b.xlsx", "a.csv"]);
@@ -55,9 +98,40 @@ describe("the start screen", () => {
   it("says what to do when there is nothing to open", async () => {
     host.files.clear();
     await mount();
-    expect(root.textContent).toContain("No tables yet");
-    expect(root.textContent).toContain("Put a CSV or Excel file in your workspace folder");
+    expect(root.textContent).toContain("Ask a table a question");
+    expect(root.textContent).toContain("Files in your workspace folder show up here.");
     expect(button("Open a file from this computer")).toBeTruthy();
+  });
+
+  it("answers a first question about an example, which says what it is and goes with one press", async () => {
+    host.files.clear();
+    await mount();
+    await press("Try an example"); await wait(60);
+    expect(host.title).toContain("Example: bakery sales");
+    expect(document.querySelector<HTMLInputElement>(".ask input")?.value).toBe("Income by item");
+    expect(document.querySelector(".answer")?.textContent).toContain("Carrot cake");
+    expect(line()).toContain("This is an example to try things on.");
+    await press("Remove the example"); await wait(40);
+    expect(root.textContent).toContain("Ask a table a question");
+    // It is gone, not kept with the tables that wait to be saved.
+    unmount(); for (const p of everyPlace()) p.desk.flush(); forgetPlaces(); await mount();
+    expect(root.textContent).toContain("Ask a table a question");
+  });
+
+  it("knows the example again after a restart", async () => {
+    host.files.clear();
+    await mount(); await press("Try an example"); await wait(60);
+    unmount(); for (const p of everyPlace()) p.desk.flush(); await wait(1); forgetPlaces(); await mount(); await wait();
+    await act(async () => { all(".files-open")[0]?.click(); }); await wait(40);
+    expect(button("Remove the example")).toBeTruthy();
+  });
+
+  it("has the first step ready when Mini asks for it, and leaves an open table and a list of files alone", async () => {
+    host.params = { startWith: "first" };
+    await mount();
+    expect(all(".files-open")).toHaveLength(2); expect(document.activeElement).toBe(document.body);
+    host.files.clear(); unmount(); await mount(); await wait();
+    expect(document.activeElement?.textContent).toBe("Open a file from this computer");
   });
 
   it("opens a file dropped on it, to read, and saves a copy of it in the workspace", async () => {
@@ -73,6 +147,33 @@ describe("the start screen", () => {
     await press("Save copy");
     expect(host.text("from desk.csv")).toBe(CSV);
     expect([cell("0:0")?.value, line()]).toEqual(["pear", ""]);
+  });
+
+  it.each([["MacIntel", true], ["Win32", true], ["Linux x86_64", false]])("offers to drop a file only where a dropped file arrives: %s", async (platform, offered) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("");
+    await mount();
+    expect(document.querySelector(".start-head p")?.textContent).toBe(`CSV and Excel files.${offered ? " You can also drop one here." : ""}`);
+    vi.restoreAllMocks();
+  });
+
+  it("says how to open a file that the window hears of and is not given, as on Linux", async () => {
+    const letGo = async (held: Partial<Record<string, string>>) => {
+      const at = root.querySelector(".tables"), e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
+      await act(async () => { at?.dispatchEvent(Object.assign(e, { dataTransfer: { types: Object.keys(held), files: [], getData: (type: string) => held[type] ?? "" } })); });
+      return e.defaultPrevented;
+    };
+    await mount();
+    expect(await letGo({ "text/uri-list": "", "text/html": "" })).toBe(true);
+    expect(host.toasts).toEqual([{ text: "Linux doesn't hand Tables a dropped file. Press the button to open a file from this computer.", error: true }]);
+    expect(button("From this computer")).toBeTruthy();
+    // A link and words are no file: nothing is said, and they go where they would.
+    expect([await letGo({ "text/uri-list": "https://mini.test" }), await letGo({ "text/uri-list": "", "text/plain": "a" }), await letGo({ "text/plain": "a" })]).toEqual([false, false, false]);
+    expect(host.toasts).toHaveLength(1);
+    // With a table open the button is a step away.
+    await open("money/a.csv");
+    await letGo({ "text/uri-list": "" });
+    expect(host.toasts.at(-1)?.text).toMatch(/^Linux doesn't hand Tables a dropped file\. Press .+O, then the button to open a file from this computer\.$/);
   });
 });
 
@@ -178,6 +279,48 @@ describe("one table", () => {
   });
 });
 
+describe("making an app from the table", () => {
+  const more = async () => { await press("More"); return all('[role="menuitem"]').map((b) => b.querySelector(".t")?.textContent ?? b.textContent); };
+  const row = "Make an app from this…";
+  afterEach(() => makeAppSwitch.set(false));
+
+  it("is in More only while Mini offers it and a table is open", async () => {
+    await mount(); await open("money/a.csv");
+    expect(await more()).not.toContain(row);
+    await act(async () => { makeAppSwitch.set(true); });
+    expect(all('[role="menuitem"]').map((b) => b.textContent)).toContain(row);
+  });
+
+  it("hands over what is shown now, unsaved changes too, and the path opens the file again", async () => {
+    makeAppSwitch.set(true);
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    await fill(document.querySelector('[aria-label="Find in this table"]'), "fig");
+    await more(); await press(row);
+    expect(host.sent).toMatchObject([{ intent: "make.app", data: { kind: "table", title: "a", table: { columns: [{ name: "Item", type: "text" }, { name: "Cost", type: "number" }], rows: [["plum", "10"], ["fig", "9"], ["apple", "100"]], count: 3 }, back: { view: "main", params: { path: "money/a.csv" } } } }]);
+    expect([host.text("money/a.csv"), document.querySelector(".save-n")?.textContent, host.toasts]).toEqual([CSV, "1 change", []]);
+    await open("b.xlsx");
+    await act(async () => { all('[role="tab"]')[1].click(); });
+    await wait();
+    await more(); await press(row);
+    const { title, back } = host.sent[1].data as { title: string; back: { params: Record<string, unknown> } };
+    expect(title).toBe("b, Two");
+    // The way back leads to the sheet it was made from, also in a page that knows nothing yet.
+    await act(async () => { host.tell("lifecycle", { state: "discarding" }); });
+    unmount(); forgetPlaces();
+    host.params = back.params;
+    await mount();
+    expect([host.title, document.querySelector('[role="tab"][aria-selected="true"]')?.textContent]).toEqual(["b.xlsx", "Two"]);
+  });
+
+  it("says so when it could not be handed over", async () => {
+    makeAppSwitch.set(true); host.sendBreaks = true;
+    await mount(); await open("money/a.csv");
+    await more(); await press(row);
+    expect(host.toasts).toEqual([{ text: "Tables could not hand this over. Try again.", error: true }]);
+  });
+});
+
 describe("the folder taken away", () => {
   it("keeps the table with its changes, asks nothing of the folder, and saves once it is back", async () => {
     await mount(); await open("money/a.csv");
@@ -268,6 +411,24 @@ describe("a table that is no file yet", () => {
     expect([host.text("Tea prices.csv"), host.title, line()]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv", ""]);
   });
 
+  it("sets up a folder from the Save dialog where there is none, and saves by itself once it is there", async () => {
+    await mount();
+    await given(table);
+    host.fault = () => { throw Object.assign(new Error("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)"), { code: "forbidden", detail: { reason: "no_workspace_folder" } }); };
+    await press("Save");
+    await press("Save table");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("This workspace has no folder to save in yet.");
+    await press("Set up a folder");
+    expect(host.opened.at(-1)).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "ws-a", focus: "folder" } });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); // back without one: still asked
+    await wait();
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    host.fault = undefined;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await wait();
+    expect([host.text("Tea prices.csv"), host.title]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv"]);
+  });
+
   it("is refused in words when it is not a table", async () => {
     await mount();
     await given({ name: "x", columns: "a", rows: [] });
@@ -289,5 +450,17 @@ describe("a table that is no file yet", () => {
     const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
     await fill(box, "Name\tCost\nTea\t4\nCake\t5");
     expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
+  });
+
+  it("waits for the button when its cells are typed, not made at the first letter", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    const key = async (value: string) => act(() => { if (!box) throw new Error("no box"); box.value = value; box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); });
+    await key("N");
+    expect([document.querySelector(".paste-box") !== null, host.title]).toEqual([true, "Tables"]);
+    await key("Name,Cost\nTea,4");
+    await press("Make a table");
+    expect([cell("0:0")?.value, host.title]).toEqual(["Tea", "Pasted table •"]);
   });
 });

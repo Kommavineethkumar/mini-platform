@@ -47,21 +47,37 @@ describe("reading model on synthetic pages", () => {
     expect(m.blocks.map((b) => b.text)).toEqual(["This sentence is wrapped with an international word and keeps going.", "Second paragraph starts after a gap."]);
   });
 
+  it("keeps a lead in larger type, set wider than the body, in one paragraph", () => {
+    const body = (n: number) => run(`Body line number ${n} of ordinary running text here, long enough to be the body.`, 72, 600 - n * 14, 11);
+    const m = buildModel([page([run("Four short pages to practise on, one thing", 72, 700, 13), run("to do in each of them.", 72, 680, 13), run("Another one.", 72, 640, 13), ...[0, 1, 2, 3].map(body)])]);
+    expect(m.blocks.map((b) => b.text).slice(0, 2)).toEqual(["Four short pages to practise on, one thing to do in each of them.", "Another one."]);
+  });
+
   it("makes a larger line a heading and keeps body text as paragraphs", () => {
     const body = (n: number) => run(`Body line number ${n} of ordinary running text here.`, 72, 600 - n * 14);
     const m = buildModel([page([run("A Big Title", 72, 720, 26), ...[0, 1, 2, 3, 4, 5].map(body)])]);
     expect(types(m)[0]).toBe("heading");
     expect(m.headings[0]).toMatchObject({ text: "A Big Title", level: 1 });
-    expect(m.blocks[1]!.type).toBe("paragraph");
+    expect(m.blocks[1].type).toBe("paragraph");
+  });
+
+  it("reads a sentence that starts with a word code uses as text, and code in an ordinary font as code", () => {
+    const after = (...lines: string[]) => buildModel([page([run("Water", 72, 720, 20), ...lines.map((l, i) => run(l, 72, 680 - i * 14))])]).blocks.slice(1);
+    for (const first of ["For water that falls in spring the soil needs time and", "If rain is late [4], the roots (see below) go deeper and", "With a few leaves on top the ground stays wet for", "Return to the garden after rain and look at how it"]) {
+      expect(after(first, "short again")).toMatchObject([{ type: "paragraph" }]);
+    }
+    for (const code of [["for each in range(10):", "total = total + each"], ["SELECT name FROM plants WHERE age", "ORDER BY name"], ["import numpy as np", "x = np.zeros(3)"], ["if (a > b) return the_first(a, b);", "return b;"]]) {
+      expect(after(...code)).toMatchObject([{ type: "code" }]);
+    }
   });
 
   it("detects bulleted and numbered lists, with wrapped item text", () => {
     const m = buildModel([page([run("• first item", 72, 700), run("• second item", 72, 686), run("continues here", 90, 672), run("1. one", 72, 640), run("2. two", 72, 626)])]);
     const lists = m.blocks.filter((b) => b.type === "list");
     expect(lists).toHaveLength(2);
-    expect(lists[0]!.type === "list" && lists[0]!.ordered).toBe(false);
-    expect(lists[0]!.text).toContain("second item continues here");
-    expect(lists[1]!.type === "list" && lists[1]!.ordered).toBe(true);
+    expect(lists[0].type === "list" && lists[0].ordered).toBe(false);
+    expect(lists[0].text).toContain("second item continues here");
+    expect(lists[1].type === "list" && lists[1].ordered).toBe(true);
   });
 
   it.each([["•", "•", false], ["1.", "1.", true]] as const)(
@@ -93,9 +109,9 @@ describe("reading model on synthetic pages", () => {
   it("uses printed page labels and gives every block a stable id", () => {
     const input = [page([run("Preface text goes here for the reader.", 72, 600)], { label: "iv" })];
     const a = buildModel(input), b = buildModel(input);
-    expect(a.pages[0]!.label).toBe("iv");
-    expect(a.blocks[0]!.id).toBe(b.blocks[0]!.id);
-    expect(a.blocks[0]!.id).toMatch(/^p1-b0-[a-z0-9]+$/);
+    expect(a.pages[0].label).toBe("iv");
+    expect(a.blocks[0].id).toBe(b.blocks[0].id);
+    expect(a.blocks[0].id).toMatch(/^p1-b0-[a-z0-9]+$/);
   });
 
   it("an empty page and a page with only whitespace yield no blocks and no crash", () => {

@@ -169,7 +169,7 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(fa.posted).toHaveLength(2);
   expect(s.toasts.value.at(-1)?.text).toContain("could not take the request");
   // A popup whose shell has not loaded yet (no hook) falls back to the main pane.
-  const hook = popup.mock.results[0]!.value as { __MINI_SHELL__?: unknown };
+  const hook = popup.mock.results[0].value as { __MINI_SHELL__?: unknown };
   const saved = hook.__MINI_SHELL__;
   delete hook.__MINI_SHELL__;
   expect(route({ instance: popInstance, params: { tabId: "not-ready", routedTo: popInstance } })).toBe(a);

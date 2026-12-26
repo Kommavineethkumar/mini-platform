@@ -8,6 +8,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
+import type { Dictated } from "@mini/sdk/dictation";
+import type { DictationWords } from "./dictationWords";
+import { glide } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
 import { DICTATE_CHORD, afterword, crewLine, dictationEndNote, dictationError, elapsed, endLine, joinDictation, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, tidyDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
@@ -28,7 +31,7 @@ export function useShades(c: Controller): boolean {
 function showInThread(sel: string): void {
   const all = document.querySelectorAll<HTMLElement>(`.ag-thread ${sel}`);
   const el = all[all.length - 1];
-  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el?.scrollIntoView?.({ block: "center", behavior: glide() });
   el?.focus?.();
 }
 
@@ -99,7 +102,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
+        <Icon name={after.startsWith("Not allowed") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
         <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );
@@ -189,22 +192,22 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
   const run = runId ? s.runs[runId] : undefined;
-  const end = endLine(run);
+  const end = endLine(run, s.foreignStop);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    if (!end || end.kind === "failed" || end.kind === "stopped" || watched.current !== end.runId) return;
     watched.current = undefined;
     setFresh(end.runId);
     const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
     return () => clearTimeout(t);
   }, [end?.runId, end?.kind]);
   if (!end || dismissed === end.runId) return null;
-  if (end.kind === "failed") {
+  if (end.kind === "failed" || end.kind === "stopped") {
     return (
       <section class="ag-shade-now ended" role="status" aria-label={end.text}>
-        <Icon name="warn" size={14} color="var(--warn-ink)" />
+        <Icon name={end.kind === "stopped" ? "stop" : "warn"} size={14} color={end.kind === "stopped" ? "var(--muted)" : "var(--warn-ink)"} />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />
         {end.retry && (
@@ -251,6 +254,9 @@ export function ContextStrip({ s }: { s: UiState }) {
 
 // ---------------------------------------------------------------- dictation
 
+/** What the person's own words changed in what was just dictated: the box's text with it, and without it. */
+export interface FixedDictation { made: Dictated; text: string; plain: string }
+
 export interface Dictation {
   supported: boolean;
   listening: boolean;
@@ -260,6 +266,8 @@ export interface Dictation {
   note?: string;
   /** Whether any words have been heard since it started: until then the line asks for some. */
   heard: boolean;
+  /** Set once listening ended and the person's own words (dictationWords.ts) changed something. */
+  fixed?: FixedDictation;
   start(): void;
   stop(): void;
   /** Stop and drop anything still to come (the message was sent: late words must not refill the box). */
@@ -277,15 +285,16 @@ export interface Dictation {
  * Dictation into the box with the device's speech recognition. `base` is the box's text when it starts; every word
  * heard so far is shown after it through `onText`, and stop keeps them. Where the device has no speech recognition,
  * `supported` is false and nothing is offered. `onText` answers `false` to hold a result back (the box is mid-composition
- * of an input method); `release` shows it later.
+ * of an input method); `release` shows it later. `words`: the names, snippets and style they taught Voice.
  */
-export function useDictation(onText: (text: string) => unknown, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
+export function useDictation(onText: (text: string) => unknown, ctor: RecognitionCtor | null = recognitionCtor(), target?: object, words?: DictationWords): Dictation & { begin(base: string): void } {
   const [listening, setListening] = useState(false);
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [heard, setHeard] = useState(false);
+  const [fixed, setFixed] = useState<FixedDictation | undefined>(undefined);
   /** Set when the person ends this session (Stop, Escape, the chord): then the device's end is no news. */
   const byPerson = useRef(false);
   const rec = useRef<Recognition | null>(null);
@@ -310,6 +319,7 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
     setListening(false);
     setError(undefined);
     setNote(undefined);
+    setFixed(undefined);
     return drop;
   }, [target, !!ctor]);
   const begin = (base: string) => {
@@ -328,10 +338,12 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
     let shownInterim = "";
     let held = false;
     let anyWords = false;
+    words?.ready();
     const show = () => {
       // Only the display is tidied: `finals` and `interim` stay as heard, so marks never compound between updates.
-      const full = tidyDictation(finals + interim, base, r.lang);
-      const settled = tidyDictation(finals, base, r.lang);
+      let full = tidyDictation(finals + interim, base, r.lang);
+      let settled = tidyDictation(finals, base, r.lang);
+      if (words && full.startsWith(settled)) { const own = words.live(settled, full.slice(settled.length)); settled = own.settled; full = own.settled + own.guess; }
       const text = joinDictation(base, full);
       if (live.current(text) === false) { held = true; return; }
       held = false;
@@ -365,11 +377,19 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
       },
       release: () => { if (rec.current === r && held) show(); },
     };
+    /** All of it is settled: the writing style, and what the person can undo. */
+    const finish = () => {
+      const said = tidyDictation(finals, base, r.lang), made = words?.done(said, r.lang);
+      if (!made || interim) return;
+      const text = joinDictation(base, made.text);
+      if (text === shown || live.current(text) !== false) setFixed({ made, text, plain: joinDictation(base, said) });
+    };
     r.onerror = (e) => { if (e.error !== "aborted") code = e.error; };
     r.onend = () => {
       if (rec.current !== r) return;
       rec.current = null;
       setListening(false);
+      finish();
       if (code && code !== "no-speech") setError(dictationError(code));
       else setNote(dictationEndNote(anyWords, byPerson.current));
     };
@@ -378,6 +398,7 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
     setError(undefined);
     setNote(undefined);
     setHeard(false);
+    setFixed(undefined);
     setStarted(Date.now());
     setNow(Date.now());
     setListening(true);
@@ -387,7 +408,7 @@ export function useDictation(onText: (text: string) => unknown, ctor: Recognitio
   const abort = () => { drop(); setListening(false); setNote(undefined); };
   const edited = (value: string) => session.current?.edited(value);
   const release = () => session.current?.release();
-  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, note, heard, begin, start: () => begin(""), stop, abort, edited, release };
+  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, note, heard, fixed, begin, start: () => begin(""), stop, abort, edited, release };
 }
 
 /** The microphone in the box's toolbar (`onEscape` is where the focus goes when Escape stops it), and while it listens a moving line with the time in place of the toolbar's pickers. */

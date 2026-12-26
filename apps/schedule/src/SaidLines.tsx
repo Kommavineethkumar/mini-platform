@@ -6,7 +6,7 @@ import { saidWhere, type Said, type SaidKind } from "./saidFound";
 const FEW = 3, MANY = 20;
 const ICON: Record<SaidKind, string> = { decided: "check", step: "right", point: "list" };
 
-export function SaidFound({ found, query, onOpen }: { found: readonly Said[]; query: string; onOpen: (s: Said) => void }) {
+export function SaidFound({ found, query, me, onOpen }: { found: readonly Said[]; query: string; /** The person's id. */ me: string; onOpen: (s: Said) => void }) {
   const [all, setAll] = useState(false), root = useRef<HTMLElement>(null), opened = useRef(false);
   useEffect(() => setAll(false), [query]);
   // "More" goes as it is pressed: the keyboard moves on to the first line it brought.
@@ -22,7 +22,7 @@ export function SaidFound({ found, query, onOpen }: { found: readonly Said[]; qu
       <p class="said-head" role="status">{found.length === 1 ? "1 line" : `${found.length} lines`} written down in your meetings</p>
       <ul class="said-list">
         {shown.map((s) => (
-          <li key={s.id}><ListRow size="sm" title={<bdi>{s.text}</bdi>} tip={s.text} sub={saidWhere(s)} lead={<span class="bring-mark"><Icon name={ICON[s.kind]} size={13} /></span>} onClick={() => onOpen(s)} /></li>
+          <li key={s.id}><ListRow size="sm" title={<bdi>{s.text}</bdi>} tip={s.text} sub={saidWhere(s, me)} lead={<span class="bring-mark"><Icon name={ICON[s.kind]} size={13} /></span>} onClick={() => onOpen(s)} /></li>
         ))}
       </ul>
       {rest > 0 && (all ? <p class="said-head">and {rest} more. Type more letters to narrow it down.</p>

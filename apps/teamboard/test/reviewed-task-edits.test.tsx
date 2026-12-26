@@ -366,7 +366,7 @@ it("does not announce a lost deletion reply as successful or replay it", async (
 });
 
 it("does not offer an unreviewed shared delete when Portal is older", async () => {
-  const request = vi.fn(async (method: string, path: string) => {
+  const request = vi.fn(async (_method: string, path: string) => {
     if (path === "/tasks/t1/deletion-review") throw Object.assign(new Error("No such route"), { code: "not_found", status: 404 });
     if (path.endsWith("/comments")) return { comments: [] };
     return { members: [] };

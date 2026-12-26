@@ -1,4 +1,4 @@
-// Look again (Labs), second step: the change chip and its diff panel, through the Browser's wiring (a page read after it loads).
+// Look again, second step: the change chip and its diff panel, through the Browser's wiring (a page read after it loads).
 // Off = nothing; on, a page seen before that changed gets a chip named "Changed since …: …"; pressing it opens a region listing the
 // added and removed paragraphs, which moves the baseline forward; Escape closes it and gives focus back to the chip.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

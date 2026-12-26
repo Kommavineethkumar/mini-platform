@@ -13,11 +13,12 @@ import { ACTIVITY_MAX, activityId } from "../state/teamActivityLogic";
 import { keepForTeam, openShelf, resetShelfForTests, shelfSheet, wireShelf } from "../state/teamShelf";
 import { must } from "../testSupport";
 import { paletteCommands, runCommand } from "./commands";
+import { installFocusKeeper } from "./focusKeeper";
 import { TeamActivity } from "./TeamActivity";
 
 type Op = { op: string; id: string; value: Record<string, unknown>; ifSeq?: number };
 type Stored = { value: Record<string, unknown>; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Map<string, Stored>>, head: 0, writes: [] as { room: string; ops: Op[] }[], down: false, viewer: false, race: null as null | (() => void) }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Map<string, Stored>>, head: 0, writes: [] as { room: string; ops: Op[] }[], down: false, viewer: false, holds: Infinity, race: null as null | (() => void) }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const json = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -33,6 +34,7 @@ vi.mock("../api/client", async (orig) => {
     portal.writes.push({ room: name, ops: json(ops) });
     if (portal.viewer) throw new m.HostError(403, { code: "forbidden", message: "You have read-only access to this room." } as never);
     portal.race?.(); portal.race = null;
+    if (room.size + ops.filter((o) => o.op !== "del" && !room.has(o.id)).length > portal.holds) throw new m.HostError(413, { code: "too_large", message: "The room is full." } as never);
     const applied: object[] = [], rejected: object[] = [];
     ops.forEach((op, i) => {
       const now = room.get(op.id);
@@ -83,7 +85,7 @@ const news = () => activityNews(() => false);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(NOW);
-  Object.assign(portal, { rooms: {}, head: 0, writes: [], down: false, viewer: false, race: null });
+  Object.assign(portal, { rooms: {}, head: 0, writes: [], down: false, viewer: false, holds: Infinity, race: null });
   localStorage.clear(); resetActivityForTests(); showOpen.value = true; connection.value = "online"; toasts.value = [];
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [] } as never;
@@ -178,6 +180,37 @@ describe("telling the team", () => {
     expect(room().has("junk")).toBe(false);
     expect(room().has(activityId(CANVAS, "k0", "u_priya"))).toBe(false);
     expect(room().has(activityId(CANVAS, `k${ACTIVITY_MAX - 1}`, "u_priya"))).toBe(true);
+  });
+});
+
+describe("an app that never stops, and a room with no place left", () => {
+  const row = (appId: string, key: string) => sharedDid("p", "changed it", { appId, viewId: "main", key, title: key, bound: team as never });
+  it("one app fills a part of the list at most, and takes no other app's place in it", async () => {
+    await start();
+    // A new item every second for five minutes.
+    for (let i = 0; i < 300; i++) { act(() => row(CANVAS, `k${i}`)); await pass(1000); }
+    act(() => row(NOTES, "spec"));
+    await pass(SETTLE_MS);
+    const by = (app: string) => wrote().filter((o) => o.value?.app === app).length;
+    expect(by(CANVAS)).toBeLessThanOrEqual(40);
+    expect(by(NOTES)).toBe(1);
+    // One it told of already is still told of, and a quarter of an hour later it may go on.
+    act(() => row(CANVAS, "k1")); await pass(SETTLE_MS);
+    await pass(15 * MIN); act(() => row(CANVAS, "later")); await pass(SETTLE_MS);
+    expect(wrote().slice(-2).map((o) => o.value.key)).toEqual(["k1", "later"]);
+  });
+  it("many at once from one app do not hold up another", async () => {
+    await start();
+    act(() => { for (let i = 0; i < 60; i++) row(CANVAS, `k${i}`); row(NOTES, "spec"); });
+    await pass(SETTLE_MS);
+    expect(wrote().filter((o) => o.value?.app === NOTES)).toHaveLength(1);
+  });
+  it("a room that somebody filled is made short, and then takes the change", async () => {
+    for (let i = 0; i < 400; i++) mate(`k${i}`, "u_priya");
+    portal.holds = 400;
+    await start(); showing(); did("renamed it");
+    await pass(SETTLE_MS);
+    expect(room().get(activityId(CANVAS, "launch", "u_me"))?.value.did).toEqual(["renamed it"]);
   });
 });
 
@@ -280,8 +313,31 @@ describe("reading it", () => {
     for (let i = 0; i < 40; i++) mate(`k${i}`, "u_priya");
     await start(); await open();
     expect(rows()).toHaveLength(25);
+    act(() => must(button("Show 15 more")).focus());
     await click(button("Show 15 more"));
     expect(rows()).toHaveLength(40);
+    // The button went with its press: the keyboard is on the first row it brought, not in the app beside the sheet.
+    const all = [...sheet().querySelectorAll<HTMLElement>(".team-list li button")];
+    expect(all.indexOf(document.activeElement as HTMLElement)).toBe(25);
+    // One stop for Tab in a list this long, and the arrows go through it.
+    expect(all.filter((b) => b.tabIndex === 0)).toEqual([all[25]]);
+    act(() => { all[25]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(all[26]);
+  });
+
+  it("Try again goes with its press, and the keyboard stays in the sheet", async () => {
+    portal.down = true;
+    // The window's own keeper (focusKeeper.ts) gives a lost keyboard to the view in front, else to the top bar.
+    const stop = installFocusKeeper(), bar = document.createElement("div");
+    bar.className = "topband"; bar.innerHTML = "<button>Top</button>"; document.body.appendChild(bar);
+    await start(); await open();
+    act(() => must(button("Try again")).focus());
+    portal.down = false; mate("launch", "u_priya");
+    await click(button("Try again"));
+    expect(rows()).toHaveLength(1);
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r)); }); await pass(100);
+    stop(); bar.remove();
+    expect(sheet().contains(document.activeElement)).toBe(true);
   });
 });
 

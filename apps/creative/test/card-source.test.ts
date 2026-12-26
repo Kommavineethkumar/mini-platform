@@ -1,8 +1,8 @@
 // Where a card came from (src/cardSource.ts): how it is read, what a team may have of it, its words, and what this device keeps.
 import { describe, expect, it, vi } from "vitest";
-import { cardSourceKey, HELD_MAX, heldIn, heldRoom, keepHeld, openCardSource, readCardSource, readHeld, sourceMarkdown, sourceName, sourceOn, sourceWords, teamSource, type CardSource } from "../src/cardSource";
-import { cardLine, itemProblem, recapText, boardOf, type Card } from "../src/model";
-import { recapNote } from "../src/recapNote";
+import { cardSourceKey, HELD_MAX, heldIn, heldRoom, keepHeld, openCardSource, readCardSource, readHeld, sourceMarkdown, sourceName, sourceOn, sourceTask, sourceWords, teamSource, type CardSource } from "../src/cardSource";
+import { cardLine, itemProblem, boardOf, type Card } from "../src/model";
+import { outlineText, recapText } from "../src/recapOrder";
 
 const by = { id: "me", name: "Rico" };
 const page: CardSource = { app: "dev.mini.browser", title: "On budgets", ref: { kind: "page", url: "https://www.example.com/a", title: "On budgets" } };
@@ -24,6 +24,12 @@ describe("reading one", () => {
     expect(sourceOn(card, false)).toBeNull();
     expect(cardLine({ id: "a", card: card as unknown as Card, votes: 0, mine: false, voters: [] })).toBe("- a");
   });
+});
+
+it("names the Board task a card was made from, and nothing for any other source", () => {
+  expect(sourceTask({ source: task })).toEqual({ task: "t1", title: "Fix login" });
+  const more = { ...task, back: { view: "main", params: { task: "t1", person: "Asha" } } }, elsewhere = { ...task, app: "dev.mini.schedule" };
+  expect([{}, { source: page }, { source: { ...page, app: "dev.mini.teamboard" } }, { source: more }, { source: elsewhere }, { source: "x" }].map(sourceTask)).toEqual([null, null, null, null, null, null]);
 });
 
 describe("what other people may have", () => {
@@ -57,8 +63,8 @@ describe("in words", () => {
     ], "brainstorm", "me");
     const text = recapText("Offsite", "brainstorm", board, "today");
     expect(text).toContain("- Latency ([example.com](https://example.com/a_%28b%29)) (1 vote)");
-    expect(text).toContain("- [ ] Fix login\n");
-    expect(recapNote("brainstorm", board, false, "today")).toContain("- [ ] Call them ([example.com](https://www.example.com/a)) (Decided)");
+    expect(text).toContain("- [ ] Fix login (Ideas)\n");
+    expect(outlineText("brainstorm", board, false, "today")).toContain("- [ ] Call them ([example.com](https://www.example.com/a)) (Decided)");
     expect(sourceMarkdown({ source: pdf })).toBe("");
   });
   it("knows the same place whatever its words or the order of its keys", () => {

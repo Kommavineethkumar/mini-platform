@@ -3,17 +3,20 @@
 //
 //   who    the person only: Mini itself, or Recipes' own view on their press. Never an agent, another app, a run's own step
 //          (worker.ts `runSteps` skips it) or anything started inside a task.
-//   once   a step taken back is marked in the run's record at once and loses its way back, and one undo of a run goes at a time.
+//   once   a step taken back is marked in the run's record at once and loses its way back, and one undo of a run goes at a time (undoLock.ts).
 //   asks   a way back the host lists as deleting something runs only when `confirmed` names its step; else it is left, and says so.
 //   lists  a step that went through a list has one way back for each thing it did: they go newest first too, each marked at
 //          once, and one that is refused is left while the others go on.
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
+import { within } from "./clock";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
+import { changeKv } from "./kvChange";
 import type { ListedAction } from "./practice";
 import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem, waysBack } from "./runHints";
 import { undoneText, withUndone, withWays } from "./runDid";
 import { refused } from "./stepFail";
+import { lockUndo } from "./undoLock";
 
 export interface RunUndoInput {
   runId: string;
@@ -28,7 +31,7 @@ export interface RunUndoInput {
 export interface RunUndoOutput { undone: number[]; left: LeftStep[]; text: string }
 
 export interface RunUndoDeps {
-  /** The storage keys that hold the run: the first must, the others are marked where they have it too. */
+  /** The storage keys that may hold the run: one of them must, and it is marked wherever it is. */
   keys: readonly string[];
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<unknown>;
@@ -39,9 +42,8 @@ export interface RunUndoDeps {
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
 export const ONLY_YOU = "Only you can undo a run, from Recipes.";
 export const NEEDS_YES = "Undoing it deletes something, so it needs your yes first.";
-const CLAIM = "undoing-run:";
-/** An undo cut off by the host leaves its claim behind: past this it no longer counts. */
-const CLAIM_MS = 11 * 60_000;
+export const BEING_UNDONE = "This run is being undone right now. Wait until that is done.";
+const TAKEN_OVER = "The undo was started again, so this one stopped here.";
 /** Left over, before the call's time is up, for keeping the record. */
 const CLOSING_MS = 5_000;
 
@@ -73,6 +75,16 @@ function unchanged(output: unknown): boolean {
   return flags.length > 0 && flags.every((v) => v === false);
 }
 
+/** What an app's own undo of many things left as it was (`leftCount`, `left`: Files' ways back), or undefined when that was nothing. */
+function stayed(output: unknown): Omit<LeftStep, "step"> | undefined {
+  const o = (typeof output === "object" && output !== null ? output : {}) as { leftCount?: unknown; left?: unknown; putAway?: unknown; putBack?: unknown };
+  if (typeof o.leftCount !== "number" || !(o.leftCount > 0)) return undefined;
+  const first = (Array.isArray(o.left) ? o.left[0] : undefined) as { name?: unknown; reason?: unknown } | undefined;
+  const name = plainLine(first?.name, 60), reason = plainLine(first?.reason, 200)?.replace(/[.\s]+$/, "");
+  const some = [o.putAway, o.putBack].some((n) => typeof n === "number" && n > 0);
+  return { why: `${o.leftCount} ${o.leftCount === 1 ? "file" : "files"} stayed${name ? `, ${o.leftCount === 1 ? "" : "first "}“${name}”` : ""}${reason ? `: ${reason}` : ""}.`, ...(some ? { partly: true as const } : {}) };
+}
+
 /** Why an undo did not go through, in words, and whether another try could help. */
 function whyLeft(e: unknown): Omit<LeftStep, "step"> {
   const err = e as { code?: unknown; message?: unknown; detail?: Record<string, unknown> | null } | null;
@@ -85,10 +97,10 @@ function whyLeft(e: unknown): Omit<LeftStep, "step"> {
   return { why: /[.!?…]$/.test(said) ? said : `${said}.`, ...(code === "conflict" || code === "not_found" || code === "invalid_input" ? { final: true as const } : {}) };
 }
 
-/** One undo of a run at a time. False when another is going. */
-export async function claim(ctx: Pick<WorkerCtx, "cap">, d: Pick<RunUndoDeps, "get" | "set">, key: string, now: number, forMs = CLAIM_MS): Promise<boolean> {
+/** One caller at a time for `key` (an answer to a waiting run, waitingRuns.ts). False while another has it. */
+export async function claim(ctx: Pick<WorkerCtx, "cap">, d: { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<unknown> }, key: string, now: number, forMs: number): Promise<boolean> {
   const held = await d.get<number>(key);
-  if (held !== null && now - held < forMs) return false;
+  if (held !== null && within(held, now, forMs)) return false;
   try {
     const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: held === null ? { present: false } : { present: true, value: held }, replacement: { present: true, value: now } });
     if (typeof cas?.swapped === "boolean") return cas.swapped;
@@ -105,14 +117,18 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
   const target = undoTarget(input);
   const only = indexes(input.steps, "steps");
   const yes = indexes(input.confirmed, "confirmed") ?? new Set<number>();
-  const home = d.keys[0] ?? "";
+  /** The run as it is kept now, from the first place that has it. */
+  const kept = async (): Promise<RunRecord | undefined> => {
+    for (const key of d.keys) { const run = find(await d.get<RunRecord[]>(key), target); if (run) return run; }
+    return undefined;
+  };
   const started = Date.now();
-  if (!find(await d.get<RunRecord[]>(home), target)) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
-  const lock = CLAIM + target.runId;
-  if (!(await claim(ctx, d, lock, started))) throw fail("conflict", "This run is being undone already.");
+  if (!(await kept())) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
+  const lock = await lockUndo(ctx, d, target.runId, started);
+  if (!lock) throw fail("conflict", BEING_UNDONE);
   try {
     // Read once more, now that no other undo of it can be going.
-    let run = find(await d.get<RunRecord[]>(home), target);
+    let run = await kept();
     if (!run) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
     if (run.status === "waiting") throw fail("conflict", "This run still waits for your answer. Answer it or stop it first.");
     if (tooOldToUndo(run, started)) throw fail("conflict", "This run is more than 30 days old, so it can't be undone any more.");
@@ -120,8 +136,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     const change = async (to: (r: RunRecord) => RunRecord) => {
       if (run) run = to(run);
       for (const key of d.keys) {
-        const list = await d.get<RunRecord[]>(key);
-        if (list?.some((r) => r.id === target.runId)) await d.set(key, list.map((r) => (r.id === target.runId ? to(r) : r)));
+        await changeKv<RunRecord[]>(ctx, key, (list) => (list?.some((r) => r.id === target.runId) ? list.map((r) => (r.id === target.runId ? to(r) : r)) : undefined));
       }
     };
     const mark = (undone: number[], left: LeftStep[]) => { const at = Date.now(); return change((r) => withUndone(r, undone, left, at)); };
@@ -129,8 +144,10 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     const outOfTime = () => ctx.deadlineAt !== undefined && Date.now() + CLOSING_MS > ctx.deadlineAt;
     /** Do one way back. Why it did not go through, or undefined when it did. */
     const back = async (undo: StepUndo): Promise<Omit<LeftStep, "step"> | undefined> => {
+      if (!(await lock.mine())) throw fail("conflict", TAKEN_OVER);
       try {
-        return unchanged(await ctx.invoke(undo.action, undo.input)) ? { why: "There was nothing left to undo.", final: true } : undefined;
+        const said = await ctx.invoke(undo.action, undo.input);
+        return unchanged(said) ? { why: "There was nothing left to undo.", final: true } : stayed(said);
       } catch (e) { return whyLeft(e); }
     };
     /** Take back what a step did for each thing in a list, the last one first. Undefined when all of it was. */
@@ -197,6 +214,6 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     if (told.length || undone.length) await mark(undone, told);
     return { undone, left, text: undoneText(run, undone, left) };
   } finally {
-    await d.del(lock).catch(() => undefined);
+    await lock.release();
   }
 }

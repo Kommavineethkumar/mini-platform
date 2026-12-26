@@ -266,13 +266,23 @@ export interface PreparedToken {
   hasSep: boolean;
   /** The other ways it may be written, tried where it is not found as typed. */
   variants?: PreparedToken[];
+  /** A word that only holds a question together ("is" in "who is online"): it may be missing from a row. */
+  small?: boolean;
 }
+
+/** Words people put between the ones that count when they ask as they would ask a person. */
+const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "the", "is", "are", "am", "was", "do", "does", "did", "can", "how", "i", "i'm", "im", "me", "my", "we", "our", "us", "to", "of", "for"]);
+/** "who's" asks what "who" does. */
+const ASKED_SHORT = /^(who|what|where|when)['’]s$/;
 
 const prepared = (text: string): PreparedToken => ({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
 export function prepareTokens(query: string): PreparedToken[] {
-  return norm(query).split(/\s+/).filter(Boolean).map((text) => {
+  const words = norm(query).split(/\s+/).filter(Boolean).map((w) => w.replace("\u2019", "'"));
+  const asked = words.length > 1 && words.some((w) => !SMALL_WORDS.has(w));
+  return words.map((word) => {
+    const text = asked ? word.replace(ASKED_SHORT, "$1") : word;
     const variants = variantsOf(text).map(prepared);
-    return variants.length ? { ...prepared(text), variants } : prepared(text);
+    return { ...prepared(text), ...(variants.length ? { variants } : {}), ...(asked && SMALL_WORDS.has(text) ? { small: true } : {}) };
   });
 }
 
@@ -330,6 +340,7 @@ function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: Usage
   for (const tk of tokens) {
     let s = fieldScore(n, tk);
     if (s < KNOWN_BY && tk.variants) for (const v of tk.variants) s = Math.max(s, Math.round(fieldScore(n, v) * 0.9));
+    if (tk.small) { total += s; continue; }
     if (!s) return null;
     const abbreviated = s < KNOWN_BY && s === initials(tk.text, n.parts);
     const chance = tk.text.length <= CHANCE_LENGTH && INSIDES.has(s);
@@ -444,6 +455,13 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
   return near;
 }
 
+/** 1 for an app's action that its own view answers with nothing to fill in. */
+function opens(i: PaletteItem): number {
+  if (i.kind !== "action") return 0;
+  const d = i.data as { handler?: unknown; input?: { required?: unknown[] } } | undefined;
+  return d?.handler === "ui" && !d.input?.required?.length ? 1 : 0;
+}
+
 function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inScope: (item: PaletteItem) => boolean, usage?: UsageCounts): PaletteItem[] {
   let matches: { item: PaletteItem; s: Scored; k: number }[] = [];
   let best = 0, solid = false;
@@ -457,13 +475,17 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
     matches.push({ item, s, k: KIND_RANK[item.kind] });
   }
   matches = matches.filter(({ s }) => s.each >= Math.min(best, START) * FLOOR && !(solid && s.loose));
-  // The stable sort preserves source order for equal scores within a kind.
-  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k);
+  // Of two actions that fit equally, the one that opens something goes before one that only answers or asks what to act on ("trash":
+  // Open Trash, not Move a file to Trash). The stable sort preserves source order for equal scores within a kind.
+  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k || opens(b.item) - opens(a.item));
   let mentions = 0;
   const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
   let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
   return tokens.length > 1 || listed.length <= LIST_MAX ? listed : listed.filter((i) => i.kind !== "action" || --actions >= 0);
 }
+
+/** What a page of Settings is called on its own: "labs" of "Settings · Advanced › Labs". */
+const settingName = (title: string): string => norm(title.slice(Math.max(title.lastIndexOf("›"), title.lastIndexOf("·")) + 1)).trim();
 
 /**
  * A shell command or a Mini page (Settings, Library, Requests …) whose title the query spells out is what the person asked
@@ -476,6 +498,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
+ * A page of Settings leads by its own name ("labs"), after the commands.
  * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
  * An app's action leads only when its whole title is typed ("open trash" runs Open Trash, not "Open a file in the editor: trash").
  * Otherwise the groups are returned unchanged.
@@ -510,6 +533,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     if (t === q) return page || app ? 3 : 4;
     if (q.length >= (app ? 2 : 4) && t.startsWith(q)) return page || app ? 1 : 2;
     if (app) return 0;
+    // a page of Settings named by its own name ("labs" for "Settings · Advanced › Labs"), whatever else lists the word
+    if (i.kind === "setting" && page && q.length >= 4 && settingName(i.title) === q) return 1.5;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
     if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose

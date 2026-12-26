@@ -98,7 +98,7 @@ describe("deriveHealth", () => {
 describe("filter and sort", () => {
   const rows = rollupProjects({ workspaces: tree, tasks: [task({ due: "2026-01-01" }), task({ projectId: "p_par" })], meId: ME, today: TODAY });
   it("needs attention first, then by name", () => {
-    expect(sortRows(rows)[0]!.key).toBe("p_14");
+    expect(sortRows(rows)[0].key).toBe("p_14");
     expect(sortRows(rows, "name").map((r) => r.name)).toEqual(["Mini 1.4", "Parity", "Help desk"]);
   });
   it("filters by scope, workspace and words", () => {

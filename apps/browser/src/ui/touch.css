@@ -16,7 +16,7 @@
 :root[data-pointer="coarse"] .start-scope { min-height: var(--hit-sm); }
 /* There is no "/" key to press on a phone, and the hint sat over the field's own words. */
 :root[data-pointer="coarse"] .lff-key { display: none; }
-:root[data-pointer="coarse"] :is(.start-later-row, .hist-row) { min-height: var(--hit); }
+:root[data-pointer="coarse"] :is(.start-row, .hist-row) { min-height: var(--hit); }
 :root[data-pointer="coarse"] .hist-row .lnk { min-height: var(--hit-sm); }
 :root[data-pointer="coarse"] .starter-pin { width: var(--icon-hit); height: var(--icon-hit); right: 0; margin-top: calc(var(--icon-hit) / -2); }
 @media (min-width: 560px) { :root[data-pointer="coarse"] .starter-pin { top: 0; margin-top: 0; } }

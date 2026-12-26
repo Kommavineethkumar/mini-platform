@@ -10,7 +10,7 @@ import { key } from "./service";
 export const REMIND = "checkin.days.remind.v1", SHOW = "platform.notify.v1";
 /** `who`: whom it is for. `zone`: their clock, for the words. */
 export interface RemindInput { who?: string; zone?: string; place?: string }
-type Cap = (name: string, op: string, args: Record<string, unknown>) => Promise<unknown>;
+export type Cap = (name: string, op: string, args: Record<string, unknown>) => Promise<unknown>;
 interface Timer { id?: unknown; enabled?: unknown; tzOffsetMinutes?: unknown; spec?: { at?: unknown; days?: unknown }; input?: RemindInput }
 
 export const reminderId = (c: Context, who: string): string => `cd.${hash(`${key(c, "days")}\n${who}`)}`;

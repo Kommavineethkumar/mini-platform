@@ -44,8 +44,8 @@ function trello(board: Rec, c: ReadChoices): Brought {
   const people = new Map(recs(own(board, "members")).map((m) => [text(m, "id"), text(m, "fullName", "username")]));
   const checklists = new Map<string, Rec[]>();
   for (const l of recs(own(board, "checklists")).sort(byPlace)) {
-    const card = text(l, "idCard");
-    checklists.set(card, [...(checklists.get(card) ?? []), l]);
+    const card = text(l, "idCard"), those = checklists.get(card);
+    if (those) those.push(l); else checklists.set(card, [l]);
   }
   const placeOf = (r: Rec): number => lists.get(text(r, "idList"))?.at ?? lists.size;
   const cards = recs(own(board, "cards")).sort((x, y) => placeOf(x) - placeOf(y) || byPlace(x, y));
@@ -109,7 +109,7 @@ function listsOfTasks(root: unknown, c: ReadChoices): Brought | null {
   const google = text(top, "kind").startsWith("tasks#") || rows.some((r) => text(r, "kind").startsWith("tasks#"));
   const microsoft = !google && rows.some((r) => own(r, "displayName") !== undefined || own(r, "dueDateTime") !== undefined || own(r, "importance") !== undefined);
   const lists = rows.filter((r) => childrenOf(r) !== null && !(google && text(r, "kind") === "tasks#task"));
-  const loose = rows.filter((r) => !lists.includes(r));
+  const listed = new Set(lists), loose = rows.filter((r) => !listed.has(r));
   const all = [...lists.map((l) => ({ name: text(l, "displayName", "title", "name"), tasks: childrenOf(l) ?? [] })), ...(loose.length ? [{ name: "", tasks: loose }] : [])];
   if (!all.some((l) => l.tasks.some((t) => text(t, "title", "name", "subject", "content")))) return null;
   // One list is the whole file, so its name is the file's and not a place in it.
@@ -119,7 +119,7 @@ function listsOfTasks(root: unknown, c: ReadChoices): Brought | null {
   for (const l of all) {
     const under = new Map<string, Rec[]>(), ids = new Set(l.tasks.map((t) => text(t, "id")).filter(Boolean));
     const parentOf = (t: Rec): string => { const p = google ? text(t, "parent") : ""; return p && p !== text(t, "id") && ids.has(p) ? p : ""; };
-    for (const t of l.tasks) { const p = parentOf(t); if (p) under.set(p, [...(under.get(p) ?? []), t]); }
+    for (const t of l.tasks) { const p = parentOf(t), those = under.get(p); if (those) those.push(t); else if (p) under.set(p, [t]); }
     for (const t of l.tasks) {
       if (own(t, "deleted") === true || parentOf(t)) continue;
       if (seen++ >= ITEMS_MAX) { b.out.more = true; break; }

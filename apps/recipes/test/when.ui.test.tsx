@@ -138,7 +138,7 @@ it("an event: how long before, what it offers, and back to a time lets go of it"
   expect(use("the file that arrived")).toBeUndefined();
   const from = document.querySelector<HTMLSelectElement>('select[aria-label="Where “About” comes from"]');
   expect([...(from?.options ?? [])].map((o) => o.textContent)).toEqual(["The same every time", "Use what the event is called", "Use its day and time", "Use when it starts", "Use who is coming", "Use the link to join"]);
-  await press("On a schedule");
+  await press("At a time");
   expect(dialog()).toContain("Next runs:");
   expect(sentence()).toContain("Every weekday at 08:30");
 });
@@ -218,7 +218,7 @@ it("a routine made so stays, and can be changed, with the lab off again", async 
   await sheet(row({ on: "file", folder: "Money", match: "*.pdf" }));
   expect(sentence()).toContain("a PDF arrives in Money");
   expect(document.querySelector<HTMLDetailsElement>("details.rc-more")?.open).toBe(true); // it holds "Only files named"
-  await press("On a schedule");
+  await press("At a time");
   expect(sentence()).toContain("Every weekday at 08:30");
 });
 

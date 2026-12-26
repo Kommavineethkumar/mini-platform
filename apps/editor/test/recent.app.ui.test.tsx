@@ -87,7 +87,7 @@ it("lists the recent files on the welcome screen, and opens one on a press", asy
   expect(list).not.toBeNull();
   const rows = [...list!.querySelectorAll<HTMLElement>(".welcome-rf")];
   expect(rows.map((r) => r.getAttribute("title"))).toEqual(["b.txt", "a.txt"]);
-  await act(async () => { rows[1]!.click(); }); await flush();
+  await act(async () => { rows[1].click(); }); await flush();
   expect(tabNames()).toEqual(["a.txt"]);
   expect(root.querySelector(".welcome-recent")).toBeNull();
 });

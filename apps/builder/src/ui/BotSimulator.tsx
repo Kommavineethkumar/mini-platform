@@ -59,6 +59,8 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         class="bs-log"
         role="log"
         aria-label="Bot conversation"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+        tabIndex={0}
         style={{ maxHeight: 340, overflow: "auto" }}
       >
         {turns.map((turn, i) => (

@@ -17,6 +17,7 @@ import { changeEntry, entryOf, indexOf, loadIndex } from "./itemDiscussions";
 import type { DiscussedItem, DiscussionEntry } from "./itemDiscussionsLogic";
 import { handItem, newClientId } from "./itemThread";
 import { parseBoard, type Member, type OnBoard } from "./newHere";
+import { itemMoment } from "./sharedItems";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -114,7 +115,7 @@ export async function handWork(scope: CollabScope, from: Who, to: Who, pieces: r
     const e = p.talk, item: DiscussedItem = { appId: e.app, key: e.key, title: e.title, scope, ...(e.view ? { viewId: e.view } : {}) };
     const now = entryOf(item);
     if (indexOf(scope)?.status === "ready" && (now?.with?.to.id !== from.id || now.resolved)) { gave.stayed.push({ title: e.title, why: "moved" }); step(++n); continue; }
-    try { await handItem(item, to, newClientId()); gave.talks.push({ item, entry: e }); } catch (err) { stay(e.title, err); }
+    try { await handItem(item, to, newClientId()); gave.talks.push({ item, entry: e }); itemMoment(item, { m: "handed", to: { id: to.id, name: to.name } }); } catch (err) { stay(e.title, err); }
     step(++n);
   }
 
@@ -178,9 +179,11 @@ export async function undoHand(scope: CollabScope, g: Gave): Promise<void> {
   for (const t of g.talks) {
     const now = indexOf(scope)?.entries.get(t.entry.id)?.with, was = t.entry.with;
     // Handed on by them since: that is theirs to say.
+    let theirs = false;
+    const no = (e: DiscussionEntry | null): string | null => { theirs = !!e?.with && e.with.to.id !== g.to.id; return theirs ? "Someone else has it now." : null; };
     if (now && now.to.id !== g.to.id) { left.push(t.item.title); continue; }
-    try { await changeEntry(t.item, t.entry.conversation, was ? { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) } : { kind: "done" }); }
-    catch { left.push(t.item.title); lost = true; }
+    try { await changeEntry(t.item, t.entry.conversation, was ? { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) } : { kind: "done" }, no); }
+    catch { left.push(t.item.title); lost ||= !theirs; }
   }
   if (g.topics) await undoAsk(scope, g.topics.kept, true).then((ok) => { if (!ok) left.push(...(g.topics?.titles ?? [])); });
   if (g.told) {

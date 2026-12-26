@@ -1,4 +1,4 @@
-// Tidy a folder (Labs): which loose files go together, and what would happen to each one. Pure; nothing here touches the disk.
+// Tidy a folder: which loose files go together, and what would happen to each one. Pure; nothing here touches the disk.
 import { joinPath, requireLeafName } from "../policy";
 import { splitEnding } from "../pick/names";
 
@@ -64,10 +64,13 @@ function named(file: Entry): Named {
 
 const clear = (key: string) => key.startsWith("#") || (/\p{L}/u.test(key) && [...key].length > 1 && !VAGUE.has(key));
 
+/** One more in the group `key`. */
+function put<T>(by: Map<string, T[]>, key: string, one: T) { const group = by.get(key); if (group) group.push(one); else by.set(key, [one]); }
+
 /** The groups at word `depth`: the longest shared start, split further only when every file still lands in a group of its own size. */
 function split(all: readonly Named[], depth: number): Named[][] {
   const by = new Map<string, Named[]>();
-  for (const one of all) { const key = one.words[depth]?.key ?? ""; by.set(key, [...(by.get(key) ?? []), one]); }
+  for (const one of all) put(by, one.words[depth]?.key ?? "", one);
   if (by.has("") || [...by.values()].some((group) => group.length < NAME_GROUP)) return [[...all]];
   return [...by.values()].flatMap((group) => split(group, depth + 1));
 }
@@ -81,7 +84,7 @@ function shared(group: readonly Named[]): number {
 
 function byName(files: readonly Entry[]): Group[] {
   const starts = new Map<string, Named[]>();
-  const add = (key: string, one: Named) => starts.set(key, [...(starts.get(key) ?? []), one]);
+  const add = (key: string, one: Named) => put(starts, key, one);
   const all = files.map(named);
   for (const one of all) { const key = one.words[0]?.key; if (key && clear(key)) add(key, one); }
   // A code only one or two files carry may just be a counter (IMG_2041): those files group by the word before it.
@@ -100,11 +103,17 @@ function byName(files: readonly Entry[]): Group[] {
   }).filter((group) => group.name).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }));
 }
 
-/** The loose files in groups. A file in no group stays where it is. */
-export function groupFiles(files: readonly Entry[], way: TidyWay): Group[] {
+/**
+ * The loose files in groups. A file in no group stays where it is, and so does one that is already in the folder it would go to: `home`
+ * is the name of the folder they are in, so a picture in "Pictures" does not end up in "Pictures/Pictures".
+ */
+export function groupFiles(files: readonly Entry[], way: TidyWay, home = ""): Group[] {
+  return grouped(files, way).filter((group) => !home || fold(group.name) !== fold(home));
+}
+function grouped(files: readonly Entry[], way: TidyWay): Group[] {
   if (way === "name") return byName(files);
   const by = new Map<string, Entry[]>();
-  for (const file of files) { const name = way === "kind" ? kindOf(file.name) : monthOf(file.mtime); if (name) by.set(name, [...(by.get(name) ?? []), file]); }
+  for (const file of files) { const name = way === "kind" ? kindOf(file.name) : monthOf(file.mtime); if (name) put(by, name, file); }
   const order = way === "kind" ? KINDS.map(([name]) => name) : [...by.keys()].sort().reverse();
   return order.flatMap((name) => { const files = by.get(name); return files ? [{ id: `${way}:${name}`, name, files }] : []; });
 }
@@ -169,22 +178,24 @@ export function planTidy(groups: readonly Group[], folder: string, entries: read
   });
 }
 
-/** Files worth a word under the list: fewer than this are quicker to move by hand. */
-const WORTH = 8;
-/** How many files a tidy by kind would move, when that is worth offering: enough files, of more than one kind, and no project. */
-export function worthTidying(entries: readonly Entry[]): number {
-  if (looksLikeCode(entries)) return 0;
-  const groups = groupFiles(looseFiles(entries), "kind"), files = groups.reduce((n, group) => n + group.files.length, 0);
-  return groups.length > 1 && files >= WORTH ? files : 0;
-}
-
 /** Every move, in the order shown. */
 export const movesOf = (plan: readonly PlannedGroup[]): { path: string; to: string }[] =>
   plan.flatMap((group) => group.problem ? [] : group.files.filter((file) => !file.out && !file.clash).map((file) => ({ path: file.path, to: group.to })));
 
 /** Files next to these are looked for by name, so moving them can stop a project from working. */
-const PROJECT = new Set([".git", "package.json", "cargo.toml", "pyproject.toml", "requirements.txt", "go.mod", "pom.xml", "build.gradle", "makefile", "cmakelists.txt", "gemfile", "composer.json", "dockerfile", "tsconfig.json"]);
-export const looksLikeCode = (entries: readonly Entry[]) => entries.some((e) => PROJECT.has(e.name.toLowerCase()));
+const PROJECT = new Set([".git", "package.json", "cargo.toml", "pyproject.toml", "requirements.txt", "go.mod", "pom.xml", "build.gradle", "makefile", "cmakelists.txt", "gemfile", "composer.json", "dockerfile", "tsconfig.json",
+  ".hg", ".svn", "setup.py", "pipfile", "build.gradle.kts", "settings.gradle", "deno.json", "pubspec.yaml", "package.swift", "mix.exs"]);
+/** What an editor for Apple or Windows apps keeps beside the code. */
+export const PROJECT_ENDING = /\.(?:xcodeproj|xcworkspace|sln|csproj|vcxproj|fsproj)$/i;
+export const looksLikeCode = (entries: readonly Entry[]) => entries.some((e) => PROJECT.has(e.name.toLowerCase()) || PROJECT_ENDING.test(e.name));
+
+/** A folder that is one thing to the app that made it: an app, a photo library, a music project. The app looks for what is inside by name. */
+const PACKAGE = /[^/]\.(?:app|appex|bundle|framework|plugin|kext|photoslibrary|photolibrary|aplibrary|musiclibrary|tvlibrary|imovielibrary|theater|fcpbundle|logicx|band|rtfd|xcodeproj|xcworkspace|playground|mpkg|sparsebundle|scriv|pages|numbers)$/i;
+/** The outermost such folder that `path` is or lies in, or nothing. */
+export function packageOf(path: string): string | undefined {
+  const parts = path.split("/"), at = parts.findIndex((part) => PACKAGE.test(part));
+  return at < 0 ? undefined : parts.slice(0, at + 1).join("/");
+}
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The main button: "Move 34 files into 5 folders". */

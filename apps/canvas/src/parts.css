@@ -1,0 +1,62 @@
+/* Parts (parts.ts): the library beside the board, its pictures in soft wells, and the bar by a selected part. */
+.canvas-app .layers-pane.parts-pane { width: 280px; outline: none; }
+.canvas-app .parts-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--sp-3); }
+.canvas-app .parts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; -webkit-user-select: none; user-select: none; }
+.part-cell { position: relative; display: grid; align-content: start; gap: var(--sp-15); min-width: 0; }
+.part-cell[data-dragging] .part-well { opacity: .45; }
+.part-tile { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-lg); background: none; color: inherit; font: inherit; cursor: grab; touch-action: pan-y; }
+.part-tile:disabled { cursor: default; }
+.part-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A soft well with a faint dot grid, so a white card and a see-through one both stand on something. */
+.part-well { display: grid; place-items: center; box-sizing: border-box; height: 84px; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-lg); background: radial-gradient(circle at 1px 1px, var(--hair) 1px, transparent 1px) 0 0 / 12px 12px, var(--ground-solid, var(--ground)); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.part-tile:not(:disabled):hover .part-well { border-color: var(--accent); box-shadow: var(--card-shadow); }
+.part-tile:not(:disabled):active .part-well { background-color: var(--press); }
+.part-well-wide { height: 156px; margin-bottom: var(--sp-3); }
+.part-picture { display: block; max-width: 100%; line-height: 0; }
+.part-picture canvas { max-width: 100%; }
+.part-label { display: grid; min-width: 0; padding-inline-end: var(--sp-6); }
+.part-title, .part-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.part-sub { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.part-more { position: absolute; inset-inline-end: -4px; bottom: 2px; }
+.part-rename { width: 100%; height: 26px; padding: 0 var(--sp-15); font-size: var(--fs-sm); }
+.part-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.canvas-make-part .part-note { margin-top: var(--sp-2); }
+.parts-line { padding: var(--sp-2) var(--sp-3) 0; }
+.parts-hint { margin-top: var(--sp-2); text-align: center; }
+.parts-foot { padding: var(--sp-1) var(--sp-3) 0; }
+.parts-foot .btn { width: 100%; justify-content: center; }
+/* The selected copy, on top of the library. */
+.part-here { display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--sel); }
+.part-here-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.part-here-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-glyph { flex: none; color: var(--accent); }
+.part-changes { display: grid; gap: 1px; margin: 0 calc(-1 * var(--sp-1)); padding: 0; list-style: none; }
+.part-changes > li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.part-change { display: grid; flex: 1; min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.part-change:hover { background: var(--hover); }
+.part-change:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.part-change-name, .part-change-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-change-what { color: var(--muted); font-size: var(--fs-meta); }
+.part-here-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* A part in hand, on its way to the board. */
+.part-ghost { position: fixed; z-index: 40; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground-solid, var(--ground)); box-shadow: var(--pop-shadow); opacity: .7; pointer-events: none; transform: translate(-50%, -50%); } /* style-ok: above the panes and the sheets while it is carried over them */
+.part-ghost[data-over] { border-color: var(--accent); opacity: 1; }
+/* The bar by a selected part: the colour bar's own material. */
+.canvas-app .part-bar { position: absolute; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-1); width: max-content; min-height: 36px; padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-3); border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); font-size: var(--fs-sm); animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: stacks as .colour-bar */
+.part-bar-mark { display: grid; }
+.part-bar-words { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; margin-inline: var(--sp-05) var(--sp-1); }
+.part-bar-words b { overflow: hidden; max-width: 14ch; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.part-bar-said { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .canvas-app .layers-pane.parts-pane { width: auto; height: 60%; }
+  .canvas-app .parts-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .part-bar-said { display: none; }
+}
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app .part-bar :is(.btn, .ib), :root:not([data-pointer="fine"]) .canvas-app .part-changes .ib { min-height: var(--hit); min-width: var(--hit); }
+}
+:root[data-motion="reduced"] .canvas-app .part-bar { animation: none; }
+:root[data-motion="reduced"] .part-well { transition: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .part-bar { animation: none; } .part-well { transition: none; } }
+@media (forced-colors: active) { .canvas-app .part-bar, .part-ghost { outline: 1px solid CanvasText; } }

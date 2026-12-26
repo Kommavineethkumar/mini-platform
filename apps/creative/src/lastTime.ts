@@ -15,7 +15,7 @@ import type { MadeCardTask } from "./cardTaskItems";
 import { tasksOf } from "./cardTasks";
 import { copyBase } from "./duplicate";
 import { onDevice } from "./kept";
-import { boardOf, fold, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
+import { boardOf, fold, lastDay, LAST_ID, removalOf, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
 import { givenTitle } from "./nextSession";
 import { toDo } from "./recapNote";
 import { roomSettled } from "./trail";
@@ -92,7 +92,7 @@ export const addedText = (n: number): string => `${actionCount(n)} added`;
 /** Where the card came from goes along as far as this session's people may have it (cardSource.ts); last time is never a personal session. */
 const onCard = (c: Card): Pick<Card, "source"> => { const source = sourceOn(c, true); return source ? { source } : {}; };
 
-/** A card to write, and the task it stands for. */
+/** A card to write, and the link to write with it: the task that was made from it. One it was made from comes along as its source. */
 export interface BroughtCard { id: string; card: Card; task?: MadeCardTask }
 /** The cards to write, each at an id made from where it was, so the same action is the same card whoever presses. */
 export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[] {
@@ -100,7 +100,7 @@ export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[]
     id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
     // One that came along before keeps the day it was first agreed.
     card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), last: { at: c.last?.at ?? l.at } },
-    ...(task ? { task } : {}),
+    ...(task && !task.from ? { task } : {}),
   }));
 }
 
@@ -135,4 +135,21 @@ export function putAway(session: string): boolean {
 }
 export function putAwayNow(session: string): void {
   onDevice.setItem(noKey(session), "no");
+}
+
+/** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
+export function untouched(r: Pick<CollabRoom<Item, unknown>, "entries" | "get">, made: readonly BroughtCard[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
+  const entries = r.entries(), ops: { op: "del"; id: string }[] = [], ids: string[] = [];
+  let kept = 0;
+  for (const { id, card, task } of made) {
+    // The link to its task that came with a card is no answer to it; one made here since is.
+    const answers = (v: Item | undefined) => v !== undefined && (v.t === "asklook" || (v.t === "task" ? v.state !== "made" || v.task !== task?.task : v.t !== "card" && "by" in v && v.by?.id !== me));
+    const now = r.get(id)?.value;
+    if (now?.t !== "card") continue;
+    const gone = removalOf(entries, id);
+    const answered = gone.some((o) => answers(r.get(o.id)?.value));
+    if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
+    else { ops.push(...gone); ids.push(id); }
+  }
+  return { ops, ids, kept };
 }

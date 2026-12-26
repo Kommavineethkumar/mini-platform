@@ -1,12 +1,13 @@
 // The open chat's schedules (`/schedule`), over the message box: what each asks, how often, when it runs next, and the ways
 // to pause it or take it away. The id the command takes and the exact timing are in the row's tooltip.
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, SETTLE_SM, useMakesRoom } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { scheduleSays } from "../core/scheduler";
 import type { ChatSchedule } from "../core/types";
 import { stampText } from "./bot";
 import type { Controller } from "./controller";
 import { messageBox, useKeepFocus } from "./keyFocus";
+import { useActedSettle } from "./motion";
 
 /** How much of what it asks a row quotes; the tooltip has all of it. */
 const QUOTE = 80;
@@ -22,6 +23,7 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLDivElement>(null);
+  useMakesRoom(row, asking ? "ask" : "", ":scope > [role=alertdialog]");
   // Delete asks first, in its own place (keyed buttons, so a second Enter never lands on the one that deletes): the keyboard goes to Keep it, back to Delete, and on to the message box once the row is gone.
   useKeepFocus(row, () => {
     const buttons = [...row.current?.querySelectorAll("button") ?? []];
@@ -61,9 +63,12 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
 
 export function ScheduleRows({ c, schedules, chatId }: { c: Controller; schedules: readonly ChatSchedule[] | undefined; chatId: string | undefined }) {
   const here = (schedules ?? []).filter((x) => x.chatId === chatId);
+  // The card stands on the message box, so one that goes brings everything above it down: the card settles as a whole, and no row passes over another.
+  const card = useRef<HTMLElement>(null);
+  useActedSettle(card, here.map((x) => x.id).join(), { ...SETTLE_SM, opacity: 0.4 });
   if (!here.length) return null;
   return (
-    <section class="ag-sched" aria-label="Schedules">
+    <section ref={card} class="ag-sched" aria-label="Schedules">
       <small>Schedules</small>
       {here.map((x) => <ScheduleRow key={x.id} c={c} x={x} />)}
     </section>

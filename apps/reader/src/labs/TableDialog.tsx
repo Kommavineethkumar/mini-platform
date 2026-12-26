@@ -2,9 +2,13 @@
 // then to the clipboard for a spreadsheet, or to a CSV file.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Toggle } from "@mini/kit";
+import { lazyPanel } from "../lazyPanel";
 import { copyName, saveCopy } from "../view/save";
 import { safeCell, toCsv, toHtml, toText } from "./tables";
+import type { LabsApi } from "./useReaderLabs";
 import type { ShownTable } from "./useTables";
+
+const ColumnFigures = lazyPanel(() => import("../tablemath/ColumnFigures").then((m) => m.ColumnFigures));
 
 /** Rows drawn; the rest are copied all the same, and counted under the grid. */
 const ROWS_SHOWN = 60;
@@ -24,7 +28,7 @@ async function copyCells(rows: readonly (readonly string[])[], header: boolean):
   await navigator.clipboard.writeText(text);
 }
 
-export function TableDialog({ table, name, label, tell, onClose }: { table: ShownTable; name: string; label: string; tell(t: string): void; onClose(): void }) {
+export function TableDialog({ api, table, name, label, tell, onClose }: { api: LabsApi; table: ShownTable; name: string; label: string; tell(t: string): void; onClose(): void }) {
   const [header, setHeader] = useState(table.header);
   const [problem, setProblem] = useState("");
   const { rows } = table, shown = rows.slice(0, ROWS_SHOWN), changed = rows.some((r) => r.some((c) => safeCell(c).startsWith("'") && !c.startsWith("'")));
@@ -52,6 +56,7 @@ export function TableDialog({ table, name, label, tell, onClose }: { table: Show
       </section>
       {rows.length > shown.length && <p class="labs-note">{rows.length - shown.length === 1 ? "One more row is" : `${rows.length - shown.length} more rows are`} copied too.</p>}
       {changed && <p class="labs-note">Cells that a spreadsheet would run as a formula are copied with a mark in front, so they stay as text.</p>}
+      {api.on.tableMath && <ColumnFigures api={api} table={table} label={label} onDone={onClose} />}
       {problem && <p class="labs-problem" role="alert">{problem}</p>}
     </Dialog>
   );

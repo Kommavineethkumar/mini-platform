@@ -134,6 +134,23 @@ describe("status and relay", () => {
     layout.value = { mode: 1, items: [] } as never;
   });
 
+  it("adds up what a view still has to send over all its rooms, and forgets it with the view", () => {
+    contexts.value = tree(team);
+    layout.value = { mode: 1, items: [{ id: "v1", appId: "a.trips", viewId: "main", slot: "pane" }] } as never;
+    focusedId.value = "v1";
+    const said = (room: string, status: "live" | "offline", waiting?: number) => recordCollabStatus("v1", { room, status, readOnly: false, peers: [], ...(waiting ? { waiting } : {}) });
+    said("plan", "offline", 2);
+    said("costs", "offline", 1);
+    said("notes", "offline");
+    expect(focusedCollab.value?.waiting).toBe(3); // the last report is of a room with nothing to send
+    said("plan", "live");
+    expect(focusedCollab.value?.waiting).toBe(1);
+    forgetCollabStatus("v1");
+    said("costs", "live");
+    expect(focusedCollab.value?.waiting).toBe(0);
+    layout.value = { mode: 1, items: [] } as never;
+  });
+
   it("accepts only well-formed messages from other windows", () => {
     const m = { appId: "a.notes", room: "main", scopeKey: "p:home", payload: { k: "bye", session: "s" }, from: "w2" };
     expect(parseRelay(m, "w1")).toEqual(m);

@@ -70,6 +70,7 @@ With `launcher.search`, what a person keeps in your app is found from the first 
 - **Who is asked.** What a person types is theirs. Your app gets nothing until they press `Look in Books for “dune”`, which steps into your search with those words. In that row's Actions menu they can choose `Always look in Books as I type`, and from then on your rows show by themselves. They can take that back in Settings › General. Apps that came with Mini are asked as the person types.
 - **Who searches.** Say `search: "app"` in your answer when you did the search. Without it, Mini keeps only the rows whose title, subtitle, keywords or tags have the words.
 - **Make the first action open the thing.** Return may be pressed in passing, so do not change anything there.
+- **One row may add what was typed**, when you understood it: "Add to Books: Dune", with everything you made of the words in the subtitle and one of your own `local` actions as its first action (`run`, or `form` when something is missing). Let that action answer with a `message` ("Added Dune to Books.") and `undo: { action, input, title }`, one of your own actions that takes it back, and Mini says it with Undo. Such a row stands under what was found, shows its whole subtitle, and goes away while the person types on. Mini shows one for an app and at most two in all. Offer it only when the words name your app or clearly fit it.
 - **Be quick.** You have 2.5 seconds, and you are asked again each time the typing stops.
 - Nothing is asked while Mini is locked, or for a single letter.
 
@@ -226,7 +227,7 @@ await ctx.cap("shell.launcher", "update", {
 | `alias` | `row`, `alias`: one word of up to 20 characters, or `null` to remove it |
 | `hide`, `show`, `unpin` | `row` |
 | `pin` | `row`, `at?` (0 is first). Up to nine pins |
-| `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, `do: "link"` with `url`, or `do: "steps"` with `steps`. `{input}` in a prompt or an address is what the person types |
+| `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, `do: "link"` with `url`, or `do: "steps"` with `steps`. `{input}` in a prompt or an address is what the person types; `asks` gives a command boxes of its own (below) |
 | `remove` | `id` of a command |
 
 An app or an agent cannot `show` the row `launch:<app>/*`, which stands for an app's own things among the results: only the person lets an app see what they type.
@@ -236,6 +237,19 @@ A row id is `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `vie
 **A command that an app or an agent makes is not the person's yet.** Mini keeps who made it. The first time the person uses it, Mini shows exactly what it will do and asks, and asks again after a change. The action it runs keeps its own confirmation and approval as well.
 
 Because a person's alias, pin and choice to hide are kept under a command's `id`, keep the `id` when you rename a command.
+
+### A command that asks
+
+```ts
+{ id: "quick-event", title: "Quick event", do: "run", action: "schedule.event.create.v1",
+  asks: [{ key: "what", title: "What" }, { key: "day", title: "Day", kind: "day" }, { key: "at", title: "Time", kind: "time", optional: true }],
+  input: { title: "{what}", date: "{day}", time: "{at}" } }
+```
+
+- Up to 3 questions. The person answers in boxes beside the command's name, or types it all at once: "quick event lunch friday 1pm".
+- `kind` is `day`, `time` or `number`; without it the answer is plain text. `options` gives choices to pick from.
+- `{key}` in any text of the command becomes the answer. A day goes to your action as `YYYY-MM-DD` and a time as `HH:MM`; `{day.words}` is the way a person writes it.
+- `{today}`, `{tomorrow}` and `{time}` need no question. A field that holds only an answer left empty is left out.
 
 ### A command with several steps
 
@@ -248,10 +262,13 @@ Because a person's alias, pin and choice to hide are kept under a command's `id`
 ```
 
 - 2 to 8 steps, each one of the four things a command can do. Steps hold no steps, and `ask` can only be the last.
-- Every `{input}` is the one text the person types.
+- People watch the steps as they are done, can stop after the one that is going, and can take all of it back when every action that changed something answered with its `undo`. When your app asks them for permission during its step, the run says it waits and goes on once they answer. When one fails, they can try again from that step.
+- Every `{input}` is the one text the person types. Every step may use the answers to `asks`.
+- `{step1.id}` is what the first step's action answered under `id`, so a later step can use what an earlier one made. Answer with an `id` and a `title`, and describe them in your action's `output`, and people can pick them for the next step by name.
+- Answer with an `undo` and Undo takes your step back with the rest.
 - An action that sends or deletes asks, and one that lacks something shows its form, before the first step is done. A no leaves nothing half done.
 - Then the launcher closes and the steps run in order. It stops at the first that fails, is refused or waits for approval, and says in one line what was done and what was not.
-- The person can rename the command and take steps out of it with "Edit this command".
+- The person can change every part of it on the page Your commands.
 
 ## Show a list to pick from
 

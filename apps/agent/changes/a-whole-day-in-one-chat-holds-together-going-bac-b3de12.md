@@ -1,0 +1,1 @@
+patch: A whole day in one chat holds together: going back can be undone in every app, private events and your rules are seen in every way to book, an answer no longer lists what you put back, a model that goes round in circles is stopped, and the chat stays at its end

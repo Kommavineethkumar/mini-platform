@@ -230,7 +230,7 @@ export function LanesPeek({ onDone }: { onDone?: (roomId: string) => void }) {
   const go = (k: string | undefined) => {
     if (!k) return;
     setActive(k);
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-peek-item="${CSS.escape(k)}"]`)?.focus());
+    root.current?.querySelector<HTMLElement>(`[data-peek-item="${CSS.escape(k)}"]`)?.focus();
   };
   const onKey = (k: string) => (ev: KeyboardEvent) => {
     const at = flat.indexOf(k);

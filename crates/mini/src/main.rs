@@ -10,7 +10,7 @@
 //! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
-//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [secret flags] | mini restore --undo
+//! mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [secret flags] | mini restore --undo
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -100,9 +100,10 @@ const USAGE: &str = "Usage:
                                                      retry key, up to 200 characters), repeating the command after a
                                                      lost answer does not run an action that changes something twice
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
-  mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
+  mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
-  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
+  mini backup --status [--profile DIR]              how the automatic backups are doing (set them up in Mini's Settings)
+  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini). What is here
                                                      stays; with --newer, the newer copy wins where the two differ. --look
                                                      only shows what is inside, --app takes one app's data (more than one is
@@ -181,7 +182,7 @@ fn register_assets() {
         shell_build_id: mini_assets::SHELL_BUILD_ID,
         local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
         local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
 }
@@ -190,6 +191,8 @@ fn main() {
     mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
+        // Also in the log file: opened from a dock or a menu, Mini has no terminal to say why it does not start.
+        tracing::error!("Mini ended: {e:#}");
         eprintln!("mini: {e:#}");
         std::process::exit(1);
     }
@@ -359,12 +362,12 @@ const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by M
 // ---------------------------------------------------------------- serve
 
 fn serve(mut p: lexopt::Parser) -> Result<()> {
-    let mut port = mini_host::DEFAULT_PORT;
+    let mut port: Option<u16> = None;
     let mut profile: Option<PathBuf> = None;
     let mut dev = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("dev") => dev = true,
             Long("help") => {
@@ -380,7 +383,11 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let mut builder = host_builder(&profile, worker).dev(dev).role("server");
+        if let Some(port) = port {
+            builder = builder.port(port);
+        }
+        let host = builder.build()?;
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {
@@ -790,6 +797,9 @@ impl Client {
             }
             _ => {
                 let mut r = self.agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json");
+                if std::env::var_os("MINI_RUN_BY_AGENT").is_some() {
+                    r = r.header("x-mini-run-by-agent", "1");
+                }
                 if let Some(a) = &self.as_agent {
                     r = r.header("x-mini-as-agent", a);
                 }
@@ -911,7 +921,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
     let (status, r) = client.send("POST", "/api/v1/data/export", Some(&json!({ "waitMs": 10 * 60 * 1000 })))?;
     match status {
         200 => {
-            std::fs::write(&out, serde_json::to_vec_pretty(&r)?).with_context(|| format!("cannot write {}", out.display()))?;
+            datacmd::write_private(&out, &serde_json::to_vec_pretty(&r)?, true)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -1039,6 +1049,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
             let reason = c["reason"].as_str().filter(|r| !r.is_empty()).map(|r| format!(" — {r}")).unwrap_or_default();
             println!("  • {}{reason}", c["label"].as_str().unwrap_or(c["id"].as_str().unwrap_or("?")));
             asked.push(c["id"].clone());
+        }
+        let less: Vec<&str> = review["asksLess"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !less.is_empty() {
+            println!("Your agent may run these without asking you first, which the version you have does not allow: {}", less.join(", "));
         }
         if !yes {
             if !std::io::stdin().is_terminal() {
@@ -1221,17 +1235,22 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         let mut out = std::io::stdout().lock();
         writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
     });
+    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal. The
+    // signals are listened for before the build starts, or one that comes right after would end Mini and leave the build running.
+    let on_signal = build.is_some().then(stop_on_signal);
     // Held until the watch ends: dropping it stops the build command.
     let running = build.map(|command| appdev_build::Build::start(&folder, &command, Arc::clone(&emit))).transpose()?;
-    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal.
-    if let Some(build) = &running {
-        stop_build_on_signal(build.stopper());
+    if let (Some(on_signal), Some(build)) = (on_signal, &running) {
+        let _ = on_signal.send(build.stopper());
     }
     appdev_watch::watch(&folder, Duration::from_millis(400), link, |event| emit(event), || false)
 }
 
-/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals).
-fn stop_build_on_signal(stopper: appdev_build::Stopper) {
+/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals). Returns
+/// once the signals are listened for; the build to stop is sent when it has started, and a signal that came first waits for it.
+fn stop_on_signal() -> std::sync::mpsc::Sender<appdev_build::Stopper> {
+    let (build_tx, build_rx) = std::sync::mpsc::channel::<appdev_build::Stopper>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
             return;
@@ -1240,11 +1259,17 @@ fn stop_build_on_signal(stopper: appdev_build::Stopper) {
             let Ok(mut signals) = StopSignals::listen() else {
                 return;
             };
+            let _ = ready_tx.send(());
             signals.recv().await;
-            stopper.stop();
+            if let Ok(build) = build_rx.recv() {
+                build.stop();
+            }
             std::process::exit(130);
         });
     });
+    // An error means the thread could not listen; the build runs without it, as it did before.
+    let _ = ready_rx.recv();
+    build_tx
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {

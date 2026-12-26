@@ -75,10 +75,14 @@ export interface Draft {
   copyOf?: string;
   /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
   fromTeam?: import("./teamBase").TeamOrigin;
+  /** The app in another workspace that this one was copied from, and its version then (core/carry.ts). */
+  carried?: import("./carried").CarriedFrom;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
   /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
   noTeamRules?: true;
+  /** The app style it is made in (core/vibe/styles.ts), until there is an app: its page says it from then on. */
+  style?: string;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */
@@ -93,8 +97,8 @@ export interface Draft {
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
 
-/** Where a version went: this person's own Mini, people it was shared with, or a file. */
-export type SentTo = "mini" | "shared" | "file";
+/** Where a version went: this person's own Mini, people it was shared with, or a file. `asked`: an admin has it and has not said yes, so nobody else has it yet. */
+export type SentTo = "mini" | "shared" | "file" | "asked";
 /** One version that left Builder (core/published.ts). What it was made of is kept, so it can be put back whatever the chat did since. */
 export interface SentVersion {
   version: string;
@@ -110,6 +114,8 @@ export interface SentVersion {
   naming?: import("./naming").Naming;
   /** Where it is known to have gone. Absent: it was made ready, and nobody is known to have it. */
   out?: SentTo[];
+  /** What its maker says is new in it, and in the ones before (core/app/news.ts). Absent: not asked yet, as for one only added here. */
+  news?: import("./app/news").Note[];
 }
 
 export type TurnStatus = "done" | "failed" | "stopped";
@@ -142,7 +148,17 @@ export interface Turn {
   plan?: string;
   /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
   naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
+  /** A turn that took in a version of this app from another workspace, as it was or put together with what was here (core/carry.ts). */
+  took?: import("./carried").Took;
+  /** This page and every one before it was made here, on the person's own ask: no teammate's page and no session's turn is among them
+   *  (core/app/realPreview.ts). Absent when that is not known, as on turns kept before there was such a mark. */
+  mine?: true;
+  /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
+  called?: string;
 }
+
+/** A version that a new change took the place of, after an undo. `n` is the number it had. */
+export interface PastTurn extends Turn { n: number }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */
 export interface AppDraft {
@@ -155,6 +171,8 @@ export interface AppDraft {
   snapshots: Record<string, string>;
   /** Sources of published versions (`Draft.sent`), newest first: they stay when the history is cut, so one can always be put back. */
   kept?: string[];
+  /** Versions a new change took the place of, oldest first: out of the chat, still in History (core/versionHistory.ts). */
+  past?: PastTurn[];
   /** The model's last raw reply, kept for a repair turn. The first thing dropped when space runs short. */
   lastReply?: string;
 }

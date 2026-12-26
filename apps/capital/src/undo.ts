@@ -16,6 +16,22 @@ export const UNDO_INPUT_MAX = 8 * 1024;
 /** Thrown when a way back finds the record changed since the change it would take back. */
 export const CHANGED_SINCE = "That changed since, so it was left as it is.";
 
+/**
+ * The `updatedAt` a record is as it was at: its own, or an earlier one when what came after was taken back (`stands`, written by
+ * `putBack`). So several changes can be taken back one after the other, the last first. Any later write has another `updatedAt`,
+ * and then `stands` says nothing.
+ */
+export function standsAt(row: Row): unknown {
+  const s = row.stands as { at?: unknown; as?: unknown } | undefined;
+  return s && s.at === row.updatedAt ? s.as : row.updatedAt;
+}
+/** `given`, the record as it was before a change or a delete, as it goes back at `updatedAt`. */
+export const putBack = (given: Row, updatedAt: string): Row => ({ ...given, updatedAt, stands: { at: updatedAt, as: standsAt(given) } });
+/** A record as it is answered: without `stands`, which is for the way back alone. */
+export function shown(row: Row): Row { const { stands: _, ...rest } = row; return rest as Row; }
+/** Whether `expected`, when a way back names it, is the record as it is now. */
+export const asExpected = (expected: unknown, row: Row): boolean => expected === undefined || expected === row.updatedAt || expected === standsAt(row);
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** A short quoted name: “Write the Q3 summary”. */
@@ -66,9 +82,9 @@ const ID = /^[A-Za-z0-9._-]{1,120}$/;
 
 /** A record to put back, checked: a plain JSON object with an id and the fields its kind needs. Throws otherwise. */
 export function restorable(kind: Kind, value: unknown, check: { categories: readonly string[]; modes: readonly string[]; energies: readonly string[] }): Row {
-  if (!isObj(value) || typeof value.id !== "string" || !ID.test(value.id)) throw new Error(`Invalid ${FIELD[kind]}`);
+  if (!isObj(value) || typeof value.id !== "string" || !ID.test(value.id)) throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" });
   let row: Row;
-  try { row = JSON.parse(JSON.stringify(value)) as Row; } catch { throw new Error(`Invalid ${FIELD[kind]}`); }
+  try { row = JSON.parse(JSON.stringify(value)) as Row; } catch { throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" }); }
   const text = (f: string) => typeof row[f] === "string" && (row[f] as string).trim() !== "";
   const among = (f: string, list: readonly string[]) => typeof row[f] === "string" && list.includes(row[f] as string);
   const ok = kind === "hour"
@@ -76,6 +92,6 @@ export function restorable(kind: Kind, value: unknown, check: { categories: read
       && among("category", check.categories) && among("workMode", check.modes) && among("status", ["planned", "completed"])
     : text("title") && among("category", check.categories) && among("energy", check.energies) && among("status", ["open", "completed"])
       && Number.isInteger(row.minutes) && Number(row.minutes) >= 1;
-  if (!ok) throw new Error(`Invalid ${FIELD[kind]}`);
+  if (!ok) throw Object.assign(new Error(`Invalid ${FIELD[kind]}`), { code: "invalid_input" });
   return row;
 }

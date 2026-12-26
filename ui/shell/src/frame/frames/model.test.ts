@@ -5,7 +5,10 @@ import type { IslandMap } from "../../state/island";
 import type { ShellLayout, ViewItem } from "../../state/layout";
 import type { SbEntry } from "../../state/sidebarModel";
 import type { StripModel } from "@mini/types/topbar";
-import { chromeApps, chromeLists, contextName, focusedRows, newAction, rowState, splitMode, viewTitle, type ChromeList } from "./model";
+import type { Signal } from "@preact/signals";
+import { appRuns, chatRuns, sidebarLayoutEntries } from "../../state/sidebar";
+import { apps, focused } from "../../state/store";
+import { chromeApps, chromeLists, contextName, focusedRows, frameApps, frameLists, newAction, rowRun, rowState, splitMode, viewTitle, type ChromeList } from "./model";
 
 // The store reads `location` at import time and the shell's DOM; the selectors under test are pure, so stand the signals in.
 vi.mock("../../state/store", async () => {
@@ -15,7 +18,10 @@ vi.mock("../../state/store", async () => {
     titles: signal({}), itemTitle: () => ({ app: "App", title: "", icon: "grid" }),
   };
 });
-vi.mock("../../state/sidebar", async () => ({ entries: (await import("@preact/signals")).signal([]) }));
+vi.mock("../../state/sidebar", async () => {
+  const { signal } = await import("@preact/signals");
+  return { entries: signal([]), sidebarLayoutEntries: signal([]), chatRuns: signal(new Map()), appRuns: signal(new Map()) };
+});
 
 const app = (id: string, name = id) => ({ id, manifest: { name } }) as unknown as ShellApp;
 const view = (id: string, appId: string) => ({ id, appId }) as unknown as ViewItem;
@@ -93,6 +99,34 @@ describe("rowState", () => {
   it("is new with something unread, and nothing otherwise", () => {
     expect(rowState(row({ unread: true }))).toBe("new");
     expect(rowState(row())).toBeUndefined();
+  });
+  it("does not say that a chat works while its run waits on the person or has stopped", () => {
+    const chat = { ...entry("a", "chat", "c"), state: { agent: true } };
+    const runs = chatRuns as unknown as Signal<ReadonlyMap<string, SbEntry>>;
+    const run = (state: SbEntry["state"]) => { runs.value = new Map([["a\u001fc", { ...entry("a", "run", "r"), parentId: "c", state }]]); };
+    run({ agent: true, loading: true });
+    expect([rowRun(chat), rowState(chat)]).toEqual(["working", "working"]);
+    run({ agent: true });
+    expect([rowRun(chat), rowState(chat)]).toEqual(["needs", "new"]);
+    run({ unread: true });
+    expect([rowRun(chat), rowState(chat)]).toEqual(["stopped", "new"]);
+    runs.value = new Map();
+    expect(rowRun(chat)).toBeNull();
+  });
+});
+
+describe("the live lists", () => {
+  it("draw a run as the mark of its chat, and say that its app works or waits with no view open", () => {
+    const run = (state: SbEntry["state"]): SbEntry => ({ ...entry("a", "run", "r"), parentId: "c", state });
+    (sidebarLayoutEntries as unknown as Signal<SbEntry[]>).value = [entry("a", "chat", "c"), run({ agent: true })];
+    (focused as unknown as Signal<ViewItem | null>).value = view("v", "a");
+    expect(frameLists.value.map((l) => [l.kind, l.entries.map((e) => e.id)])).toEqual([["chat", ["c"]]]);
+    (apps as unknown as Signal<ShellApp[]>).value = [app("a")];
+    const said = appRuns as unknown as Signal<ReadonlyMap<string, string>>;
+    said.value = new Map([["a", "working"]]);
+    expect(frameApps.value[0]?.working).toBe(true);
+    said.value = new Map([["a", "needs"]]);
+    expect(frameApps.value[0]?.working).toBe(false);
   });
 });
 

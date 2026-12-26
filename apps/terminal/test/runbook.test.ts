@@ -133,10 +133,11 @@ describe("in the room", () => {
     await kim.tick(key, id(kim, 1), true);
     expect(who(sam)).toEqual(["", "Kim", ""]);
     expect([...net.entries].filter(([k, e]) => k.startsWith("t~") && "value" in e)).toHaveLength(1);
-    // Undo does nothing once somebody else has started over.
+    // Undo does nothing once somebody else has started over what came after, whoever had ticked in it.
     const late = await sam.startOver(key);
+    await sam.tick(key, id(sam, 0), true);
     await kim.startOver(key);
-    await late();
+    await expect(late()).rejects.toThrow("A teammate has gone on");
     expect(one(sam)).toMatchObject({ done: 0, started: { by: "Kim" } });
   });
 

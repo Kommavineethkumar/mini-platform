@@ -1,13 +1,13 @@
 // The actions that bring bills in from a file and take them out again. worker.ts gives them its storage; what a file means is in
 // files.ts. Nothing the window worked out is trusted: the file's own text comes here and is read again.
-import { type Found, leftParts, short } from "@mini/bring/found";
+import { cutShort, type Found, leftParts, short } from "@mini/bring/found";
 import { icsFile } from "@mini/bring/ics";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Bill, isCancelled, problem } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dateText, localDay } from "./days";
 import { billEvents, billsCsv, CSV_CHARS_MAX, type Field, type FileChoices, type FileRead, planBills, readBillsFile, REASONS, ROWS_MAX } from "./files";
-import { type Cash, plainMoney } from "./money";
+import { type Cash, plainMoney } from "@mini/sdk/money";
 import { billOut, billsWord, byWhen } from "./outlook";
 import type { Undo } from "./worker";
 
@@ -24,6 +24,8 @@ export type FileActions = {
 /** What the actions need of the worker's storage. */
 export interface Store {
   readAll(ctx: WorkerCtx): Promise<{ bills: Bill[]; cash: Cash; decided: boolean }>;
+  /** The same, for adding to it: refused when the currency that is kept cannot be read. */
+  toChange(ctx: WorkerCtx): Promise<{ bills: Bill[]; cash: Cash; decided: boolean }>;
   values(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>>;
   /** Writes only if what was read is still there, all of it or nothing. */
   swap(ctx: WorkerCtx, seen: Record<string, unknown>, checks: string[], entries: Record<string, unknown>, deleteKeys?: string[]): Promise<boolean>;
@@ -79,6 +81,7 @@ export function fileActions(store: Store) {
       const rows = plan.adds.map((b) => ({ b, o: billOut(b, cash, day) })), known = plan.known;
       const missing = file.used.name < 0 || file.used.amount < 0;
       const notes = [
+        file.unclosedAt ? cutShort(file.unclosedAt) : "",
         known ? (known === 1 ? "1 is already here, so it is not added again." : `${known} are already here, so they are not added again.`) : "",
         cash.code !== app.cash.code && plan.adds.length ? `Amounts will be in ${currencyOf(cash.code).name}, as in this file.` : "",
         ...plan.renamed.slice(0, 3).map(([from, to]) => `You have a bill called “${from}” with another amount, so this one is added as “${to}”.`),
@@ -98,7 +101,7 @@ export function fileActions(store: Store) {
     async "bills.import.v1"(input: FileInput & { name?: string }, ctx: WorkerCtx) {
       const at = Date.now(), id = store.newId(), name = short(typeof input?.name === "string" ? input.name : "", 80) || "a file";
       for (let i = 0; i < TRIES; i++) {
-        const app = await store.readAll(ctx), file = read(input, app), plan = planBills(file, app.bills);
+        const app = await store.toChange(ctx), file = read(input, app), plan = planBills(file, app.bills);
         const known = plan.known ? ` ${plan.known === 1 ? "1 was" : `${plan.known} were`} here already.` : "";
         if (!plan.adds.length) return { id: "", added: 0, alreadyHere: plan.known, leftOut: plan.left.length, message: `Nothing was added.${known}` };
         const seen = await store.values(ctx, [store.book, IMPORTS]), moved = file.cash.code !== app.cash.code;

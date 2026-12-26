@@ -11,7 +11,7 @@ import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
 import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
 import { Workspaces } from "./Workspaces";
-import { Rows } from "../moves";
+import { Rows, List } from "../moves";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
 export interface WorkspaceRow { ws: Workspace; people?: number; projects?: number }
@@ -295,7 +295,7 @@ function MemberWorkspaces() {
     };
   };
   const rows = (items: WorkspaceRow[], label: string, labels?: Map<string, string>) => (
-    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((r) => {
         const facts = workspaceFacts(r, leadOf(r.ws));
         if (r.ws.role) {
@@ -327,7 +327,7 @@ function MemberWorkspaces() {
     </Rows>
   );
   const askRows = (items: AccessOption[], label: string) => (
-    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((o) => {
         const parts = askParts(o, "");
         return (
@@ -354,12 +354,12 @@ function MemberWorkspaces() {
       {asks.loading && <div role="status">Checking workspace access…</div>}
       {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
       {pendingWithoutDirectory.length > 0 && <Section title="Pending workspace requests">
-        <ul class="portal-list gap" aria-label="Pending workspace requests">
+        <List class="portal-list gap" aria-label="Pending workspace requests">
           {pendingWithoutDirectory.map(o => <li key={o.workspaceId}>
             <ListRow icon="layers" title={o.name === o.workspaceId ? "Workspace request" : o.name}
               sub={pendingWords(o.approvers)} trail={<Chip tone="warn">Pending</Chip>} />
           </li>)}
-        </ul>
+        </List>
       </Section>}
       <Async res={res} isEmpty={(d) => membershipKnown && d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>

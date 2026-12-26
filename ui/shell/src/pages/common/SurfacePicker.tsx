@@ -24,7 +24,7 @@ export function SurfacePicker({ appId, toast }: { appId: string; toast?: (t: str
             sub={<>{r.description ? `${r.description} ` : ""}<span class="muted">{r.where}</span></>}
             control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
               {r.on && r.placements.length > 1 && (
-                <Select width={150} value={r.placement ?? r.placements[0]} onChange={(v) => change(r.id, { placement: v })} options={r.placements.map((p) => ({ value: p, label: placementLabel(p) }))} />
+                <Select ariaLabel={`Where ${r.title} shows`} width={150} value={r.placement ?? r.placements[0]} onChange={(v) => change(r.id, { placement: v })} options={r.placements.map((p) => ({ value: p, label: placementLabel(p) }))} />
               )}
               <Toggle on={r.on} label={`Show ${r.title}`} disabled={act.busy} onChange={(on) => change(r.id, { on }, on ? `${r.title} is on` : `${r.title} is off`)} />
             </div>} />

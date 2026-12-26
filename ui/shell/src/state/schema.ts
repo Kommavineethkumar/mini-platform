@@ -20,7 +20,7 @@ export type FormValues = Record<string, string | boolean>;
 
 export const humanize = (key: string) => {
   const s = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").trim().toLowerCase();
-  return s ? s[0]!.toUpperCase() + s.slice(1) : key;
+  return s ? s[0].toUpperCase() + s.slice(1) : key;
 };
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -59,7 +59,7 @@ export function initialValues(fields: Field[]): FormValues {
     if (f.type === "boolean") v[f.key] = typeof f.default === "boolean" ? f.default : false;
     else if (f.type === "json") v[f.key] = f.default === undefined ? "" : JSON.stringify(f.default);
     else if (f.default !== undefined && f.default !== null) v[f.key] = String(f.default);
-    else v[f.key] = f.type === "enum" && f.required && f.options?.length ? f.options[0]!.value : "";
+    else v[f.key] = f.type === "enum" && f.required && f.options?.length ? f.options[0].value : "";
   }
   return v;
 }

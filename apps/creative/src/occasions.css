@@ -21,7 +21,7 @@
 /* A ripple of light along the wire: each socket, lit or not, glows in the occasion's colour a moment after the one before. */
 .creative-app .occasion-bulb[data-chase] { animation: occasion-chase var(--dur-loop-fast) var(--ease) both; animation-delay: calc(var(--i) * var(--dur-base)); }
 
-.creative-app .occasion-tag { position: absolute; left: var(--sp-2); top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-xs, var(--fs-sm)); white-space: nowrap; transform-origin: var(--sp-2) 0; animation: occasion-hang var(--dur-loop) var(--ease-pop) both; }
+.creative-app .occasion-tag { position: absolute; left: var(--sp-2); top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; transform-origin: var(--sp-2) 0; animation: occasion-hang var(--dur-loop) var(--ease-pop) both; }
 .creative-app .occasion-tag-mark { color: var(--glow); }
 .creative-app .occasion-tag[data-up] { left: auto; right: 0; top: calc(var(--sp-3) * -1); padding: 0; border-color: transparent; background: transparent; color: var(--muted); animation: occasion-fold var(--dur-slow) var(--ease) both; }
 

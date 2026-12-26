@@ -1,14 +1,16 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { carryShape, takeCarry, TAKE_SHAPE, type Told } from "./carry";
 import { useCarryLab } from "./CarrySheet";
-import { copySettings, copyTitle, rulesIn } from "./duplicate";
-import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
+import { copySettings, copyTitle, setupIn } from "./duplicate";
+import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Person, type SessionList, type Opening, type SessionInfo } from "./model";
 import { kindFromWords } from "./kindFromWords";
+import type { Begin } from "./handoff";
 import { useFlipSettled } from "./flipSettled";
 import { onDevice } from "./kept";
 import { liveRooms } from "./liveNow";
@@ -19,6 +21,7 @@ import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
+import { useTouchOnly } from "./LaneSwitch";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
 import { landOn } from "./landing";
@@ -41,6 +44,11 @@ import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
 import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 import { SessionDaysLine } from "./OverDaysStrip";
+import { ArchiveFold, GroupDot, GroupHead, GroupRows, GroupSheet, ListTools } from "./ShelfParts";
+import { SessionPicture } from "./SessionPicture";
+import { archivedText, archiveSub, backText, heldAt, NO_SHELF, OLD_FROM, oldOnes, organise, PINNED_NOTE, PIN_SUB, searchSessions, wasArchived, withoutArchived, type Group } from "./shelf";
+import type { ShelfHere, TakeBack } from "./useShelf";
+import { Library, LibraryDoor, useLibraryDoor } from "./LibraryDoor";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -49,6 +57,7 @@ export function startFailedWhy(e: unknown): string | null {
   if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
   if (e.code === "network_error" || offline) return "You seem to be offline.";
   if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if ((e.detail as { lock?: unknown } | undefined)?.lock !== undefined) return "Mini is locked. Unlock it first.";
   if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
   return null;
 }
@@ -70,9 +79,20 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   const [ready, setReady] = useState(false);
   const hintId = useFieldId("kind-hint");
   useLayoutEffect(() => {
-    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
-    setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
+    const node = group.current;
+    if (!node) return;
+    const measure = () => {
+      const on = node.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
+      const next = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next));
+    };
+    measure();
+    // The row folds into two by two on a phone: the indicator follows its kind there.
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
   }, [value]);
   // The indicator takes its first place without moving; only later choices slide it.
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
@@ -113,15 +133,15 @@ export const KIND_EXAMPLES: Record<Kind, string> = {
   review: "Retro, design review, demo",
 };
 const RENAME_FAILED = "The title was not changed";
-const NONE: ReadonlySet<string> = new Set();
+const NONE: ReadonlySet<string> = new Set(), NO_PINS: ReadonlyMap<string, number> = new Map();
 const NO_SESSIONS: SessionList = { now: [], next: [], earlier: [] };
-const ROW_MENU_WIDTH = 220, TAKE_MENU_WIDTH = 288;
+const ROW_MENU_WIDTH = 220, SHELF_MENU_WIDTH = 256, TAKE_MENU_WIDTH = 288;
 /** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
 const TILE_CAP = 6;
 /** A template's name and the cards it places once its session opens. */
 const seedOf = (t: Template): TemplateSeed => ({ name: t.name, cards: placedCards(t) });
 /** A long list shows this many rows a section until the person asks for the rest. */
-const ROW_CAP = 8;
+const ROW_CAP = 8, TILE_ROWS = 12;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
 const SEARCH_ALL = 2 * ROW_CAP;
 /** A row plays its arrival only within this long of first being in the list, so a row a search hid comes back still. */
@@ -178,6 +198,12 @@ export function whenText(row: Listed, now: number): string {
 const exactText = (row: Listed): string | undefined =>
   row.starts === undefined || row.ends === undefined ? undefined : `${dateText(row.starts, SHORT)} – ${dateText(row.ends, TIME)}`;
 
+/** When a session was put away: "today", "yesterday", else the date. */
+export function archivedWhen(at: number, now: number): string {
+  const days = daysAway(at, now);
+  return days === 0 ? "today" : days === -1 ? "yesterday" : dateText(at, DAY);
+}
+
 /** When a session of another project is, and its exact time. */
 export const whenThere = (row: Listed, live: boolean, now: number): { text: string; title?: string } => ({
   text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
@@ -218,8 +244,31 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
-  row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+/** Where a session stands in the list (shelf.ts), and what this person may do about it. */
+interface RowShelf {
+  pinned: boolean;
+  /** Who put it away and when; absent while it is on the list. */
+  archived?: { by: Person; at: number };
+  /** It is over, so it can be put away. */
+  over: boolean;
+  group: Group | undefined; groups: readonly Group[];
+  /** The row says its group: it does not stand under it. */
+  sayGroup: boolean;
+  canShare: boolean; place: string | null; me: string;
+  onPin: (row: Listed) => void; onArchive: (row: Listed) => void; onBack: (row: Listed) => void;
+  onMove: (row: Listed, group: string | null) => void; onNewGroup: (row: Listed) => void;
+  onDrag: (session: string | null) => void;
+}
+/** What a row that is being dragged is, for the places it can be dropped on. */
+const DRAG_TYPE = "application/x-mini-creative-session";
+
+function SessionRow({ row, flip, shelf, picture, scope, own, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
+  row: Listed; flip: string; on: boolean;
+  shelf?: RowShelf;
+  /** The gallery: the row is a tile with a picture of the session's board. */
+  picture: boolean; scope: string | undefined;
+  /** This person started it, on this device or another. */
+  own: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** Changes when that has been read again. */
@@ -254,6 +303,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
     if (renaming) { field.current?.focus(); if (draft?.text === draft?.base) field.current?.select(); }
     else el.current?.querySelector<HTMLElement>(".session-open")?.focus();
   }, [renaming]);
+  const touch = useTouchOnly();
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const begin = () => { if (readOnly) return; moves.current = true; setDraft({ base: row.title, text: row.title }); };
@@ -272,9 +322,11 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
     });
   };
   // What else can be done with the session waits behind one button, so a row shows its title and little more.
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; groups?: true } | null>(null);
   const pick = (run: () => void) => () => { setMenu(null); run(); };
-  const menuWidth = onTakeShape ? TAKE_MENU_WIDTH : ROW_MENU_WIDTH;
+  const menuWidth = onTakeShape ? TAKE_MENU_WIDTH : shelf ? SHELF_MENU_WIDTH : ROW_MENU_WIDTH;
+  const hasMenu = !readOnly || !!shelf;
+  const canArchive = !!shelf?.canShare && shelf.over && !shelf.archived, away = shelf?.archived;
   const openMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(menu ? null : { x: r.right - menuWidth, y: r.bottom + 4 });
@@ -290,27 +342,43 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       {on && row.ends !== undefined && timeLeft(row.ends, now)
         ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
         : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
+      {shelf?.sayGroup && shelf.group && <span class="group-chip" title={`In the group ${shelf.group.name}`}><GroupDot color={shelf.group.color} /><span class="ell">{shelf.group.name}</span></span>}
+      {away && <span class="when">{wasArchived(away, shelf?.me ?? "", archivedWhen(away.at, now))}</span>}
       {unfinished && <span class="unfinished" title="What you were writing here is kept on this device"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
       {/* Sessions over days (Labs): the part that is on and what comes next, as this device last saw it. */}
       <SessionDaysLine session={session} now={now} />
     </span>
   );
   return (
-    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}${menu ? " menu-open" : ""}`}>
+    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}${menu ? " menu-open" : ""}${picture ? " tile" : ""}${on ? " is-live" : ""}`}
+      draggable={!!shelf && !renaming && !touch} onDragStart={(e) => {
+        if (!shelf || !e.dataTransfer) return;
+        e.dataTransfer.setData(DRAG_TYPE, session); e.dataTransfer.effectAllowed = "move";
+        shelf.onDrag(session);
+      }} onDragEnd={() => shelf?.onDrag(null)}>
       {draft && renaming ? (
         <div class="session-editing">
+          {picture && <SessionPicture scope={scope} session={session} kind={row.kind} live={on} />}
           {mark}
           <TitleForm draft={draft} title={row.title} input={field} onInput={(text) => setDraft({ ...draft, text })} onSave={save} onCancel={close} />
           {meta}
         </div>
       ) : <>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={readOnly ? undefined : "F2"} onClick={() => { hopFrom(el.current); landOn(session, waiting?.to); onOpen(row); }}
-        onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={[...(readOnly ? [] : ["F2"]), ...(shelf ? ["P"] : []), ...(canArchive || (away && shelf?.canShare) ? ["A"] : [])].join(" ") || undefined} onClick={() => { hopFrom(el.current); landOn(session, waiting?.to); onOpen(row); }}
+        onKeyDown={(e) => {
+          if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); return; }
+          if (!shelf || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.isComposing) return;
+          const key = e.key.toLowerCase();
+          if (key === KEYS.pinRow && !away) { e.preventDefault(); shelf.onPin(row); }
+          else if (key === KEYS.archiveRow && (canArchive || (away && shelf.canShare))) { e.preventDefault(); if (away) shelf.onBack(row); else shelf.onArchive(row); }
+        }}>
+        {picture && <SessionPicture scope={scope} session={session} kind={row.kind} live={on} />}
         {mark}
         <span class="session-title">
-          <span class="t">{row.title}</span>
-          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
-          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
+          <span class="t">{shortLinks(row.title)}</span>
+          {shelf?.pinned && !away && <span class="pin-mark" title={PIN_SUB}><Icon name="pin" size={12} /><span class="sr-only">Pinned</span></span>}
+          {/* A session somebody started in the last few minutes says so, so a newcomer to the list stands out. One's own is no news. */}
+          {isFresh(row, now) && !own && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
@@ -319,16 +387,28 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       </button>
       {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
       <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
-      {!readOnly && <span class="row-tools">
-        <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
+      {away && shelf?.canShare && <Button size="sm" class="row-back" label={`Bring back ${shortLinks(row.title)}`} onClick={() => shelf.onBack(row)}>Bring back</Button>}
+      {hasMenu && <span class="row-tools">
+        <IconButton icon="more" label={`More for ${shortLinks(row.title)}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
-      {menu && !readOnly && (
-        <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
-          <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
-          <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
-          {onTakeShape && <MenuItem icon="popout" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
-          <MenuSep />
-          <MenuItem icon="trash" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
+      {menu?.groups && shelf?.canShare ? (
+        <Popover key="groups" x={menu.x} y={menu.y} width={menuWidth} label={`Group for ${shortLinks(row.title)}`} onClose={() => setMenu(null)}>
+          <GroupRows groups={shelf.groups} now={shelf.group} onPick={(g) => pick(() => shelf.onMove(row, g))()} onNew={pick(() => shelf.onNewGroup(row))} />
+        </Popover>
+      ) : menu && hasMenu && (
+        <Popover key="row" x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
+          {shelf && !away && <MenuItem icon="pin" shortcut="P" sub={shelf.pinned ? undefined : PIN_SUB} onClick={pick(() => shelf.onPin(row))}>{shelf.pinned ? "Unpin" : "Pin"}</MenuItem>}
+          {shelf?.canShare && <MenuItem icon="folder" sub={shelf.group?.name} onClick={() => setMenu({ x: menu.x, y: menu.y, groups: true })}>{shelf.group ? "Change group…" : "Add to a group…"}</MenuItem>}
+          {canArchive && <MenuItem icon="box" shortcut="A" sub={archiveSub(shelf.place)} onClick={pick(() => shelf.onArchive(row))}>Archive</MenuItem>}
+          {away && shelf?.canShare && <MenuItem icon="undo" shortcut="A" onClick={pick(() => shelf.onBack(row))}>Bring back</MenuItem>}
+          {!readOnly && <>
+            {shelf && (shelf.canShare || !away) && <MenuSep />}
+            <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
+            <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
+            {onTakeShape && <MenuItem icon="popout" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
+            <MenuSep />
+            <MenuItem icon="trash" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
+          </>}
         </Popover>
       )}
       </>}
@@ -367,11 +447,16 @@ export interface HomeProps {
   aheadSessions?: ReadonlySet<string>;
   /** The sessions where this person left a card unfinished. */
   unfinished?: ReadonlySet<string>;
+  /** A session to begin (handoff.ts): the form is filled with it once it is there, and `onBegun` says it was taken. */
+  begin?: Begin;
+  onBegun?: () => void;
   /** What's happening (Labs): show Live now, the sessions others are in right now. */
   live?: boolean;
+  /** Pins, groups, the archive and the gallery (shelf.ts). Left out, the list has none of them. */
+  shelf?: ShelfHere;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, live = false }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false, shelf }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
@@ -393,7 +478,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const [kind, setKind] = useState<Kind>(rememberedKind);
   /** The person chose the kind themselves: the words of the title no longer move it, until the title is empty again. */
   const [kindChosen, setKindChosen] = useState(false);
-  const chooseKind = (k: Kind) => { setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
+  /** What the kind goes by when what this device remembers comes in late: the title's words (none once the person chose a kind,
+   *  which is remembered), or a kind that came with the title, which stays. */
+  const said = useRef<{ words: string; given?: boolean }>({ words: "" });
+  const chooseKind = (k: Kind) => { said.current = { words: "" }; setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
   // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
   // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
   const nameSession = (v: string) => {
@@ -401,11 +489,12 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     setTitle(words); setFailed(false);
     const chosen = kindChosen && words.trim() !== "";
     setKindChosen(chosen);
+    said.current = { words: chosen ? "" : words, given: chosen && !!said.current.given };
     if (!chosen) setKind(kindFromWords(words) ?? rememberedKind());
   };
   /** Goes up when what this device remembers has come in after the list was drawn. */
   const [remembered, setRemembered] = useState(0);
-  useEffect(() => onDevice.onArrive(() => { setKind(rememberedKind()); setRemembered((n) => n + 1); }), []);
+  useEffect(() => onDevice.onArrive(() => { if (!said.current.given) setKind(kindFromWords(said.current.words) ?? rememberedKind()); setRemembered((n) => n + 1); }), []);
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
@@ -424,10 +513,15 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  // Pins, groups and the archive (shelf.ts). `active`: what people work with, without what was put away.
+  const order = shelf?.shelf ?? NO_SHELF, asTiles = shelf?.view === "gallery";
+  const active = useMemo(() => withoutArchived(all, order), [all, order]);
   // Sessions in your other projects (Labs, ElsewhereList.tsx): once looked at, the search and the chips go over them too.
   const other = useElsewhere(room?.scope.key ?? null, now);
   const total = other.groups.reduce((n, g) => n + sessionCount(g.list), count);
-  const waiting = useWaitingFor(room, all, now);
+  const waiting = useWaitingFor(room, active, now);
+  // Decisions and actions (Library.tsx): what every session of this list came to, on a screen of its own over it.
+  const library = useLibraryDoor(room, back, count > 0);
   // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
   const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
   const known = useMemo(() => new Set(byId.keys()), [byId]);
@@ -455,14 +549,19 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const kinds = KINDS.filter((k) => kindCounts[k] > 0 || only === k);
   const chips = searchable && (kinds.length > 1 || only !== null || unfinishedCount > 0 || left);
   const list = useMemo(() => {
-    const kept = onlyKind(filterSessions(all, query), only);
+    const kept = onlyKind(searchSessions(all, query, order.groupOf), only);
     return left ? onlyUnfinished(kept, mine) : kept;
-  }, [all, query, only, left, mine]);
+  }, [all, query, only, left, mine, order]);
+  const shown = useMemo(() => organise(list, order, shelf?.pins ?? NO_PINS), [list, order, shelf?.pins]);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const found = sessionCount(list);
   // An unfinished card is known only for the sessions here, so that chip leaves the other projects' rows out.
   const narrowOther = useCallback((l: SessionList) => (left ? NO_SESSIONS : onlyKind(filterSessions(l, query), only)), [query, only, left]);
   const foundAll = useMemo(() => other.groups.reduce((n, g) => n + sessionCount(narrowOther(g.list)), found), [other.groups, narrowOther, found]);
   const searching = query.trim() !== "" || only !== null || left;
+  /** Words find what is folded or put away too, so those places open; a chip alone leaves the archive closed. */
+  const archiveShown = archiveOpen || ((query.trim() !== "" || left) && shown.archived.length > 0);
+  const cap = asTiles ? TILE_ROWS : ROW_CAP;
   const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
   const clearSearch = () => { setQuery(""); setOnly(null); setLeft(false); searchInput()?.focus(); };
@@ -473,25 +572,26 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const firstSeen = useRef(new Map<string, number>());
   const seenAt = Date.now();
   const allRows = [...all.now, ...all.next, ...all.earlier];
-  const ids = new Set(allRows.map((r) => r.session));
-  for (const r of allRows) if (!firstSeen.current.has(r.session)) firstSeen.current.set(r.session, seenAt);
+  // What was just put away leaves the list as a removed one does, while the archive is closed.
+  const ids = new Set((archiveShown ? allRows : [...active.now, ...active.next, ...active.earlier]).map((r) => r.session));
+  for (const r of allRows) if (ids.has(r.session) && !firstSeen.current.has(r.session)) firstSeen.current.set(r.session, seenAt);
   const arriving = (session: string) => seenAt - (firstSeen.current.get(session) ?? seenAt) < ARRIVAL_MS;
   // The sessions that have just left the list of this same room: their rows fade out where they were. A row a search
   // hides, or a whole list going with its room, just goes.
-  const was = useRef<{ room: Room<SessionInfo> | null; ids: ReadonlySet<string> }>({ room, ids });
+  const was = useRef<{ room: Room<SessionInfo> | null; ids: ReadonlySet<string>; archiveShown: boolean }>({ room, ids, archiveShown });
   const gone = useRef<ReadonlySet<string>>(new Set());
-  gone.current = was.current.room === room && rs.status !== "loading" ? new Set([...was.current.ids].filter((id) => !ids.has(id))) : new Set();
+  gone.current = was.current.room === room && was.current.archiveShown === archiveShown && rs.status !== "loading" ? new Set([...was.current.ids].filter((id) => !ids.has(id))) : new Set();
   for (const id of gone.current) firstSeen.current.delete(id);
-  was.current = { room, ids };
+  was.current = { room, ids, archiveShown };
 
   // The rows below a row that left (or above one that arrived) move to their new place rather than jump. A search
   // gives every row a fresh key (each row's data-flip-key), so typing in it just shows the rows that match, with
   // nothing moving.
   const lists = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLElement | null>(null);
-  const shownBy = `${query}\u0002${only ?? ""}${left ? "\u0002" : ""}\u0001`;
+  const shownBy = `${asTiles ? "g" : ""}${query}\u0002${only ?? ""}${left ? "\u0002" : ""}\u0001`;
   const flipFor = (session: string) => shownBy + session;
-  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => shownBy + r.session)], [list, shownBy, opened]);
+  const flipKeys = useMemo(() => [...opened, ...(shelf?.folded ?? []), String(archiveShown), ...[shown.now, shown.pinned, shown.next, ...shown.groups.map((g) => g.rows), shown.earlier, shown.archived].flatMap((rows) => ["", ...rows.map((r) => shownBy + r.session)])], [shown, shownBy, opened, shelf?.folded, archiveShown]);
   useFlipSettled(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
 
   // A row the person put back, or came back from, is brought into view once it is in the list.
@@ -544,6 +644,28 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     return () => document.removeEventListener("keydown", onKey);
   }, [canStart]);
 
+  // A session to begin: its words and kind go into the form, the cursor after them, and nothing starts before the person does. Words
+  // typed here stay when none came. The kind counts as chosen for this title, and is not remembered as the person's usual one.
+  const [begun, setBegun] = useState(0);
+  useEffect(() => {
+    if (!begin || !room || rs.status === "loading" || busy) return;
+    onBegun?.();
+    if (rs.readOnly) return;
+    const words = begin.title || title;
+    said.current = { words, given: !!begin.kind };
+    setTitle(words); setFailed(false);
+    setKindChosen(!!begin.kind);
+    setKind(begin.kind ?? kindFromWords(words) ?? rememberedKind());
+    setBegun((n) => n + 1);
+  }, [begin, room, rs.status, rs.readOnly, busy]);
+  useLayoutEffect(() => {
+    const input = begun ? titleInput() : null;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  }, [begun]);
+
   // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
   // when nothing else on the page has the keyboard.
   const form = useRef<HTMLFormElement>(null);
@@ -574,12 +696,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         room?.status === "live" && rs.status === "live" && doc.hasFocus() && !frameHidden(doc)) {
       const entry = room.get(id);
       if (entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0) {
-        const group = ([["On now", list.now], ["Coming up", list.next], ["Earlier", list.earlier]] as const)
-          .find(([label, rows]) => !opened.has(label) && rows.findIndex(r => r.session === id) >= ROW_CAP);
+        const places: [string, readonly Listed[]][] = [["On now", shown.now], ["Pinned", shown.pinned], ["Coming up", shown.next], ...shown.groups.map((g): [string, readonly Listed[]] => [g.group.id, g.rows]), ["Earlier", shown.earlier], ["Archived", shown.archived]];
+        const group = places.find(([label, rows]) => { const at = rows.findIndex((r) => r.session === id); return at >= 0 && ((!opened.has(label) && at >= cap) || (label === "Archived" && !archiveOpen)); });
         if (group) {
           // Restore only the section containing this exact still-listed session, then let the normal return focus it.
           reveal.current = id;
           setOpened((current) => new Set(current).add(group[0]));
+          if (group[0] === "Archived") setArchiveOpen(true);
           return;
         }
       }
@@ -696,7 +819,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     setNotice(null);
     const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME;
     const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
-    void copySettings(collab, row.session, session, by).then(async (copied) => {
+    void copySettings(collab, row.session, session, by, row.kind).then(async (copied) => {
       await room.update(session, { title: copyTitle(row.title), kind: row.kind, by, at: Date.now() });
       reveal.current = session;
       offerUndo(room, { text: "Session duplicated, without its cards", items: [], failed: "The new session could not be removed from the list", restore: async () => {
@@ -707,7 +830,65 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       if (!copied) setNotice("The session was duplicated, but its voting rules could not be read. Set them in the new session under More, Voting.");
     }).catch((e: unknown) => setNotice(`The session could not be duplicated: ${explain(e)}`)).finally(() => { duplicating.current = false; });
   };
-  // Use this shape in another project (Labs, carry.ts): the kind and the voting rules go, never a card. Nothing changes here.
+  // Pins, groups and the archive (shelf.ts). What is shared can be taken back for a few seconds, as a removal can.
+  const [groupSheet, setGroupSheet] = useState<{ group: Group | null; first?: string } | null>(null);
+  useLayoutEffect(() => { setGroupSheet(null); setArchiveOpen(false); }, [room]);
+  const shelfNow = useRef(shelf);
+  shelfNow.current = shelf;
+  /** Waits for a shared change and offers it back; says so when it did not go through. Resolves with why, or null. */
+  const share = async (change: Promise<TakeBack>, text: string, failed: string, of?: string): Promise<string | null> => {
+    const at = room;
+    try {
+      const back = await change;
+      if (at && roomNow.current === at) offerUndo(at, { text, items: [], of, failed: "That could not be taken back", restore: back });
+      return null;
+    } catch (e) {
+      const why = `${failed}: ${explain(e)}`;
+      if (roomNow.current === at) setNotice(why);
+      return why;
+    }
+  };
+  /** The keyboard goes on to the row after these ones, once they have gone. */
+  const goOnFrom = (sessions: readonly string[]) => {
+    const rows = [...(lists.current?.querySelectorAll<HTMLElement>(".session-row[data-session]") ?? [])], away = new Set(sessions);
+    const i = rows.findIndex((r) => away.has(r.dataset.session ?? "")), stays = (r: HTMLElement) => !away.has(r.dataset.session ?? "");
+    nextRow.current = i < 0 ? undefined : (rows.slice(i).find(stays) ?? rows.slice(0, i).reverse().find(stays))?.dataset.session;
+  };
+  const archiveThese = (rows: readonly Listed[]) => {
+    if (!shelf || rows.length === 0) return;
+    const them = rows.map((r) => r.session);
+    if (!archiveShown) goOnFrom(them);
+    void share(shelf.archive(them), archivedText(them.length, shelf.place), "The session could not be archived", them.length === 1 ? them[0] : undefined);
+  };
+  const bringBack = (row: Listed) => {
+    if (!shelf) return;
+    reveal.current = row.session;
+    void share(shelf.unarchive([row.session]), backText(1), "The session could not be brought back", row.session);
+  };
+  const moveTo = (row: Pick<Listed, "session">, group: string | null) => {
+    if (!shelf) return;
+    const to = order.groups.find((g) => g.id === group), from = order.groupOf.get(row.session);
+    if (to?.id === from?.id) return;
+    void share(shelf.move([row.session], group), to ? `Session added to ${to.name}` : `Session taken out of ${from?.name ?? "its group"}`, "The session was not moved", row.session);
+  };
+  // The latest of these, in an object that stays, so a row is not told of a new one each time the list is drawn.
+  const rowActs = useRef({ archiveThese, bringBack, moveTo });
+  rowActs.current = { archiveThese, bringBack, moveTo };
+  // A row dragged with a mouse or a pen onto a group, the pins or the archive. Everything it does is in the row's menu too.
+  const [drag, setDrag] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+  const dropOn = (key: string, take: (row: Listed) => void, may: (row: Listed) => boolean) => {
+    const row = drag === null ? undefined : byId.get(drag);
+    if (!row || !may(row)) return {};
+    return {
+      "data-drop": over === key ? "over" : "may",
+      onDragOver: (e: DragEvent) => { if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== key) setOver(key); },
+      onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver((o) => (o === key ? null : o)); },
+      onDrop: (e: DragEvent) => { e.preventDefault(); setDrag(null); setOver(null); take(row); },
+    };
+  };
+  const dragging = useCallback((session: string | null) => { setDrag(session); if (session === null) setOver(null); }, []);
+
+  // Use this shape in another project (Labs, carry.ts): the kind, the voting rules and the lanes go, never a card. Nothing changes here.
   const carryOn = useCarryLab();
   const [told, setTold] = useState<Told | null>(null);
   useLayoutEffect(() => { setTold(null); }, [room]);
@@ -718,7 +899,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     taking.current = true;
     setTold(null);
     const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
-    void rulesIn(collab, row.session).then((rules) => (roomNow.current === room ? takeCarry(carryShape(row.kind, rules), row.title) : null))
+    void setupIn(collab, row.session, row.kind).then((is) => (roomNow.current === room ? takeCarry(carryShape(row.kind, is?.rules ?? null, undefined, undefined, is?.lanes), row.title) : null))
       .then((said) => { if (roomNow.current === room) setTold(said); }).finally(() => { taking.current = false; });
   };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
@@ -800,26 +981,61 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   // In a project (labs): its sessions come right after what is on now, and not again below. A search looks through all of them.
   const project = useProjectHere();
-  const next = inProjectFirst(aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next, searching ? null : project, (r) => r.session);
-  const earlier = inProjectFirst(list.earlier, searching ? null : project, (r) => r.session);
+  const next = inProjectFirst(aheadSessions ? shown.next.filter((r) => !aheadSessions.has(r.session)) : shown.next, searching ? null : project, (r) => r.session);
+  const earlier = inProjectFirst(shown.earlier, searching ? null : project, (r) => r.session);
 
-  const section = (label: string, rows: Listed[], on = false, color?: string) => {
-    if (rows.length === 0) return null;
-    const shown = opened.has(label) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, ROW_CAP);
-    const hidden = rows.length - shown.length;
+  const rowShelf = (row: Listed, under: string): RowShelf | undefined => {
+    if (!shelf) return undefined;
+    const group = order.groupOf.get(row.session);
+    return {
+      pinned: shelf.pins.has(row.session), archived: under === "Archived" ? order.archived.get(row.session) : undefined, over: all.earlier.includes(row),
+      group, groups: order.groups, sayGroup: under !== group?.id, canShare: shelf.canShare, place: shelf.place, me: shelf.me,
+      onPin: (r) => shelfNow.current?.pin(r.session, !shelfNow.current.pins.has(r.session)),
+      onArchive: (r) => rowActs.current.archiveThese([r]), onBack: (r) => rowActs.current.bringBack(r), onMove: (r, g) => rowActs.current.moveTo(r, g),
+      onNewGroup: (r) => setGroupSheet({ group: null, first: r.session }), onDrag: dragging,
+    };
+  };
+  /** The rows of a section, or its tiles, up to the cap; `key` says which section it is. */
+  const rowsOf = (key: string, rows: readonly Listed[], on = false) => {
+    const some = opened.has(key) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, cap), hidden = rows.length - some.length;
     return (
-      <section class="sessions" aria-label={label}>
-        <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
-        <ul>
-          {shown.map((row) => (
-            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
+      <>
+        <ul class={asTiles ? "tiles" : undefined}>
+          {some.map((row) => (
+            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} shelf={rowShelf(row, key)} picture={asTiles} scope={room?.scope.key} own={row.by.id === (room?.scope.self ?? ME).id} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
               marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} onTakeShape={carryOn ? takeShape : undefined} />
           ))}
         </ul>
-        {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
+        {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(key, e.currentTarget as HTMLElement, rows[some.length])}>Show {hidden} more</Button>}
+      </>
+    );
+  };
+  const section = (label: string, rows: readonly Listed[], o: { on?: boolean; color?: string; note?: string; end?: ComponentChildren; drop?: object } = {}) => rows.length === 0 ? null : (
+    <section class="sessions" aria-label={label} {...o.drop}>
+      <h2>{o.color && <i class="mini-project-dot" style={{ background: o.color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span>
+        {o.note && <span class="section-note">{o.note}</span>}{o.end}</h2>
+      {rowsOf(label, rows, o.on)}
+    </section>
+  );
+  const groupSection = ({ group, rows, away }: (typeof shown.groups)[number]) => {
+    if (!shelf || (searching && rows.length === 0)) return null;
+    const folded = shelf.folded.has(group.id);
+    return (
+      <section key={group.id} class="sessions group" aria-label={group.name} {...dropOn(group.id, (r) => moveTo(r, group.id), (r) => shelf.canShare && order.groupOf.get(r.session)?.id !== group.id)}>
+        <GroupHead group={group} count={rows.length} away={searching ? 0 : away} folded={folded} place={shelf.place} locked={searching} canShare={shelf.canShare} archivable={rows.length}
+          onFold={(v) => shelf.fold(group.id, v)} onEdit={() => setGroupSheet({ group })} onArchive={() => archiveThese(rows)}
+          onRemove={() => { void share(shelf.removeGroup(group.id), `The group ${group.name} was removed`, "The group was not removed"); }} />
+        {(searching || !folded) && (rows.length > 0 ? rowsOf(group.id, rows)
+          : away === 0 && <p class="group-empty">No sessions in this group yet.{shelf.canShare && <> <LinkButton size="inline" onClick={() => setGroupSheet({ group })}>Add some…</LinkButton></>}</p>)}
       </section>
     );
   };
+  // One press for a long tail: what ended over a month ago, is not pinned and is in no group.
+  const old = useMemo(() => (shelf?.canShare && !searching ? oldOnes(shown.earlier, now) : []), [shelf?.canShare, searching, shown.earlier, now]);
+  const tidyOld = old.length >= OLD_FROM && shown.earlier.length > ROW_CAP
+    ? <LinkButton size="inline" tone="muted" class="tidy-old" title={`The ones that ended before ${dateText(Math.max(...old.map(heldAt)) + 86_400_000, DAY)}`} onClick={() => archiveThese(old)}>{`Archive ${old.length} older than a month`}</LinkButton> : undefined;
+  // Until the groups and the archive are read, the sections they change wait a moment, so nothing shows only to leave again.
+  const settled = !shelf || shelf.ready;
 
   const noMatch = count > 0 && searching && foundAll === 0;
   const lookInEmpty = noMatch && !left && other.offer && other.look === null;
@@ -830,8 +1046,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   // Sessions someone made a few minutes ago join them as "Just started", and the ones starting within 12 hours show as
   // tiles of their own; each leaves its place in the list while it is a tile.
   const tiles = welcome && !searching && all.now.length <= TILE_CAP;
-  const fresh = useMemo(() => (tiles ? freshRows(all, now).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, now]);
-  const occupied = useMemo(() => (tiles ? insideRows(all, now, inside).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, now, inside, fresh]);
+  const fresh = useMemo(() => (tiles ? freshRows(active, now).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, active, now]);
+  const occupied = useMemo(() => (tiles ? insideRows(active, now, inside).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, active, now, inside, fresh]);
   const soon = useMemo(() => (welcome && !searching ? soonRows(all, now).filter((r) => !occupied.some((o) => o.session === r.session) && !aheadSessions?.has(r.session)) : []), [welcome, searching, all, now, occupied, aheadSessions]);
   const tiled = useMemo(() => new Set([...fresh, ...occupied, ...soon].map((r) => r.session)), [fresh, occupied, soon]);
   // A session shown as a tile leaves its place in the list, in the project's section too.
@@ -841,7 +1057,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   return (
     <>
-    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
+    <main ref={screen} class={`creative-app home${asTiles ? " gallery" : ""}${drag ? " dragging" : ""}`} inert={teamOpen || library.open || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -853,13 +1069,17 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         {templatesOn && room && !rs.readOnly && (
           <Button size="sm" kind="ghost" icon="layers" haspopup="dialog" onClick={() => { setTplFailed(null); setGallery(true); }}>Templates</Button>
         )}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />}
         {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
       {profileOn && profileOpen && room && (
         <ProfileSheet list={rs.entries} person={room.scope.self ?? ME} me={room.scope.self ?? ME} scopeKey={room.scope.key} now={now}
           onOpen={(o) => { setProfileOpen(false); onOpen(o); }} onClose={() => setProfileOpen(false)} />
+      )}
+      {groupSheet && shelf?.canShare && (
+        <GroupSheet key={groupSheet.group?.id ?? "new"} group={groupSheet.group} groups={order.groups} list={all} groupOf={order.groupOf} first={groupSheet.first} place={shelf.place} onClose={() => setGroupSheet(null)}
+          onSave={async (g) => { const why = await share(shelf.saveGroup(g), g.id ? `The group ${g.name} was changed` : `The group ${g.name} is on the list`, "The group was not saved"); if (why === null) setGroupSheet(null); else setNotice(null); return why; }} />
       )}
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
       {templatesOn && gallery && (
@@ -877,12 +1097,12 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         : null}
 
       {welcome && room && rs.status !== "loading" && (
-        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} />
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} canStart={!rs.readOnly} />
       )}
       {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
       {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}
       {room && (rs.readOnly ? (
-        <p class="hint">You can join the sessions here. Your role cannot start one.</p>
+        <p class="hint">You can join the sessions here, but not start one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
@@ -897,8 +1117,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           </Button>
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
-          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed. */}
-          {(!empty || welcome || title.trim() !== "") && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
+          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed or a kind came with it. */}
+          {(!empty || welcome || title.trim() !== "" || kindChosen) && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 
@@ -910,6 +1130,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
       {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
+      {room && rs.status !== "loading" && count > 0 && <LibraryDoor onOpen={library.show} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -941,23 +1162,32 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           <p class={searching && foundAll > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : foundAll === 0 ? "No sessions match" : foundAll < total ? `${foundAll} of ${total} sessions match` : foundAll === 1 ? "1 session matches" : `${foundAll} sessions match`}</p>
         </search>
       )}
+      {shelf && room && count > 0 && <ListTools view={shelf.view} onView={shelf.setView} onNewGroup={shelf.canShare && count > 1 ? () => setGroupSheet({ group: null }) : undefined} />}
       <div ref={lists} class="session-lists">
-        {!tiles && section("On now", list.now, true)}
-        {project && section(inProjectLabel(project), untiled(next.inside.concat(earlier.inside)), false, project.color)}
+        {!tiles && section("On now", shown.now, { on: true })}
+        {project && settled && section(inProjectLabel(project), untiled(next.inside.concat(earlier.inside)), { color: project.color })}
+        {settled && section("Pinned", untiled(shown.pinned), { note: PINNED_NOTE, drop: dropOn("Pinned", (r) => shelf?.pin(r.session, true), (r) => !!shelf && !shelf.pins.has(r.session)) })}
         {section("Coming up", untiled(next.rest))}
-        {section("Earlier", untiled(earlier.rest))}
+        {settled && shown.groups.map((g) => groupSection({ ...g, rows: untiled(g.rows) }))}
+        {settled && section("Earlier", untiled(earlier.rest), { end: tidyOld, drop: dropOn("Earlier", (r) => moveTo(r, null), (r) => !!shelf?.canShare && order.groupOf.has(r.session)) })}
+        {shelf && settled && shown.archived.length > 0 && (
+          <ArchiveFold count={shown.archived.length} open={archiveShown} locked={archiveShown && !archiveOpen} place={shelf.place} onOpen={setArchiveOpen}
+            drop={dropOn("Archived", (r) => archiveThese([r]), (r) => shelf.canShare && all.earlier.includes(r) && !order.archived.has(r.session))}>
+            {rowsOf("Archived", shown.archived)}
+          </ArchiveFold>
+        )}
       </div>
       {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
       {noMatch && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<><Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>{lookInEmpty && <LookElsewhere second onLook={other.read} />}</>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? shelf ? "No session or group has those words." : "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<><Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>{lookInEmpty && <LookElsewhere second onLook={other.read} />}</>} />
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
-        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Choose Join in Mini on a live event in the Schedule." /> : (
+        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Sessions your team starts show up here, for you to join." /> : (
           <section class="first-session" aria-label="No sessions yet">
             <h2>No sessions yet</h2>
-            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            <p class="muted">Name one above, or open one of these.</p>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
@@ -979,6 +1209,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenOther} />
     </main>
+    {library.open && room && rs.status !== "loading" && <Library room={room} list={all} readOnly={rs.readOnly} now={now} from={library.from} onOpen={(o) => onOpen(o)} onClose={library.hide} />}
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
         onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />

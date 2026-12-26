@@ -1,50 +1,83 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; a thing opened in a wide pane takes a second one beside it. Each scrolls by itself. */
-.belongings { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.belongings { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 :where(.belongings, .bl-page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
 :where(.belongings, .bl-page, .mini-dialog) :where(ul) { list-style: none; }
-.bl-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.bl-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 .belongings[data-beside] { display: grid; grid-template-columns: minmax(0, 640px) minmax(320px, 420px); justify-content: center; overflow: hidden; }
 .belongings[data-beside] > .bl-main, .bl-beside { min-height: 0; height: 100%; overflow: auto; }
 
 /* ---------------------------------------------------------------- head */
 .bl-head > :not(.bl-sum) { flex: none; }
-.bl-head { display: flex; align-items: center; gap: var(--sp-2); }
-.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+/* The buttons stand on the first line of the words, also when these take more. */
+.bl-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.bl-sum { flex: 1; min-width: 0; }
+.bl-head > .bl-sum { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 .bl-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .bl-filters > :first-child:has(input) { flex: 1 1 120px; }
 .bl-filters > .mini-chips { flex-basis: 100%; }
 .bl-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 .bl-starters { justify-content: center; }
+/* The first thing, on the empty page: labels at the start of the line, the rest in the middle like the words above it. */
+.bl-first, .belongings .mini-empty-panel-extra { width: 100%; }
+.bl-new { display: flex; flex-direction: column; gap: var(--sp-4); width: min(480px, 100%); text-align: start; }
+.bl-warranty { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
+.bl-new > .hint { margin: calc(-1 * var(--sp-2)) 0 0; }
+.bl-do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.bl-example { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.bl-example > p { flex: 1 1 200px; }
 
 /* ---------------------------------------------------------------- list */
 .bl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.bl-group:where(h2, h3) { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .bl-group[data-first] { color: var(--ink); }
-.bl-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
-.bl-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.bl-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.bl-card > li + li { border-top: 1px solid var(--hair-0); }
-.bl-card .mini-lr, .bl-card .mini-lr-main { border-radius: inherit; }
 .bl-card .mini-lr-actions, .bl-deleted .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
-.bl-thumb { display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.bl-thumb { display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--fill2); }
 .bl-thumb img, .bl-photo img, .bl-picked img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* The fold's own padding goes outside, so what it holds lines up with the cards above. */
 .bl-gone { margin-inline: calc(-1 * var(--sp-2)); }
+.bl-gone > .mini-disc-head { color: var(--muted); }
 .bl-more { margin-top: var(--sp-1); }
 .bl-sentinel { height: 1px; }
 
+/* ---------------------------------------------------------------- by place */
+.bl-places { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bl-place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: var(--sp-3); }
+.bl-place-grid > li { display: grid; min-width: 0; }
+.bl-place { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-3); border: 0; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bl-place:hover .bl-place-name { text-decoration: underline; text-underline-offset: .2em; }
+.bl-place:active .bl-faces { opacity: .8; }
+.bl-place:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.bl-place > :not(.bl-faces, .sr-only) { padding-inline: var(--sp-15); overflow-wrap: anywhere; }
+/* A few of the things that are in it. One fills the picture, two share it, three and four stand in quarters. */
+.bl-faces { display: grid; box-sizing: border-box; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--sp-1); aspect-ratio: 4 / 3; margin-bottom: var(--sp-2); padding: var(--sp-1); overflow: hidden; border-radius: var(--r-xl, var(--r-lg)); background: var(--fill2); }
+.bl-faces[data-count="1"] { grid-template-columns: 1fr; }
+.bl-place .bl-faces > * { position: relative; width: auto; height: auto; min-width: 0; min-height: 0; border-radius: var(--r-lg); }
+.bl-faces img { position: absolute; inset: 0; }
+.bl-faces[data-count="1"] svg { scale: 1.6; }
+.bl-faces[data-count="3"] > :first-child { grid-row: span 2; }
+.bl-place-name { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.bl-place-line, .bl-place-note { font-size: var(--fs-sm); }
+.bl-place-line { margin-top: var(--sp-05); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bl-place-note { margin-top: var(--sp-05); color: var(--ink2); }
+.bl-room { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+.bl-room > :not(.bl-room-words) { flex: none; }
+.bl-room-words { flex: 1 1 160px; min-width: 0; padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
+.bl-room-words h2 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.bl-room-words h2:focus { outline: none; }
+.bl-room-words > p { margin-top: var(--sp-05); font-variant-numeric: tabular-nums; }
+.bl-all { padding-block: var(--sp-1); }
+.bl-move { gap: var(--sp-2); }
+
 /* ---------------------------------------------------------------- one thing */
 .bl-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
-.bl-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.bl-beside-card { padding: var(--sp-4); }
 .bl-beside:focus { outline: none; }
 .bl-beside:focus-visible > .bl-beside-card { outline: 2px solid var(--focus-ring); }
 .bl-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.bl-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.bl-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .bl-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bl-state { font-size: var(--fs-lead); overflow-wrap: anywhere; }
 .bl-top { display: flex; align-items: center; gap: var(--sp-3); }
@@ -52,15 +85,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-state:not([data-first]) { margin-top: calc(-1 * var(--sp-3)); color: var(--ink2); font-size: var(--fs-body); }
 .bl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bl-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }
-.bl-facts { display: grid; gap: var(--sp-2); margin: 0; }
+.bl-want { display: flex; align-items: center; gap: var(--sp-1); }
+.bl-facts { display: grid; gap: var(--sp-15); margin: 0; }
 .bl-facts > div { display: grid; align-items: baseline; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-2); }
 .bl-facts dt { color: var(--muted); }
 .bl-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .bl-serial { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-block: calc(-1 * var(--sp-05)); }
-.bl-code { font-family: var(--mono); font-size: var(--fs-sm); }
+.bl-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-sm); }
 .bl-notes { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .bl-past { display: grid; gap: var(--sp-15); }
-.bl-loan { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); }
+.bl-loan { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- photos */
 .bl-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--sp-2); max-width: 400px; padding-bottom: var(--sp-2); }
@@ -77,6 +111,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-large[data-large] { overflow: auto; }
 .bl-large[data-large] .bl-large-img { position: static; display: block; height: auto; margin: 0 auto; }
 .bl-large:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A sheet that scrolls fades its end with a mask, and a mask would keep the photo's dialog inside the sheet, under its head. */
+.belongings .mini-sheet .db:has(.mini-dialog) { -webkit-mask-image: none; mask-image: none; }
 
 /* ---------------------------------------------------------------- dialogs */
 .bl-form { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -90,30 +126,39 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: start; gap: var(--sp-4) var(--sp-3); }
 .bl-until { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); align-items: end; gap: var(--sp-2) var(--sp-3); }
 .bl-foot-start { margin-inline-end: auto; }
+/* A button without a ground stands with its words under the text above. */
+.bl-foot-start.btn { margin-inline-start: calc(-1 * var(--sp-3)); }
 .bl-deleted { margin-inline: calc(-1 * var(--sp-3)); }
 .bl-deleted > p { padding-inline: var(--sp-3); }
+.bl-ins-fill { padding-block: var(--sp-1) var(--sp-3); }
+.bl-prices { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bl-price { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.bl-price-of { display: flex; flex: 1 1 11em; flex-direction: column; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.bl-price-of > .muted { font-size: var(--fs-sm); }
+.bl-price > :last-child { flex: 0 1 11em; }
 .bl-ins { display: flex; flex-direction: column; gap: var(--sp-1); }
 .bl-total { padding-bottom: var(--sp-3); }
-.bl-total b { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.bl-total b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .bl-ins > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bl-ins > .hint { padding-top: var(--sp-3); }
 .bl-ins-place { display: flex; justify-content: space-between; gap: var(--sp-3); }
-.bl-ins-rows { display: grid; gap: var(--sp-2); }
+/* Under the name of their place, past its arrow. */
+.bl-ins-rows { display: grid; gap: var(--sp-2); padding-inline-start: var(--sp-5); }
 .bl-ins-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
 .bl-ins-sub { grid-column: 1; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the team's things */
+.bl-main > .mini-seg { align-self: start; }
 .bl-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bl-note:empty { display: none; }
 .bl-note { margin-top: calc(-1 * var(--sp-2)); }
 .bl-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
 /* Out with somebody: only the outline is left where the thing would be. */
-.bl-thumb[data-out] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 .bl-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bl-asks { display: grid; gap: var(--sp-3); }
 .bl-asker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .bl-ask { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
-.bl-ask b { font-weight: var(--fw-semibold); }
+.bl-ask b { font-weight: var(--fw-medium); }
 .bl-booked { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .bl-booked > .bl-ask { flex-flow: row wrap; gap: 0 var(--sp-2); }
 .bl-booked > .bl-ask > span { color: var(--muted); }
@@ -122,4 +167,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Everyone is asked to look for the team's things: how far they are, and on a thing's page the question itself. */
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 /* Which things need somebody else to look after them: a long list scrolls in the form. */
-.bl-picks { display: grid; gap: var(--sp-1); max-height: 14rem; overflow-y: auto; }
+.bl-picks { display: grid; gap: var(--sp-1); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .bl-card, .bl-beside-card, .bl-place { border: 1px solid CanvasText; }
+}

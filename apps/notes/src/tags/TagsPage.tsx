@@ -1,9 +1,11 @@
 // The Tags page (labs): every tag of the notes on this device, the ones that are nearly the same on top, and the notes of the tag
 // that was pressed. What a change would do is shown in ChangeDialog before anything is written.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, ProgressLine, Skeleton, ago } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, ProgressLine, Skeleton, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import { scanLines, titleOf, type Note } from "../core";
+import { onToNew } from "../keepFocus";
 import { walkRows } from "../shelf/ShelfRail";
+import { useSinceAsked, useSwapped } from "../ui/motion";
 import { ChangeDialog, type Ask } from "./ChangeDialog";
 import type { Left, Write } from "./job";
 import { filterTags, lineTags, many, notesWith, pieces, sortTags, type Change, type Entry, type Library, type SortBy, type TagRow } from "./model";
@@ -55,6 +57,15 @@ export function TagsPage(p: TagsPageProps) {
   const shown = useMemo(() => filterTags(sortTags(rows, by), query), [rows, by, query]);
   const pairs = useMemo(() => (ready && p.apart ? nearlySame(rows, library, new Set(p.apart)) : []), [ready, rows, library, p.apart]);
 
+  // Another tag, or back to all of them; tags that a change took away, renamed or counted anew; and what says how it went.
+  useSwapped(root, tag ?? "", ":scope > .tags-scroll");
+  const all = useRef<HTMLUListElement>(null), drawnLimit = useRef(limit), keeps = useRef(false);
+  useListMotion(all, shown.slice(0, limit).map((r) => r.tag), { view: `${by} ${query}`, ready, still: drawnLimit.current !== limit });
+  useEffect(() => { drawnLimit.current = limit; }, [limit]);
+  useMakesRoom(root, p.running && !ask ? "running" : p.running ? "" : notice !== null || p.outcome ? "said" : "", ":scope > .tags-running");
+  const near = pairs.length ? "pairs" : p.apart?.length ? "kept" : "";
+  useMakesRoom(list, useSinceAsked(near, keeps.current), ":scope > .tags-near, :scope > .tags-kept");
+
   // Opened in a narrow pane, where the list went away with the button that was pressed, the page takes the keyboard.
   useEffect(() => { if (compact && !p.landing) root.current?.focus(); }, []);
   useEffect(() => {
@@ -72,6 +83,7 @@ export function TagsPage(p: TagsPageProps) {
     else setTimeout(() => root.current?.focus(), 0);
   };
   const keep = async (pair: Pair) => {
+    keeps.current = true;
     const why = await p.keepApart((had) => [...had, pair.key]);
     if (why) { setNotice(why); return; }
     setSaid(pair.from === pair.to ? `The spellings of #${pair.to.name} stay as they are.` : `#${pair.from.name} and #${pair.to.name} are kept apart.`);
@@ -119,14 +131,14 @@ export function TagsPage(p: TagsPageProps) {
           // biome-ignore lint/a11y/noStaticElementInteractions: the arrows only move between the buttons inside, which stay in the Tab order
           <div ref={list} class="tags-scroll" onKeyDown={(e) => { if ((e.target as HTMLElement).matches(".tag-open")) walkRows(e, list.current, ".tag-open"); }}>
             {!filtering && <Nearly pairs={pairs} kept={p.apart?.length ?? 0} onJoin={(pair) => start(pair.from === pair.to ? { kind: "same", tag: pair.to } : { kind: "join", tag: pair.from, to: pair.to, pair: true })} onKeep={(pair) => void keep(pair)}
-              onAskAgain={() => void p.keepApart(() => []).then((why) => { if (why) setNotice(why); else setSaid("The pairs you kept are offered again."); root.current?.focus(); })} />}
+              onAskAgain={() => { keeps.current = true; void p.keepApart(() => []).then((why) => { if (why) setNotice(why); else setSaid("The pairs you kept are offered again."); root.current?.focus(); }); }} />}
             {shown.length === 0 ? <EmptyPanel announce icon="search" title="No matches" body={`No tag has “${query.trim()}” in it.`} secondary={{ label: "Show all tags", onClick: () => setQuery("") }} /> : (
               <section class="tags-all" aria-label="All tags">
                 {/* biome-ignore lint/a11y/useSemanticElements: a plain group names the two sort buttons; a fieldset would restyle them */}
                 <div class="tag-row tag-head" role="group" aria-label="Sort the tags">{head("name", "Tag")}{head("count", "Notes")}<span class="tag-last">Last used</span><span class="tag-end" /></div>
-                <ul>
+                <ul ref={all}>
                   {shown.slice(0, limit).map((r) => (
-                    <li key={r.tag} class="tag-row">
+                    <li key={r.tag} data-flip-key={r.tag} class="tag-row">
                       <button type="button" class="tag-open" data-tag={r.tag} onClick={() => p.pickTag(r.tag)}>
                         <Tag name={r.name} /><span class="tag-count">{r.count.toLocaleString()}<span class="sr-only">{r.count === 1 ? " note" : " notes"}</span></span><span class="tag-last"><span class="sr-only">, last used </span>{ago(r.last)}</span>
                       </button>
@@ -134,7 +146,7 @@ export function TagsPage(p: TagsPageProps) {
                     </li>
                   ))}
                 </ul>
-                {shown.length > limit && <Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + PAGE)}>Show {Math.min(PAGE, shown.length - limit)} more</Button>}
+                {shown.length > limit && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "section", ".tag-open"); setLimit((n) => n + PAGE); }}>Show {Math.min(PAGE, shown.length - limit)} more</Button>}
                 <p class="tags-foot">From the notes on this device. Notes shared with a team are left out.</p>
               </section>
             )}
@@ -198,17 +210,21 @@ export function outcomeWords(o: Pick<Outcome, "words" | "undo" | "written" | "le
 }
 
 function Nearly({ pairs, kept, onJoin, onKeep, onAskAgain }: { pairs: readonly Pair[]; kept: number; onJoin: (p: Pair) => void; onKeep: (p: Pair) => void; onAskAgain: () => void }) {
-  const [all, setAll] = useState(false);
-  if (!pairs.length) return kept ? <p class="tags-foot tags-kept">{many(kept, "pair")} kept as {kept === 1 ? "it is" : "they are"}. <button type="button" class="tags-link" onClick={onAskAgain}>Offer {kept === 1 ? "it" : "them"} again</button></p> : null;
+  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null);
   const shown = all ? pairs : pairs.slice(0, PAIRS);
+  useListMotion(list, shown.map((p) => p.key));
+  // "1 pair kept" comes in once the pairs above it have closed up.
+  const box = useRef<HTMLElement>(null), foot = pairs.length > PAIRS || kept > 0;
+  useMakesRoom(box, foot ? "foot" : "", ":scope > .near-more");
+  if (!pairs.length) return kept ? <p class="tags-foot tags-kept">{many(kept, "pair")} kept as {kept === 1 ? "it is" : "they are"}. <button type="button" class="tags-link" onClick={onAskAgain}>Offer {kept === 1 ? "it" : "them"} again</button></p> : null;
   return (
-    <section class="tags-near" aria-labelledby="tags-near">
+    <section ref={box} class="tags-near" aria-labelledby="tags-near">
       <h3 id="tags-near">Nearly the same</h3>
-      <ul>
+      <ul ref={list}>
         {shown.map((p) => {
           const same = p.from === p.to;
           return (
-            <li key={p.key}>
+            <li key={p.key} data-flip-key={p.key}>
               <div class="near-words">
                 <div class="near-pair">
                   {same ? p.to.ways.slice(1).reverse().map((w) => <span key={w.name} class="near-tag"><Tag name={w.name} /><span class="near-count">{w.count}</span></span>) : <span class="near-tag"><Tag name={p.from.name} /><span class="near-count">{p.from.count.toLocaleString()}</span></span>}
@@ -224,7 +240,7 @@ function Nearly({ pairs, kept, onJoin, onKeep, onAskAgain }: { pairs: readonly P
           );
         })}
       </ul>
-      {(pairs.length > PAIRS || kept > 0) && (
+      {foot && (
         <div class="near-more">
           {pairs.length > PAIRS && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${pairs.length - PAIRS} more`}</Button>}
           {kept > 0 && <span class="tags-foot">{many(kept, "pair")} kept. <button type="button" class="tags-link" onClick={onAskAgain}>Offer {kept === 1 ? "it" : "them"} again</button></span>}
@@ -272,7 +288,7 @@ function TagNotes({ tag, library, landing, read, openNote, ready }: TagsPageProp
           );
         })}
       </ul>
-      {notes.length > limit && <Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + NOTES)}>Show {Math.min(NOTES, notes.length - limit)} more</Button>}
+      {notes.length > limit && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".tags-scroll", ".tag-note"); setLimit((n) => n + NOTES); }}>Show {Math.min(NOTES, notes.length - limit)} more</Button>}
     </div>
   );
 }

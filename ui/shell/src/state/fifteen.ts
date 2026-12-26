@@ -103,7 +103,7 @@ export function neverWider(next: LeashPlan, cur: { mode: AgentModeValue; interac
 function leashSentence(answer: LeashAnswer, p: LeashPlan, cur: AgentModeValue): string {
   if (p.mode === "read") {
     return answer === "read" || cur !== "read"
-      ? "The agent only reads and answers. It never clicks, types or runs until you give it more room in Settings, Agent."
+      ? "The agent only reads and answers. It never clicks, types or runs until you give it more room in Settings › Agent."
       : "The agent stays read-only, as it is now: stricter than what you picked, so Mini leaves it.";
   }
   const plan = answer === "plan" ? " It writes a plan for you to approve before it acts." : "";
@@ -133,12 +133,12 @@ export function roomPanes(purpose: Purpose, available: (appId: string) => boolea
 /** "Editor and Terminal side by side, Editor wider", "Notes and Browser at equal width", "Browser alone". */
 export function panesText(panes: readonly RoomPane[], name: (appId: string) => string): string {
   if (!panes.length) return "";
-  if (panes.length === 1) return `${name(panes[0]!.appId)} alone`;
+  if (panes.length === 1) return `${name(panes[0].appId)} alone`;
   const names = panes.map((p) => name(p.appId));
   const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   const max = Math.max(...panes.map((p) => p.weight));
   const wide = panes.filter((p) => p.weight === max);
-  return wide.length === panes.length ? `${list} side by side at equal width` : `${list} side by side, ${name(wide[0]!.appId)} wider`;
+  return wide.length === panes.length ? `${list} side by side at equal width` : `${list} side by side, ${name(wide[0].appId)} wider`;
 }
 
 /** The room's arrangement as a saved bundle (`kind: "bundle"`), weights normalised to add up to the column count. */

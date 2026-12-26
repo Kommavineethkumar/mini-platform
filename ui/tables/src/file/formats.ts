@@ -143,6 +143,8 @@ function read(code: string): Section {
 
 // ---------------------------------------------------------------------------------------------- numbers
 
+/** What a format may write between figures only to set thousands apart: "##\,##\,##0" is how lakhs are written in Excel. */
+const APART = /^[, \u00a0\u202f]$/;
 interface Layout { before: string; after: string; whole: Piece[]; part: string; grouped: boolean; percent: number; scale: number; power: { plus: boolean; digits: number } | null; plain: boolean }
 
 function layout(s: Section): Layout | null {
@@ -163,7 +165,7 @@ function layout(s: Section): Layout | null {
   const wholeEnd = point >= 0 ? point : end + 1;
   for (let i = first; i < wholeEnd; i++) {
     const p = s.pieces[i];
-    if (p.is === "comma") { if (s.pieces.slice(i + 1, wholeEnd).some(digits)) l.grouped = true; else l.scale++; } else { l.whole.push(p); if (p.is === "say") l.plain = false; }
+    if (p.is === "comma") { if (s.pieces.slice(i + 1, wholeEnd).some(digits)) l.grouped = true; else l.scale++; } else { l.whole.push(p); if (p.is === "say" && !APART.test(p.text)) l.plain = false; }
   }
   if (point >= 0) for (let i = point + 1; i <= end; i++) { const p = s.pieces[i]; if (p.is === "digit") l.part += p.ch; else if (p.is === "say") l.plain = false; }
   // Commas right after the figures divide by a thousand each.

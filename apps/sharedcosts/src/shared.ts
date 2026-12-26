@@ -1,10 +1,12 @@
 // What the parts of the view share: the calls to the worker, a group's amounts in minor units, and small helpers.
 import { mini } from "@mini/sdk";
 import type { EntryOut, GroupFull, GroupRow } from "./answers";
+import { budgetLine, budgetNews } from "./budgetWords";
 import { type Group, ME } from "./group";
 import { digitsOf } from "./money";
 import type { Made, TeamGroups } from "./teamRooms";
 import type { Spending } from "./useSpending";
+import type { SayIn } from "./viewMoney";
 import { otherWords, type Say } from "./words";
 import worker, { type Actions, type Undo } from "./worker";
 
@@ -27,6 +29,11 @@ export function did(id: string, words: string): void {
   if (id === shown) mini.shared?.did(words);
   else soon = { id, words, at: Date.now() };
 }
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+export function gone(id: string): void {
+  if (soon?.id === id) soon = null;
+  mini.shared?.gone?.(id);
+}
 
 
 /** The actions that change a group there is already. */
@@ -41,7 +48,7 @@ const own = mini.typed<Actions>();
 export const costs = {
   call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamGroups["ctx"]>) => Promise<Actions[K]["output"]>;
-    return team && sharedIn(action, input) ? run(input, team.ctx(made)) : own.call(action, input);
+    return team && sharedIn(action, input) ? team.run((ctx) => run(input, ctx), made, input as object) : own.call(action, input);
   },
 };
 export type { EntryOut, GroupFull, GroupRow, Undo };
@@ -73,7 +80,7 @@ export const sharedBy = (s: NonNullable<GroupRow["shared"]>): string => (s.mine 
 /** What a part of the view asks App for. */
 export interface Desk {
   today: string;
-  say: Say;
+  say: SayIn;
   /** Says what was done, with a way back. */
   tell: (message: string, undo?: Undo, sub?: string) => void;
   /** Says what went wrong. */
@@ -83,9 +90,9 @@ export interface Desk {
 }
 
 /** Hands the person a file to save. False when this window cannot. */
-export function saveFile(name: string, text: string): boolean {
+export function saveFile(name: string, text: string, type = "text/csv;charset=utf-8"): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
@@ -99,3 +106,7 @@ export function saveFile(name: string, text: string): boolean {
     return false;
   }
 }
+/** The budget of a group in words, with the amounts as the view writes them. */
+export const budgetIn = (g: Pick<GroupRow, "currency" | "budget">, say: Say, today: string): string => (g.budget ? budgetLine(g.budget, g.currency, say, today) : "");
+/** What a change did to it, when that is worth a word. */
+export const budgetAfter = (was: Pick<GroupRow, "budget">, now: Pick<GroupRow, "currency" | "budget">, say: Say, today: string): string => budgetNews(was.budget, now.budget, now.currency, say, today);

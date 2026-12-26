@@ -36,6 +36,13 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 3px), 0 100%);
 }
 .shelf-book:not([data-state="new"]) .shelf-spine { padding-inline-end: var(--sp-15); }
+/* What is marked, as the coloured flags people stick in books: on the edge away from the ribbon, each at the height of its page,
+   in the passage's own colour (styles.css `--study-ink`); one that stands for several is a little longer. */
+.shelf-flag {
+  position: absolute; inset-inline-start: 0; height: 2px; margin-top: -1px;
+  background: var(--study-ink);
+}
+.shelf-book[data-marked] .shelf-spine { min-width: calc(var(--lh-tight) * var(--fs-meta) + var(--sp-4)); padding-inline-start: var(--sp-2); }
 /* The one to go on with is pulled forward, over the edge of the board. */
 .shelf-book[data-next] .shelf-spine { transform: translateY(4px); box-shadow: var(--card-lift), inset 0 0 0 1px color-mix(in srgb, var(--shelf-tint) 60%, transparent); }
 .shelf-book:focus-visible .shelf-spine { transform: translateY(-6px); outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -46,11 +53,13 @@
 .shelf-note { margin: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-sm); color: var(--muted); }
 .shelf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .shelf-acts:empty { display: none; }
+.shelf-marks { margin-top: var(--sp-1); }
 .shelf-go { max-width: 100%; }
 .shelf-go > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .shelf-spine { transition: none; } }
 @media (forced-colors: active) {
   .shelf-spine { border: 1px solid ButtonText; }
   .shelf-book[data-next] .shelf-spine { border-width: var(--bw-strong); }
+  .shelf-flag { forced-color-adjust: none; background: ButtonText; }
   .shelf-ribbon { forced-color-adjust: none; background: Highlight; }
 }

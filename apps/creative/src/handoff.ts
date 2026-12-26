@@ -6,7 +6,7 @@
 //
 // Private state stays here: who voted for what, and people's names, are never sent. While the votes are hidden, no count and
 // no order made from them leaves Creative either: the cards go in the order they were written.
-import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind } from "./model";
+import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind, type LaneView } from "./model";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -57,6 +57,8 @@ export interface ToCanvas {
     v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack;
     /** New cards from the session (Trail, Labs): each note's card id on `work.cards`, group by group; only with the lab on. */
     cards?: string[][];
+    /** The selected cards as slides ("Send to", PickedBar.tsx): Canvas makes a frame of each. A Canvas that does not know it puts them on the board as notes. */
+    slides?: true;
   };
 }
 
@@ -84,6 +86,14 @@ export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: stri
   return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}) } };
 }
 
+/** The selected cards for a board, or for slides there: their lanes alone, in the order they are on the board. */
+export function pickedToCanvas(s: SessionBack, board: Board, ids: ReadonlySet<string>, veiled: boolean, id: string, at: number, slides = false, cardId?: (entry: string) => string): ToCanvas {
+  const lanes = board.lanes.map((l) => ({ ...l, cards: l.cards.filter((c) => ids.has(c.id)) })).filter((l) => l.cards.length > 0);
+  const cards = lanes.reduce((n, l) => n + l.cards.length, 0), votes = lanes.reduce((n, l) => n + l.cards.reduce((m, c) => m + c.votes, 0), 0);
+  const { handoff } = toCanvas(s, { lanes, cards, votes }, veiled, id, at, slides ? undefined : cardId);
+  return { handoff: { ...handoff, ...(slides ? { slides: true as const } : {}) } };
+}
+
 /** The lanes whose cards say most about what to build, first: what was decided, to build or to change. */
 export const LEAD: Record<Kind, readonly string[]> = {
   brainstorm: ["decided", "shortlist", "ideas"],
@@ -91,6 +101,11 @@ export const LEAD: Record<Kind, readonly string[]> = {
   review: ["change", "question", "good"],
   meeting: ["actions", "agenda", "notes"],
 };
+/** The lanes of a board in that order. One that people added comes after them, where it stands among the others they added. */
+export function leadFirst(kind: Kind, lanes: readonly LaneView[]): LaneView[] {
+  const order = LEAD[kind], at = (l: LaneView) => (order.includes(l.lane.id) ? order.indexOf(l.lane.id) : order.length);
+  return [...lanes].sort((a, b) => at(a) - at(b));
+}
 
 export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; back: SessionBack } }
 
@@ -102,8 +117,7 @@ const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${text.slice
  * box; nothing is made until the person presses Make it there.
  */
 export function sessionPrefill(s: SessionBack, board: Board, veiled: boolean): string {
-  const order = LEAD[s.kind];
-  const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id)).filter((l) => l.cards.length > 0);
+  const lanes = leadFirst(s.kind, board.lanes).filter((l) => l.cards.length > 0);
   const out = [`Make an app from the session "${oneLine(s.title, LIMITS.title)}".`];
   let n = 0;
   for (const { lane, cards } of lanes) {
@@ -117,10 +131,10 @@ export function sessionPrefill(s: SessionBack, board: Board, veiled: boolean): s
   return cap(out.join("\n"));
 }
 
-/** "Make an app from this" for one card: the card's words, and the session it came from. */
-export function cardPrefill(s: SessionBack, c: CardView): string {
+/** "Make an app from this" for one card: the card's words, its notes and checklist (`more`, cardDetails.ts), and the session it came from. */
+export function cardPrefill(s: SessionBack, c: CardView, more = ""): string {
   const label = isLabel(c.card.label) ? ` (${LABEL_TEXT[c.card.label].toLowerCase()})` : "";
-  return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}`);
+  return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}${more ? `\n\n${more}` : ""}`);
 }
 
 export function toBuilder(s: SessionBack, prefill: string, id: string, at: number): ToBuilder {
@@ -168,6 +182,18 @@ export function readSessionArrival(params: unknown, now: number): Read<SessionAr
   const cards = (raw as string[]).map((c) => cut(c.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), TAKE_LIMITS.card)).filter((c) => c !== "");
   const back = readBack(from, h.back);
   return { ok: true, value: { id: h.id, from, title, kind: isKind(h.kind) ? h.kind : "brainstorm", cards, ...(back ? { back } : {}) } };
+}
+
+// ------------------------------------------------------------------ a session to begin (the launcher's "New" rows)
+
+/** What the form of a new session is filled with. Nothing is started by it. */
+export interface Begin { title: string; kind?: Kind }
+/** `begin: { title?, kind? }` from view params: a title on one line, cut to its length, and one of the four kinds. Null when it holds neither. */
+export function readBegin(params: unknown): Begin | null {
+  const b = rec(rec(params)?.begin);
+  if (!b) return null;
+  const title = typeof b.title === "string" ? line(b.title).slice(0, LIMITS.title).trimEnd() : "";
+  return title || isKind(b.kind) ? { title, ...(isKind(b.kind) ? { kind: b.kind } : {}) } : null;
 }
 
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */

@@ -1,12 +1,17 @@
 // The Control Deck: what the strip shows, with room — Needs you, the focused app's live status (views, sessions, agent
 // runs, routines, its widget), all its actions, sending to the desktop, the open views, its options, and the top bar.
-import { LiveOutput } from "./LiveOutput";
+import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
-import { AppGlyph, FeedbackIcon, agoWithin, sentence, useHoldFocus } from "./bits";
+import { AppGlyph, FeedbackIcon, FeedbackOver, agoWithin, sentence, useHoldFocus } from "./bits";
+import { useNoFiles } from "./fileDrop";
+import { useAbout, useCame } from "./motion";
+import { type Answer, answerOf } from "../answer";
+import { PagesSection } from "../pages/PagesSection";
+import type { Pages } from "../pages/usePages";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -80,7 +85,7 @@ export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean
                   <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{where}</span></span>
                 </button>
                 <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot, ...(inRelayMode ? { target: "relay" as const } : {}) }, `focus:${v.id}`)}>
-                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus on your other device" : "Focus on desktop"}
+                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Show on your other device" : "Show on computer"}
                 </button>
               </li>
             );
@@ -99,13 +104,21 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
+  const head = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const s = ctl.snapshot;
+  // A run that is stopped here leaves, and the ones under it close up. One that starts by itself fades in at its place.
+  const going = !app ? [] : [...(app.id === AGENT_APP_ID ? activeRuns(s).map((r) => `run:${r.id}`) : []), ...s.sessions.filter((x) => x.appId === app.id).map((x) => `session:${x.id}`)];
+  const about = app?.id ?? "", last = useRef(about);
+  useListMotion(box, going, { selector: ".run-row, .sess-row", still: last.current !== about });
+  useEffect(() => { last.current = about; }, [about]);
+  useCame(box, going, ".run-row, .sess-row", about);
+  useAbout(box, about);
+  if (!app) return null;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
   const views = (inRelayMode ? relay.openViews : s.shell.openViews).filter((v) => v.appId === app.id);
   const sessions = s.sessions.filter((x) => x.appId === app.id);
-  const viewCount = views.length ? plural(views.length, "open view") : "Not open";
+  const viewCount = views.length > 1 ? `Open in ${views.length} places` : views.length ? "Open" : "Not open";
   const sessionCount = sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : "";
   // Following the other device changes which views the deck describes, not the desktop's running sessions.
   const viewStatus = inRelayMode ? `${viewCount} on your other device` : viewCount;
@@ -117,13 +130,13 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   // One visible button; the rest of the head's choices are in its More menu. Following or staying on this app is the
   // bar's Follow toggle.
   const more: { key: string; icon: string; label: string; onClick: () => void }[] = [
-    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Focus on desktop", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
+    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Show on computer", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
     ...(relay ? [{ key: "relay", icon: "globe", label: "Open on your other device", onClick: () => void focusOnDesktop(ctl, app.id, undefined, "relay") }] : []),
     ...(!isAgent ? [{ key: "ask", icon: "agent", label: askOpen ? "Hide the ask box" : "Ask the agent", onClick: () => setAskOpen(!askOpen) }] : []),
   ];
   return (
-    <div class="focused">
-      <div class="focused-head">
+    <div ref={box} class="focused">
+      <div class="focused-head" ref={head}>
         <AppGlyph app={app} size={22} via={ctl.via} />
         <div class="focused-title">
           <strong>{app.name}</strong>
@@ -132,7 +145,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         {isAgent ? (
           <button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New chat</button>
         ) : (
-          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on desktop</button>
+          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Show on computer</button>
         )}
         {more.length > 0 && (
           <IconButton icon="more" label={`More for ${app.name}`} haspopup="menu" expanded={!!menu} onClick={(e) => {
@@ -147,7 +160,8 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         )}
       </div>
 
-      {(isAgent || askOpen) && <AskBar ctl={ctl} context={isAgent ? undefined : app} />}
+      {(isAgent || askOpen) && <AskBar ctl={ctl} context={isAgent ? undefined : app}
+        onClose={isAgent ? undefined : () => { setAskOpen(false); head.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus(); }} />}
 
       {runs.length > 0 && (
         <ul class="runs" aria-label="Agent runs">
@@ -195,8 +209,17 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   );
 }
 
-function AskBar({ ctl, context }: { ctl: RemoteCtl; context?: RemoteAppDescriptor }) {
+/** `onClose`: the box was asked for in More, so it opens with the keyboard in it, and Escape in an empty one puts it away. */
+function AskBar({ ctl, context, onClose }: { ctl: RemoteCtl; context?: RemoteAppDescriptor; onClose?: () => void }) {
   const [text, setText] = useState("");
+  const box = useRef<HTMLInputElement>(null);
+  useNoFiles(box, (words) => ctl.say(words, "info"));
+  useEffect(() => {
+    if (!onClose) return;
+    // After the menu it was chosen in has given the keyboard back.
+    const t = setTimeout(() => box.current?.focus(), 0);
+    return () => clearTimeout(t);
+  }, []);
   const submit = async (e: Event) => {
     e.preventDefault();
     const p = text.trim();
@@ -207,7 +230,7 @@ function AskBar({ ctl, context }: { ctl: RemoteCtl; context?: RemoteAppDescripto
   return (
     <form class="ask" onSubmit={(e) => void submit(e)} aria-label="Ask the agent">
       <Icon name="agent" size={14} />
-      <input type="text" aria-label="Ask the Agent" placeholder={context ? `Ask the Agent about ${context.name}…` : "Ask the Agent…"} value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      <input ref={box} type="text" aria-label="Ask the Agent" onKeyDown={(e) => { if (e.key === "Escape" && onClose && !text && !e.isComposing) { e.preventDefault(); onClose(); } }} placeholder={context ? `Ask the Agent about ${context.name}…` : "Ask the Agent…"} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       <button type="submit" class="tb-btn sm ok" disabled={!text.trim()}><FeedbackIcon state={ctl.feedback["agent:ask"]} icon="send" size={12} />Ask</button>
     </form>
   );
@@ -218,8 +241,9 @@ function AskBar({ ctl, context }: { ctl: RemoteCtl; context?: RemoteAppDescripto
 interface WidgetState { status: "loading" | "ok" | "error"; data?: Record<string, any>; error?: string }
 
 function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) {
-  const w = app.widgets[0]!;
+  const w = app.widgets[0];
   const [st, setSt] = useState<WidgetState>({ status: "loading" });
+  const [asked, setAsked] = useState(0), askedRef = useRef(0);
   const widgetKey = `${app.id}:${w.id}`;
   const keyRef = useRef(widgetKey);
   useEffect(() => {
@@ -236,18 +260,26 @@ function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) 
       if (r.ok && isObj(data)) setSt({ status: "ok", data });
       else setSt({ status: "error", error: r.widget?.error ?? r.error?.message ?? "Could not read this widget." });
     };
-    void load();
+    void load(asked !== askedRef.current);
+    askedRef.current = asked;
     const t = setInterval(() => void load(), Math.max(30, w.refreshSec ?? 60) * 1000);
     return () => { live = false; clearInterval(t); };
-  }, [widgetKey, app.id, w.id, w.refreshSec, ctl.source, ctl.visible]);
+  }, [widgetKey, app.id, w.id, w.refreshSec, ctl.source, ctl.visible, asked]);
   return (
     <div class="widget card" aria-label={`${w.title} widget`} aria-busy={st.status === "loading"}>
-      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{st.data?.subtitle && <span class="muted">{st.data.subtitle}</span>}</div>
+      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{headWords(st.data) && <span class="muted">{headWords(st.data)}</span>}</div>
       {st.status === "loading" && <div class="skel" />}
-      {st.status === "error" && <p class="muted">{st.error}</p>}
+      {st.status === "error" && <p class="muted">{st.error} <LinkButton onClick={() => { setSt({ status: "loading" }); setAsked((n) => n + 1); }}>Try again</LinkButton></p>}
       {st.status === "ok" && st.data && <WidgetBody ctl={ctl} app={app} d={st.data} />}
     </div>
   );
+}
+
+/** Beside a card's name: its figure with the words that belong to it ("25 min to go"), as the desktop's card has it. */
+function headWords(d: Record<string, any> | undefined): string {
+  const list = d?.kind === "list" || d?.kind === "timeline";
+  const figure = list && (typeof d.value === "number" || (typeof d.value === "string" && d.value)) ? String(d.value) : "";
+  return [figure, figure && typeof d?.unit === "string" ? d.unit : "", typeof d?.subtitle === "string" ? d.subtitle : ""].filter(Boolean).join(" ");
 }
 
 export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDescriptor; d: Record<string, any> }) {
@@ -272,7 +304,7 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
               {it.badge && <Badge>{it.badge}</Badge>}
               {isObj(it.action) && typeof it.action.id === "string" && (
                 <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, it.action.id, { ...(isObj(it.action.input) ? { preset: it.action.input } : {}), title: it.action.label, key: `w:${it.action.id}` })}>
-                  <FeedbackIcon state={ctl.feedback[`w:${it.action.id}`]} />{it.action.label}
+                  <FeedbackOver state={ctl.feedback[`w:${it.action.id}`]} />{it.action.label}
                 </button>
               )}
             </li>
@@ -309,43 +341,81 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
 
 // ---------------------------------------------------------------- actions
 
-/** A list this long gets a search field over it. */
+/** A list this long gets a search field over it, and shows its first few until asked for all of them. */
 const FIND_FROM = 9;
+const FEW = 6;
 
 export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   const [query, setQuery] = useState("");
+  const [every, setEvery] = useState(false);
+  const find = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
+  useAbout(box, app?.id ?? "");
+  // What a reading action gave back, under it, until another is run or it is closed.
+  const [answer, setAnswer] = useState<{ id: string; said: Answer } | null>(null);
+  // On a phone the keyboard takes the lower half: the search goes to the top as it is used, and stays there however few are found.
+  const [finding, setFinding] = useState(false);
+  const phone = ctl.via !== "mini";
+  useLayoutEffect(() => { if (finding) box.current?.scrollIntoView?.({ block: "start" }); }, [finding]);
   // What was looked for in one app says nothing about the next.
-  useEffect(() => setQuery(""), [app?.id]);
+  useEffect(() => { setQuery(""); setEvery(false); setAnswer(null); setFinding(false); }, [app?.id]);
   if (!app) return null;
   // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
   const { all } = ctl.layout;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  // What is called by the words comes before what only mentions them in what it does.
+  const named = (a: { title: string }) => { const t = a.title.toLowerCase(); return words.every((w) => t.includes(w)) ? (t.startsWith(words[0] ?? "") ? 0 : 1) : 2; };
+  const hits = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  const found = words.length ? [...hits].sort((a, b) => named(a) - named(b)) : hits;
+  const listed = every || words.length || all.length < FIND_FROM ? found : found.slice(0, FEW);
   return (
-    <div class="actions">
-      {all.length >= FIND_FROM && <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />}
-      {words.length > 0 && <p class={found.length ? "sr-only" : "muted act-none"} role="status">{found.length ? plural(found.length, "action") : "No actions match."}</p>}
+    <div ref={box} class="actions" data-finding={phone && (finding || query) ? "" : undefined}>
+      {all.length >= FIND_FROM &&
+        // biome-ignore lint/a11y/noStaticElementInteractions: Escape in the search box inside empties it
+        <div ref={find} onFocusIn={() => { if (phone) setFinding(true); }} onFocusOut={() => setFinding(false)} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+        <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />
+      </div>}
+      {words.length > 0 && <p class={found.length ? "sr-only" : "act-none"}>
+        <span class="muted" role="status">{found.length ? plural(found.length, "action") : "No actions match."}</span>
+        {!found.length && <>{" "}<LinkButton onClick={() => { setQuery(""); find.current?.querySelector("input")?.focus(); }}>Clear search</LinkButton></>}
+      </p>}
+      <p class="sr-only" role="status">{answer ? [...answer.said.lines, ...(answer.said.more ? [`And ${answer.said.more} more`] : [])].join(". ") : ""}</p>
       <ul class="act-list">
-        {found.map((a) => {
+        {listed.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
-            <li key={a.id} class="act-row">
+            <li key={a.id} class={`act-row${answer?.id === a.id ? " answered" : ""}`}>
               <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
               {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="pin" size={14} />
               </button>
-              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
+              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => { setAnswer(null); launch(ctl, app, a.id, { action: a, ...(a.sideEffect === "none" ? { onDone: (out) => { const said = answerOf(out); if (said) setAnswer({ id: a.id, said }); } } : {}) }); }}>
                 <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={runsAtOnce(a) ? "play" : "edit"} size={12} />{runsAtOnce(a) ? "Run" : "Run…"}
               </button>
+              {answer?.id === a.id && <AnswerBox title={a.title} answer={answer.said} onClose={() => setAnswer(null)} />}
             </li>
           );
         })}
         {!all.length && <li class="muted">{app.name} has no actions to run{feeds.length ? " (only widgets)" : ""}.</li>}
       </ul>
+      {listed.length < found.length && <button type="button" class="tb-btn sm act-all" onClick={() => setEvery(true)}>Show all {all.length} actions</button>}
     </div>
+  );
+}
+
+/** What came back, under the action that was run. It is said, and closed by hand: nothing takes it away while it is read. */
+function AnswerBox({ title, answer, onClose }: { title: string; answer: Answer; onClose: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [answer]);
+  const close = () => { const run = box.current?.closest(".act-row")?.querySelector<HTMLElement>(".tb-btn"); onClose(); run?.focus(); };
+  return (
+    <section ref={box} class="act-answer mini-settle-sm" aria-label={`Answer of ${title}`}>
+      {answer.lines.length === 1 ? <p>{answer.lines[0]}</p> : <ul>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+      {answer.more > 0 && <p class="muted">And {answer.more} more</p>}
+      <button type="button" class="tb-btn sm" onClick={close}>Close</button>
+    </section>
   );
 }
 
@@ -358,7 +428,7 @@ export function AppOptions({ ctl }: { ctl: RemoteCtl }) {
   const [open, setOpen] = useState(changed);
   // Opens when a value differs; never closed for the person.
   useEffect(() => { if (changed) setOpen(true); }, [changed]);
-  if (!app || !app.settingsSchema.length) return null;
+  if (!app?.settingsSchema.length) return null;
   const set = (key: string, value: unknown) => {
     ctl.haptic();
     const prev = app.settingsValues[key];
@@ -386,11 +456,23 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
     const n = typeof value === "number" ? value : Number(value ?? 0);
     const step = f.type === "integer" || Number.isInteger(n) ? 1 : 0.5;
     const clamp = (x: number) => Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, x));
+    const was = Number.isFinite(n) ? String(n) : "";
+    // What is no number goes back to what is kept.
+    const keepNumber = () => {
+      const typed = draft.trim() ? Number(draft.trim().replace(",", ".")) : NaN;
+      const next = Number.isFinite(typed) ? clamp(f.type === "integer" ? Math.round(typed) : typed) : n;
+      setDraft(String(next));
+      if (next !== n) onSet(next);
+    };
     control = (
       <span class="stepper">
-        <button type="button" aria-label={`Decrease ${f.title}`} onClick={() => onSet(clamp(n - step))}>−</button>
-        <span class="num">{Number.isFinite(n) ? n : "—"}</span>
-        <button type="button" aria-label={`Increase ${f.title}`} onClick={() => onSet(clamp(n + step))}>+</button>
+        <button type="button" aria-label={`Decrease ${f.title}`} onClick={() => onSet(clamp(n - step))}><Icon name="minus" size={14} /></button>
+        {/* Typed as well as stepped: thousands of lines are not reached one press at a time. */}
+        <input class="num" type="text" inputMode={f.type === "integer" ? "numeric" : "decimal"} aria-label={f.title} value={draft} style={{ width: `${Math.max(3, draft.length + 1)}ch` }}
+          onInput={(e) => setDraft(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} onBlur={keepNumber}
+          onMouseDown={(e) => { if (document.activeElement !== e.currentTarget) { e.preventDefault(); e.currentTarget.focus(); } /* else the press ends the selection, and what is typed lands inside the old number */ }}
+          onKeyDown={(e) => { if (e.isComposing) return; if (e.key === "Enter") keepNumber(); else if (e.key === "Escape" && draft !== was) { e.preventDefault(); e.stopPropagation(); setDraft(was); } }} />
+        <button type="button" aria-label={`Increase ${f.title}`} onClick={() => onSet(clamp(n + step))}><Icon name="plus" size={14} /></button>
       </span>
     );
   } else {
@@ -407,21 +489,29 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 
 // ---------------------------------------------------------------- the deck
 
+const NEEDS_SEC = ":scope > .deck-sec:has(> .sec-head > #needs-h)";
+
 /** `top`: what was sent to the phone (SentToPhone), above the rest. */
-export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) {
+export function Deck({ ctl, top, pages }: { ctl: RemoteCtl; top?: ComponentChildren; pages?: Pages }) {
   const app = ctl.target.app;
   const needs = ctl.snapshot.requests.length;
   // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
   const hasViews = railViews(ctl).views.length > 0;
   const deck = useRef<HTMLDivElement>(null);
   useHoldFocus(deck);
+  // "Needs you" stands over everything: when the last one is answered here the page comes up into its room, and when the first one
+  // comes by itself it fades in.
+  useMakesRoom(deck, needs > 0 ? "needs" : "", NEEDS_SEC);
+  useCame(deck, needs > 0 ? ["needs"] : [], NEEDS_SEC);
   return (
     <div class="deck" ref={deck}>
       {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
-      <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
+      {pages && <PagesSection ctl={ctl} pages={pages} />}
+      {/* Its own head names the app, so the section has no title that says it again. */}
+      {app && <section class="deck-sec" aria-label={app.name}><FocusedApp ctl={ctl} /></section>}
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
-      <LiveOutput ctl={ctl} />
+      {canSend(ctl) && <LiveOutput ctl={ctl} />}
       {hasViews && <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} chips={false} /></Section>}
       {app && app.settingsSchema.length > 0 && <section class="deck-sec"><AppOptions ctl={ctl} /></section>}
       <Section id="topbar" title="Top bar and system" icon="bell"><TopbarList ctl={ctl} /></Section>

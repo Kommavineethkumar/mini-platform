@@ -25,13 +25,13 @@ describe("Labs: Compare pages setting", () => {
     expect(tabActions(only, s).some((a) => a.id === COMPARE_ACTION)).toBe(false);
   });
   it("adds one row to the page menu, only when there is something to compare", () => {
-    const menu = (comparePages?: boolean) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, snoozed: [], closedCount: 0, ...(comparePages === undefined ? {} : { comparePages }) } as unknown as ToolbarInput).filter((m) => m.id === "menu:compare");
+    const menu = (comparePages?: boolean) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, engineName: "Built-in", snoozed: [], closedCount: 0, ...(comparePages === undefined ? {} : { comparePages }) } as unknown as ToolbarInput).filter((m) => m.id === "menu:compare");
     expect(menu()).toEqual([]); expect(menu(false)).toEqual([]);
     expect(menu(true)).toEqual([{ id: "menu:compare", label: "Compare pages…", icon: "columns" }]);
   });
   it("adds no way for an agent or another app to read a comparison", () => {
     const actions = (manifest as { actions: { id: string; output: { properties?: object }; description: string }[] }).actions.filter((a) => /compare/i.test(a.id) && a.id !== "browser.page.compare.v1");
     expect(actions.map((a) => a.id)).toEqual(["browser.tabs.compare.v1"]);
-    expect(actions[0]?.output.properties).toEqual({ ok: { type: "boolean" } });
+    expect(actions[0]?.output.properties).toEqual({ ok: { type: "boolean" }, message: { type: "string", maxLength: 0 } });
   });
 });

@@ -116,7 +116,7 @@ describe("a row's marks", () => {
 
   it("draws only the most important mark at rest and lists the others in the tooltip", () => {
     draw(session({ loading: true, audible: true, badge: 3 }));
-    expect(root.querySelector('.sb-right .mini-spin[aria-label="Working"]')).not.toBeNull();
+    expect(root.querySelector(".sb-right .sb-run[data-run=working]")).not.toBeNull();
     expect(root.querySelector(".sb-dot")).toBeNull();
     expect(root.querySelector('[title="Playing audio"]')).toBeNull();
     expect(root.querySelector(".sb-right .sb-meta.num")).toBeNull();

@@ -7,6 +7,7 @@
 // teammate's word: only one that can be a review's id is looked up, and the Portal says whether this person may see it.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab, type SharedInfo } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { parseReviewKey, reviewKey, type ReviewView } from "../review";
 import { type ReviewPlace, scopeFits } from "./people";
 
@@ -18,7 +19,7 @@ const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).c
 export const didReview = (words: string): void => { api()?.did?.(words); };
 
 /** Whether the project in front is the review's own, as both the workspace and the rooms' scope name it. */
-function inFront(view: ReviewView): boolean {
+export function inFront(view: ReviewView): boolean {
   const { account, org, workspace, project } = mini.context ?? {};
   const r = view.review;
   if (!account || !org || !workspace || !project || r.orgId !== org || r.projectId !== project || `${account}/${r.workspaceId}` !== workspace) return false;
@@ -29,11 +30,13 @@ function inFront(view: ReviewView): boolean {
 /** The discussion of the review in front, for the panel; undefined while Mini has none for it. */
 export interface Discussion { comments: number; unread: number; open(): void }
 
-export function useSharedReview(p: { /** The review whose place is checked, unless it is not to be named (presenting, refused). */ view: ReviewView | undefined; open(at: { reviewId: string; commentId?: string } | null): void; /** Said once the review it is about is the one in front: a revision is shared before it opens. */ shared?: { current: { id: string; words: string } | undefined } }): Discussion | undefined {
+export function useSharedReview(p: { /** The review whose place is checked, unless it is not to be named (presenting, refused). */ view: ReviewView | undefined; open(at: { reviewId: string; commentId?: string } | null): void; /** A link to a PDF of the person's own (linked.ts). */ mine?(id: string): void; /** Said once the review it is about is the one in front: a revision is shared before it opens. */ shared?: { current: { id: string; words: string } | undefined } }): Discussion | undefined {
   const [, moved] = useState(0);
   const [info, setInfo] = useState<SharedInfo>();
   const open = useRef(p.open);
   open.current = p.open;
+  const mine = useRef(p.mine);
+  mine.current = p.mine;
   const view = p.view && reviewKey(p.view.review.id) && inFront(p.view) ? p.view : undefined;
   const key = view?.review.id, title = view?.review.title;
 
@@ -52,7 +55,7 @@ export function useSharedReview(p: { /** The review whose place is checked, unle
     setInfo(undefined);
     return key ? api()?.onInfo(setInfo) : undefined;
   }, [key]);
-  useEffect(() => api()?.onOpen((k) => open.current(parseReviewKey(k))), []);
+  useEffect(() => api()?.onOpen((k) => { const id = mineId(k); if (id) mine.current?.(id); else open.current(parseReviewKey(k)); }), []);
 
   return key && info?.available ? { comments: info.comments, unread: info.unread, open: () => api()?.discuss() } : undefined;
 }

@@ -43,6 +43,7 @@ await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an a
 | `context` | `Context` | The active context. |
 | `theme` | `Theme` | `light` or `dark`. |
 | `material?` | `"liquid"` | `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. |
+| `appKeys?` | `AppKeyMove[]` | The keys of this app the person moved in Settings; absent with none, and from older shells. |
 | `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
 | `desktop?` | `boolean` | True inside a native Mini desktop window; false when the shell runs in an external browser. |
 | `collab?` | `CollabScope` | Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. |
@@ -98,13 +99,17 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
 | `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
 | `mini.db: Db` | `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. |
+| `mini.webData: WebData` | Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. |
+| `mini.webApi: WebApi` | Websites the person turned into APIs: `mini.webApi.call(api, call, input)`, with their sign-in there. Needs `web.api`; they are asked once to read with one, and each time before something is changed. CONTRACT § 3.20. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". |
-| `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". |
+| `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there; with `{ rows: "any" }` or some apps' ids it takes the sidebar's other rows too. CONTRACT § 5, "Pages dropped on a view". |
+| `mini.files: MiniFiles` | Files the person drags out of Files onto this view (Labs): `mini.files.take({ says: "note", accept, onFiles })`. CONTRACT § 5, "Files dropped on a view". |
 | `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
+| `mini.words: MiniWords` | The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". |
 | `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
@@ -184,7 +189,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | Member | What it does |
 | --- | --- |
 | `mini.actions.did(action: string, input?: Record<string, unknown>): boolean` | Call it after the person's own press in your screen did what one of your declared actions does (a "Create" button that makes a note, a "Start" that starts a session), with that action's id and the same input you would pass to `invoke`: `mini.actions.did("notes.create.v1", { text })`. Only the id and the input go to the shell; it runs nothing. The shell keeps it only while the person is recording a recipe (the Recipes by doing lab), only from this app's own visible frame, only for an action this app declares, and only when the input passes that action's schema; otherwise it is dropped. Returns whether the message was sent (false before `ready()` or for an id or input that is not plain JSON data). |
-| `mini.actions.list(): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
+| `mini.actions.list(only?: ActionsWanted): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
 <!-- sdk:end -->
 
 ## mini.kv
@@ -283,8 +288,21 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
+| `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
-| `mini.vault.delete(id: string): Promise<{ ok: boolean; id: string; }>` |  |
+| `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
+| `mini.vault.update(id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string; }, opts?: { ifUpdatedAt?: number; }): Promise<VaultItemMeta>` | Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text). Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). |
+| `mini.vault.totpCodes(): Promise<{ codes: VaultTotpCode[]; }>` | The current 2FA code of every login that has one, with the one after it: one question covers them all (host 2026-12-26 or later). |
+| `mini.vault.setTotp(id: string, secret: string, opts?: { replace?: boolean; }): Promise<VaultItemMeta>` | Put a 2FA setup key or `otpauth://totp` link on a login that is there. A login that has one needs `replace`. The key is never read back. |
+| `mini.vault.deleteMany(ids: string[]): Promise<{ ok: boolean; }>` | Several at once to Recently deleted: all of them or none. |
+| `mini.vault.organise(ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[]; }): Promise<{ items: VaultItemMeta[]; }>` | Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). |
+| `mini.vault.renameTag(from: string, to: string \| null): Promise<{ changed: number; }>` | Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. |
+| `mini.vault.deleted(): Promise<{ locked: boolean; keepDays: number; items: DeletedVaultItem[]; }>` | What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). |
+| `mini.vault.restore(id: string): Promise<VaultItemMeta>` | Bring a deleted item back as it was. |
+| `mini.vault.purge(what: { id: string; } \| { all: true; }): Promise<{ ok: boolean; removed: number; }>` | Take one deleted item away for good, or all of them. |
+| `mini.vault.earlier(id: string): Promise<{ earlier: { since?: number; until: number; }[]; }>` | When a login's earlier passwords were used, the last one first. Never the passwords. |
+| `mini.vault.putBack(id: string, until: number): Promise<VaultItemMeta>` | Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. |
+| `mini.vault.forgetEarlier(id: string, which: { until: number; } \| { all: true; }): Promise<VaultItemMeta>` | Forget one earlier password, or all of them. |
 | `mini.vault.totpCode(id: string): Promise<TotpCodeResult>` |  |
 | `mini.vault.generatePassword(opts?: GeneratePasswordOptions): Promise<{ password: string; }>` |  |
 | `mini.vault.checkPassword(password: string): Promise<PasswordStrengthResult>` |  |
@@ -346,7 +364,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Devices and remote access › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -370,7 +388,7 @@ Send the owner a message through the chat channels they connected in Settings �
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
-if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+if (sent === 0) showHint("Connect a chat in Settings › Devices and remote access › Channels to get this on your phone.");
 ```
 
 ## mini.pty
@@ -433,6 +451,8 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `project?` | `string` | The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. |
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 | `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
+| `startHold?` | `string[]` | Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). |
+| `pageMenu?` | `boolean` | The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -454,16 +474,18 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
 | `mini.ui.rect(): Promise<FrameRect>` | The iframe's rectangle in window coordinates. |
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
+| `mini.ui.openOutside(url: string): Promise<boolean>` | Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when the shell did not open it, an older shell among them. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
-| `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages and notes open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. The text of a page or a note is not here: read it with that app's own read action. |
+| `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. No thing's words are here: read them with its app's own read action. |
+| `mini.ui.besideItem(item: BesideItem \| null): () => void` | Say which one thing of this app's own the view has open (a task, an event, a PDF, a file, an app being made), or null for none, so that an Agent beside it can offer it (`beside.item`, CONTRACT § 5). Its kind, its ids and its title go, never its words. Leave out what only the person may see. A repeat is not sent again, and an older shell ignores it. It answers a function that takes it back, for an effect: `useEffect(() => mini.ui.besideItem(item), [item?.id, item?.title])`. |
 | `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
 | `mini.ui.liveOverlays(): boolean` | Whether this shell can keep a page live under your menu: when true, report the menu's boxes with `overlayRects` before `occlude(true)` and skip hiding your own page. False (or before the handshake): nothing changes, the pages are swapped for pictures as `occlude` says. The shell can take it back later (a window that cannot lift a page): see `onLiveOverlays`. |
 | `mini.ui.onLiveOverlays(cb: (live: boolean) => void): () => void` | `cb(live)` when `liveOverlays()` changes after the handshake (the shell says `overlay.live`). When it turns false while your menu is open, put your own page away and use `occlude(true)` as before. Returns the stop function. |
 | `mini.ui.overlayRects(report: OverlayReport \| null): void` | Where your open menu or pop-up is, in this frame's CSS pixels (`rects`, at most 16; `r` is a corner radius), and `modal`: a press outside the menu is yours to handle, so close it. Send it before `occlude(true)`, again whenever the boxes move or grow, and `null` (or no rectangles) when the menu closes. The shell clamps every box to this frame; a malformed report is ignored whole. Nothing outside your own frame can be shielded or uncovered. |
 | `mini.ui.keepClear(rects: readonly { x: number; y: number; w: number; h: number; }[] \| null): void` | Where the person types and the buttons beside it (a message box with its Send), in this frame's CSS pixels: at most 4 boxes. Mini's own notices, requests for approval included, then show above them instead of on top. Send it again when the boxes move or grow, and `null` when they are gone. It only asks: every notice is still shown. |
 | `mini.ui.reportSelection(sel: SelectionReport \| null): void` | Tell the shell what is selected in content the SDK cannot see (a native page, a canvas). `null` or empty `text` means cleared. With `private: true` the text is never sent. Selections in this document's own DOM are reported for you. |
-| `mini.ui.selectionFrom(fn: SelectionFrom): () => void` | Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and `{ private: true }` keeps the text here (only the fact is reported), and `whereFrom: true` says the app can show where the words come from. When `fn` throws the selection counts as private. One per app; returns a function that stops it. |
+| `mini.ui.selectionFrom(fn: SelectionFrom): () => void` | Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and `{ private: true }` keeps the text here (only the fact is reported), `whereFrom: true` says the app can show where the words come from, and `addTo` names the note they can go into. When `fn` throws the selection counts as private. One per app; returns a function that stops it. |
 | `mini.ui.onCaptureArea(handler: CaptureAreaHandler): () => void` | Answer "take a picture of this area" (the Lasso area picker, ⌘⇧2). Return `null` when this view cannot (private content, nothing on screen there). Replaces an earlier handler; returns an unsubscribe function. |
 <!-- sdk:end -->
 
@@ -518,14 +540,18 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
+| `iconMotion?` | `string` | The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
 | `group?` | `{ id: string; title: string; color?: string; }` | Arc folder / Stacks pile. |
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
 | `from?` | `KinLink[]` | Where this entry came from (Kin): at most 3 links, newest first, the opener first when there is one. Ids only. Never published for a private row. Additive: a shell without Kin ignores it. See `checkEntryKin`. |
 | `pinned?` | `boolean` | Show among favourites. |
+| `archived?` | `boolean` | The app put it away for good, as an archived session (added 2026-12-26, additive): the sidebar and the home page leave the row out, and Mini's search still finds it. The open row shows whatever this says. Never put on a row that needs the person. |
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
+| `snoozeRepeat?` | `SnoozeRepeat` | The row comes back again and again at a time of the day (`at`, `HH:MM`), on `days` (0 is Sunday; none: every day) or once a month on `monthDay`. Never kept on a redacted row. Absent: it does not repeat. |
+| `snoozeChange?` | `{ latest: boolean; }` | The snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest, by the person's own choice. |
 | `time?` | `{ start: number; end: number; }` | When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out. Never kept on a redacted row. Absent: no set time. |
 | `about?` | `{ line?: string; points?: string[]; }` | What the thing came to, in the app's words: `line` is one short line ("3 decided, 5 actions", cut to 120 characters), `points` at most 12 of what was decided or is to be done, one line each (cut to 160). It is not drawn on the row: Mini's search finds a session by it and shows it, and the home page says the line, also while the app is closed. Never kept on a redacted row. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
@@ -692,7 +718,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"` · `"web.api"`
 <!-- sdk:end -->
 
 ## The Vite preset
@@ -725,7 +751,7 @@ export default defineMiniApp({ root: import.meta.dirname });
 | `contextMenu` | `id?`, `items`, `x?`, `y?` |
 | `requestRect` | `id?` |
 | `occlude` | `on` |
-| `intent.send` | `id`, `intent`, `data`, `choose?` (**New**) |
+| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?`, `to?` (**New**) |
 | `commandResult` | `re`, `output?`, `error?` |
 
 | Shell to app | Fields |

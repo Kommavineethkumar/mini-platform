@@ -29,11 +29,77 @@ pub(super) struct Menubar {
     pub unfold: Option<((f64, bool), Instant)>,
     /// It is on screen but not to be seen until then: what its page last drew is the finished window of the time before.
     pub veiled: Option<Instant>,
+    /// It is on its way off the screen.
+    pub leaving: Option<Leave>,
+    /// What the desktop draws under its page (the glass and the shadow, macOS) is taken away.
+    pub bare: bool,
     /// Its height is on the way to the one last fitted.
     pub height: Option<Glide>,
     /// The system may be asking the person about the microphone, until then at the latest; and whether that took the keyboard.
     pub asking: Option<Instant>,
     pub asked_away: bool,
+}
+
+/// How the window leaves the screen. It is closed from the first moment of it (`AuxWin::shown`), takes no press any more, and opened
+/// again it comes back from where it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Leave {
+    /// Back into its icon, as it came: its page plays that and says when it is over. Gone at this moment, whatever the page does.
+    Fold(Instant),
+    /// It fades: it has no icon to go back into (the person kept it somewhere else), or the lab with that motion is off.
+    Fade(Fade),
+}
+
+impl Leave {
+    /// When it needs the event loop.
+    fn next(self) -> Instant {
+        match self {
+            Leave::Fold(by) => by,
+            Leave::Fade(f) => f.next,
+        }
+    }
+}
+
+/// Have the event loop come round at `at`. On Linux it sleeps until something happens, whatever moment it was asked to wait for
+/// (`ControlFlow::WaitUntil` in tao's GTK loop), and a window that leaves would stay there, faint and not to be pressed.
+fn wake_by(at: Instant) {
+    #[cfg(target_os = "linux")]
+    gtk::glib::timeout_add_local_once(at.saturating_duration_since(Instant::now()) + std::time::Duration::from_millis(1), || {});
+    #[cfg(not(target_os = "linux"))]
+    let _ = at;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Fade {
+    since: Instant,
+    next: Instant,
+}
+
+impl Fade {
+    const LASTS: std::time::Duration = std::time::Duration::from_millis(140);
+
+    pub(super) fn new(now: Instant) -> Fade {
+        Fade { since: now, next: now }
+    }
+
+    /// How much of it still shows at `now`; `None`: nothing.
+    pub(super) fn at(&self, now: Instant) -> Option<f64> {
+        let t = now.saturating_duration_since(self.since).as_secs_f64() / Self::LASTS.as_secs_f64();
+        (t < 1.0).then(|| (1.0 - t).powi(2))
+    }
+}
+
+/// How the window leaves: `hangs` from its icon, or is somewhere else. `calm`: the system asks for less motion. `None`: at once, where
+/// nothing may move, and `at_once`, when it has to be off the screen now (Mini locks, a picture of the screen, a saved battery).
+pub(super) fn leave(pref: crate::unfold_dock::Pref, calm: bool, at_once: bool, hangs: bool, now: Instant) -> Option<Leave> {
+    if at_once || !(crate::unfold_dock::Pref { on: true, ..pref }).flies(calm) {
+        return None;
+    }
+    if pref.on && hangs {
+        return Some(Leave::Fold(now + FOLD_WAIT));
+    }
+    // Windows has no window that fades (`Platform::set_alpha`).
+    (!cfg!(windows)).then(|| Leave::Fade(Fade::new(now)))
 }
 
 /// A height on its way from one to another: quick to leave, slow to arrive.
@@ -103,6 +169,8 @@ const LATE_MOVE: std::time::Duration = std::time::Duration::from_millis(500);
 /// After that it is an ordinary window, whatever the page does.
 const UNFOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(900);
 const UNFOLD_PLAY: std::time::Duration = std::time::Duration::from_millis(600);
+/// How long the page may take to put the window back into its icon. It needs under a fifth of a second.
+const FOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
 /// A page draws nothing while its window is hidden, so the window is not to be seen until the page says that it has drawn, or this long.
 const VEIL: std::time::Duration = std::time::Duration::from_millis(250);
 /// On screen, so that its page draws, and not to be seen.
@@ -355,6 +423,35 @@ impl Native {
         }
     }
 
+    /// Window `win` has the list of installed applications and asks for their pictures. They are read on a background thread
+    /// and arrive a few at a time, so the list never waits for them.
+    pub fn send_system_app_icons(&self, win: &str) {
+        if !self.desktop_services || self.system_apps.is_empty() { return; }
+        #[cfg(target_os = "linux")]
+        let theme = gtk::prelude::GtkSettingsExt::gtk_icon_theme_name(&match gtk::Settings::default() { Some(s) => s, None => return }).map(|t| t.to_string());
+        #[cfg(not(target_os = "linux"))]
+        let theme: Option<String> = None;
+        let paths: Vec<String> = self.system_apps.iter().map(|a| a.path.clone()).collect();
+        let (win, notify) = (win.to_string(), self.notify.clone());
+        let spawned = std::thread::Builder::new().name("mini-sysapp-icons".into()).spawn(move || {
+            crate::sysapp_icons::read_all(&paths, theme.as_deref(), |icons| notify(NativeNote::SystemAppIcons { win: win.clone(), icons }));
+        });
+        if let Err(e) = spawned {
+            tracing::debug!("could not start reading the pictures of installed apps: {e}");
+        }
+    }
+
+    pub(super) fn system_app_icons_read(&self, win: &str, icons: &[(String, crate::sysapp_icons::Icon)]) {
+        let script = scripts::system_app_icons_script(&crate::sysapp_icons::as_json(icons));
+        if win == PALETTE_WINDOW {
+            if let Some(p) = &self.palette {
+                let _ = p.view.evaluate_script(&script);
+            }
+        } else {
+            self.run_in_shell_of(win, &script);
+        }
+    }
+
     pub fn push_palette_state(&mut self) {
         // The cached list goes out now; a stale one is rescanned in the background and pushed again when it changes.
         self.refresh_system_apps(false);
@@ -442,8 +539,10 @@ impl Native {
         }
     }
 
-    /// The island page mounted: give it the latest glance model (or ask the main shell for one).
-    pub fn push_island_state(&self) {
+    /// The island page mounted: tell it its shape (what was said before it was there is lost), then give it the latest glance
+    /// model (or ask the main shell for one).
+    pub fn push_island_state(&mut self) {
+        self.place_island();
         let Some(i) = &self.island else { return };
         match self.glance.latest() {
             Some(model) => {
@@ -505,10 +604,11 @@ impl Native {
         if let (Some(i), Some(screen)) = (self.island.as_ref(), crate::macos::island_screen()) {
             let g = crate::island::geometry(&screen);
             let r = if self.island_expanded { g.expanded } else { g.compact };
-            i.window.set_inner_size(LogicalSize::new(r.w, r.h));
-            i.window.set_outer_position(LogicalPosition::new(r.x, r.y));
+            // In one step and before it is shown: tao's own size and position calls are queued, so the page was laid out
+            // against the old window and the first show came up where the window was made, in the middle of the screen.
+            crate::macos::place_window(&i.window, r);
             let _ = i.view.set_bounds(Bounds { x: 0.0, y: 0.0, w: r.w, h: r.h }.to_rect());
-            let _ = i.view.evaluate_script(&scripts::island_shape_script(g.has_notch, screen.safe_top, self.island_expanded));
+            let _ = i.view.evaluate_script(&scripts::island_shape_script(g.has_notch, screen.safe_top, g.compact.w, self.island_expanded));
         }
     }
 
@@ -600,7 +700,7 @@ impl Native {
         let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, m.window.is_focused()));
         match menubar_press(shown, self.menubar_state.kept, focused, left) {
             // A kept window closes for now and comes back where it was; its own close button puts it back on the icon.
-            MenubarPress::Close => self.close_menubar(),
+            MenubarPress::Close => self.close_menubar(!self.menubar_state.kept),
             MenubarPress::Focus => {
                 if let Some(m) = &self.menubar {
                     // A Wayland window cannot come forward by itself, but one that is shown anew opens on top.
@@ -634,10 +734,30 @@ impl Native {
     pub fn menubar_unfolded(&mut self) {
         self.unveil_menubar();
         if self.menubar_state.unfold.take().is_some() {
-            #[cfg(target_os = "macos")]
-            if let Some(m) = &self.menubar {
-                crate::macos::show_panel(&m.window, true);
-            }
+            self.menubar_panel(true);
+        }
+    }
+
+    /// Show or take away what macOS draws under the page. The other systems draw nothing there.
+    fn menubar_panel(&mut self, on: bool) {
+        self.menubar_state.bare = !on;
+        #[cfg(target_os = "macos")]
+        if let Some(m) = &self.menubar {
+            crate::macos::show_panel(&m.window, on);
+        }
+    }
+
+    /// On its way back into the icon the glass covers the window: from here on the page draws all there is to see.
+    pub fn menubar_folding(&mut self) {
+        if matches!(self.menubar_state.leaving, Some(Leave::Fold(_))) {
+            self.menubar_panel(false);
+        }
+    }
+
+    /// It is back in its icon. A word that comes after the person opened it again says nothing.
+    pub fn menubar_folded(&mut self) {
+        if matches!(self.menubar_state.leaving, Some(Leave::Fold(_))) {
+            self.menubar_gone();
         }
     }
 
@@ -650,13 +770,26 @@ impl Native {
         }
     }
 
-    /// Keep the window's opening going. Says when the event loop has to come back for it.
+    /// Keep the window's opening and its closing going. Says when the event loop has to come back for it.
     pub fn tick_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, now: Instant) -> Option<Instant> {
         if self.menubar_state.veiled.is_some_and(|t| t <= now) {
             self.unveil_menubar();
         }
         if self.menubar_state.unfold.is_some_and(|(_, by)| by <= now) {
             self.menubar_unfolded();
+        }
+        if let Some(leaving) = self.menubar_state.leaving.filter(|l| l.next() <= now) {
+            match leaving {
+                Leave::Fade(mut f) if f.at(now).is_some() => {
+                    if let (Some(m), Some(alpha)) = (&self.menubar, f.at(now)) {
+                        Current::set_alpha(&m.window, alpha.max(HARDLY));
+                    }
+                    f.next = now + Glide::STEP;
+                    self.menubar_state.leaving = Some(Leave::Fade(f));
+                    wake_by(f.next);
+                }
+                _ => self.menubar_gone(),
+            }
         }
         if let Some(mut glide) = self.menubar_state.height.filter(|g| g.next <= now) {
             let (height, there) = glide.at(now);
@@ -667,11 +800,13 @@ impl Native {
             self.menubar_state.height = (!there).then_some(glide);
         }
         let step = self.menubar_state.height.map(|g| g.next);
-        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by), step].into_iter().flatten().min()
+        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by), self.menubar_state.leaving.map(Leave::next), step].into_iter().flatten().min()
     }
 
     fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         self.hide_palette();
+        // Opened again while it leaves: it turns round where it is. A page that fades was not told that it closes, so it has nothing to play.
+        let back = self.menubar_state.leaving.take();
         let drawn = self.menubar.is_some();
         if !drawn {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
@@ -688,11 +823,16 @@ impl Native {
             from = Some(crate::window_state::popover_origin(anchor, rect));
             rect
         });
+        let from = from.filter(|_| !matches!(back, Some(Leave::Fade(_))));
         self.menubar_state.unfold = from.filter(|_| crate::platform::may_move(self.unfold)).map(|from| (from, Instant::now() + UNFOLD_WAIT));
-        self.menubar_state.veiled = self.menubar_state.unfold.filter(|_| drawn).map(|_| Instant::now() + VEIL);
-        #[cfg(target_os = "macos")]
-        if let Some(m) = self.menubar.as_ref().filter(|_| self.menubar_state.unfold.is_some()) {
-            crate::macos::show_panel(&m.window, false);
+        self.menubar_state.veiled = self.menubar_state.unfold.filter(|_| drawn && back.is_none()).map(|_| Instant::now() + VEIL);
+        if self.menubar_state.unfold.is_some() {
+            // Turning round, it still has its panel until its page has covered it.
+            if back.is_none() {
+                self.menubar_panel(false);
+            }
+        } else if self.menubar_state.bare {
+            self.menubar_panel(true);
         }
         self.show_menubar(rect);
     }
@@ -703,6 +843,7 @@ impl Native {
         self.menubar_state.drag = Drag::No;
         let shown = self.menubar_shown(true);
         if let Some(m) = &self.menubar {
+            let _ = m.window.set_ignore_cursor_events(false);
             Current::set_alpha(&m.window, if self.menubar_state.veiled.is_some() { HARDLY } else { 1.0 });
         }
 
@@ -757,7 +898,7 @@ impl Native {
             return None;
         }
         self.aside = true;
-        self.close_menubar();
+        self.close_menubar(false);
         if let Some(m) = self.menubar.as_mut() {
             m.idle.shown();
         }
@@ -924,6 +1065,9 @@ impl Native {
         if self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.menubar_state.left = Some(Instant::now());
             self.menubar_state.away = self.menubar_state.kept && self.menubar_state.drag != Drag::Held;
+            if self.menubar_state.away {
+                self.run_in_shell(&scripts::glance_watch_left_script());
+            }
         }
         // macOS and Windows leave the keyboard where it is during a drag, so there a blur is always the person going elsewhere.
         if !(Os::current().is_linux() && self.menubar_state.drag == Drag::Held) {
@@ -933,42 +1077,69 @@ impl Native {
 
     /// The person closed the window: it goes back to its icon, to open there next time.
     pub fn put_back_menubar(&mut self) {
-        self.menubar_state.kept = false;
-        self.close_menubar();
+        let hangs = !std::mem::take(&mut self.menubar_state.kept);
+        self.close_menubar(hangs);
     }
 
     /// Get the window out of the way because the person went somewhere else. One they keep open stays.
     pub fn hide_menubar(&mut self) {
         if !self.menubar_state.kept {
-            self.close_menubar();
+            self.close_menubar(true);
         }
     }
 
-    fn close_menubar(&mut self) {
+    /// Close the window. `hangs`: from its icon, so that is where it goes; one the person put somewhere else does not.
+    fn close_menubar(&mut self, hangs: bool) {
         self.menubar_state.drag = Drag::No;
         self.menubar_state.away = false;
         self.menubar_state.asking = None;
         self.menubar_state.asked_away = false;
         self.menubar_state.height = None;
+        let Some(m) = self.menubar.as_mut().filter(|m| m.shown) else { return };
+        m.shown = false;
+        // Not seen yet, there is nothing to take away softly.
+        let at_once = self.locked || self.aside || self.menubar_state.veiled.is_some() || Current::saves_power();
+        let from = self.menubar_state.at.map(|(anchor, work_area)| crate::window_state::popover_origin(anchor, crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h)));
+        self.menubar_state.leaving = leave(self.unfold, Current::reduces_motion(), at_once, hangs && from.is_some(), Instant::now());
+        if self.menubar_state.leaving.is_none() {
+            self.menubar_gone();
+            return;
+        }
+        if let Some(Leave::Fold(by)) = self.menubar_state.leaving {
+            wake_by(by);
+        }
+        // What is under it is the person's again; the keyboard goes back as the window goes.
+        let _ = m.window.set_ignore_cursor_events(true);
+        if matches!(self.menubar_state.leaving, Some(Leave::Fold(_))) {
+            // Its opening may still be under way: the page turns it round, and the window is not given its panel for that.
+            self.menubar_state.unfold = None;
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, self.menubar_state.kept, &self.last_snapshot, from));
+        }
+    }
+
+    /// The window is closed and nothing of it is to be seen any more: off the screen with it.
+    fn menubar_gone(&mut self) {
+        let told = matches!(self.menubar_state.leaving.take(), Some(Leave::Fold(_)));
         let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {
-            if m.shown {
-                m.shown = false;
-                if RELEASE_HIDDEN_AUX {
-                    m.idle.hidden(Instant::now(), self.pressure);
-                }
-                m.window.set_visible(false);
+            if RELEASE_HIDDEN_AUX {
+                m.idle.hidden(Instant::now(), self.pressure);
+            }
+            m.window.set_visible(false);
+            let _ = m.window.set_ignore_cursor_events(false);
+            if !told {
                 let _ = m.view.evaluate_script(&hidden);
-                self.menubar_unfolded();
-                // Now, not when it opens: a compositor may show a window's first frame before it hears how faint it is.
-                if crate::platform::may_move(self.unfold) {
-                    if let Some(m) = &self.menubar {
-                        Current::set_alpha(&m.window, HARDLY);
-                    }
-                }
-                self.run_in_shell(&scripts::glance_watch_script(false, false));
             }
         }
+        self.menubar_unfolded();
+        if self.menubar_state.bare {
+            self.menubar_panel(true);
+        }
+        if let Some(m) = &self.menubar {
+            // Now, not when it opens: a compositor may show a window's first frame before it hears how faint it is.
+            Current::set_alpha(&m.window, if crate::platform::may_move(self.unfold) { HARDLY } else { 1.0 });
+        }
+        self.run_in_shell(&scripts::glance_watch_script(false, false));
     }
 
     pub fn sync_background_snapshot(&mut self, snap: &mini_host::background::Snapshot) {

@@ -23,8 +23,7 @@ import { WORK_SCREEN_KINDS, type WorkOutline, type WorkScreenKind } from "@mini/
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type Rect, type ShapeId, type Tree } from "./model";
-import { quoteStickyHeight } from "./seams";
-import { TEXT_SIZE } from "./textLayout";
+import { FRAME_GAP, GAP, layStickies, NOTE_MIN, NOTE_W } from "./stickyRows";
 
 /** Where this device keeps what each Builder arrival put down, by the arrival's key in Trail's book. */
 export const INSTEP_KEY = "mini.canvas.instep.v1";
@@ -173,11 +172,7 @@ export function arrivalRecord(key: string, ops: readonly DocOp[], title: string)
   };
 }
 
-/** The same layout as an arrival (handoff.ts `arrivalOps`): sticky width, its least height, the gaps. */
-const NOTE_W = 200;
-const NOTE_MIN = 120;
-const GAP = 24;
-const FRAME_GAP = 40;
+/** The space between the heading and the frames, as an arrival leaves it (handoff.ts `arrivalOps`). */
 const HEAD_GAP = 48;
 /** The line the arrival writes under the name: "From Builder · <day>". */
 const SOURCE_LINE = /^From (Creative|Builder) · /;
@@ -312,17 +307,8 @@ export function inStepPlan(input: InStepInput): InStepPlan | null {
     kept.push([id, words(text)]);
     return id;
   };
-  /** Lays `items` out in rows of `cols` from `y`, after the child at `lastPos`; returns the bottom of the last row. */
-  const lay = (frame: ShapeId, items: readonly string[], cols: number, y: number, lastPos: string | null): number => {
-    let pos = lastPos, ry = y;
-    for (let r = 0; r * cols < items.length; r++) {
-      const row = items.slice(r * cols, r * cols + cols);
-      const hs = row.map((t) => quoteStickyHeight(t, NOTE_W, NOTE_MIN, TEXT_SIZE));
-      row.forEach((t, c) => { pos = between(pos, null); sticky(frame, pos, GAP + c * (NOTE_W + GAP), ry, hs[c] ?? NOTE_MIN, t); });
-      ry += Math.max(...hs) + GAP;
-    }
-    return ry;
-  };
+  const lay = (frame: ShapeId, items: readonly string[], cols: number, y: number, lastPos: string | null): number =>
+    layStickies(items, cols, y, lastPos, (pos, x, ry, h, text) => { sticky(frame, pos, x, ry, h, text); });
   const frameRects = [...frameIds].map((id) => input.bounds(id)).filter((b): b is Rect => !!b);
   const headRects = top.filter((id) => box(id)?.kind === "text").map((id) => input.bounds(id as ShapeId)).filter((b): b is Rect => !!b);
   let nextX = frameRects.length ? Math.max(...frameRects.map((b) => b.x + b.w)) + FRAME_GAP : headRects.length ? Math.min(...headRects.map((b) => b.x)) : 0;

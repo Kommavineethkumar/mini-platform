@@ -2,8 +2,11 @@
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { ShareApp } from "../pages/library/ShareApp";
-import { builderInstallRequest, builderShareRequest } from "../state/builderHook";
+import { CarryApp } from "./CarryApp";
+import { builderCarryRequest, builderInstallRequest, builderSettleRequest, builderShareRequest } from "../state/builderHook";
+import { SettleDialog } from "../pages/library/SettleIn";
 import { agentInstalled, builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openAgentToBuild, openBuilder } from "../state/builderHook";
+import { joinInstalled } from "../state/projectsStore";
 import { contexts, openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
@@ -33,9 +36,13 @@ export function BuilderDialog() {
     );
   }
   const install = builderInstallRequest.value;
-  if (install) return <InstallFlow key={install.base64.length+install.name} target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true,...(install.naming?{naming:true}:{})}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  if (install) return <InstallFlow key={install.base64.length+install.name} target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true,...(install.naming?{naming:true}:{})}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={(app)=>{builderInstallRequest.value=null;if(install.row&&app?.id)joinInstalled(install.row,app.id);}}/>;
   const share = builderShareRequest.value;
   if (share) return <ShareApp key={`${share.appId}@${share.version}`} pkg={share} tree={contexts.value} toast={(t) => shellToast(t)} onClose={()=>{builderShareRequest.value=null;}} />;
+  const settle = builderSettleRequest.value;
+  if (settle) return <SettleDialog key={settle.appId} appId={settle.appId} onClose={() => { builderSettleRequest.value = null; }} />;
+  const carry = builderCarryRequest.value;
+  if (carry) return <CarryApp key={`${carry.parcel.project}@${carry.parcel.version}`} request={carry} />;
   const r = builderRequest.value;
   if (!r) return null;
   if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;

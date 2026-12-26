@@ -172,7 +172,8 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", detectPlatform());
   const words = s.text.split(/\s+/).filter(Boolean);
   const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
-  const start = tailStart(words, barMax);
+  // What is being said slides along with its newest words in sight. What went wrong is read from its first word.
+  const start = f === "error" ? 0 : tailStart(words, barMax);
   const act = s.action;
   const runAction = () => (act?.id === "settings" ? openSettings() : call("retry"));
   // The one button beside Done, the same in the bar and on the stage.
@@ -192,9 +193,11 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   return (
     <div ref={root} class="vi" data-face={f} data-soft={s.soft ? "1" : undefined} data-stage={stage ? "1" : undefined}>
       <div class="vi-base" aria-hidden="true" />
-      <canvas ref={night} class="vi-night" aria-hidden="true" />
-      <canvas ref={aurora} class="vi-aurora" aria-hidden="true" />
-      <canvas ref={wave} class="vi-wave" aria-hidden="true" />
+      <div class="vi-light" aria-hidden="true">
+        <canvas ref={night} class="vi-night" />
+        <canvas ref={aurora} class="vi-aurora" />
+        <canvas ref={wave} class="vi-wave" />
+      </div>
       <button ref={orbBox} type="button" class="vi-orb" aria-label={orbLabel(f)} onClick={() => call("orb")} />
 
       <div ref={barUi} class="vi-bar">

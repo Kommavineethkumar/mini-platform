@@ -4,6 +4,7 @@ import {
   keptInvalid, keptLimit, KEPT_LIMITS, keptPlain, parseKeptAddress, sameKeptPage,
   type KeptAbout, type KeptItem, type KeptList, type KeptListInput, type KeptSource, type KeptSubject,
 } from "@mini/sdk/kept";
+import { pageLinksCollector, type PageLinks } from "@mini/sdk/page-links";
 import { type DishRow, findDishes, minutesText } from "./dish";
 
 const SOURCE = "dishes";
@@ -30,4 +31,11 @@ export function keptAbout(rows: readonly DishRow[], subject: KeptSubject | null,
   const most = keptLimit(limit, KEPT_LIMITS.sectionItems, KEPT_LIMITS.aboutDefault), here = subject?.kind === "page" ? parseKeptAddress(subject.url) : null;
   const found = !here ? [] : rows.filter((r) => { const at = parseKeptAddress(r.page); return at !== null && sameKeptPage(at, here); });
   return { sections: found.length ? [{ id: SOURCE, label: "Dishes from this page", total: found.length, items: found.slice(0, most).map(itemOf) }] : [] };
+}
+
+/** The page each dish was saved from, for the Browser's count of what links to a page (`page.links` v1). The newest dish first, as on the shelf. Every row must know its page. */
+export function dishPages(rows: readonly DishRow[]): PageLinks {
+  const found = pageLinksCollector();
+  for (const r of [...rows].reverse()) found.add({ id: r.id, title: r.name, kind: "Dish", open: { view: "main", params: { dish: r.id } } }, [r.page]);
+  return found.answer();
 }

@@ -13,9 +13,9 @@ const docOf = (entries: [ShapeId, Shape][]): Doc => new Map(entries);
 describe("fractional index", () => {
   it("puts a key strictly between its neighbours, and before or after the ends", () => {
     const keys = ["V"];
-    for (let i = 0; i < 200; i++) keys.push(between(keys[keys.length - 1]!, null));
-    for (let i = 0; i < 200; i++) keys.unshift(between(null, keys[0]!));
-    for (let i = 0; i < 200; i++) { const at = (i * 7) % (keys.length - 1); keys.splice(at + 1, 0, between(keys[at]!, keys[at + 1]!)); }
+    for (let i = 0; i < 200; i++) keys.push(between(keys[keys.length - 1], null));
+    for (let i = 0; i < 200; i++) keys.unshift(between(null, keys[0]));
+    for (let i = 0; i < 200; i++) { const at = (i * 7) % (keys.length - 1); keys.splice(at + 1, 0, between(keys[at], keys[at + 1])); }
     expect([...keys].sort()).toEqual(keys);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.every(validPos)).toBe(true);
@@ -43,7 +43,7 @@ describe("applyOp", () => {
 
   it("a connector keeps a field this build does not know, through an edit and its undo, and still refuses a box's", () => {
     const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
-    const later = { ...wire, weight: 3 } as Connector;
+    const later = { ...wire, glow: 3 } as Connector;
     expect(validShape("a:1", later)).toBeNull();
     const edited = transact(new Map([["a:1", later]]), [{ op: "update", id: "a:1", patch: { route: "elbow" } }]);
     expect(edited.doc.get("a:1")).toEqual({ ...later, route: "elbow" });
@@ -51,7 +51,7 @@ describe("applyOp", () => {
     for (const k of ["x", "y", "w", "h", "rot", "fill", "mind", "skip"]) expect(validShape("a:1", { ...wire, [k]: 1 })).toBe(`a connector has no ${k}`);
     expect(validShape("a:1", { ...wire, line: "dotted" })).toBe("unknown line style");
     // A box has always kept what it does not know.
-    expect(validShape("a:2", { ...shape(), weight: 3 })).toBeNull();
+    expect(validShape("a:2", { ...shape(), glow: 3 })).toBeNull();
   });
 
   it("an update whose value is undefined removes that key, and its inverse puts the key back or leaves it absent", () => {

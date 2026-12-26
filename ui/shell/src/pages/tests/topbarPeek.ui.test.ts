@@ -94,7 +94,7 @@ describe("the card of a top-bar chip", () => {
     await openCard();
     await tap(within().querySelector<HTMLElement>("button.wv-tick"));
     expect(invoke).toHaveBeenLastCalledWith({ action: "b.done.v1", input: { id: "a" } });
-    expect(within().querySelector("[role=status]")?.textContent).toBe("Marked done");
+    expect(within().querySelector(".tb-peek-f [role=status]")?.textContent).toBe("Marked done");
     expect(store.toasts.value).toEqual([]);
     await tap(button("Undo"));
     expect(invoke).toHaveBeenLastCalledWith({ action: "b.open.v1", input: { id: "a" } });
@@ -120,7 +120,7 @@ describe("the card of a top-bar chip", () => {
     await act(async () => { within().querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
     expect(invoke).toHaveBeenLastCalledWith({ action: "b.add.v1", input: { title: "Buy milk" } });
-    expect(within().querySelector("[role=status]")?.textContent).toBe("Task added");
+    expect(within().querySelector(".tb-peek-f [role=status]")?.textContent).toBe("Task added");
   });
 
   it("closes with Escape and with a press outside, and gives focus back to the chip", async () => {

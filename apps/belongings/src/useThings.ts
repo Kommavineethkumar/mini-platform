@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
-import { guessCurrency } from "./currencies";
+import { homeCurrency } from "@mini/types/region";
 import { localDay } from "./days";
 import { COVER, photoKey, type Cover, type Photo } from "./photos";
 import { readThing } from "./thing";
@@ -18,10 +18,7 @@ const READ_KEYS = 200;
 export interface Loaded { list: ThingList | null; /** Goes up with every read, for what is read beside the list. */ version: number; error: string; reload: () => Promise<void> }
 
 /** The browser knows the person's country better than the worker does, so its guess stands until they choose. */
-const myCurrency = (l: ThingList): string => {
-  if (l.decided) return l.currency;
-  try { return guessCurrency(navigator.languages, new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return l.currency; }
-};
+const myCurrency = (l: ThingList): string => (l.decided ? l.currency : homeCurrency());
 
 export function useThings(): Loaded {
   const [state, setState] = useState<{ list: ThingList | null; version: number; error: string }>({ list: null, version: 0, error: "" });
@@ -93,6 +90,12 @@ export function useCover(id: string, photos: number, version: number): string {
   return photos ? url : "";
 }
 
+/** The small pictures of several things at once, by thing. One that cannot be read is left out. */
+export async function coversOf(rows: readonly { id: string; photos: number }[]): Promise<Map<string, string>> {
+  const all = await Promise.all(rows.filter((r) => r.photos > 0).map(async ({ id }) => [id, (await read<Cover>(COVER + id).catch(() => undefined))?.url ?? ""] as const));
+  return new Map(all.filter(([, url]) => url));
+}
+
 export interface Shown { id: string; url: string }
 /** The photos of one thing, read from this app's own storage only while its page is open. `photos` is null until then; `lost`: some could not be read. */
 export function usePhotos(thing: string, count: number, version: number): { photos: Shown[] | null; lost: boolean } {
@@ -111,16 +114,4 @@ export function usePhotos(thing: string, count: number, version: number): { phot
     return () => { live = false; };
   }, [thing, count, version]);
   return state;
-}
-
-/** Whether the pane has room for a thing beside the list. */
-export function useWide(): boolean {
-  const query = "(min-width: 860px)";
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query), on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
 }

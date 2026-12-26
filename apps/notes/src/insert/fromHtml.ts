@@ -2,6 +2,7 @@
 // and tables. The page is only read, in a document of its own where nothing loads or runs; pictures are left out. Answers null
 // when there is nothing the plain text would lose, so an ordinary paste stays one.
 import { safeUrl } from "../core";
+import { formulaIn, langOf, richIn } from "../rich/fromPage";
 
 /** The longest page looked at: past it the text is pasted plain. */
 export const HTML_MAX = 2_000_000;
@@ -34,6 +35,13 @@ function between(words: string, mark: string): string {
   return `${words.slice(0, at)}${mark}${inner}${mark}${words.slice(at + inner.length)}`;
 }
 
+/** Counted from the end: a pattern would look through a long run of empty lines once for each of them. */
+function withoutEndLines(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+  return text.slice(0, end);
+}
+
 class Reader {
   /** Something a plain paste would lose was found, outside a table. */
   kept = false;
@@ -49,6 +57,8 @@ class Reader {
     if (node.nodeType === 3) return (node.textContent ?? "").replace(/\s+/g, " ");
     if (node.nodeType !== 1) return "";
     const el = node as Element, tag = el.tagName.toLowerCase();
+    const tex = formulaIn(el);
+    if (tex !== null) { if (!c.cell) this.kept = true; return ` $${tex.replace(/\s*\n\s*/g, " ")}$ `; }
     if (hidden(el)) return "";
     if (tag === "br") return "\n";
     if (deep > DEEPEST) return (el.textContent ?? "").replace(/\s+/g, " ");
@@ -89,6 +99,8 @@ class Reader {
     };
     for (const n of el.childNodes) {
       const child = n.nodeType === 1 ? n as Element : null;
+      const own = child && deep < DEEPEST ? this.rich(child, c, deep) : null;
+      if (own !== null) { end(); if (own) out.push({ text: own, line: false }); continue; }
       if (child && hidden(child)) continue;
       // A bold or a link around whole paragraphs only holds them.
       if (child && deep < DEEPEST && (child.matches(BLOCK) || child.querySelector(BLOCK))) { end(); out.push(...this.block(child, c, deep + 1)); }
@@ -97,6 +109,15 @@ class Reader {
     // A line with nothing but a break in it is an empty line.
     end(el.tagName === "DIV" && out.length === 0 && run.includes("\n"));
     return out;
+  }
+
+  /** A box, a part that folds, a diagram or a formula of its own line (rich/fromPage.ts); null for anything else, "" for one with nothing in it. */
+  private rich(el: Element, c: Marks, deep: number): string | null {
+    const found = richIn(el);
+    if (!found) return null;
+    const text = found.k === "box" ? [`> [!${found.word}]${found.fold}${found.title ? ` ${this.tidy(found.title)}` : ""}`, ...(join(found.body.flatMap((b) => this.pieces(b, c, deep + 1))) || "").split("\n").filter((l, i, all) => l || all.length > 1 && i).map((l) => (l ? `> ${l}` : ">"))].join("\n") : found.text;
+    if (text && !c.cell) this.kept = true;
+    return text;
   }
 
   private block(el: Element, c: Marks, deep: number): Piece[] {
@@ -115,10 +136,10 @@ class Reader {
     }
     if (tag === "hr") return one("---");
     if (tag === "pre") {
-      const text = (el.textContent ?? "").replace(/\r\n?/g, "\n").replace(/^\n|\n+$/g, "");
+      const text = withoutEndLines((el.textContent ?? "").replace(/\r\n?/g, "\n").replace(/^\n/, ""));
       const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
       if (text.trim() && !c.cell) this.kept = true;
-      return one(text.trim() && `${fence}\n${text}\n${fence}`);
+      return one(text.trim() && `${fence}${langOf(el)}\n${text}\n${fence}`);
     }
     if (tag === "blockquote") {
       const text = join(this.pieces(el, c, deep));

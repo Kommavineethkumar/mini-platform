@@ -46,6 +46,12 @@ export function pack(items: { id: string; size: Size; low?: boolean; rest?: bool
   return { placed, rows };
 }
 
+/** The first `band` widgets packed by themselves, and the rest under them from row `from`. */
+export function packBand(items: Parameters<typeof pack>[0], cols: Cols, band: number): PackResult & { from: number } {
+  const top = pack(items.slice(0, band), cols), under = pack(items.slice(band), cols), from = under.rows ? top.rows : 0;
+  return { placed: [...top.placed, ...under.placed.map((p) => ({ ...p, row: p.row + top.rows }))], rows: top.rows + under.rows, from };
+}
+
 export interface Metrics { width: number; cols: Cols; gap: number; rowH: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 

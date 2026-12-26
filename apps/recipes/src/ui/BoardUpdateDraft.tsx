@@ -56,7 +56,7 @@ export function BoardUpdateDraft({ text, current }: { text: string; current: () 
   if (!open) return <Button icon="kanban" kind="ghost" onClick={begin}>Prepare Board update</Button>;
   return <fieldset class="rc-ask" aria-label="Board update preview">
     <legend class="lbl">Review Board update</legend>
-    <p class="rc-sub">Paste this into the intended Team Board task in this project. Nothing is posted here.</p>
+    <p class="rc-sub">Paste this into the intended Board task in this project. Nothing is posted here.</p>
     <div onCompositionStart={() => { writing.current = true; setComposing(true); }}
       onCompositionEnd={event => {
         writing.current = false;

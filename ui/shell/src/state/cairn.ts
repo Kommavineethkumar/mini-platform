@@ -359,7 +359,7 @@ export function parseCairn(raw: string | null): CairnState {
   if (!isObj(v) || v.v !== CAIRN_VERSION) return emptyCairn();
   const stones = Array.isArray(v.stones) ? v.stones.map(parseStone).filter((x): x is Stone => !!x) : [];
   const seen = new Set<string>();
-  const unique = stones.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
+  const unique = stones.filter((x) => !seen.has(x.id) && !!seen.add(x.id));
   const notThis = Array.isArray(v.notThis) ? v.notThis.filter((n): n is NotThis => isObj(n) && str(n.key) && str(n.day)).slice(0, MAX_NOT_THIS).map((n) => ({ key: n.key, day: n.day })) : [];
   return { v: CAIRN_VERSION, stones: unique, notThis };
 }

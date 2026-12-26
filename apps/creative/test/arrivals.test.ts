@@ -34,6 +34,11 @@ describe("a text as cards", () => {
     expect(text("Latency is a budget.\n\u2014 Source: [On budgets](https://example.com/a)").cards).toMatchObject([{ text: "Latency is a budget.", source: { ref: { url: "https://example.com/a" } } }]);
     expect(words("Source: Voice")).toEqual(["Source: Voice"]);
   });
+  it("leaves out the line the PDF Reader closes with, which says the title again", () => {
+    expect(words("The bar holds the zoom.\n\n[Reading in Mini, p. 1]", "Reading in Mini, p. 1")).toEqual(["The bar holds the zoom."]);
+    expect(words("The bar holds the zoom.\n[Reading in Mini, p. 1]", "Reading in Mini, p. 1")).toEqual(["The bar holds the zoom."]);
+    expect(words("One\n\n[draft]", "Plan")).toEqual(["One", "[draft]"]);
+  });
   it("stops at 40 cards of 500 characters and says how much is not there", () => {
     const many = text(Array.from({ length: 52 }, (_, i) => `- Item ${i}`).join("\n"));
     expect([many.cards.length, many.left, many.shortened]).toEqual([40, 12, 0]);

@@ -540,41 +540,43 @@ describe("Inspect: line style", () => {
     kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 50, y: 50 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", ...o,
   });
   const wires: Doc = new Map<ShapeId, Shape | Connector>([...(doc as Map<ShapeId, Shape>), [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]);
-  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Line style"]');
+  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="radiogroup"][aria-label^="Line style"]');
   const choose = async (el: HTMLElement, label: string) => {
     const b = [...must(style(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);
     await act(async () => { must(b).click(); });
   };
   const keysOf = (d: Doc, id: ShapeId) => Object.keys(must(d.get(id)));
 
-  it("sets Dashed and then Plain on one connector; Plain stores no line key", async () => {
+  it("sets Dashed and then Solid on one connector; Solid stores no line key", async () => {
     let cur: Doc = wires;
     const { el, writes } = mount({ doc: cur, selection: [C1] });
-    expect([...must(style(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Plain", "Dashed", "Thick"]);
-    expect(must(must(style(el)).querySelector('[aria-selected="true"]')).textContent).toBe("Plain");
+    expect([...must(style(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Solid", "Dashed", "Dotted"]);
+    expect(must(must(style(el)).querySelector('[aria-checked="true"]')).textContent).toBe("Solid");
     await choose(el, "Dashed");
     expect(writes.at(-1)).toEqual([{ op: "update", id: C1, patch: { line: "dashed" } }]);
     cur = transact(cur, must(writes.at(-1))).doc;
     expect((cur.get(C1) as Connector).line).toBe("dashed");
     render(null, el);
     const again = mount({ doc: cur, selection: [C1] });
-    expect(must(must(style(again.el)).querySelector('[aria-selected="true"]')).textContent).toBe("Dashed");
-    await choose(again.el, "Plain");
+    expect(must(must(style(again.el)).querySelector('[aria-checked="true"]')).textContent).toBe("Dashed");
+    await choose(again.el, "Solid");
     cur = transact(cur, must(again.writes.at(-1))).doc;
     expect(keysOf(cur, C1)).not.toContain("line");
     expect(validShape(C1, cur.get(C1))).toBeNull();
   });
 
-  it("sets Thick on several mixed connectors in one write; one Undo restores every one exactly", async () => {
+  it("sets a width on several mixed connectors in one write; one Undo restores every one exactly", async () => {
     const { el, writes } = mount({ doc: wires, selection: [C1, C2, C3], frame: null });
+    const width = () => el.querySelector<HTMLElement>('[role="radiogroup"][aria-label^="Line width"]');
     expect(must(style(el)).getAttribute("aria-label")).toBe("Line style, mixed");
-    expect(must(style(el)).querySelector('[aria-selected="true"]')).toBeNull();
-    expect(el.textContent).not.toContain("Route"); // Route, Start and End stay a one-connector control
-    await choose(el, "Thick");
+    expect(must(style(el)).querySelector('[aria-checked="true"]')).toBeNull();
+    expect(must(width()).getAttribute("aria-label")).toBe("Line width, mixed");
+    const thick = [...must(width()).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === "Thick");
+    await act(async () => { must(thick).click(); });
     expect(writes).toHaveLength(1);
-    expect(writes[0]).toEqual([{ op: "update", id: C1, patch: { line: "thick" } }, { op: "update", id: C2, patch: { line: "thick" } }]);
+    // The dashed one stays dashed: its width goes beside the dash.
+    expect(writes[0]).toEqual([{ op: "update", id: C1, patch: { line: "thick" } }, { op: "update", id: C2, patch: { weight: "thick" } }]);
     const t = transact(wires, must(writes[0]));
-    for (const id of [C1, C2, C3]) expect((t.doc.get(id) as Connector).line).toBe("thick");
     const undone = must(stepHistory(record(emptyHistory(), t.inverse), t.doc, "undo"));
     expect(undone.doc.get(C1)).toEqual(wires.get(C1));
     expect(undone.doc.get(C2)).toEqual(wires.get(C2));
@@ -589,7 +591,7 @@ describe("Inspect: line style", () => {
 
   it("does not let a view-only member change it", async () => {
     const { el, writes } = mount({ doc: wires, selection: [C1], readOnly: true, comments: { room: null, readOnly: true, full: false } });
-    await choose(el, "Thick");
+    await choose(el, "Dotted");
     expect(writes).toEqual([]);
   });
 });
@@ -651,4 +653,34 @@ it("keeps a refused shape label until Retry or Escape", async () => {
   expect(refusal()).toBeNull();
   expect(field.getAttribute("aria-describedby")).toBeNull();
   expect(onWrite).toHaveBeenCalledTimes(3);
+});
+
+it("gives the keyboard back to a shape's text when the button that saves it leaves", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const { el } = mount({ selection: [T], onWrite });
+  const field = input(el, "Text");
+  await typeIn(field, "Review label");
+  await blur(field);
+  const retry = [...el.querySelectorAll("button")].find(b => b.textContent === "Retry text edit");
+  retry?.focus();
+  await act(() => retry?.click());
+  expect(retry?.isConnected).toBe(false);
+  expect(document.activeElement).toBe(field);
+});
+
+it("gives the keyboard back to the comment box once a pinned comment is sent, or says why it was not", async () => {
+  const { el, room } = mount();
+  const box = input(el, "Comment on this rectangle");
+  const send = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
+  await typeIn(box, "Make this the primary button");
+  send.focus();
+  await act(async () => { send.click(); });
+  expect(box.value).toBe("");
+  expect(document.activeElement).toBe(box);
+  vi.mocked(room.update).mockRejectedValueOnce(new Error("The room refused the comment"));
+  await typeIn(box, "And this one");
+  await key(box, "Enter");
+  const why = el.querySelector(`[id="${box.getAttribute("aria-describedby")}"]`);
+  expect(why?.textContent).toContain("The room refused the comment");
+  expect(document.activeElement).toBe(box);
 });

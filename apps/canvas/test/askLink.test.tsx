@@ -341,7 +341,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     await tick(120);
     const home = (await call("notes", { project: "p1" })) as { notes: { text: string; answers?: string }[] };
     expect(home.notes).toEqual([{ id: expect.any(String), text: "Yes, sign-up first", at: expect.any(Number), answers: out.id }]);
-    expect(JSON.stringify(home)).not.toMatch(/usr_|t:|r:|Builder/);
+    expect(JSON.stringify(home)).not.toMatch(/usr_|\b[tr]:|Builder/);
     const undo = must([...n.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"), "Undo");
     await act(async () => { undo.click(); });
     await tick(60);
@@ -409,8 +409,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     render(null, root);
     await mount();
     await boardAction("Board history", root);
-    await tick(60);
-    must(root.querySelector('section[aria-label="Board history"]'), "Board history");
+    await vi.waitFor(() => must(root.querySelector('section[aria-label="Board history"]'), "Board history"), { timeout: 5000 });
     expect(await ask()).toEqual({ ok: false });
     render(null, root);
     f.viewOnly();

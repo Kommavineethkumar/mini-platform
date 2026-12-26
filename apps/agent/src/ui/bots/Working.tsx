@@ -20,7 +20,7 @@ const ENDED_SHOWN = 8;
 function doneBy(piece: StartedPiece): string {
   if (piece.kind === "hand-off") return `Handed to ${piece.who ?? "another bot"}`;
   if (piece.kind === "helper") return "Background helper";
-  return piece.who ? `Sub-task · ${piece.who}` : "Sub-task";
+  return piece.who ? `Helper · ${piece.who}` : "Helper";
 }
 
 const finished = (piece: StartedPiece) => piece.state === "done";

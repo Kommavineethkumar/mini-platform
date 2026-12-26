@@ -2,12 +2,15 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { PageText } from "../pageText";
+import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { NewerNote, SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
 import { mini, toPortalError } from "../host";
-import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, EmptyState, Failed, MoreMenu, Note, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { milestoneDay, milestoneEvent, targetDay, targetEvent } from "../projectDates";
 import { projectDid, useSharedProject } from "../sharedProject";
@@ -27,13 +30,13 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
-import { Progress, openBoard } from "./Projects";
+import { Progress, TargetDate, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
-import { StartLike } from "./StartLike";
+import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
 import { SinceLooked, milestoneByMe } from "./SinceLooked";
 
@@ -79,7 +82,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
-    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? `${row.workspaceName} · ${row.roleLabel}` : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
+    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? <>{row.workspaceName}{row.targetDate && <> · <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} /></>} · {row.roleLabel}</> : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
@@ -98,7 +101,8 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
-        {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
+        {/* A project is going on unless it says otherwise, as on its card. */}
+        {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>}
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
@@ -115,7 +119,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
-      {starting && row.projectId && <StartLike row={row} projectId={row.projectId} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
+      {starting && <StartProject like={row} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
@@ -150,14 +154,14 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       ]} />
       {row.latestUpdate && (
         <Section title="Latest check-in" sub={ago(row.latestUpdate.createdAt)}>
-          <UpdateBody u={row.latestUpdate} />
+          <UpdateBody u={row.latestUpdate} at={row.workspaceId} />
         </Section>
       )}
 
       <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div>
           : open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
-          <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
+          <List class="portal-list" aria-label={`Open tasks in ${row.name}`}>
             {open.slice(0, 10).map((t) => (
               <li key={t.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { ...row, task: t.id })} aria-label={`${t.title}. ${assigneeName(t)}${t.due ? `. ${dueText(t.due, today)}` : ""}. Open on the board`}>
@@ -172,14 +176,14 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
                 </button>
               </li>
             ))}
-          </ul>
+          </List>
         )}
         {open.length > 10 && <div class="hint">{open.length - 10} more on the board.</div>}
       </Section>
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId
-          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} leadUserId={row.leadUserId} />
+          ? <MembershipEditor kind="project" id={row.projectId} workspace={row.workspaceName ? { id: row.workspaceId, name: row.workspaceName } : undefined} editable={row.manages} leadUserId={row.leadUserId} />
           : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
       </Section>
     </>
@@ -189,11 +193,14 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
 // ---------------------------------------------------------------- header editor (owner decision 3)
 
 const AUTO = "";
+const NOW_WORDS = { description: "Description", status: "Status", health: "Health", targetDate: "Target date", leadUserId: "Lead" };
 function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () => void; onSaved: () => Promise<void> }) {
   const s = useSession();
   const directHealth = row.healthFrom === "portal" ? row.health : null;
   // Compare edits to what the editor opened with, not a refreshed row another teammate changed.
-  const before = useRef({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId }).current;
+  // A teammate's value takes its place there once it was shown.
+  const [before, setBefore] = useState({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId });
+  const [newer, setNewer] = useState<(keyof typeof before)[]>([]);
   const [draft, paintDraft] = useState({
     description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
     health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",
@@ -214,6 +221,10 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   const [busy, wrap] = useBusy();
   const changed = Object.keys(projectPatch(before, draft)).length > 0;
   const people = s.people.filter((p) => p.status === "active");
+  const nowOf = (key: keyof typeof before) => key === "status" ? before.status ? STATUS_LABEL[before.status] : "Not set"
+    : key === "health" ? before.health ? HEALTH_LABEL[before.health] : "Automatic"
+    : key === "targetDate" ? before.targetDate ? day(before.targetDate) : "none"
+    : key === "leadUserId" ? before.leadUserId ? s.nameOf(before.leadUserId) : "No lead" : before.description || "empty";
   const close = () => {
     if (!live.current || writing.current) return;
     live.current = false;
@@ -236,7 +247,14 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     writing.current = true;
     const project = row.projectId;
     try {
-      const ok = await wrap(() => run({ done: `Saved ${row.name}` }, () => api.patchProject(project, patch),
+      const base = Object.fromEntries((Object.keys(patch) as (keyof typeof before)[]).map(key => [key, before[key]]));
+      const ok = await wrap(() => run({ done: `Saved ${row.name}`, fail: e => {
+        const now = newerValues(e) as Partial<typeof before> | null;
+        if (!now || !live.current) return undefined;
+        setBefore(was => ({ ...was, ...now, ...("description" in now ? { description: now.description || null } : {}) }));
+        setNewer(Object.keys(now) as (keyof typeof before)[]);
+        return SAVED_FIRST;
+      } }, () => api.patchProject(project, patch, base),
         () => live.current ? onSaved() : undefined));
       if (ok && live.current) { live.current = false; onClose(); }
     } finally { writing.current = false; }
@@ -246,6 +264,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || !changed} onClick={save}>Save project</Button></>}>
       <div role="status">{dismissBlocked && "Unsaved project changes. Choose Save project or Cancel."}</div>
+      <NewerNote rows={newer.flatMap(key => NOW_WORDS[key] ? [{ label: NOW_WORDS[key], now: nowOf(key) }] : [])} />
       <div onCompositionStart={event => {
         if (!live.current || writing.current || !(event.target instanceof HTMLTextAreaElement)) return;
         composingDescription.current = event.target;
@@ -275,15 +294,19 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 
 // ---------------------------------------------------------------- check-ins
 
-function UpdateBody({ u }: { u: ProjectUpdate }) {
+const inFront = (workspace: string): boolean => { try { return bare(mini.context?.workspace) === bare(workspace); } catch { return false; /* not hosted yet */ } };
+
+function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: the words marked are those of the one in front, and another may mean something else by them. */ at: string }) {
+  const words = useTeamWords(mini.words), seen = new Set<string>(), mark = inFront(at) ? (text: string) => words(text, seen) : undefined;
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
-        {u.title && <b style={{ fontWeight: "var(--fw-semibold)" }} class="ell">{u.title}</b>}
+        {u.title && <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere" }}>{u.title}</b>}
       </div>
-      <p class="portal-prose">{u.body}</p>
+      {/* Check-ins writes its parts under "## Completed" and the like: those are drawn as headings and lists. Anything else shows as it was typed. */}
+      {/^## \S/m.test(u.body) ? <PageText text={u.body} title="" mark={mark} /> : <p class="portal-prose">{mark ? mark(u.body) : u.body}</p>}
     </div>
   );
 }
@@ -348,7 +371,7 @@ function CheckIns({ row, tasks, today, start, ready, onStarted, onChanged }: Che
             {list.map((u) => (
               <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                  <UpdateBody u={u} />
+                  <UpdateBody u={u} at={row.workspaceId} />
                   <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
                   {own.includes(u.id) && <SeenByLine update={u.id} atOnce={own.indexOf(u.id) < SEEN_AT_ONCE} />}
                 </div>
@@ -526,11 +549,11 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
-        {confirmation.error && <p role="alert">Could not load recent check-ins. Your draft has not been resent.</p>}
+        {confirmation.error && <Failed error="Could not load recent check-ins. Your draft has not been resent." />}
         {confirmation.recent && (confirmation.recent.length ? <>
           <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
           <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>
-            <li key={update.id}><UpdateBody u={update} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
+            <li key={update.id}><UpdateBody u={update} at={row.workspaceId} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
         </> : <p>No recent check-ins were returned. That doesn't prove this post wasn't recorded.</p>)}
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
@@ -554,12 +577,12 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           {(offer || canUndo) && <Button size="sm" disabled={busy || unfinished} describedBy={foundId} onClick={(e) => { if (e.detail < 2) (canUndo ? takeBack : start)(); }}>{canUndo ? "Undo" : "Start from what happened"}</Button>}
         </div>
         <div id={foundId} class="hint" role="status" style={{ margin: "var(--sp-1) 0 var(--sp-15)" }}>{line}</div>
-        <TextArea ariaLabel="Update" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea ariaLabel="Update" required invalid={secret || (show && !!errors.body)} describedBy="checkin-body-e" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-          {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
-            : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
+          {secret ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
+            : show && errors.body ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
             : <span>Never put passwords, tokens or keys in a check-in.</span>}
-          <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
+          <span class="num" style={{ marginLeft: "auto", flex: "none", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
         </div>
       </div>
       {item && channels.length > 0 && <TellLine project={item} channels={channels} disabled={busy} onChange={(to) => { sayIn.current = to; }} />}
@@ -617,13 +640,14 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
-        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
+        {/* As with check-ins: with none yet the empty state holds the button. */}
+        {may && res.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
       {latestListMissing && <Note icon="info">{fromRoadmap ? "The milestone you opened from the roadmap isn't in this list." : "The milestone you opened isn't in this list. It may have been deleted."}</Note>}
       {linked && <div><Button size="sm" kind="ghost" pressed={first}
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Press New milestone to add the first checkpoint this project is working towards." : "A project manager adds milestones."} />}>
+        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the first checkpoint this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>New milestone</Button> : undefined} />}>
         {(list) => {
           const shown = first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list);
           return (
@@ -634,7 +658,7 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
                 <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
-                      <b class="ell" style={{ fontWeight: "var(--fw-semibold)", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
+                      <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
                       {fromRoadmap && m === linked && <Pill kind="progress">From roadmap</Pill>}
                       {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
                       {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}
@@ -667,7 +691,9 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
 
 function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Milestone; onClose: () => void; onSaved: () => Promise<void> }) {
   const [draft, paintDraft] = useState({ title: m?.title ?? "", description: m?.description ?? "", dueDate: m?.dueDate ?? "" });
-  const openingDraft = useRef(draft).current;
+  // What the edits are compared with: the milestone as it opened, or a teammate's newer value once it was shown.
+  const [openingDraft, setOpeningDraft] = useState(draft);
+  const [newer, setNewer] = useState<(keyof typeof draft)[]>([]);
   const currentDraft = useRef(draft);
   const changedFields = (next: typeof draft): Parameters<typeof api.patchMilestone>[1] => ({
     ...(next.title.trim() !== openingDraft.title.trim() ? { title: next.title.trim() } : {}),
@@ -715,8 +741,15 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     const project = row.projectId;
     writing.current = true;
     try {
-      await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}` },
-        () => m && patch ? api.patchMilestone(m.id, patch)
+      await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}`, fail: e => {
+        const now = newerValues(e);
+        if (!now || !live.current) return undefined;
+        const keys = (["title", "description", "dueDate"] as const).filter(key => key in now);
+        setOpeningDraft(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, String(now[key] ?? "")])) }));
+        setNewer(keys);
+        return SAVED_FIRST;
+      } },
+        () => m && patch ? api.patchMilestone(m.id, patch, Object.fromEntries(Object.keys(patch).map(key => [key, openingDraft[key as keyof typeof draft] || null])))
                 : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
         () => {
           if (!live.current) return;
@@ -730,7 +763,9 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || (!!m && !Object.keys(changedFields(draft)).length)} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
-      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
+      <NewerNote rows={newer.map(key => ({ label: { title: "Name", description: "Description", dueDate: "Due date" }[key],
+        now: (key === "dueDate" && openingDraft.dueDate ? day(openingDraft.dueDate) : openingDraft[key]) || "empty" }))} />
+      <Field label="Name" required value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={title => { edit({ title }); composingName.current = false; }}
         onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ATTEMPT_TIMEOUT_MS, LiveSession } from "./live";
+import { CutStart } from "./pictures/format";
 import { PtyLink, type LinkSocket } from "./ptylink";
 
 // A fake WebSocket and fake timers: nothing here waits or opens a real socket.
@@ -49,9 +50,9 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   const session = Object.create(LiveSession.prototype) as LiveSession & Record<string, unknown>;
   Object.assign(session, {
     term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
-    search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} },
+    search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} }, latest: { dispose() {} },
     o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
-    track() {}, id: "", ended: false, exitCode: null, at: null,
+    track() {}, id: "", ended: false, exitCode: null, at: null, cut: new CutStart(),
   });
   const open = () => link(session.resumeAt);
   const exists = opts.exists ?? (() => Promise.resolve(true));
@@ -125,6 +126,19 @@ describe("reattach", () => {
     await flush();
     expect(t.written).toEqual(["old screen", "<reset>", "replayed screen"]);
     expect(t.live()).toEqual([]); // the notice is gone
+  });
+
+  it("a recording hears the output, a screen that starts over, and the end, and never what is typed", async () => {
+    const t = setup(), heard: string[] = [];
+    t.session.tap = { output: (b) => { heard.push(new TextDecoder().decode(b)); }, wipe: () => { heard.push("<wipe>"); }, resized: () => {}, over: (why) => { heard.push(`<${why}>`); } };
+    t.sock(0).open(); await flush();
+    t.sock(0).recv(bytes("one"));
+    t.type("hunter2\r");
+    t.sock(0).drop(); await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open(); await flush();
+    t.sock(1).recv(bytes("one two"));
+    t.session.dispose();
+    expect(heard).toEqual(["one", "<wipe>", "one two", "<closed>"]);
   });
 
   it("an exit message does not trigger a reattach", async () => {

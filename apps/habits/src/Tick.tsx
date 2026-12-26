@@ -13,7 +13,7 @@ export function Tick({ habit, onTick }: { habit: HabitView; onTick: OnTick }) {
   usePop(mark, `${state} ${amount}`);
   const ofAll = `${amount} of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`;
   // A box that is ticked or not: "done today" on a button that is only not pressed sounds as if it were done.
-  const label = counts ? `Add one to ${habit.name}, ${ofAll}${state === "skipped" ? ", skipped today" : ""}` : `${habit.name}, today${state === "skipped" ? ", skipped" : ""}`;
+  const label = counts ? `Add one to ${habit.name}, ${ofAll}${state === "skipped" ? ", skipped today" : ""}` : `${habit.name}, today${state === "skipped" ? ", skipped" : state === "unread" ? ", could not be read" : ""}`;
   const press = () => (counts ? onTick(habit, { add: 1 }, amount + 1) : onTick(habit, { done: !done }, done ? 0 : 1));
   return (
     <span class="tick-box">
@@ -21,7 +21,7 @@ export function Tick({ habit, onTick }: { habit: HabitView; onTick: OnTick }) {
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: a button that counts has neither the role nor the state; the check cannot read a role held in an expression */}
       <button type="button" class="tick" data-col="tick" data-state={state} data-counts={counts ? "" : undefined} role={counts ? undefined : "checkbox"} aria-label={label} aria-checked={counts ? undefined : done} title={counts ? `Add one, ${ofAll}` : done ? "Untick" : "Tick"}
         style={counts && !done ? { "--part": `${Math.round((amount / habit.amount) * 100)}%` } : undefined} onClick={press}>
-        <span ref={mark} class="tick-mark">{state === "skipped" ? <span class="dash" /> : <Icon name={counts && !done ? "plus" : "check"} size={18} stroke={2} />}</span>
+        <span ref={mark} class="tick-mark">{state === "skipped" ? <span class="dash" /> : state === "unread" ? <Icon name="warn" size={18} /> : <Icon name={counts && !done ? "plus" : "check"} size={18} stroke={2} />}</span>
       </button>
     </span>
   );

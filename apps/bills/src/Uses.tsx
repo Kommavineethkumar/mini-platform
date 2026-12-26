@@ -9,7 +9,7 @@ export function Uses({ users, me, would, can, ask, ago, seats, asked, onAsk, onU
   const says = (u: User) => { const mine = u.id === me.id; return !u.uses ? (mine ? "don't need it" : "doesn't need it") : would ? "would use it" : mine ? "use it" : "uses it"; };
   return (
     <section>
-      <h3 class="bi-group">{would ? "Who would use it" : "Who uses it"}</h3>
+      <h3 class="bi-group mini-home-label">{would ? "Who would use it" : "Who uses it"}</h3>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       {users.length > 0 ? <ul class="bi-users" role="list">{users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{says(u)}{ago?.(u)}</span></li>)}</ul>
         : <p class="muted">Nobody has said yet.</p>}

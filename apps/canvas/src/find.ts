@@ -1,4 +1,4 @@
-// Find on the board (Labs, `labsFind`, off by default): type a word once and every shape that holds it lights up,
+// Find on the board (Mod+F; it began in Labs, so its setting is `labsFind`): type a word once and every shape that holds it lights up,
 // the rest of the board steps back, and the view glides from one match to the next in the order you read them. The
 // bar says how many there are and which frame the current one sits in, and `Select all` turns the matches into a
 // selection, so they can be lined up, recoloured or moved together. It only reads the board: nothing is written until
@@ -6,13 +6,15 @@
 //
 // The search is forgiving the way a person is: case, accents and runs of spaces are ignored, and a shape matches when
 // its text holds the words you typed in that order (sticky notes, labels on shapes and lines, and frame names).
-import { isDrawn, isKnown, textOf, type Rect, type ShapeId } from "./model";
+import { artName } from "./art";
+import { wordsIn } from "./table";
+import { isDrawn, isKnown, type Rect, type ShapeId } from "./model";
 import { readRows } from "./lineup";
 import type { Layout } from "./spatial";
 
-/** The Canvas app's own Labs switch (manifest setting `labsFind`): only an explicit `true` turns it on. */
+/** Whether it is on: it is for everyone now, and only a person's own `false` (manifest setting `labsFind`) keeps it off. */
 export const findLab = (settings: unknown): boolean =>
-  !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsFind === true;
+  !settings || typeof settings !== "object" || (settings as Record<string, unknown>).labsFind !== false;
 
 /** The longest search kept; past it the extra letters are dropped. */
 export const FIND_MAX = 200;
@@ -49,7 +51,7 @@ export function findMatches(layout: Pick<Layout, "doc" | "hidden" | "visible">, 
   const hidden = layout.hidden;
   for (const [id, s] of layout.doc) {
     if (!isKnown(s) || !isDrawn(s) || hidden.has(id)) continue;
-    const text = textOf(s);
+    const text = wordsIn(s) || artName(s);
     if (!text || !foldText(text).includes(q)) continue;
     const box = layout.visible(id);
     if (!box) continue;

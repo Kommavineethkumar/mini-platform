@@ -1,6 +1,7 @@
 // A high-risk rule as one line a person can read: "Sending mail needs an approver, answer within 4 hours." The recorded action
 // ("email.send", "terminal.run git push") is what the rule matches by; it stays in the dialog and the row's tooltip.
 import type { RiskRule } from "./policy";
+import { ORG_ROLES, ROLE_LABEL, type OrgRole } from "./perms";
 import { minutes } from "./policyRead";
 
 const DOING: Record<string, string> = {
@@ -34,9 +35,31 @@ export function actionWords(action: string): string {
   return `“${action.trim()}”`;
 }
 
+/** Who a rule is for, as the host matches it (`policy_applies_to` in mini-contract): everyone, one role, or, for any other word, nobody. */
+export function ruleAudience(appliesTo: string): OrgRole | "everyone" | null {
+  const said = appliesTo.trim().toLowerCase();
+  if (["", "everyone", "all", "anyone"].includes(said)) return "everyone";
+  return ORG_ROLES.find((r) => r === said || r === said.replace(/s$/, "")) ?? null;
+}
+
+/** The choices for who a rule is for, kept as the host reads them ("Guests"). A word that names no role stays in the list until another is chosen. */
+export function audienceOptions(appliesTo: string): { value: string; label: string }[] {
+  const old = appliesTo.trim();
+  return [{ value: "Everyone", label: "Everyone" }, ...ORG_ROLES.map((r) => ({ value: `${ROLE_LABEL[r]}s`, label: `${ROLE_LABEL[r]}s` })),
+    ...(ruleAudience(old) === null ? [{ value: old, label: `“${old}”, which is not a role` }] : [])];
+}
+/** The choice that a rule's own words stand for: "guest" and "Guests" are the same one. */
+export function audienceValue(appliesTo: string): string {
+  const who = ruleAudience(appliesTo);
+  return who === "everyone" ? "Everyone" : who ? `${ROLE_LABEL[who]}s` : appliesTo.trim();
+}
+/** Said where a rule is for a word that is no role, so it never applies. Empty for every other rule. */
+export const nobodyWords = (r: Pick<RiskRule, "appliesTo">): string =>
+  ruleAudience(r.appliesTo) === null ? `This rule applies to nobody: “${r.appliesTo.trim()}” is not a role.` : "";
+
 /** One rule, whole. */
 export function ruleWords(r: RiskRule): string {
-  const does = actionWords(r.action), whom = r.appliesTo.trim() && r.appliesTo.trim().toLowerCase() !== "everyone" ? r.appliesTo.trim() : "";
+  const does = actionWords(r.action), whom = ruleAudience(r.appliesTo) === "everyone" ? "" : audienceValue(r.appliesTo);
   const subject = whom ? `For ${whom}: ${does.charAt(0).toLowerCase()}${does.slice(1)}` : does;
   if (r.decision === "blocked") return `${subject} is blocked.`;
   if (r.decision === "member") return `${subject} waits for the person’s own yes.`;

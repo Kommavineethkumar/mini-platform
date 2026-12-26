@@ -42,6 +42,10 @@ fn pkg(version: &str, alerts_on: Option<&str>, bg_every: Option<u64>) -> Vec<u8>
     if let Some(every) = bg_every {
         m["background"] = background(every);
     }
+    zipped(m)
+}
+
+fn zipped(m: Value) -> Vec<u8> {
     let mut buf = Vec::new();
     {
         let mut zip = zip::ZipWriter::new(Cursor::new(&mut buf));
@@ -97,6 +101,40 @@ fn a_first_install_with_alerts_or_background_work_is_always_asked_for() {
     state.reviews.lock().unwrap().clear();
     let r = review_of(begin(state, pkg("1.0.0", None, Some(3600))));
     assert_eq!(r["background"]["needsEnable"], true, "{r}");
+}
+
+/// An "always allow" for a kind of vault use, from an older Mini, is not the answer the person gave at the install. An update keeps
+/// both, and the first also where an update by that Mini had left only the second.
+#[test]
+fn an_update_keeps_an_old_yes_to_one_vault_use_beside_the_installs_answer() {
+    let keys = |version: &str| {
+        zipped(json!({
+            "schema": "mini.app/v1", "id": ID, "name": "Watcher", "version": version, "publisher": {"id": "test", "name": "Test"},
+            "description": "x", "icon": "icon.svg", "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "vault", "reason": "Fill logins"}],
+        }))
+    };
+    for (allow, installs_answer_is_left) in [(true, true), (true, false), (false, true)] {
+        let (_d, h) = host();
+        let state = &h.state;
+        let r = review_of(begin(state, keys("1.0.0")));
+        answer(state, &r, allow);
+        let install = state.store.grants_for(ID, "vault").unwrap().remove(0);
+        let always = Grant { id: "gr_old".into(), constraints: json!({}), decision: RuleDecision::Allow, granted_by: crate::dispatch::GRANTED_BY_REQUEST.into(), ..install.clone() };
+        state.store.grant_insert(&always).unwrap();
+        if !installs_answer_is_left {
+            state.store.grant_delete(&install.id).unwrap();
+        }
+        assert!(matches!(begin_update(state, keys("1.0.1"), user(), SRC, true).unwrap(), UpdateOutcome::Updated(_)));
+        let mut now: Vec<_> = state.store.grants_for(ID, "vault").unwrap().into_iter().map(|g| (g.granted_by, g.decision, g.constraints)).collect();
+        now.sort_by(|a, b| a.0.cmp(&b.0));
+        if allow {
+            assert_eq!(now, [("request".to_string(), RuleDecision::Allow, json!({ "op": "list" })), ("user".to_string(), RuleDecision::Allow, json!({}))]);
+        } else {
+            assert_eq!(now, [("user".to_string(), RuleDecision::Deny, json!({}))], "an old yes does not outlive a no to all of it");
+        }
+    }
 }
 
 #[test]

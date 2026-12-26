@@ -1,0 +1,116 @@
+/* Thanks and highlights (highlights.ts). Gold is a highlight and pink is thanks, each with its own shape beside the words that say it. */
+.hl-glyph { flex: none; display: block; }
+.hl-page, .hl-foot, .hl-lines, .hl-news { --hl-gold: var(--peer-4); --hl-pink: var(--peer-3); --hl-pen: var(--hl-gold); min-width: 0; overflow-wrap: anywhere; }
+
+/* The gold of ink is too brown to be a marker pen: the same hue, as bright as a pen's. */
+@supports (color: oklch(from currentColor l c h)) { .hl-page, .hl-foot, .hl-lines, .hl-news { --hl-pen: oklch(from var(--peer-4) .84 .17 h); } }
+
+/* What is finished, line by line, with its star at the end. A line that was marked has the gold behind it, like a marker pen's. */
+.hl-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; white-space: normal; }
+.glance-part .hl-lines { list-style: disc; padding-inline-start: var(--sp-4); }
+.hl-line { position: relative; box-sizing: border-box; min-height: var(--hit-sm); padding: var(--sp-05) calc(var(--hit-sm) + var(--sp-15)) var(--sp-05) 0; border-radius: var(--r-sm); }
+.hl-words { white-space: pre-wrap; border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color var(--dur-base) var(--ease); }
+.hl-line[data-on] .hl-words { background: color-mix(in oklab, var(--hl-pen) 34%, transparent); outline: 2px solid color-mix(in oklab, var(--hl-pen) 34%, transparent); color: var(--ink); }
+.dark .hl-line[data-on] .hl-words { background: color-mix(in oklab, var(--hl-pen) 24%, transparent); outline-color: color-mix(in oklab, var(--hl-pen) 24%, transparent); }
+.hl-star { position: absolute; inset-block-start: 0; inset-inline-end: 0; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); min-height: 0; padding: 0; color: var(--muted); opacity: 0; transition: opacity var(--t-swap, 0ms), color var(--t-swap, 0ms); }
+.hl-star:is([aria-pressed="true"], span) { color: color-mix(in oklab, var(--hl-gold) 88%, var(--ink)); opacity: 1; }
+.hl-line:is(:hover, :focus-within) .hl-star, .hl-lines:focus-within .hl-star { opacity: 1; }
+.hl-star[aria-pressed="true"] .hl-glyph { animation: hl-pop var(--dur-slow) var(--ease-pop); }
+@keyframes hl-pop { from { transform: scale(.6); } }
+@media (hover: none) { .hl-star { opacity: 1; } }
+/* A finger needs more room than a line of text gives, and five lines should still fit a phone. */
+@media (pointer: coarse) { .hl-line { min-height: 36px; padding-block: var(--sp-15); padding-inline-end: calc(var(--sp-10) + var(--sp-05)); } .hl-star { width: 36px; height: 36px; min-height: 36px; } }
+
+/* Under a shared check-in: the short answers with the faces of who gave them, then the thanks. */
+.hl-foot { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-25); }
+.hl-foot:not(:has(*)) { display: none; }
+.hl-foot > .talk { margin-top: 0; }
+.hl-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.hl-answer { --say: var(--peer-2); display: inline-flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-height: var(--hit); max-width: 100%; padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: var(--lh-tight); text-align: start; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+:is(.hl-answer, .hl-pick)[data-say="helps"] { --say: var(--peer-1); }
+:is(.hl-answer, .hl-pick)[data-say="know"] { --say: var(--peer-4); }
+.hl-pick { --say: var(--peer-2); }
+.hl-pick .t { flex: 1; }
+:is(.hl-answer, .hl-pick) .hl-glyph { color: color-mix(in oklab, var(--say) 88%, var(--ink)); }
+button.hl-answer:hover { background: var(--hover); }
+button.hl-answer:active { background: var(--press); }
+.hl-answer[aria-pressed="true"] { background: color-mix(in oklab, var(--say) 14%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--say) 60%, transparent); color: var(--ink); font-weight: var(--fw-medium); }
+.hl-faces { display: inline-flex; }
+.hl-faces > * + * { margin-inline-start: calc(-1 * var(--sp-1)); outline: 1.5px solid var(--raised); }
+.hl-more { padding-inline-end: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hl-thanks { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); }
+.hl-thanks p { margin: 0; }
+.hl-given { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-2); border-radius: var(--r-lg); background: color-mix(in oklab, var(--hl-pink) 6%, var(--raised)); }
+.hl-given > li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.dark .hl-given { background: color-mix(in oklab, var(--hl-pink) 10%, var(--raised)); }
+:is(.hl-given > li, .hl-box-head) > .hl-glyph { margin-block-start: var(--sp-05); color: var(--hl-pink); }
+.hl-said { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.hl-said p { margin: 0; }
+.hl-by { color: var(--ink2); }
+.hl-by strong { font-weight: var(--fw-semibold); color: var(--ink); }
+.hl-for { font-weight: var(--fw-medium); color: var(--ink); }
+.hl-text { font-size: var(--fs-body); color: var(--ink); }
+.hl-back { display: inline-flex; margin-block: calc(-1 * var(--sp-05)); opacity: 0; transition: opacity var(--t-swap, 0ms); }
+.hl-given > li:is(:hover, :focus-within) .hl-back { opacity: 1; }
+@media (hover: none) { .hl-back { opacity: 1; } }
+
+/* The box to write thanks in. */
+.hl-box { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: color-mix(in oklab, var(--hl-pink) 6%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hl-pink) 20%, transparent); }
+.dark .hl-box { background: color-mix(in oklab, var(--hl-pink) 9%, var(--raised)); }
+.hl-box p { margin: 0; }
+.hl-box-head { display: flex; align-items: center; gap: var(--sp-2); }
+.hl-box-head > .hl-glyph { margin: 0; }
+.hl-box-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.hl-box textarea { max-height: 33vh; }
+
+/* For whoever was thanked, once. */
+.lab-card.hl-news { position: relative; overflow: hidden; background-image: radial-gradient(90% 140px at 0 0, color-mix(in oklab, var(--hl-pink) 13%, transparent), transparent 85%); background-repeat: no-repeat; }
+.hl-news-head { display: flex; align-items: center; gap: var(--sp-25); }
+.hl-news-head h2 { flex: 1; min-width: 0; margin: 0; }
+.hl-news-list { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.hl-news-list > li { display: flex; align-items: flex-start; gap: var(--sp-25); padding-inline-start: var(--sp-15); }
+.hl-news .actions { align-items: center; padding-inline-start: var(--sp-15); }
+
+/* The page. One large line on top, what to find with, then each week on a line of its own that ties its things together. */
+.hl-top { display: flex; align-items: center; gap: var(--sp-35); padding-block: var(--sp-1); }
+.hl-top h2 { margin: 0; font-family: var(--font-display, var(--font)); font-size: var(--fs-head); letter-spacing: var(--track-head); text-wrap: balance; }
+.hl-top p { margin: var(--sp-05) 0 0; }
+.hl-pair { position: relative; flex: none; display: inline-flex; }
+.hl-pair > * + * { position: absolute; inset-block-end: -6px; inset-inline-end: -8px; width: 26px; height: 26px; border-radius: var(--r-round); outline: 2px solid var(--ground-solid); }
+.hl-pair > * + * svg { width: 14px; height: 14px; }
+:is(.hl-page, .hl-news) .mini-kind svg { fill: currentColor; fill-opacity: .16; }
+.hl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.hl-find { flex: 1 1 calc(180px * var(--text-scale)); min-width: 0; }
+.hl-find .inp { border-radius: var(--r-pill); }
+.hl-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); min-height: 1lh; }
+.hl-status:not(:has(button)):has(span:empty) { min-height: 0; }
+.hl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
+.hl-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.hl-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding-inline: var(--sp-1); }
+.hl-when h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.hl-cards { list-style: none; margin: 0; padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.hl-card { position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-row-r, var(--r-xl)); }
+.hl-card:hover { background: var(--hover); }
+/* From one picture to the next. */
+.hl-card:not(:last-child)::after { content: ""; position: absolute; inset-block: calc(var(--sp-25) + 42px) calc(-1 * var(--sp-25) + 6px); inset-inline-start: calc(var(--sp-25) + 17px); width: 2px; border-radius: var(--r-2xs); background: var(--hair); }
+.hl-card-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hl-card p { margin: 0; }
+.hl-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink); }
+.hl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-size: var(--fs-sm); line-height: var(--lh); }
+.hl-quotes { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-body); line-height: var(--lh); }
+.hl-quotes > li { display: flex; align-items: flex-start; gap: var(--sp-2); width: fit-content; max-width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); background: color-mix(in oklab, var(--hl-pink) 8%, var(--raised)); }
+[dir="rtl"] .hl-quotes > li { border-radius: var(--r-xl) var(--r-xs) var(--r-xl) var(--r-xl); }
+.dark .hl-quotes > li { background: color-mix(in oklab, var(--hl-pink) 12%, var(--raised)); }
+.hl-quotes p { min-width: 0; }
+.hl-quotes .muted { font-size: var(--fs-sm); white-space: nowrap; }
+.hl-act { flex: none; opacity: 0; transition: opacity var(--t-swap, 0ms); }
+.hl-card:is(:hover, :focus-within) .hl-act, .hl-act[data-open] { opacity: 1; }
+@media (hover: none) { .hl-act { opacity: 1; } }
+@media (max-width: 479px) { .hl-tools > .hl-find { flex-basis: 100%; } .hl-card { gap: var(--sp-25); padding: var(--sp-2); } .hl-meta { column-gap: var(--sp-25); } .hl-meta > [aria-hidden="true"]:not(svg, .mini-avatar) { display: none; } }
+@media (forced-colors: active) {
+  .hl-star, .hl-back, .hl-act { opacity: 1; }
+  .hl-line[data-on] .hl-words { text-decoration: underline; }
+  .hl-answer, .hl-given, .hl-box, .hl-cards, .hl-quotes > li { border: 1px solid CanvasText; }
+  .hl-answer[aria-pressed="true"] { border-color: Highlight; outline: 1px solid Highlight; }
+}
+@media (prefers-reduced-motion: reduce) { .hl-star[aria-pressed="true"] .hl-glyph { animation: none; } }

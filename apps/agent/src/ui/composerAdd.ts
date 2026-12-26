@@ -6,7 +6,7 @@
  * - `slashSkillFilter`, `hasTeamSkills`, `skillSource`: the All / Mine / Team chips over the "/" list and each skill's
  *   source label. Mine is every skill that is not a team skill (your skills folder and your installed apps).
  * - `savableLastRun`: the open chat's last run when it has finished and has a message to keep, for the list's
- *   "Save last run as skill…" row, which does what the run view's "Save as recipe" does (`saveRunMessage`).
+ *   "Save as a skill…" row; where skills cannot be saved it does what the run view's "Save as recipe" does (`saveRunMessage`).
  */
 import { attachmentTokens } from "../core/context-review";
 import { FILES_APP } from "../core/customs-files";
@@ -269,9 +269,9 @@ export interface PageStarter {
 }
 
 /** What a page starter sends along with the page it read. */
-export const PAGE_SUMMARY_PROMPT = "Summarize this page";
+export const PAGE_SUMMARY_PROMPT = "Summarise this page";
 /** What the starter for a video sends along with the captions it read. */
-export const VIDEO_SUMMARY_PROMPT = "Summarize this video from its captions";
+export const VIDEO_SUMMARY_PROMPT = "Summarise this video from its captions";
 
 /** Most tabs in a group that still read as "these tabs" to compare. */
 const COMPARE_MIN = 2;
@@ -299,8 +299,8 @@ export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
   const name = !title || ADDRESS_LIKE.test(title) ? here.host : title;
   // A video's label never carries its title: a title is a stranger's text, and "this video" says all the chip needs to.
   const out: PageStarter[] = [here.video
-    ? { slug: "sum-up-video", label: "Sum up this video", prompt: "Summarize this video from its captions", tab: { id: here.id, title: here.title }, read: "captions" }
-    : { slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser", tab: { id: here.id, title: here.title } }];
+    ? { slug: "sum-up-video", label: "Sum up this video", prompt: "Summarise this video from its captions", tab: { id: here.id, title: here.title }, read: "captions" }
+    : { slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarise the page I'm viewing in Browser", tab: { id: here.id, title: here.title } }];
   const n = here.group ? tabs.filter((t) => t.group === here.group).length : 0;
   if (n >= COMPARE_MIN && n <= COMPARE_MAX) {
     // No count in the label: sleeping tabs are left out of `tabs`, so the number could differ from the group's real size.

@@ -13,19 +13,25 @@
 /* An address shown whole can run to many lines and scrolls: it takes the full width, and the button stands under it. */
 .ic-sent-text.with-copy > .ic-url:first-child:not(.short) { padding-right: 0; }
 .ic-sent-text.with-copy:has(> .ic-url:first-child:not(.short)) + .ic-copy { position: static; margin: var(--sp-1) 0 calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)); }
-.ic-sent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.ic-sent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .ic-sent-lines { display: flex; flex-direction: column; gap: var(--sp-05); max-height: calc(24 * var(--dvh)); overflow: hidden; color: var(--ink2); overflow-wrap: anywhere; user-select: text; }
 .ic-line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .ic-line.code { display: block; font-family: var(--mono); font-size: var(--fs-sm); font-feature-settings: var(--mono-features); text-overflow: ellipsis; white-space: pre; }
 .ic-line.ic-mark { display: flex; align-items: center; gap: var(--sp-2); }
 .ic-dot { flex: none; display: inline-flex; justify-content: center; min-width: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ic-dot > i { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: var(--r-xs, 3px); }
-.ic-mark.done .ic-line-text { color: var(--muted); }
 .ic-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-mark.done .ic-line-text { color: var(--muted); }
 .ic-sent-also { font-size: var(--fs-sm); color: var(--muted); }
+/* Several things at once: the ones that stay, and how the app in hand gets the others. */
+.ic-left { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ic-left p { display: flex; align-items: baseline; gap: var(--sp-2); margin: 0; }
+.ic-left svg { flex: none; color: var(--warn); transform: translateY(1px); }
+.ic-how { flex: none; margin: 0; padding: 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
 /* The field that finds an app. Out of sight with few apps, until something is typed; the marked row then shows where the keyboard is. */
 .ic-find { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--hit)); padding: 0 var(--sp-25); border-radius: var(--r-md); background: var(--fill); }
 .ic-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); outline: none; }
+.ic-find input::placeholder { color: var(--muted); opacity: 1; }
 .ic-find:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ic-find.quiet { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .ic-none { padding: var(--sp-2) var(--sp-25); color: var(--muted); }
@@ -46,7 +52,7 @@
 .ic-find.quiet:focus-within + .ic-list .ic-row.sel { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ic-icon { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); }
 .ic-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ic-app { font-size: calc(13.5px * var(--text-scale)); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ic-app { font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-does { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-last { flex: none; font-size: var(--fs-sm); color: var(--muted); }
 /* A row's own key stays out of the way until the row is the one in hand, or the key that goes with it is held. */
@@ -58,6 +64,8 @@
 .ic-row[aria-disabled="true"] :is(.ic-icon, .ic-text, .ic-pick) { opacity: var(--op-disabled); }
 .ic-count { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ic-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); }
+/* With "Another project…" too there may be more buttons than a phone is wide. */
+.ic-foot.wraps { flex-wrap: wrap; }
 .ic-always { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); cursor: default; }
 .ic-what { color: var(--ink2); }
 
@@ -76,11 +84,4 @@
 .tb-st .tb-st-t { color: var(--ink2); }
 /* An app writes this text: a long one ends in an ellipsis (the tooltip has it whole) instead of crowding the island. */
 .tb-status .tb-st-t { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
-.tb-st-bar { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--fill2); overflow: hidden; }
-.tb-st-bar > i { display: block; height: 100%; background: currentColor; transition: width var(--t-quick) var(--e-quick); }
 .tb-st-img { width: 15px; height: 15px; flex: none; }
-@media (prefers-reduced-motion: reduce) { .tb-st-bar > i { transition: none; } }
-
-/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
-:root[data-motion="reduced"] .tb-st-bar > i { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb-st-bar > i { transition: none; } }

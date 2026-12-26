@@ -1,7 +1,7 @@
 // The shared "make somewhere to work" step: shown in first-run onboarding (after a portal is set up or joined) and in Settings
 // › Workspaces, for every signed-in portal that has no organisation or an organisation with no workspace (pages/common/teamLogic.ts).
 import { useRef, useState } from "preact/hooks";
-import { Button, Empty, ErrorNote, Field, Pill, textPx } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Pill } from "@mini/kit";
 import { api } from "../../api/client";
 import { contexts, refreshContexts, switchContext } from "../../state";
 import { useAction } from "./hooks";
@@ -84,7 +84,7 @@ export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => vo
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
         <Pill kind="ok" dot>Connected</Pill>
-        <span class="muted ell" style={{ fontSize: textPx(12.5) }}>{gap.account.user.email} · {where}</span>
+        <span class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{gap.account.user.email} · {where}</span>
       </div>
       <div style={{ fontSize: "var(--fs-body)" }}>
         {noOrg

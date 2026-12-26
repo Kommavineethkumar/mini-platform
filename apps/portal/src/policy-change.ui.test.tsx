@@ -11,6 +11,7 @@ vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false, Poli
 vi.mock("./session", () => ({ useSession: () => session }));
 const session = { account: "acct", role: "admin", me: { user: { id: "u1", name: "Uma" } }, people: [], badges: { members: 4 }, org: { id: "acme", name: "Acme", workspaces: [] }, nav: { section: "policies", params: {} } };
 
+const { PortalError } = await import("./host");
 const { Policies } = await import("./sections/Policies");
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(() => { render(null, root); vi.clearAllMocks(); });
@@ -22,21 +23,35 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
 it("says what a changed setting becomes and was, before it is saved, and takes it back when it is undone", async () => {
   world.rows.mockResolvedValue([{ area: "agent", version: 2, isDraft: false, json: { allowFull: true }, publishedAt: 1 }]);
   await act(async () => { render(<Policies />, root); });
-  await vi.waitFor(() => expect(row("Full mode")).toBeDefined());
+  await vi.waitFor(() => expect(row("Make changes in Mini")).toBeDefined());
   expect(root.textContent).toContain("Who it affects: Everyone who uses an agent");
   expect(list()).toEqual([]);
-  const flip = () => act(async () => { row("Full mode")?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
+  const flip = () => act(async () => { row("Make changes in Mini")?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
   await flip();
-  expect(row("Full mode")?.textContent).toContain("Will change: off, was on");
-  expect(list()).toEqual(["Full modeoff, was on"]);
+  expect(row("Make changes in Mini")?.textContent).toContain("Will change: off, was on");
+  expect(list()).toEqual(["Make changes in Minioff, was on"]);
   expect(root.textContent).toContain("Not saved yet.");
   expect(world.save).not.toHaveBeenCalled();
   await act(async () => { button("Publish…")?.click(); });
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Full modeoff, was on");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Make changes in Minioff, was on");
   await act(async () => { button("Cancel")?.click(); });
   await flip();
-  expect(row("Full mode")?.textContent).not.toContain("Will change");
+  expect(row("Make changes in Mini")?.textContent).not.toContain("Will change");
   expect(list()).toEqual([]);
+});
+
+it("keeps an unsaved change when a teammate saved a draft first, shows theirs, and saves on the second press", async () => {
+  session.nav.params = {};
+  world.rows.mockResolvedValue([{ area: "agent", version: 2, isDraft: false, json: { allowFull: true }, publishedAt: 5 }]);
+  world.save.mockRejectedValueOnce(new PortalError("conflict", "Changed", 409, { reason: "field_conflict", field: "policy", current: { json: { allowFull: true, allowAuto: false }, publishedAt: 9 } }));
+  await act(async () => { render(<Policies />, root); });
+  await vi.waitFor(() => expect(row("Make changes in Mini")).toBeDefined());
+  await act(async () => { row("Make changes in Mini")?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
+  await act(async () => { button("Save draft")?.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("A teammate saved a draft of this while you had it open."));
+  expect(row("Make changes in Mini")?.textContent).toContain("Will change: off, was on");
+  await act(async () => { button("Save draft")?.click(); });
+  expect(world.save.mock.calls.map((call: unknown[]) => call.slice(1))).toEqual([["agent", expect.objectContaining({ allowFull: false }), 5], ["agent", expect.objectContaining({ allowFull: false }), 9]]);
 });
 
 it("says beside a setting that nothing applies it yet", async () => {

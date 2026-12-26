@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
   get collab() { return h.collab; },
-  kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
+  kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, setTitle() {} },
   on: (name: string, cb: (c: unknown) => void) => { const to = name === "command" ? h.commands : name === "storage.changed" ? h.stored : null; to?.add(cb); return () => { to?.delete(cb); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: h.apps,
@@ -235,7 +235,8 @@ it("lets a viewer see and open links, but not add or remove", async () => {
   await press(button("Open Launch notes in Notes"));
   expect(h.openView).toHaveBeenCalledTimes(1);
   // Nothing of the team's can be taken off; what they link here themselves is theirs alone (link-find.ui.test.tsx).
-  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Open", "Link something…"]);
+  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Open"]);
+  expect(button("Link something…")).toBeTruthy();
 });
 
 it("refuses what is old, damaged or sent twice, in words", async () => {

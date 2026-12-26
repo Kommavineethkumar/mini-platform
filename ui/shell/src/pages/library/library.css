@@ -1,36 +1,17 @@
 /* The panel under the tab bar (index.tsx): one box, so another tab settles into place as a whole; laid out as the page column. */
 .lib-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
-/* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
-.lib-grid {
-  --lb-aw-height: 16px;
-  --lb-aw-stripe: calc(100% / 23); /* about 12px on a usual card */
-  --lb-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
-  --lb-pad-top: calc(var(--lb-aw-height) + var(--sp-25)); /* 26px: the awning, then room to breathe */
-}
-.lib-grid .lib-card {
-  padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
-  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
-  --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
-  --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
-}
+/* Library cards: a soft card with the app's picture as its only colour. Scoped to the grid, so other cards keep the kit's shape. */
+.lib-grid .lib-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-3xl)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.lib-grid .lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--c-card-sh, var(--card-lift)); }
+.lib-grid .lib-card:not(.sel):has(.lib-open:hover) { background: color-mix(in oklab, var(--hover) 60%, var(--c-card-c, var(--raised))); box-shadow: var(--c-card-sh, var(--card-lift)); }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
-.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
+.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-3xl)); }
 /* Room for the name: the icon and the Install button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Install, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
 .lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.lib-aw {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: var(--lb-aw-height);
-  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
-  /* A share of the card, not a fixed width: an odd number of whole stripes, so both corners end alike and none is a sliver. */
-  background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
-  pointer-events: none;
-}
-
 /* The vision's .lb-t: the selected section tab is underlined in the accent colour and set at weight 600. */
 .lib-bar .mini-tabs .bar { background: var(--accent); }
 .lib-bar .mini-tabs > button[aria-selected="true"] { font-weight: var(--fw-semibold); }
@@ -103,7 +84,7 @@
 .grow-tile[data-size="1"] .grow-name { font-weight: var(--fw-medium); }
 .grow-tile[data-size="2"] .grow-name { font-weight: var(--fw-semibold); }
 .grow-tile[data-size="3"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-lead); }
-.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-bold); font-size: var(--fs-head); }
+.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-head); }
 .grow-icon { display: flex; flex: none; transform-origin: 50% 100%; transition: transform var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
 .grow-why { margin: 0; font-size: var(--fs-meta); }
 .grow-pill { position: relative; align-self: flex-start; }
@@ -153,7 +134,7 @@
   border-radius: var(--r-xl) var(--r-xl) 0 0;
   background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, transparent), transparent);
 }
-.st-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .st-sky .muted { font-size: var(--fs-sm); }
 .st-row, .st-col { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); }
 .st-row { grid-template-columns: repeat(auto-fill, minmax(var(--st-shop-min), 1fr)); padding: 0 var(--sp-25); }
@@ -226,13 +207,13 @@
 @keyframes st-walk { from { transform: translateY(var(--sp-2)) scale(0.98); opacity: var(--op-dim); } to { transform: none; opacity: 1; } }
 .st-door-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.st-door-name { align-self: flex-start; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-door-name { align-self: flex-start; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .st-door-name:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .st-door-by, .st-door-where { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .st-door-sum { margin: 0; font-size: var(--fs-body); }
 .st-door-why { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); font-size: var(--fs-sm); }
 .st-door-why[data-state="closed"] { background: var(--warn-wash); }
-.st-door-cap { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; }
+.st-door-cap { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .st-door-small { margin: 0; font-size: var(--fs-sm); }
 .st-touch { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .st-door-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
@@ -315,6 +296,8 @@
 .lib-sources b { font-weight: var(--fw-semibold); }
 .lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
+/* In the narrowest windows "or drop a .minipkg here" goes under Choose a file, which stood on the area's edge beside it. */
+@media (max-width: 379px) { .lib-pkg > .pkg-zone { flex-direction: column; padding-block: var(--sp-3); box-sizing: border-box; } }
 /* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
 .pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 
@@ -324,7 +307,7 @@
 /* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
 .upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
 .upd-status[data-state="failed"] .upd-still { color: var(--muted); }
-.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; min-block-size: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); min-block-size: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
 .upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
 .upd-retry:disabled { opacity: var(--op-disabled); }
 
@@ -387,7 +370,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 18px; height: 18px; padding: 0 var(--sp-1); box-sizing: border-box;
   border: 1px solid var(--hair); border-radius: var(--r-xs);
-  color: var(--faint); font: inherit; font-size: var(--fs-meta); line-height: 1;
+  color: var(--faint); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-flat);
   pointer-events: none;
 }
 .lib-search-x {
@@ -399,13 +382,15 @@
 .lib-search-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 
 /* The line over the catalogue: how many apps show, and the order (index.tsx). */
-.lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
+.lib-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
 .lib-count { font-variant-numeric: tabular-nums; }
+/* The narrowest windows: the order's own name says what the list is sorted by, and the count keeps its line. */
+@media (max-width: 379px) { .lib-sort > .muted { display: none; } }
 .lib-sort { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* Recently viewed (index.tsx): the last few apps whose details were opened, as small pills. */
 .lib-recent { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; min-width: 0; }
-.lib-recent-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.lib-recent-h { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .lib-recent-row { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .lib-recent-chip {
   display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box;
@@ -418,7 +403,7 @@
 
 /* The details sheet's App ID row (AppDetail.tsx): the ID in the code face, with Copy beside it. */
 .lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
-.lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
+.lib-id-t { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
 
 /* Why a search found this app, before what the app says about itself. */
 .lib-why { color: var(--ink); }
@@ -435,7 +420,7 @@
    edge of the page. When there is no room beside the tabs, the search takes its own full line and the hairline stays with the tabs. */
 .lib-barbox { container-type: inline-size; }
 .lib-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; box-shadow: inset 0 -1px 0 var(--hair); }
-.lib-bar > * { margin-block-end: var(--sp-2); }
+.lib-bar > * { margin-block-end: var(--lib-bar-end, var(--sp-2)); }
 .lib-bar > .mini-tabs { align-self: flex-end; margin-block-end: 0; box-shadow: none; }
 .lib-bar-gap { flex: 1; }
 @container (max-width: 520px) {
@@ -443,32 +428,29 @@
   .lib-bar > * { margin-block-end: 0; }
   .lib-bar > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
   .lib-bar-gap { display: none; }
-  .lib-search { flex: 1; }
-  .lib-search > * { min-width: 100%; } /* the field's own width is an inline style */
+  .lib-search { flex: 1 1 160px; min-width: 0; } /* from less than the field's own width, so ⋯ stays on its line in the narrowest window */
+  .lib-search > * { width: 100% !important; } /* the field's own width is an inline style */
 }
 /* With an organisation's scope in the bar it needs more room: the tabs take the first line, and scope and search share the next. */
 @container (max-width: 760px) {
-  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); }
-  .lib-bar:has(select) > * { margin-block-end: 0; }
+  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); --lib-bar-end: 0; }
   .lib-bar:has(select) > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
   .lib-bar:has(select) > .lib-bar-gap { display: none; }
-  .lib-bar:has(select) > .lib-search { flex: 1; }
-  .lib-bar:has(select) > .lib-search > * { min-width: 100%; }
+  .lib-bar:has(select) > .lib-search { flex: 1; --lib-search-min: 100%; }
+  .lib-search > * { min-width: var(--lib-search-min); }
 }
 
-/* A card's foot: what it can reach, level across a row, under the faintest line. An empty tag row takes no room. */
+/* A card's foot: what it can reach, on one quiet line, level across a row. The rest is in its tooltip and on the app's details. An empty tag row takes no room. */
 .lib-tags:empty { display: none; }
 /* An address or one long word in a summary wraps, so the two-line cut ends in an ellipsis and not in half a letter. */
 .lib-sum, .lib-lead-t p { overflow-wrap: anywhere; }
 .lib-can {
   display: flex; align-items: flex-start; gap: var(--sp-15);
-  padding-top: var(--sp-2); border-top: 1px solid var(--hair-0);
-  font-size: var(--fs-sm); line-height: 1.4;
+  padding-top: var(--sp-1);
+  font-size: var(--fs-meta); line-height: var(--lh);
 }
 .lib-can > svg { flex: none; margin-top: var(--sp-05); }
-.lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-/* Side by side, a one-line foot keeps two lines' room, so the hairlines stay level across the row. */
-@media (min-width: 640px) { .lib-can { min-height: calc(2.8em + var(--sp-2)); box-sizing: border-box; } }
+.lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
 /* A pressed card answers before its details open. */
 .lib-grid .lib-open:active::after { background: var(--press); }
 .lib-recent-chip:active { background: var(--press); }
@@ -492,12 +474,21 @@
 /* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
    and the app's settings say it too. */
 @media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
+/* In the narrowest windows the cells stand closer, so Open and ⋯ are in the window and not past its edge. */
+@media (max-width: 379px) { .lib-installed .tbl :is(th, td) { padding-inline: var(--sp-1); } .lib-installed .tbl :is(th, td):is(:nth-last-child(2), :last-child) { width: auto !important; } }
 
 /* App settings, Granted: the permission's name, and its exact id under it. */
-.lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
+.lib-cap { display: inline-flex; flex-direction: column; line-height: var(--lh); padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
+/* Which actions of other apps, one line for each app. */
+.lib-each dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.lib-each dt { font-weight: var(--fw-medium); }
+.lib-each dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
 .lib-access .tbl td:not(:first-child) { width: 1%; }
+@media (max-width: 379px) { .lib-access .tbl :is(th, td) { padding-inline: var(--sp-05); } }
+/* And See experiments goes under its words, which were one to a line beside it (the row's own widths are inline styles). */
+@media (max-width: 379px) { .app-labs > div { flex-wrap: wrap; row-gap: var(--sp-2) !important; } .app-labs > div > div { flex-basis: 100% !important; } }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
@@ -586,25 +577,25 @@
 .lib-shared + .lib-shared { margin-top: var(--sp-6); }
 /* An app that came to the catalogue in the last week says so before its maker. */
 .lib-new { color: var(--link); font-weight: var(--fw-semibold); }
-.lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lib-shared > h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 
 /* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The
-   awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
+   summary keeps to one line beside the icon, and what an app can reach stays on its details. */
 .lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
-.lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
+.lib-grid.is-list .lib-can { display: none; }
 .lib-grid.is-list .lib-adds { padding-top: 0; border-top: 0; }
 .lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
 /* The name and who made it share the first line; a long name gives way last. */
 .lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
 .lib-grid.is-list .lib-open { width: auto; max-width: 100%; }
-.lib-grid.is-list .lib-card > span:not(.lib-aw) { display: none; }
+.lib-grid.is-list .lib-card > span { display: none; }
 .lib-grid.is-list .lib-card:not(.sel) { box-shadow: inset 0 -1px 0 var(--hair-0); }
 .lib-grid.is-list .lib-card:not(.sel):has(.lib-open:hover) { background: var(--hover); }
 .lib-grid.is-list .lib-open::after { border-radius: var(--r-md); }
 .lib-grid.is-list .lib-open-t { -webkit-line-clamp: 1; line-clamp: 1; }
 .lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Under the name, past the icon (28px) and the gap after it. */
-.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
+.lib-grid.is-list .lib-card > :not(.lib-top) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
 /* A card is as tall as its row needs: a lone short one no longer keeps an empty half. */
 .lib-grid[role="list"] .lib-card { min-height: 0; }
 /* A finger gets about 40 px on the two links drawn as plain text: an app's name in Updates and its website in the details. */
@@ -612,3 +603,12 @@
 :root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"])::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
 /* "Press / to search" says nothing to someone with no keyboard under their fingers. */
 :root[data-pointer="coarse"] .lib-search-key { display: none; }
+
+/* ---------------------------------------------------------------- adding an app (InstallFlow.tsx)
+   Question, review, "ready": each is a dialog that brings a scrim. The flow draws one that stays, and theirs only take the press outside. */
+.lib-flow ~ .mini-scrim ~ .mini-scrim { background: transparent; animation: none; --exit: none; }
+/* "Checking what it asks for" is mostly over at once: it takes the keys from the start, and shows only when there is a wait. */
+.mini-dialog.lib-checking { animation-delay: 200ms; animation-fill-mode: backwards; --exit: none; } /* style-ok: the kit's FEEDBACK_MS.reveal, before anything says "wait" */
+/* The app that was just added, where it was: a ring that fades, so the eye finds the card whose button now says Open. */
+.lib-card[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 var(--bw-strong) var(--sys-accent); opacity: 0; pointer-events: none; animation: lib-lit var(--dur-loop) var(--ease-in-out); }
+@keyframes lib-lit { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }

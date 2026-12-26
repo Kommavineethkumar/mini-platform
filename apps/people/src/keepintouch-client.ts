@@ -27,11 +27,11 @@ async function search(input: Record<string, unknown>, { signal, fresh }: LoadOpt
   return a;
 }
 
-/** Whom Keep in touch has for this person. Rejects only with an AbortError. */
-export async function loadInTouch(contact: Contact, o: LoadOptions = {}): Promise<Meant> {
+/** Whom Keep in touch has for this person. `namesake`: someone else in People has their name. Rejects only with an AbortError. */
+export async function loadInTouch(contact: Contact, o: LoadOptions = {}, namesake = false): Promise<Meant> {
   if (!hasOwnName(contact)) return { at: "away" };
   const a = await search({ query: contact.name, limit: SEARCH_MOST }, o);
-  return a.ok ? whoIs(contact, a.value) : a.why === "absent" ? { at: "away" } : { at: "failed", why: a.why };
+  return a.ok ? whoIs(contact, a.value, namesake) : a.why === "absent" ? { at: "away" } : { at: "failed", why: a.why };
 }
 export const forgetInTouch = (): void => forget([SEARCH]);
 

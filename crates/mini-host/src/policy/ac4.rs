@@ -53,7 +53,7 @@ async fn fixture_c_ac4_effective_policy_readers() {
         "input":{"type":"object","properties":{"url":{"type":"string"}}}
     })).unwrap());
     state.store.app_upsert(&InstalledApp {
-        id: manifest.id.clone(), manifest, version: "1.0.0".into(),
+        id: manifest.id.clone(), manifest: manifest.into(), version: "1.0.0".into(),
         scope: Scope { kind: ScopeKind::User, id: None },
         enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
     }).unwrap();
@@ -80,8 +80,8 @@ async fn fixture_c_ac4_effective_policy_readers() {
         let policy = request(&router, "GET", &format!("{base}/policy"), admin, Value::Null, 200).await;
         orgdata::put(state, "acct", org, orgdata::OrgEntry { policies: policy["policies"].as_object().unwrap().clone(), ..Default::default() });
         let domains = agent_domains(&effective(state, &ctx)).unwrap();
-        assert!(domain_listed(&domains, "shop.example", false));
-        assert!(!domain_listed(&domains, "other.example", false));
+        assert!(domains.allows("https://shop.example/").is_ok());
+        assert!(domains.allows("https://other.example/").is_err());
         let visit = serde_json::from_value(json!({"action":"policy.visit.v1","input":{"url":"https://other.example/"}})).unwrap();
         let actor = Actor::Agent { app_id: "test.policy".into(), run_id: "run".into() };
         let verdict = json!(crate::dispatch::invoke(state, actor, visit).await.unwrap());

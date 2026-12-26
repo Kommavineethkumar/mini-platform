@@ -6,7 +6,7 @@
 import { mini } from "@mini/sdk";
 import type { CollabEntry, CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { cleanWords, comingRows, entryId, inValue, nextPlanChange, noMorePlans, overOf, planRows, PLANS_ROOM, type PlanRow } from "./focusTogether";
+import { cleanWords, comingRows, entryId, inValue, movedValue, nextPlanChange, noMorePlans, overOf, planKey, planRows, PLANS_ROOM, type InValue, type PlanRow, type Terms } from "./focusTogether";
 import { cleanName } from "./inFocus";
 import { changedPlan, handedPlan, isItsDay, type PlanForm } from "./planCare";
 import { acknowledged, answered, answerId, keeperOf, mayTake, orphansOf, plansProblem, renewOf, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansValue, type Say, type SeriesValue } from "./repeatPlans";
@@ -44,6 +44,8 @@ export interface FocusTogether {
   propose: (p: { start: number; minutes: number; words: string; repeat?: Repeat }) => Promise<boolean>;
   join: (row: PlanRow) => Promise<boolean>;
   leave: (row: PlanRow) => Promise<boolean>;
+  /** Whoever was in a plan for one time first says another time, length or words. The others stay in for what it was until they go along. */
+  move: (row: PlanRow, to: Terms) => Promise<"done" | "failed" | "gone" | "begun">;
   /** The person's own word on a plan that repeats. */
   say: (row: PlanRow, say: Say) => Promise<boolean>;
   /** Out of the time whose moment has come, whichever kind of plan it is. */
@@ -177,6 +179,14 @@ export function useFocusTogether(team: CollabScope | undefined): FocusTogether |
     // The words as they stand in the plan: said otherwise, it would be another plan.
     join: (row) => done(room?.batch([{ op: "set", id: entryId(row.tag, me), value: inValue(row, name) }])),
     leave, say, ok,
+    move: async (row, to) => {
+      const id = entryId(row.tag, me), mine = room?.get(id), next = { ...to, words: cleanWords(to.words) };
+      if (row.start <= Date.now()) return "begun";
+      // In another window they may be out of it by now, or have moved it already.
+      if (!room || mine?.by !== me || planKey(row.tag, mine.value as InValue) !== row.key) return room ? "gone" : "failed";
+      if (planKey(row.tag, next) === row.key) return "done";
+      return await done(room.batch([{ op: "set", id, value: movedValue(mine.value as InValue, next, name, row.names.length > 0) }])) ? "done" : "failed";
+    },
     notThisTime: (row) => (row.series ? say(row, "skip") : leave(row)),
     skip: (row, date, out) => care(row, (at) => {
       const skip = skipping(at.value.skip, date, out, wallAt(Date.now(), at.value.zone).date);

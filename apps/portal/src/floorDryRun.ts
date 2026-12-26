@@ -13,7 +13,7 @@
 // answer with, and are drawn only from a result an evaluator actually returned.
 //
 // Pure: no I/O. A dry run never saves, publishes or applies the rule, and every result says so.
-import { DEFAULT_RULE, RULE_DECISIONS, ROUTES, defaultValues, validate, type RiskRule } from "./policy";
+import { DEFAULT_RULE, RULE_DECISIONS, ROUTES, ruleProblem, type RiskRule } from "./policy";
 import { ruleSentence } from "./policyRead";
 import type { Floor } from "./floor";
 import { plural } from "./util";
@@ -26,11 +26,8 @@ export const newTrayRule = (id: string, from: Partial<RiskRule> = {}): TrayRule 
 /** The rule alone, without the tray's id: what an evaluator is given. */
 export const ruleOf = ({ action, appliesTo, decision, routeTo, slaMinutes }: RiskRule): RiskRule => ({ action: action.trim(), appliesTo: appliesTo.trim() || "Everyone", decision, routeTo, slaMinutes });
 
-/** Why the rule cannot be dry-run as it stands, in the Policies editor's own words; null when it can. */
-export function trayRuleProblem(r: RiskRule): string | null {
-  const errors = validate("agent", { ...defaultValues("agent"), highRisk: [ruleOf(r)] });
-  return errors.highRisk ?? null;
-}
+/** Why the rule cannot be dry-run as it stands, in the Policies editor's own words, and in which field; undefined when it can. */
+export const trayRuleWrong = (r: RiskRule) => ruleProblem([ruleOf(r)]);
 
 /** The rule as one sentence (Policy you can read's wording), or a placeholder while it has no action. */
 export function trayRuleName(r: RiskRule): string {

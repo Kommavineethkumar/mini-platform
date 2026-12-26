@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon, MenuItem, MenuSep, useListMotion } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
-import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
+import { followPhase, followTarget, landingProblem, personLabel, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
 import { mini } from "../mini";
 import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
@@ -19,6 +19,7 @@ import {
   type Follower, type FollowerView, type Presenter, type WalkthroughInvite, type WalkthroughRoom,
 } from "../walkthroughRoom";
 import { calledRoom, callTeam, canCall, forgetCall, hangUp, inviteTeammate, walksNow, watchCalls } from "../walkthroughCall";
+import { KEEP_WALK, askKeepWalk, showedPage, walkOver, walkToKeep } from "../walkthroughShown";
 import { Popup, anchorBelow } from "./common";
 import { walkthroughActive } from "./walkthroughState";
 import "./Walkthrough.css";
@@ -936,6 +937,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   }
 
   const open = walksNow.value;
+  const kept = walkToKeep.value;
   useEffect(watchCalls, []);
 
   return (
@@ -948,6 +950,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             <span class="t"><b dir="auto">{c.by.name || "A teammate"}</b><span class="muted" dir="auto">{c.title}</span></span>
             <Button size="sm" label={`Join ${c.by.name || "a teammate"}`} disabled={busy || savedBusy} onClick={() => void joinInvite({ room: c.room, presenter: c.by.id })}>Join</Button>
           </li>)}</ul>
+        </section>}
+        {kept && <section class="wt-part wt-ask" aria-label="Your last walkthrough">
+          <p><b dir="auto">{kept.title}</b> is over. You showed {kept.pages === 1 ? "1 page" : `${kept.pages} pages`}.</p>
+          <Button disabled={busy || savedBusy} onClick={() => { dismiss(); askKeepWalk(); }}>{KEEP_WALK}</Button>
         </section>}
         <section class="wt-line" aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle}
@@ -1007,9 +1013,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             </Button>}
           {presentationFence && manageGuests && !guestReview && presentationCanRemove && !!presentationGuests?.length && <ul aria-label="Invited guests">
             {presentationGuests.map((person) => {
-              const name = person.name || person.id;
-              const label = presentationGuests.some((other) => other.id !== person.id && other.name === person.name)
-                ? `${name} (${person.id})` : name;
+              const label = personLabel(presentationGuests, person);
               return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => setGuestReview({ mode: "remove", person, label })}>
                 Review removing {label}
               </Button></li>;
@@ -1022,9 +1026,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             {candidateList && <>
               {candidateList.candidates.length ? <ul aria-label="Eligible teammates">
                 {candidateList.candidates.map((person) => {
-                  const name = person.name || person.id;
-                  const label = candidateList.candidates.some((other) => other.id !== person.id && other.name === person.name)
-                    ? `${name} (${person.id})` : name;
+                  const label = personLabel(candidateList.candidates, person);
                   return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => {
                     if (candidateList.draft === guestDraft.current) setGuestReview({ mode: "invite", person, label });
                   }}>
@@ -1128,7 +1130,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     const reconcile = () => {
       if (!isCurrent()) return;
       const status = presenter.endStatus();
-      if (status === "confirmed") leave();
+      if (status === "confirmed") { leave(); walkOver(s.room.name); }
       else if (status === "refused") {
         setQueuedEnd(false); setEndRefused(true);
         setNote("Portal refused End. The walkthrough did not end for teammates. If your access is restored, try End again.");
@@ -1187,8 +1189,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         return;
       }
       const highlight = typeof selection?.highlight === "string" ? selection.highlight : undefined;
+      const last = s.room.get("step")?.value as WalkthroughStep | undefined;
       const problem = await presenter.share({ url: selected.url, title: selected.title, private: !!selected.private }, highlight || undefined)
         .catch((e: Error) => e.message);
+      const sent = s.room.get("step")?.value as WalkthroughStep | undefined;
+      if (sent && sent.seq > (last?.seq ?? 0)) showedPage({ room: s.room.name, title: s.title, scopeKey: s.room.scope.key }, sent);
       reportShare(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
     } finally { sharing.current = false; }
   }
@@ -1227,7 +1232,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     try {
       const result = await presenter.end();
       if (!isCurrent()) return;
-      if (result === "confirmed") leave();
+      if (result === "confirmed") { leave(); walkOver(s.room.name); }
       else if (result === "pending") { forgetCall(); setQueuedEnd(true); setEndRefused(false); setNote("End is waiting for confirmation from Portal."); }
       else if (result === "refused") {
         setEndRefused(true);

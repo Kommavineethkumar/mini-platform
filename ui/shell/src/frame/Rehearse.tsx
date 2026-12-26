@@ -17,7 +17,7 @@
 import { effect as effectOf, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { MiniEvent } from "@mini/types";
-import { Icon, Portal, SPRINGS, formatShortcut, reducedMotion, springAnimator, useOverlayHold } from "@mini/kit";
+import { Icon, Portal, SPRINGS, formatShortcut, reducedMotion, springAnimator, useOverlayHold, useExit } from "@mini/kit";
 import { announce } from "../state/announce";
 import { columns } from "../state/layout";
 import { labRehearse } from "../state/labSignals";
@@ -64,7 +64,7 @@ export function completeStep(id: StepId): void {
 
 /** The palette's "Getting started": bring the list back, even after it was put away. */
 export function openRehearsal(): void {
-  if (!labRehearse.value) { announce("“Getting started list” is off. Turn it on in Settings › Labs."); return; }
+  if (!labRehearse.value) { announce("“Getting started list” is off. Turn it on in Settings › Advanced › Labs."); return; }
   if (rehearseMemory.peek().hidden) remember({ ...rehearseMemory.peek(), hidden: false });
   requestAnimationFrame(() => { rehearseOpen.value = true; });
 }
@@ -267,6 +267,7 @@ function RehearseList() {
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   const [cardTop, setCardTop] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
+  useExit(wrap);
   const rows = useRef(new Map<StepId, HTMLButtonElement>());
   const shown = active ?? pinned;
 
@@ -359,7 +360,7 @@ function RehearseList() {
             })}
           </ul>
           <div class="rh-foot">
-            <button type="button" class="rh-quiet" onClick={() => { remember({ ...rehearseMemory.peek(), hidden: true }); rehearseOpen.value = false; announce(`${list.title} put away. The palette's "Getting started" brings it back.`); }}>
+            <button type="button" class="rh-quiet" onClick={() => { remember({ ...rehearseMemory.peek(), hidden: true }); rehearseOpen.value = false; announce(`${list.title} put away. "Getting started" in the command bar brings it back.`); }}>
               {all ? "Put it away" : "Hide this list"}
             </button>
           </div>

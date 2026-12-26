@@ -52,6 +52,10 @@ export interface BoardClipboardHost {
    * `aimed`: a menu was opened at that very point.
    */
   addLinks?: (data: DataTransfer, at: Pt, aimed: boolean) => boolean;
+  /** Puts down pasted rows and columns as a table of the board's own (tablePaste.ts), its middle at `at`; false for any other paste. */
+  addTable?: (data: DataTransfer, at: Pt) => boolean;
+  /** Puts down a pasted checklist as one sticky note, its middle at `at`; false for any other paste. */
+  addChecklist?: (text: string, at: Pt) => boolean;
   /** Puts down the pictures a paste carries (pictures.ts), the first one's middle at `at`. */
   addPictures?: (files: readonly File[], at: Pt) => void;
   /** Copied shapes are on the board now. */
@@ -183,6 +187,10 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
         if (pics.length && h.addPictures) { e.preventDefault(); seq.current++; h.addPictures(pics, spot(true)); return; }
         // Before an outline or a list is looked for: several addresses, one to a line, would read as one.
         if (e.clipboardData && h.addLinks?.(e.clipboardData, aimed.current ?? spot(true), aimed.current !== null)) { e.preventDefault(); seq.current++; }
+        // Cells of a spreadsheet, or a table of a page or a note, before their words are read as an outline or a list.
+        else if (e.clipboardData && h.addTable?.(e.clipboardData, aimed.current ?? spot(true))) { e.preventDefault(); seq.current++; }
+        // A list with boxes too: its marks would read as an outline.
+        else if (h.addChecklist?.(text, aimed.current ?? spot(true))) { e.preventDefault(); seq.current++; }
         return;
       }
       e.preventDefault();

@@ -1,0 +1,5 @@
+{
+  "tasks": {
+    "a usual Monday around the calendar, and how a project and the week went": { "passed": true, "modelCalls": 5, "toolCalls": 6, "usd": 0.0438 }
+  }
+}

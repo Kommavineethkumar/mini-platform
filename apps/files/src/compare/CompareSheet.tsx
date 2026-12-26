@@ -2,9 +2,10 @@
 // above the other when it is narrow. It only reads.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Icon, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, Segmented, Sheet, Spinner, Waiting } from "@mini/kit";
 import { explain } from "../api";
 import { formatBytes } from "../core";
+import { useSwapped } from "../motion";
 import { parentPath } from "../policy";
 import { pictureLine } from "../previews/pictures";
 import { usePicture } from "../previews/usePicture";
@@ -71,6 +72,7 @@ export function CompareSheet({ paths, drafts, onClose }: { paths: readonly [stri
   const [view, setView] = useState<"table" | "text">("table");
   const body = useRef<HTMLElement>(null);
   const [first, second] = paths;
+  useSwapped(body, `${view} ${shown?.swapped ?? swapped}`);
 
   useEffect(() => {
     let live = true;
@@ -114,15 +116,17 @@ export function CompareSheet({ paths, drafts, onClose }: { paths: readonly [stri
   const call = sides ? callOf(sides) : { left: "first", right: "second" };
   const names = { left: `the ${call.left} file`, right: `the ${call.right} file` };
   const lined = result?.kind === "text" || (result?.kind === "table" && !asTable);
+  // Swapped, the rows are other rows: none of them is followed.
+  const sidesOf = String(shown?.swapped);
   let content: ComponentChildren = null;
   if (result?.kind === "table" && asTable) content = <TableDiffView diff={result.table} call={call} {...views} />;
-  else if (result?.kind === "table") content = <TextDiff rows={result.text.rows} names={names} {...views} />;
-  else if (result?.kind === "text") content = result.rows.length > 0 && <TextDiff rows={result.rows} names={names} {...views} />;
+  else if (result?.kind === "table") content = <TextDiff key={sidesOf} rows={result.text.rows} names={names} {...views} />;
+  else if (result?.kind === "text") content = result.rows.length > 0 && <TextDiff key={sidesOf} rows={result.rows} names={names} {...views} />;
   else if (result?.kind === "pictures" && sides) content = <div class="cmp-pics">{sides.map((side) => <Picture key={side.path} side={side} />)}</div>;
 
   return <Sheet title="Compare two files" width={1040} onClose={onClose} scrim>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setTurn((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
-    {!shown && !failed && <div class="cmp-wait" role="status"><Spinner /><p>Comparing…</p></div>}
+    {!shown && !failed && <Waiting class="cmp-wait" role="status"><Spinner /><p>Comparing…</p></Waiting>}
     {sides && answer && <div class="cmp">
       <div class="cmp-head">
         <div class="cmp-cards"><Card side={sides[0]} other={sides[1]} sign="−" signed={lined && places > 0} /><Card side={sides[1]} other={sides[0]} sign="+" signed={lined && places > 0} /></div>

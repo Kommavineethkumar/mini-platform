@@ -105,7 +105,7 @@ function parts(v: BotVersion): [label: string, value: unknown][] {
     ["model", s.botModel ?? ""],
     ["access", s.botMode ?? ""],
     ["skills", s.botSkills ?? []],
-    ["fallback model", s.botFallbackModel ?? ""],
+    ["backup model", s.botFallbackModel ?? ""],
     ["check-in model", s.botTriageModel ?? ""],
     ["thinking", s.botThinking ?? ""],
     ["limits", [s.botMaxSteps ?? null, s.botTokenBudget ?? null, s.botMaxRunsPerHour ?? null, s.botCircuitThreshold ?? null]],
@@ -128,7 +128,7 @@ export function versionChangesLine(changed: readonly string[]): string {
 }
 
 /** A setting's value as lines a person reads, each one standing alone so a list can say which ones came and went. */
-const MODE_WORDS: Record<string, string> = { ask: "Asks before acting", full: "Full access", read: "Read only" };
+const MODE_WORDS: Record<string, string> = { ask: "Ask first", full: "Make changes in Mini", read: "Look only" };
 const one = (v: string | undefined): string[] => (v?.trim() ? [v] : []);
 const lookLines = (look: BotIdentity["look"]): string[] => [
   ...(look?.glyph ? [`Drawn as “${look.glyph}”`] : []),
@@ -152,7 +152,7 @@ function partLines(v: BotVersion): [label: string, lines: string[]][] {
     ["model", one(s.botModel)],
     ["access", s.botMode ? [MODE_WORDS[s.botMode] ?? s.botMode] : []],
     ["skills", [...(s.botSkills ?? [])]],
-    ["fallback model", one(s.botFallbackModel)],
+    ["backup model", one(s.botFallbackModel)],
     ["check-in model", one(s.botTriageModel)],
     ["thinking", one(s.botThinking)],
     ["limits", [
@@ -251,9 +251,13 @@ export async function readBotHistory(kv: KvStore, convId: string): Promise<BotVe
  */
 export async function recordBotVersion(kv: KvStore, convId: string, before: Conversation, after: Conversation, now: number, restoredFrom?: number): Promise<BotVersion[]> {
   const stored = await updateKv<unknown>(kv, K.botHistory(convId), (cur) => {
+    // Older versions that cannot be read are left as they are. The bot itself is saved all the same.
+    if (cur !== undefined && cur !== null && !Array.isArray(cur)) return undefined;
     const was = botVersionOf(before, Math.min(before.updatedAt || now, now));
     const saved: BotVersion = { ...botVersionOf(after, now), ...(restoredFrom === undefined ? {} : { restoredFrom }) };
-    return appendBotVersion(appendBotVersion(versionsIn(cur), was), saved);
+    const next: unknown[] = [...appendBotVersion(appendBotVersion(versionsIn(cur), was), saved), ...(Array.isArray(cur) ? cur : []).filter((v) => v !== null && !isVersion(v))].slice(0, BOT_HISTORY_MAX);
+    while (next.length && bytes(next) > BOT_HISTORY_MAX_BYTES) next.pop();
+    return next;
   });
   return versionsIn(stored);
 }

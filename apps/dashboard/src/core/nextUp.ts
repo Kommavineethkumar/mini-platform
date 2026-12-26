@@ -13,11 +13,13 @@ const JOIN = "schedule.event.join.v1";
 
 export interface NextUp { /** "Next" or "Now". */ when: "Next" | "Now"; title: string; /** "3:05 PM, in 35 min"; none for what is on. */ at?: string; open: OpenTarget; /** On, or within the hour: it goes before "Back to" (Resume.tsx) in the greeting. */ soon: boolean; /** There while Schedule itself offers it. */ join?: ActionRef }
 
-/** "in 35 min", "in 2 h 5 min": whole minutes, as a clock on the wall would count them. */
-export function inShort(ms: number): string {
-  const all = Math.max(1, Math.ceil(ms / MIN)), h = Math.floor(all / 60), m = all % 60;
-  return `in ${[h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ")}`;
+/** "35 min", "2 h 5 min". */
+export function shortLength(minutes: number): string {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? `${h} h` : "", m || !h ? `${m} min` : ""].filter(Boolean).join(" ");
 }
+/** "in 35 min", "in 2 h 5 min": whole minutes, as a clock on the wall would count them. */
+export const inShort = (ms: number): string => `in ${shortLength(Math.max(1, Math.ceil(ms / MIN)))}`;
 
 /** What to say, or null when nothing more is on today. What is still to come goes before what is on: that has already been noticed. */
 export function nextUp(data: WidgetData | undefined, now: number): NextUp | null {

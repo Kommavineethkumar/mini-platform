@@ -8,6 +8,7 @@ import { holdsTerm, plain, searchRecipes, termsOf, wordsOf } from "./gallery";
 import { runsAsIs } from "./launcherScreen";
 import { scheduleWords } from "./routineWords";
 import { type OfferWhen, whenArgs } from "./offer";
+import { type WeekAnswer, asksForWeek, weekAnswer } from "./setUpWeek";
 
 export const FIND_LIMIT = 3;
 export const FIND_MAX = 10;
@@ -38,7 +39,7 @@ export function whatOf(want: string): string {
 export interface Found { recipe: Recipe; /** `all`: it holds every word that matters. `some`: only some of them. */ match: "all" | "some" }
 
 /** A recipe that holds less than this share of what was asked for is about something else. */
-const ENOUGH = 0.3;
+const ENOUGH = 0.28;
 
 /** The recipes that do what is asked for, best first. */
 export function findRecipes(recipes: readonly Recipe[], want: string, limit: number): Found[] {
@@ -78,7 +79,7 @@ export interface FoundRecipe {
   /** What it could start on, with the inputs filled from what happened. */
   events: { triggerOnEvent: string; when: string; eventInputs?: Record<string, string> }[];
 }
-export interface FindOutput { recipes: FoundRecipe[] }
+export interface FindOutput { recipes: FoundRecipe[]; /** Asked what Mini can do by itself: the sheet that offers it, and no recipe. */ setUp?: WeekAnswer }
 
 function describe({ recipe: r, match }: Found): FoundRecipe {
   const events = Object.entries(EVENTS).filter(([id]) => !startsItself(id, (a) => allowed(r.actions, a))).map(([triggerOnEvent, e]) => {
@@ -96,6 +97,7 @@ function describe({ recipe: r, match }: Found): FoundRecipe {
 export function findAnswer(recipes: readonly Recipe[], input: { want?: unknown; limit?: unknown } | undefined): FindOutput {
   const want = typeof input?.want === "string" ? input.want.trim() : "";
   if (!want) throw new Error("want is required: what should be done, in a few words.");
+  if (asksForWeek(want)) return { recipes: [], setUp: weekAnswer(recipes) };
   const n = Math.floor(Number(input?.limit ?? FIND_LIMIT));
   const limit = Number.isFinite(n) ? Math.min(FIND_MAX, Math.max(1, n)) : FIND_LIMIT;
   return { recipes: findRecipes(recipes, want, limit).map(describe) };

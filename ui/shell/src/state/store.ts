@@ -11,22 +11,24 @@ import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
-import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
+import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
-import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { readAbout } from "@mini/types/reminderAbout";
+import { HOUR_MS, NOTICE_MS, REMINDER_MOVE, REMINDER_SET, againInput, missedOf, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
-import { noteWentOff } from "./reminderWent";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { noteWentOff, putOffHere } from "./reminderWent";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateAppSettingsCache, invalidateCoreSettingsCache, isSelfAppSettingsEcho, isSelfCoreSettingsEcho, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
+import { REGION_KEY, settleRegion } from "./region";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
-  CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
+  CORE, absorb, closeSlot, closeView as lClose, columnSlots, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
@@ -51,7 +53,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { withoutHandoff } from "./agentHandoff";
+import { restingParams, withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -76,6 +78,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -215,6 +218,8 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
+/** Too narrow for the whole sidebar, the window keeps the icons beside the page all the same: the person chose so (state/bars.ts). */
+export const narrowRail = signal(false);
 export type SidebarToggleStyle = "instant" | "overlay" | "slide";
 const VALID_TOGGLE_STYLES = new Set<SidebarToggleStyle>(["instant", "overlay", "slide"]);
 const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "overlay") as SidebarToggleStyle;
@@ -250,7 +255,11 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()).slice(0, GOALS_IN_SIGHT) : []));
+export const firstRunGoals = computed(() => {
+  const goals = firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : [];
+  // Asking the Agent is one choice among goals. With no other goal to start, the apps themselves say more.
+  return goals.some((g) => g.id !== "ask") ? goals : [];
+});
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
@@ -269,7 +278,7 @@ export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, 
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
 export const sidebarMode = computed<SidebarMode>(() => {
   if (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value) return "hidden";
-  if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
+  if (winW.value < 1100) return hideSidebarOnCollapse.value && !narrowRail.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
 /** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */
@@ -832,7 +841,8 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
-export function flushSave() {
+/** Write the layout that waits now. `going`: the page goes away, so the request has to outlive it. */
+export function flushSave(going?: unknown) {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
@@ -844,7 +854,7 @@ export function flushSave() {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
   }
-  api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
+  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).catch((e) => console.warn("[mini] could not save layout", e));
 }
 
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
@@ -982,6 +992,8 @@ export function openView(req: OpenRequest): string | null {
   }
   let viewId = req.viewId;
   let slot = req.slot;
+  /** A view opened with what an app sent it: with no room for one more pane it takes the place of a neighbour, never of the one sent from. */
+  let sheet = false;
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
@@ -999,7 +1011,7 @@ export function openView(req: OpenRequest): string | null {
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
-    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) { sheet = true; req = { ...req, placement: "beside" }; }
     // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
     // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
     if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
@@ -1023,11 +1035,11 @@ export function openView(req: OpenRequest): string | null {
       ? { ...(p as Record<string, unknown>), routedFallback: true }
       : p;
   if (req.instance) {
-    const pop = findPopInstance(req.instance, req.appId, viewId!);
+    const pop = findPopInstance(req.instance, req.appId, viewId);
     if (pop) {
       if (pop.kind === "desktop") {
         popOut(
-          { appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId },
+          { appId: req.appId, viewId: viewId, params: req.params, instance: pop.windowId },
           {
             keep: true,
             onMissing: () => {
@@ -1051,9 +1063,9 @@ export function openView(req: OpenRequest): string | null {
         }
       }
     }
-    if (canProbeWebPop(req.instance, req.appId, viewId!)) {
+    if (canProbeWebPop(req.instance, req.appId, viewId)) {
       const { frameId } = probeWebPop(
-        { instance: req.instance, appId: req.appId, viewId: viewId!, params: req.params },
+        { instance: req.instance, appId: req.appId, viewId: viewId, params: req.params },
         {
           onMissing: () => {
             openView({ ...req, instance: undefined, params: withFallbackFlag(req.params) });
@@ -1072,7 +1084,7 @@ export function openView(req: OpenRequest): string | null {
       req = { ...req, params: withFallbackFlag(req.params) };
     }
   }
-  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
   // The empty-column picker and Open beside both create a new Browser instance. Without a target
   // it would select the tab already owned by the original pane.
@@ -1080,13 +1092,13 @@ export function openView(req: OpenRequest): string | null {
     req = { ...req, params: { fresh: true } };
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
-  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!, req.back) : undefined;
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId, req.back) : undefined;
   // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
   const named = !!reuse && reuse === req.back;
   const r = lOpen(
     layout.value,
-    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive || sheet ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
@@ -1255,6 +1267,7 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
+  noteClosed(layout.peek(), r.closed);
   viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
@@ -1303,10 +1316,43 @@ function stopApp(appId: string) {
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
+/** A pane the person closed: what it showed, the workspace and column it was in, and whether another pane showed the same. */
+interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean }
+/** The panes closed in this window, the newest last, for `reopenPane`. Not kept: the next start brings its own layout back. */
+export const closedPanes = signal<readonly ClosedPane[]>([]);
+const CLOSED_MAX = 10;
+const showsSame = (l: ShellLayout, i: ViewItem) => l.items.some((x) => x.id !== i.id && x.appId === i.appId && x.viewId === i.viewId);
+function noteClosed(before: ShellLayout, closed: readonly ViewItem[]) {
+  const ws = activeWorkspaceId.peek(), slots = columnSlots(before);
+  const fresh = closed.filter((i) => !isOtherItem(i) && !(i.appId === CORE && i.viewId === "onboarding"))
+    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item) }));
+  if (fresh.length) closedPanes.value = [...closedPanes.peek(), ...fresh].slice(-CLOSED_MAX);
+}
+/** The closed pane `reopenPane` would bring back now: of this workspace, its app still here, and not back already some other way. */
+export const closedPane = computed<ClosedPane | null>(() => {
+  const l = layout.value, ws = activeWorkspaceId.value;
+  return closedPanes.value.filter((c) => c.ws === ws && available(c.item) && (c.twin || !showsSame(l, c.item))).at(-1) ?? null;
+});
+/** Bring back the pane closed last, in the column it had when there is room for it. Its name, or null when there is none. */
+export function reopenPane(): string | null {
+  const c = closedPane.peek();
+  if (!c) return null;
+  closedPanes.value = closedPanes.peek().filter((x) => x !== c);
+  const { item, index } = c, l = layout.peek();
+  const params = restingParams(item.appId, item.params), what = { appId: item.appId, viewId: item.viewId, ...(params === undefined ? {} : { params }) };
+  const newInstance = showsSame(l, item);
+  if (item.slot !== "pane") return openView({ ...what, slot: item.slot, newInstance }) && itemTitle(item).app;
+  const slots = columnSlots(l), n = columns(l).length;
+  const at = slots.includes(null) ? { column: slots[index] === null ? index : slots.indexOf(null) } : n && n < maxPanes.peek() ? { index: Math.min(index, n) } : {};
+  return openView({ ...what, slot: "pane", newInstance, ...at }) && itemTitle(item).app;
+}
 export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode, focusedId.peek());
+  noteClosed(layout.peek(), r.closed);
   commit(r.layout, r.closed);
 }
+/** The empty column `index` goes, and the panes beside it take its room. */
+export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
 /** A swap must not put the displaced view in a slot it does not declare. */
 const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
 export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
@@ -1557,16 +1603,16 @@ export function absorbViews(m: AbsorbMsg): number[] {
   batch(() => {
     // The title a view had over there shows until its frame says its own.
     const t = { ...titles.value };
-    r.accepted.forEach((a, n) => { const h = ok[a]!.v.handoff, id = r.ids[n]!; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
+    r.accepted.forEach((a, n) => { const h = ok[a].v.handoff, id = r.ids[n]; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
     titles.value = t;
-    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
+    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a].v));
     commit(r.layout, [], r.ids[r.ids.length - 1]);
     const first = findItem(r.layout, r.ids[0] ?? "");
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
   viewsCameBack(r.ids);
-  return r.accepted.map((a) => ok[a]!.k);
+  return r.accepted.map((a) => ok[a].k);
 }
 
 /**
@@ -1739,7 +1785,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 }
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
-function forwardOpen(req: OpenRequest) {
+export function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
@@ -1915,9 +1961,19 @@ function seedRuntimeLayout(reopen: boolean): ShellLayout {
 /** The first context load of this window is the launch: only it can be a restore or a first run. */
 let firstRunHandled = false;
 
-/** The first-run choice was made (or skipped): never show it again on this profile. */
+/**
+ * "Skip for now" was pressed and nothing of the person's own is open yet: the goals come back at every launch until something is.
+ * Only that press sets it, so somebody who already uses Mini never has it.
+ */
+const FIRST_GOALS_WAIT = "mini.firstGoalsWait";
+const goalsStillWait = (): boolean => !isRuntimeWindow && !isAuxiliaryWindow && ls.get<boolean>(FIRST_GOALS_WAIT, false);
+/** A view of an app, not one of Mini's own pages: the Library or Settings is on the way to something, not the thing itself. */
+export const ownViewOpen = (l: ShellLayout): boolean => l.items.some((i) => i.appId !== CORE);
+
+/** The first-run choice was made: never show it again on this profile. */
 export function finishFirstRunChoice(): void {
   firstRunChoice.value = false;
+  if (ls.get(FIRST_GOALS_WAIT, false)) ls.set(FIRST_GOALS_WAIT, false);
   ls.set("mini.firstRunSeen", true);
 }
 
@@ -1994,14 +2050,27 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     return "unchanged";
   }
   const ws = tree.active?.workspace ?? "";
+  const prevActiveBeforeLoad = activeContext.peek();
+  const isSwitch = !!prevActiveBeforeLoad && !sameContext(prevActiveBeforeLoad, tree.active) && !prefetched;
   // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
   const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
-  const [appList, rawLayout, reqs, sess] = await Promise.all([
-    pre?.apps ?? appsIn(tree.active),
-    ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
-    prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]),
-    prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]),
-  ]);
+  const reqsPromise = prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]);
+  const sessPromise = prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]);
+  const [appList, rawLayout, reqs, sess] = isSwitch
+    ? [
+      ...(await Promise.all([
+        pre?.apps ?? appsIn(tree.active),
+        ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+      ])),
+      null as ApprovalRequest[] | null,
+      null as SessionInfo[] | null,
+    ]
+    : await Promise.all([
+      pre?.apps ?? appsIn(tree.active),
+      ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+      reqsPromise,
+      sessPromise,
+    ]);
   if (my !== loadSeq) return;
   ++appsSeq;
   flushSave();
@@ -2010,9 +2079,9 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   const cachedTarget = workspaceCache.get(contextCacheKey(tree.active));
   batch(() => {
     contexts.value = tree;
-    sessions.value = sess;
+    if (sess !== null) sessions.value = sess;
     applyApps(appList);
-    applyRequests(reqs);
+    if (reqs !== null) applyRequests(reqs);
     hiddenFrames.value = [];
     const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
@@ -2024,6 +2093,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const restored = prune(initialLayout, available);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {
+      // The goals wait for the person's own first thing, so nothing opens by itself before it.
+      if (ownViewOpen(l)) finishFirstRunChoice();
+      else { firstRunChoice.value = true; void loadBundledApps(); }
+    }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
@@ -2048,7 +2122,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       const panes = columns(restored);
       if (panes.length) {
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
+        const info: ResumeInfo = { paneNames: names, pendingRequests: (reqs ?? []).length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
@@ -2068,6 +2142,16 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
+  if (isSwitch) {
+    // Hydrate pending requests & sessions asynchronously after panes swap so workspace switching never stalls on them.
+    void Promise.all([reqsPromise, sessPromise]).then(([bgReqs, bgSess]) => {
+      if (my !== loadSeq) return;
+      batch(() => {
+        sessions.value = bgSess;
+        applyRequests(bgReqs);
+      });
+    });
+  }
   rememberWorkspaceSnapshot(tree.active);
   broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
   return "loaded";
@@ -2084,6 +2168,7 @@ function openNewTabStart(appId: string): void {
 
 let contextSwitch = Promise.resolve();
 let switchingContext = false;
+let lastSwitchedTo: { ctx: Context; at: number } | null = null;
 
 /** Resolve relative switches against the host after earlier local switches finish. */
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
@@ -2115,6 +2200,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       if (cached && prevTree) {
         // Optimistic zero-flicker swap: switch UI atomically on frame 0 while confirming with host; roll back cleanly if rejected.
         const nextTree: ContextsTree = { ...prevTree, active: canonicalActive({ ...prevTree, active: c }) };
+        lastSwitchedTo = { ctx: nextTree.active, at: Date.now() };
         ++loadSeq;
         ++appsSeq;
         batch(() => {
@@ -2129,7 +2215,9 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
         });
         try {
           await api.setActive(c);
+          lastSwitchedTo = { ctx: nextTree.active, at: Date.now() };
         } catch (e) {
+          lastSwitchedTo = null;
           if (prevSnap) {
             batch(() => {
               contexts.value = prevTree;
@@ -2148,7 +2236,9 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
         ok = true;
         return;
       }
+      lastSwitchedTo = { ctx: c, at: Date.now() };
       await api.setActive(c);
+      lastSwitchedTo = { ctx: c, at: Date.now() };
       timer.phase("activate");
       // Reuse the in-memory contexts tree with the newly activated context to skip a second GET /contexts RTT.
       const nextTree = prevTree ? { ...prevTree, active: c } : undefined;
@@ -2156,6 +2246,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       timer.phase("refresh");
       ok = true;
     } catch (e) {
+      lastSwitchedTo = null;
       failToast(e);
     } finally {
       switchingContext = false;
@@ -2266,9 +2357,19 @@ function shownHere(ev: MiniEvent): boolean {
 export const eventTaps = new Set<(ev: MiniEvent) => void>();
 
 export function handleEvent(ev: MiniEvent) {
-  if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
+  if (ev.type === "settings.changed") {
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : undefined;
+    if (!isSelfCoreSettingsEcho(keys)) invalidateCoreSettingsCache();
+  } else if (ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
+    invalidateAppSettingsCache();
+  } else if (ev.type === "app.settings") {
+    const appId = s(ev.appId);
+    if (!isSelfAppSettingsEcho(appId)) invalidateAppSettingsCache(appId);
+  } else if (ev.type === "apps.changed" || ev.type === "contexts.changed") {
+    invalidateAppSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
@@ -2288,14 +2389,21 @@ export function handleEvent(ev: MiniEvent) {
       });
       break;
     }
-    case "context.changed":
-      if (switchingContext) {
+    case "context.changed": {
+      const evCtx = ev.context && typeof ev.context === "object" ? (ev.context as Context) : undefined;
+      const isSelfEcho = !!evCtx
+        && !!lastSwitchedTo
+        && Date.now() - lastSwitchedTo.at < 2_000
+        && sameContext(evCtx, lastSwitchedTo.ctx)
+        && sameContext(evCtx, activeContext.peek());
+      if (switchingContext || isSelfEcho) {
         clearTimeout(debounced["context"]);
       } else {
         ++loadSeq;
         later("context", refreshContexts);
       }
       break;
+    }
     case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
@@ -2311,14 +2419,30 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const shown = toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
-        } });
-        noteWentOff(reminded, shown, toasts);
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about), kept = (view?.params as { keep?: unknown } | undefined)?.keep === true;
+        // Put off where it waits, so it stays what it was (kept until done, about something) and is not written down as done. One the
+        // app's list has not named yet, or an app from before it could, is set anew, still kept until done.
+        const again = (wait?: number) => {
+          const id = appById.peek().get(from ?? "")?.manifest.actions?.some((a) => a.id === REMINDER_MOVE && JSON.stringify(a.input ?? "").includes('"soon"')) && !/ timer is up$/.test(reminded) ? putOffHere(reminded) : undefined;
+          (id ? api.invoke({ action: REMINDER_MOVE, input: { id, to: wait === HOUR_MS ? "hour" : "soon" } }) : api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait, kept) })).catch((e) => failToast(e));
+        };
+        // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
+        const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
+        // One that is kept until done is said again by itself, so its first button is the answer: Done. Put away unanswered, it still waits.
+        const went = { text: reminded, ...(about ? { about } : {}) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, ...(kept ? { action: "Done", onAction: () => { void import("./reminderWent").then((m) => m.dealtWith(m.wentOff.peek().find((w) => w.text === reminded) ?? { ...went, at: Date.now() }), failToast); } } : { action: "Again in 10 min", onAction: () => again() }) });
+        noteWentOff(went, shown, toasts, Date.now(), dismissToast, kept);
+        break;
+      }
+      // The one notice for the reminders that came while Mini was closed: it opens the list, where each of them waits.
+      if (missedOf(from, text)) {
+        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "See them", onAction: () => navigate("reminders") });
         break;
       }
       toast(text, {
         action: label,
+        // An app that tells of its own accord ("1 bill is due today") may do so while the person looks elsewhere: it waits as long as a reminder.
+        ...(ev.deliver === true && !undo ? { icon: "bell", ttl: NOTICE_MS } : {}),
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
@@ -2581,10 +2705,13 @@ export async function init() {
     trackOwnInstalls(api as never);
     await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
+    settleRegion(readSetting<unknown>(settings, REGION_KEY, null), firstRun.peek(), (r) => void api.saveCoreSettings({ [REGION_KEY]: r }).catch(() => {}));
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!isRuntimeWindow) {
+    // Apps left side by side come back as they were: a start page would take the place of one of them. One the organisation set still opens.
+    const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
+    if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
@@ -2612,8 +2739,10 @@ export async function init() {
         newSession = false;
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
-      if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
+      if (online && again) { invalidateCoreSettingsCache(); invalidateAppSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
@@ -2720,6 +2849,7 @@ export function skipOnboarding(): void {
   finishOnboarding();
   if (layout.peek().items.length) return;
   firstRunChoice.value = true;
+  ls.set(FIRST_GOALS_WAIT, true);
   void loadBundledApps();
 }
 export function finishOnboarding() {

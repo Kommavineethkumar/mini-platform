@@ -59,7 +59,8 @@ async function wrote(change: () => unknown): Promise<string[]> {
 const control = (row: string) => {
   const el = must(root.querySelector<HTMLElement>(`[data-setting="${row}"]`), `the row ${row} in Settings`);
   const toggle = el.querySelector<HTMLElement>('[role="switch"]'), list = el.querySelector<HTMLSelectElement>("select"), popup = el.querySelector<HTMLElement>(".mini-listbox"), radios = [...el.querySelectorAll<HTMLElement>('[role="radio"]')];
-  const reads = () => (toggle ? String(toggle.getAttribute("aria-checked")) : list ? must(list.selectedOptions[0]).textContent : popup ? popup.textContent : must(radios.find((r) => r.getAttribute("aria-checked") === "true")).textContent);
+  // The option that says it is chosen: the page model keeps an old list in `selectedOptions` after a choice, with nothing else on the row redrawn.
+  const reads = () => (toggle ? String(toggle.getAttribute("aria-checked")) : list ? must([...list.options].find((o) => o.selected)).textContent : popup ? popup.textContent : must(radios.find((r) => r.getAttribute("aria-checked") === "true")).textContent);
   const pick = (label: string) => {
     if (toggle) toggle.click();
     else if (list) { list.value = must([...list.options].find((o) => o.textContent === label)).value; list.dispatchEvent(new Event("change", { bubbles: true })); }
@@ -91,7 +92,7 @@ describe("each setting of the launcher", () => {
     const key = "core" in e.stored ? e.stored.core : e.stored.device;
 
     const other = must(e.options().find((o) => o.value !== before && o.value !== "now"));
-    expect(await wrote(() => e.set(other.value)), "what the launcher writes").toContain(key);
+    expect(await wrote(() => e.set(other.value)), "what the command bar writes").toContain(key);
     await openPage(e);
     expect(control(e.at.row).reads(), "what Settings shows after it").not.toBe(first);
     if (e.id !== "command:setting.dnd") expect(e.value()).toBe(other.value);
@@ -103,7 +104,7 @@ describe("each setting of the launcher", () => {
     // Facts no signal holds are read again when the launcher opens.
     await act(async () => { await loadSettingFacts(false); });
     await wait();
-    expect(e.value(), "what the launcher reads after it").toBe(before);
+    expect(e.value(), "what the command bar reads after it").toBe(before);
     expect(valueLine(e)).not.toBe("");
   }, 20_000);
 

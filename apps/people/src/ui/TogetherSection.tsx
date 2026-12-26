@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeFound, hiddenWords, missingWords, namedAt, nothingWords, partsOf, whenWords, type Gathered, type MetRow } from "../core/together";
 import { forgetTogether, loadTogether } from "../together-client";
 import type { Contact } from "../types";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useWhileShown } from "./useWhileShown";
 import "./together.css";
 
@@ -105,7 +105,7 @@ function Found({ contact, found: { data, now }, again }: { contact: Contact; fou
     </div>}
     <Disclosure class="tog-from" title="Where this comes from" open={asked} onToggle={setAsked}>
       {asked && <>
-        <p class="tog-note">Meetings from 90 days back to 60 days ahead, notes and tasks that name {contact.name}, read from Schedule, Notes and Board in this workspace while this page is open; nothing of it is stored.</p>
+        <p class="tog-note">Meetings from 90 days back to 60 days ahead, with the ones only you can see, and notes and tasks that name {contact.name}, read from Schedule, Notes and Board in this workspace while this page is open; nothing of it is stored.</p>
         {!empty && gone}
         {absent && <p class="tog-note">{absent}</p>}
         {(!empty || failed) && hidden && <p class="tog-note">{hidden}</p>}

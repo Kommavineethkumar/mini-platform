@@ -1,9 +1,11 @@
 import type { ComponentChildren, ComponentType } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
-import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
+import { textScaleNow } from "@mini/kit/src/textScale";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
+import { tookOf } from "./cmdLog";
+import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -14,14 +16,22 @@ import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { dividerKey, tabStep } from "./barKeys";
 import {
-  MAX_CLOSED, MAX_PANES, closePane, cycle, dividers, equalize, isFilled, keepPlaces, moveTab, neighbor, newTabKey, onScreen, pane, panes, readPlaces, readTabs, reconcile, rects, reopenTab, replace, restoreTabs, setRatio, split,
+  MAX_CLOSED, MAX_PANES, closePane, cycle, dividers, equalize, isFilled, keepPlaces, neighbor, newTabKey, onScreen, pane, panes, readPlaces, readTabs, reconcile, rects, reopenTab, replace, restoreTabs, setRatio, split,
   tabOf, type ClosedTab, type Divider, type Place, type SplitDir, type Tab,
 } from "./layout";
+import { moveShown } from "./desk/model";
+import { Past, openWhereItRan } from "./desk/past";
+import type { Ran } from "./desk/ran";
+import { SessionsSaid } from "./desk/sessions";
+import { useEverywhere, type Everywhere } from "./desk/useEverywhere";
+import { deskFolder, deskTakesKeys, follow, newDesk, sayFolderGone, startedIn, useDesk } from "./desk/useDesk";
+import { ProjectVars } from "./desk/vars";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
+import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
-import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
+import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
@@ -30,10 +40,13 @@ import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
 import { type LastRunLink, lastRunLink } from "./lastRunLink";
+import { type ShownValuesLink, shownValuesLink } from "./shownValuesLink";
 import { checksLink } from "./checksLink";
 import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
+import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
+import { withUnread } from "./unread";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
@@ -42,18 +55,36 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { placeElsewhere } from "./linkPlace";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useAtWork, type AtWork } from "./atwork/useAtWork";
+import { useRunCard, type RunCardApp } from "./runcard/useRunCard";
+import { FIRST_TRIES_KEY } from "./firstTries";
+import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
-import { useTeamShare } from "./teamShare";
-import { terminalAsks } from "./openTerminal";
-import { EndedRun, putBack } from "./endedRun";
-import { keepRuns, type LastRun, readRuns } from "./keptRun";
+import { useTeamShare, type TeamShareApp } from "./teamShare";
+import { useRunTime, type RunTime } from "./runtime/useRunTime";
+import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
+import { terminalAsks, type TerminalAsks } from "./openTerminal";
+import { EndedHere, EndedRun, putBack } from "./endedRun";
+import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
-import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
+import { followPackGround } from "./theme";
+import { isThemeId, shownTheme, xtermTheme } from "./themes/registry";
+import { NAMED, yours as yourSample } from "./themes/sample";
+import { useThemes } from "./themes/useThemes";
+import { type Insights, useInsights } from "./insights/useInsights";
+import { type Highlights, useHighlights } from "./highlights/useHighlights";
+import { TabRecording } from "./replay/Mark";
+import { type Recordings, useRecordings } from "./replay/useRecordings";
+import { type Pictures, usePictures } from "./pictures/usePictures";
+import { pictureOf } from "./atwork/picture";
+import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
 const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
@@ -78,6 +109,7 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const KeysDialog = lazyComponent(() => import("./KeysDialog").then((m) => m.KeysDialog));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
@@ -106,7 +138,7 @@ const sameSessions = (a: SessionView[], b: SessionView[]) =>
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const msg = (e as { message?: string })?.message ?? String(e);
-  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Settings › Apps.";
+  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Library › Installed.";
   if (code === "unsupported_role") return "This Mini host cannot run terminals (it needs to run on your computer).";
   if (code === "network_error") return "Can't reach Mini right now. Is it still running?";
   return msg;
@@ -143,9 +175,23 @@ function showStart(l: LiveSession | undefined): void {
 }
 
 export function App() {
-  const [sessions, setSessions] = useState<SessionView[] | null>(null);
+  const [listed, setSessions] = useState<SessionView[] | null>(null);
+  const live = useRef(new Map<string, LiveSession>());
+  /** Labs: Sessions by what they are doing (atwork/). Off, `sessions` is the list as it came. */
+  const work = useAtWork(listed, {
+    settings: () => settingsRef.current, live: (id) => live.current.get(id), again: () => { void refresh(); },
+    select: (id) => select(id), start: () => { void newSession(); }, focus: () => activeLive()?.focus(), os: OS,
+    showTerminal: (id) => showTerminal(id), runAgain: (id) => runAgain(id), close: (ids) => closeAll(ids), restart: (id) => restart(id), rename: (id, name) => renameSession(id, name), taken: () => ptyTaken(),
+    reopen: (n) => { void (async () => { for (let i = 0; i < n; i++) await reopenClosed(); })(); },
+  });
+  const atWork = useRef<AtWork>(work);
+  atWork.current = work;
+  const sessions = work.sessions;
   const [tabs, setTabsState] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
+  /** Labs: A project keeps its terminals (desk/). `tabs` is always all of them; what shows, and what is in front, is asked of the desk. */
+  const [desk] = useState(newDesk);
+  const shown = desk.shown(tabs);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -265,19 +311,26 @@ export function App() {
     paintSnippet(next);
   }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
   const retryingProfiles = useRef(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const dragTab = useRef<number | null>(null);
+  /** The tab the dragged one is over: a line beside it says where it will stand. */
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const history = useRef(new CommandHistory()).current;
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
+  /** Labs, with the desk: where each of those commands ran (desk/past.ts). */
+  const [past] = useState(() => new Past({ desk, history, persist: () => settingsRef.current.persistHistory, tab: (id) => tabOf(tabsRef.current, id), folder: (id) => folderOf(id) }));
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   /** Setting "Screen reader support", for the button that turns it on from here. */
   const [reading, setReading] = useState(settingsRef.current.screenReader);
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
+  /** What was last looked for in each session, for when Find opens there again. In memory only. */
+  const lastFinds = useRef(new Map<string, Pick<FindState, "query" | "caseSensitive" | "regex">>());
   const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -286,13 +339,20 @@ export function App() {
   const [tabStop, setTabStop] = useState<string | null>(null);
   /** The same for the Sessions list: the row the arrows went to, or none (then it is the one in front). */
   const [rowStop, setRowStop] = useState<string | null>(null);
+  /** A few things to try in someone's first terminal, gone after the first command. */
+  const tries = useFirstTries({
+    os: OS, read: () => mini.kv.get(FIRST_TRIES_KEY), save: (state) => { void kvSet(FIRST_TRIES_KEY, state); },
+    insert: (command) => activeLive()?.insert(command), erase: (n) => activeLive()?.term.input("\x7f".repeat(n)),
+  });
   /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
   const keepKeys = useRef<string | null>(null);
   const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
   const sideListRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
-  useTabMotion(tabBarRef, tabStripRef, tabs.map((t) => t.key), profiles.length > 1 ? 2 : 1);
-  useListMotion(sideListRef, inTabOrder(sessions ?? [], tabs.flatMap((t) => panes(t.layout))).map((s) => s.id), { selector: ".srow" });
+  useTabMotion(tabBarRef, tabStripRef, shown.map((t) => t.key), profiles.length > 1 ? 2 : 1, desk.drawn !== desk.key);
+  const shownIds = shown.flatMap((t) => panes(t.layout));
+  const sideRows = inTabOrder(desk.here ? (sessions ?? []).filter((s) => shownIds.includes(s.id)) : sessions ?? [], shownIds);
+  useListMotion(sideListRef, sideRows.map((s) => s.id), { selector: ".srow", still: desk.drawn !== desk.key });
   const laid = useRef<Laid>({ tab: null, where: new Map() });
   // The row of the session in front is on screen in the list too, not only its tab.
   const sideShown = useRef<string | null>(null);
@@ -309,18 +369,22 @@ export function App() {
     el.toggleAttribute("data-more-start", el.scrollLeft > 1);
     el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
   }, []);
-  const live = useRef(new Map<string, LiveSession>());
   const opening = useRef(new Set<LiveSession>());
   const activeRef = useRef<string | null>(null);
   const pasteScope = useRef(0);
   const tabsRef = useRef<Tab[]>([]);
   const activeTabRef = useRef<string | null>(null);
-  const schemes = useRef<Record<string, SchemeId>>({});
+  const schemes = useRef<Record<string, string>>({});
+  const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
+  const insightsRef = useRef<Insights | null>(null);
+  const highlightsRef = useRef<Highlights | null>(null);
+  const recordingsRef = useRef<Recordings | null>(null);
+  const picturesRef = useRef<Pictures | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
   const sessionsRef = useRef<SessionView[]>([]);
-  const compact = width < 700 || mini.view.slot === "dock";
+  const compact = width <= 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
   // Restored panes whose session the host no longer has (Mini quit, or the shell ended while Terminal was closed). They keep their
   // place and say "Session ended" until the person starts a new session there or closes the pane; nothing ever attaches to them.
@@ -346,14 +410,13 @@ export function App() {
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
     const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
     runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
-    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where, runs: runs.current });
+    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, ...desk.kept(tabsRef.current, activeTabRef.current), schemes: sch, places: where, runs: runs.current });
   }, 300, 1200)).current;
-  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
+  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); } }, 1000, 5000)).current;
 
   const setTabs = useCallback((next: Tab[], active?: string | null) => {
     tabsRef.current = next;
-    if (active !== undefined) activeTabRef.current = active;
-    if (!next.some((t) => t.key === activeTabRef.current)) activeTabRef.current = next[0]?.key ?? null;
+    activeTabRef.current = desk.front(next, active === undefined ? activeTabRef.current : active, activeTabRef.current);
     setTabsState(next);
     setActiveTab(activeTabRef.current);
     saveLayout();
@@ -368,6 +431,8 @@ export function App() {
   const same = useRef(new SameChat({ session: (id) => { const s = live.current.get(id); return s?.last ? s : undefined; }, changed: () => checks.current?.changed() })).current;
   /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
   const lastRuns = useRef<LastRunLink | null>(null);
+  /** The values that lines added in the Editor print (shownValuesLink.ts). */
+  const values = useRef<ShownValuesLink | null>(null);
 
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
@@ -380,6 +445,7 @@ export function App() {
     agentWatch.current = r.watch;
     // The host decides whether each one shows (Do Not Disturb, mute and limits apply), as for a session that ended.
     for (const a of r.alerts) void mini.activities.trigger(a.name, a.data, a.fallback).catch(() => {});
+    highlightsRef.current?.looked();
     const ids = unseenIds(r.watch);
     setUnseen((cur) => (cur.size === ids.length && ids.every((id) => cur.has(id)) ? cur : new Set(ids)));
   }, []);
@@ -387,12 +453,15 @@ export function App() {
   const patternsRef = useRef(patterns);
   const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [patternsRead, setPatternsRead] = useState(0);
+  /** As they were read or saved last, with what cannot be read among them. */
+  const storedPatterns = useRef<unknown>(undefined);
   const [agentsOpen, setAgentsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
     void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
       if (!active) return;
+      storedPatterns.current = raw;
       patternsRef.current = readPatterns(raw);
       setPatterns(patternsRef.current);
       setPatternsState("ready");
@@ -400,21 +469,24 @@ export function App() {
     return () => { active = false; };
   }, [patternsRead]);
   const savePatterns = async (next: AgentPattern[]) => {
-    const list = readPatterns(next);
+    const list = readPatterns(next), all = withUnread(list, storedPatterns.current, (row) => readPatterns([row]).length > 0, "Your agent commands") as AgentPattern[];
     try {
-      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+      await mini.kv.set(AGENT_COMMANDS_KEY, all);
     } catch (error) {
       // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
       const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
-      if (!Array.isArray(saved) || saved.length !== list.length ||
-          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+      if (!Array.isArray(saved) || saved.length !== all.length ||
+          !all.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
     }
+    storedPatterns.current = all;
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
     if (!ptyTaken()) for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
 
+  /** A line the person sent to this session, for the history. */
+  const noteTyped = useCallback((line: string, id: string, atPrompt: boolean) => { if (historyFeed.typed(line, id, atPrompt)) { past.typed(line, id, atPrompt); saveHistory(); } }, []);
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => {
@@ -422,6 +494,7 @@ export function App() {
       if (!mayNamePlaces(text)) setMenu({ x, y });
       else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
+    onPicture: (id, n, at) => { if (at) picturesRef.current?.menu(id, n, at.x, at.y); else picturesRef.current?.open(id, n); },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -449,21 +522,26 @@ export function App() {
     onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
+    onCommand: (line, id, atPrompt) => { if (atPrompt) noteSteps.current?.entered(line, id); noteTyped(line, id, atPrompt); },
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      runTime.current?.typed(id, data);
+      tries.typed(data);
       agentChanges.current?.input(data, id);
       repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
-    onLogChange: () => commandLabs.current?.changed(),
+    onActivity: (id) => { activityRefresh(); highlightsRef.current?.touch(id); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
+    onLogChange: (id) => { commandLabs.current?.changed(); if (id) atWork.current.changed(id); },
     onRunAgain: (id) => { void runAgain(id); },
+    openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    shellOf: (id) => shellKind(sessionsRef.current.find((s) => s.id === id)?.shell, OS),
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
@@ -471,22 +549,30 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
-    onCommandDone: (exitCode, id) => {
+    onCommandStart: (id, readBack) => { insightsRef.current?.began(id, readBack ? null : Date.now()); tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandDone: (exitCode, id, readBack) => {
       lastRuns.current?.ended(id);
+      values.current?.ended(id);
       servers.current?.ended(id, exitCode);
       same.ended(id);
       repeat.current?.ended(id, exitCode);
-      const run = cmdRunsRef.current[id], now = Date.now();
-      if (run && run.took === undefined) {
-        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+      const watched = lookingRef.current && (activeRef.current === id || !!everywhere.current?.watches(id));
+      everywhere.current?.ended(id);
+      const s = sessionsRef.current.find((x) => x.id === id), was = cmdRunsRef.current[id], now = Date.now();
+      // One that was running when this window opened: the host knows since when.
+      const timed = was && was.took === undefined ? withTimes(was, s) : undefined;
+      const run = timed && (readBack || timed.readBack) ? { ...timed, readBack: "end" as const } : timed;
+      if (run) {
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
+        insightsRef.current?.ended(id, run.readBack ? null : cmdRunsRef.current[id]?.took ?? null);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
-        const s = sessionsRef.current.find((x) => x.id === id);
-        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
+        const alert = s?.agent ? null : commandAlert(run, exitCode, now, watched, atWork.current.titleOf(id) ?? s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       scripts.current?.finished(id);
+      runTime.current?.ended(id);
+      noteSteps.current?.finished(id);
       metaRefresh();
       saveLayout();
     },
@@ -503,18 +589,34 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  const teamShare = useRef<TeamShareApp | null>(null);
   /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
   const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   const scripts = useRef<ScriptsLab | null>(null);
+  /** Labs, with the desk: Mini's sidebar hears which project each session is of (desk/sessions.ts), and a project's new terminals get its variables (desk/vars.ts). */
+  const [saidSessions] = useState(() => new SessionsSaid());
+  const runningIds = () => (restored.current ? new Set([...sessionsRef.current.filter((s) => !s.ended).map((s) => s.id), ...[...live.current].flatMap(([id, s]) => (s.ended ? [] : [id]))]) : null);
+  const [projectVars] = useState(() => new ProjectVars({
+    live: (id) => live.current.get(id), project: (id) => desk.known(tabOf(tabsRef.current, id)?.project), say: () => saidSessions.say(desk, tabsRef.current, runningIds()),
+  }));
+  /** Labs, with the desk: one command in several projects (desk/useEverywhere.tsx). */
+  const everywhere = useRef<Everywhere | null>(null);
   /** Labs: Run again when you save (repeatLab.tsx). */
   const repeat = useRef<RepeatLab | null>(null);
   /** The address a running command serves at, or the port it could not have (servers.tsx). */
   const servers = useRef<Servers | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  const runTime = useRef<RunTime | null>(null);
+  const openAsks = useRef<TerminalAsks | null>(null);
+  /** Labs: Work through a note's commands (steps/). */
+  const noteSteps = useRef<NoteSteps | null>(null);
+  /** Labs: A card for the last command (runcard/). */
+  const runCard = useRef<RunCardApp | null>(null);
   const sessionNote = useRef<SessionNote | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
@@ -542,7 +644,7 @@ export function App() {
     return () => { offUndo(); offUpdate(); offPlace(); };
   }, []);
 
-  const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
+  const newLive = useCallback((scheme?: string, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   /** A socket to a host session. `after` is the stream position this view's screen has reached, so the host sends only what followed. */
   const link = (id: string, after?: number | null) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`, after != null ? { after } : undefined));
@@ -579,10 +681,13 @@ export function App() {
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
-      if (findRef.current.open || findRef.current.query) {
-        const prior = activeRef.current, hadFind = findRef.current.open;
-        findRef.current = FIND_CLOSED;
-        setFind(FIND_CLOSED);
+      const prior = activeRef.current, { open: hadFind, query, caseSensitive, regex } = findRef.current;
+      if (prior && query && live.current.has(prior)) lastFinds.current.set(prior, { query, caseSensitive, regex });
+      else if (prior) lastFinds.current.delete(prior);
+      const lastFind = focus ? lastFinds.current.get(focus) : undefined;
+      if (hadFind || query || lastFind) {
+        findRef.current = { ...FIND_CLOSED, ...lastFind };
+        setFind(findRef.current);
         if (prior && hadFind) live.current.get(prior)?.clearFind();
       }
     }
@@ -649,6 +754,7 @@ export function App() {
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
       const agentsEnabled = settingsRef.current.agentDetect;
+      atWork.current.listed(list as PtySession[]);
       const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: agentsEnabled })
         .map((session) => {
           const event = agentEvents.current.get(session.id);
@@ -660,19 +766,19 @@ export function App() {
         if (!currentIds.has(id) || event.asked < asked) agentEvents.current.delete(id);
       }
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
-      sessionsRef.current = ordered;
+      sessionsRef.current = atWork.current.name(ordered);
       const ids = ordered.map((s) => s.id);
-      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); }
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id); }
       let next: Tab[];
       if (!restored.current) {
         restored.current = true;
         const r = restoreTabs(tabsRef.current, ids);
         next = r.tabs;
         if (r.gone.length) setEnded(new Set(r.gone));
-      } else next = reconcile(tabsRef.current, [...ids, ...endedRef.current]);
+      } else next = desk.stay(reconcile(tabsRef.current, [...ids, ...endedRef.current]), tabsRef.current);
       if (JSON.stringify(next) !== JSON.stringify(tabsRef.current)) {
         const stillActive = next.some((t) => t.key === activeTabRef.current);
-        const fallback = next.find((t) => panes(t.layout).some((p) => !ordered.find((s) => s.id === p)?.ended)) ?? next[0];
+        const here = desk.shown(next), fallback = here.find((t) => panes(t.layout).some((p) => !ordered.find((s) => s.id === p)?.ended)) ?? here[0];
         setTabs(next, stillActive ? activeTabRef.current : fallback?.key ?? null);
       }
       const where = keepPlaces(places.current, ordered, next.flatMap((t) => panes(t.layout)));
@@ -699,7 +805,7 @@ export function App() {
   const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
 
   /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits); with `quiet` the tab and the pane in front stay in front. */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** Another app or an agent asked for it: it gets what they were told, and none of the project's variables. */ asked?: boolean; /** The project its tab is of, when that is not the one the person is in. */ project?: DeskProject; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -707,10 +813,16 @@ export function App() {
     // A profile with a folder of its own keeps it.
     const beside = opts.beside ?? splitFrom?.focus;
     const near = !opts.cwd && !prof.cwd && beside ? folderOf(beside) : "";
-    const folder = opts.cwd || near || undefined;
+    // The project the person is in: a new tab is of that one, and starts in its folder when nothing else says where.
+    const project = opts.project ?? desk.here;
+    const base = !opts.cwd && !near && !prof.cwd && !opts.into && !opts.setup && !opts.plain ? deskFolder(project) : "";
+    const folder = opts.cwd || near || base || undefined;
     setBusy(true);
     const s = newLive(prof.scheme || undefined, folder || prof.cwd || undefined);
     opening.current.add(s);
+    // As one started from Mini's sidebar has them. Not where a folder or a profile was picked, or something else goes to its prompt first.
+    const own = prof === DEFAULT_PROFILE && !opts.setup && !opts.plain && !opts.asked && !opts.beside && (!opts.cwd || opts.into !== undefined);
+    const vars = own && projectVars.hold(s, desk.takes(opts.into ? tabOf(tabsRef.current, opts.into) : splitFrom, project));
     try {
       // Fit immediately while visible. A parked frame may never run an animation callback.
       if (lookingRef.current && !opts.setup?.behind) {
@@ -722,19 +834,22 @@ export function App() {
       // refuses it: open in the default folder instead, so a split and "New session" on an ended pane always give a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
       const created = await spawn(folder).catch(async (e: unknown) => {
-        if (!remembered && !near && !(opts.setup && opts.cwd)) throw e;
+        if (!remembered && !near && !base && !(opts.setup?.folderGone && opts.cwd)) throw e;
         const again = await spawn();
-        opts.setup?.folderGone();
+        if (base) sayFolderGone(base);
+        opts.setup?.folderGone?.();
         return again;
       });
       const id = String(created.id);
       agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
+      startedIn(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
       if (ptyTaken()) s.hold(true);
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
+      highlightsRef.current?.started(id, prof.id);
       let next = closePane(tabsRef.current, id);
       let active = activeTabRef.current;
       const cur = next.find((t) => t.key === active);
@@ -764,7 +879,8 @@ export function App() {
         next = [...next.slice(0, at), t, ...next.slice(at)];
         if (!opts.split || followSplit) active = t.key;
       }
-      setTabs(next, active);
+      setTabs(desk.took(next, id, project, tabsRef.current), active);
+      if (vars) projectVars.give(id);
       await refresh();
       return id;
     } catch (e) {
@@ -781,7 +897,7 @@ export function App() {
   /** A new session where an ended pane is; `command`, the one that was run there last, waits at its prompt. */
   const startAgain = async (id: string, command?: string) => {
     const at = places.current[id], made = await newSession({ into: id, cwd: at?.cwd, name: at?.name });
-    if (made && command) void putBack(() => live.current.get(made), command);
+    if (made && command) void projectVars.settled(made).then(() => putBack(() => live.current.get(made), command));
   };
 
   const focusPane = useCallback((id: string) => {
@@ -790,21 +906,26 @@ export function App() {
     if (t.focus === id && activeTabRef.current === t.key) return;
     setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, focus: id } : x)), t.key);
   }, [setTabs]);
-  const select = focusPane;
+  /** Show this session, on the person's press: where its tab is of another project, Mini goes there with it. */
+  const select = useCallback((id: string) => { focusPane(id); follow(desk, tabOf(tabsRef.current, id)); }, [focusPane]);
 
   /** Tabs closed since Terminal opened, newest last, and the ones whose panes are being closed together. */
   const closedTabs = useRef<ClosedTab[]>([]);
   const closingTabs = useRef(new Set<string>());
   /** The tab as it is now, with where each of its shells is. Asked before the shells stop. */
   const keepTab = (t: Tab): ClosedTab => ({
-    tab: t, at: tabsRef.current.indexOf(t),
+    tab: desk.signed(t), at: tabsRef.current.indexOf(t),
     places: Object.fromEntries(panes(t.layout).flatMap((id) => {
       const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName || places.current[id]?.name;
       return cwd ? [[id, { cwd, ...(name ? { name } : {}) }]] : [];
     })),
   });
-  const didClose = (c: ClosedTab) => { closedTabs.current = [...closedTabs.current, c].slice(-MAX_CLOSED); };
+  // Drawn again for it: the button that brings a tab back is on the page the last one leaves.
+  const [, setClosedSaid] = useState(0);
+  const didClose = (c: ClosedTab) => { closedTabs.current = [...closedTabs.current, c].slice(-MAX_CLOSED); setClosedSaid((n) => n + 1); };
 
+  /** What the sidebar's × needs of the question below, as it is now. */
+  const closeFor = useRef<{ running(ids: readonly string[]): string[]; ask(id: string): void }>({ running: () => [], ask: () => {} });
   const closing = useRef(new Map<string, Promise<boolean>>());
   const close = useCallback((id: string): Promise<boolean> => {
     const pending = closing.current.get(id);
@@ -819,14 +940,14 @@ export function App() {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
-      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);
       delete schemes.current[id];
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
-      const next = closePane(tabsBefore, id);
+      const next = desk.stay(closePane(tabsBefore, id), tabsBefore);
       const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
       if (gone && kept) didClose(kept);
-      setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
+      setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? desk.after(tabsBefore, next, activeTabRef.current) : undefined);
       await refresh();
       return true;
     }).finally(() => { closing.current.delete(id); });
@@ -842,12 +963,37 @@ export function App() {
     try { for (const id of panes(t.layout)) await close(id); } finally { closingTabs.current.delete(key); }
     if (!tabsRef.current.some((x) => x.key === key)) didClose(kept);
   };
+  /** A command that still runs would stop with its shell, and nothing brings that back: asked first. */
+  const [closeAsk, setCloseAsk] = useState<{ what: "tab" | "pane"; names: string[]; go: () => void } | null>(null);
+  /** The programs that run in these shells now, by name where Mini knows it. What the shell itself reported is newer than the host's list. */
+  const stillRunning = (ids: readonly string[]): string[] => ids.flatMap((id) => {
+    const v = sessionsRef.current.find((s) => s.id === id), own = cmdRunsRef.current[id];
+    if (!v || v.ended || live.current.get(id)?.ended || !(own ? own.took === undefined : v.running || v.fg)) return [];
+    return [v.agent?.label ?? v.fg ?? ""];
+  });
+  /** Does `go`, or asks first while something runs in one of `ids`. True when it asked. */
+  const askToClose = (what: "tab" | "pane", ids: readonly string[], go: () => void): boolean => {
+    const names = ptyTaken() ? [] : stillRunning(ids);
+    if (names.length) setCloseAsk({ what, names, go }); else go();
+    return names.length > 0;
+  };
+  const askCloseTab = (key: string, go: () => void = () => void closeTab(key)) => {
+    const t = tabsRef.current.find((x) => x.key === key);
+    if (t) askToClose("tab", panes(t.layout), go);
+  };
+  const askClosePane = (id: string) => {
+    const t = tabOf(tabsRef.current, id);
+    askToClose(t && panes(t.layout).length > 1 ? "pane" : "tab", [id], () => void close(id));
+  };
+  closeFor.current = { running: stillRunning, ask: askClosePane };
+  /** The tab closed last, in a project the last of its own. */
+  const lastClosed = () => closedTabs.current.filter((c) => !desk.here || c.tab.project === desk.here.id).at(-1);
   /** The tab closed last comes back where it stood, with new shells in the folders its panes were in. */
   const reopenClosed = async () => {
     if (ptyTaken()) { setHeld("start"); return; }
-    const last = closedTabs.current.at(-1);
+    const last = lastClosed();
     if (!last) { mini.ui.toast("No closed tab to bring back"); return; }
-    closedTabs.current = closedTabs.current.slice(0, -1);
+    closedTabs.current = closedTabs.current.filter((c) => c !== last);
     const back = reopenTab(last);
     const ids = panes(back.tab.layout);
     places.current = { ...places.current, ...back.places };
@@ -862,9 +1008,44 @@ export function App() {
       if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name }))) return;
     }
   };
-  const closeEnded = async () => { for (const id of [...endedRef.current]) await close(id); };
+  const endedHere = shownIds.filter((id) => ended.has(id));
+  /** Close these sessions, wherever they are. How many tabs went with them, which can come back. */
+  const closeAll = async (ids: readonly string[]) => {
+    const was = tabsRef.current.map((t) => t.key);
+    for (const id of ids) await close(id);
+    return Math.min(MAX_CLOSED, was.filter((k) => !tabsRef.current.some((t) => t.key === k)).length);
+  };
+  /** A new shell where this one was, in its folder and by its name. It is closed first, so its pane waits as a stopped one until the new shell is there. */
+  const restart = async (id: string) => {
+    if (ptyTaken()) { setHeld("start"); return; }
+    if (!endedRef.current.has(id)) {
+      const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName;
+      // A shell that ended by itself may be gone from the host's list already: there is nothing left to stop.
+      try { await mini.pty.kill(id); } catch (e) { if (!live.current.get(id)?.ended) { setError(explain(e)); return; } }
+      closedIds.current.add(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
+      places.current = { ...places.current, [id]: { cwd, ...(name ? { name } : {}) } };
+      setEnded(new Set([...endedRef.current, id]));
+    }
+    await startEnded([id]);
+  };
+  const renameSession = async (id: string, name: string) => {
+    if (ptyTaken()) { setHeld("rename"); return; }
+    try { await mini.pty.rename(id, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
+    const t = tabOf(tabsRef.current, id);
+    if (t?.name && t.layout.kind === "pane") setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
+    await refresh();
+  };
+  /** Close every tab but one. One where a command still runs stays, and the line says so: nothing is asked for each of them. */
+  const closeOthers = async (key: string) => {
+    const others = desk.shown(tabsRef.current).filter((t) => t.key !== key), stay = others.filter((t) => stillRunning(panes(t.layout)).length > 0);
+    setTabs(tabsRef.current, key);
+    for (const t of others) if (!stay.includes(t)) await closeTab(t.key);
+    if (stay.length) mini.ui.toast(stay.length === 1 ? `A command is running in ${tabLabel(stay[0] as Tab)}, so it stays open` : `Commands are running in ${stay.length} tabs, so they stay open`);
+  };
+  const closeEnded = async () => { for (const id of endedHere) await close(id); };
   const closedName = () => {
-    const c = closedTabs.current.at(-1);
+    const c = lastClosed();
     const p = c?.places[c.tab.focus];
     return c && (c.tab.name || p?.name || (p ? basename(p.cwd) : "") || "shell");
   };
@@ -893,8 +1074,8 @@ export function App() {
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
-  const openLink = (uri: string) => {
-    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+  const openLink = (uri: string, beside = false) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current), ...(beside ? { beside } : {}) })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
   };
 
@@ -903,7 +1084,7 @@ export function App() {
     // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     const mime = page || /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
-    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
+    void (async () => mini.intents.send((l.line && await placeElsewhere(l, path, cwd, ((p) => mini.fs.stat(p)) as FolderStat)) || { intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } }))()
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -916,6 +1097,15 @@ export function App() {
     if (text === null) { mini.ui.toast("The last command printed nothing that is still on screen"); return; }
     const n = lineCount(text);
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
+    else mini.ui.toastError("Could not copy");
+    activeLive()?.focus();
+  };
+  /** The same with the command that printed it, as one Markdown code block (copyBlock.ts). */
+  const copyLastBoth = async () => {
+    const s = activeLive(), e = s?.last.entry, out = s && e ? s.last.output(e) : null;
+    if (!e || e.running || e.command === null || !out) { mini.ui.toast("The last command printed nothing that is still on screen"); s?.focus(); return; }
+    const { text, said } = commandAndOutput(e.command, out);
+    if (await copyToClipboard(text)) mini.ui.toast(said);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
   };
@@ -948,10 +1138,11 @@ export function App() {
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
-      if (q && q !== f.query) {
+      // Closing Find cleared its marks and its count, so the search it kept is run again.
+      if (q && (q !== f.query || !f.open)) {
         const pane = activeRef.current, opening = findSeq.current;
         setTimeout(() => {
-          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
+          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, sel ? 1 : -1, true); // what is selected is itself the match
         }, 0);
       }
       return next;
@@ -974,7 +1165,7 @@ export function App() {
     const next = { ...findRef.current, ...patch };
     findRef.current = next;
     setFind(next);
-    runFind(next, 1, "query" in patch);
+    if ("query" in patch) runFind(next, -1, true); else runFind(next);
   };
 
   // ---- command history (Ctrl+Alt+R) and snippets: insert a line
@@ -1002,6 +1193,11 @@ export function App() {
     setHistOpen(null);
     s.insert(command);
   };
+  const openPast = async (review: PickerTarget, command: string, ran: Ran) => {
+    if (historyTarget.current !== review || !currentPickerTarget(review)) return;
+    setHistOpen(null);
+    if (!(await openWhereItRan(command, ran, { desk, start: newSession, live: (id) => live.current.get(id), show: select }))) activeLive()?.focus();
+  };
   const openSnippets = (draft?: string) => {
     const target = capturePickerTarget();
     if (!target) return;
@@ -1017,7 +1213,12 @@ export function App() {
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
-  const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
+  const saveSnippets = (next: Snippet[]) => {
+    const was = snippets;
+    setSnippets(next);
+    void mini.kv.get<unknown>(SNIPPETS_KEY).then((stored) => mini.kv.set(SNIPPETS_KEY, withUnread(next, stored, (row) => readSnippets([row]).length > 0, "Your snippets")))
+      .catch((e: unknown) => { setSnippets(was); mini.ui.toastError((e as Error | null)?.message?.includes("could not be read") ? (e as Error).message : "Your snippets could not be saved. Try again."); });
+  };
   const retryProfiles = async () => {
     if (retryingProfiles.current) return;
     retryingProfiles.current = true;
@@ -1030,7 +1231,8 @@ export function App() {
       setProfilesState("unavailable");
     } finally { retryingProfiles.current = false; }
   };
-  const saveProfiles = async (next: Profile[]) => {
+  const saveProfiles = async (list: Profile[]) => {
+    const next = withUnread(list, await mini.kv.get<unknown>(PROFILES_KEY), (row) => readProfile(row) !== null, "Your profiles");
     try {
       await mini.kv.set(PROFILES_KEY, next);
     } catch (error) {
@@ -1058,9 +1260,9 @@ export function App() {
   // ---- tabs and panes
   const activeTabObj = () => tabsRef.current.find((t) => t.key === activeTabRef.current);
   const stepTab = (d: 1 | -1) => {
-    const list = tabsRef.current;
+    const list = desk.shown(tabsRef.current);
     const i = list.findIndex((t) => t.key === activeTabRef.current);
-    if (list.length > 1) setTabs(list, list[(i + d + list.length) % list.length]!.key);
+    if (list.length > 1) setTabs(tabsRef.current, list[(i + d + list.length) % list.length]!.key);
   };
   const toggleBroadcast = (key = activeTabRef.current) => {
     const t = tabsRef.current.find((x) => x.key === key);
@@ -1104,7 +1306,7 @@ export function App() {
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      if (ptyTaken()) { if (name !== tabLabel(t)) setHeld("rename"); return; }
+      if (ptyTaken()) { if (name !== ownName(t)) setHeld("rename"); return; }
       try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
@@ -1113,14 +1315,14 @@ export function App() {
   /** A key on a tab itself (not on its close button or its name field). */
   const onTabKey = (e: KeyboardEvent, t: Tab, i: number) => {
     if (e.target !== e.currentTarget || e.isComposing) return;
-    const list = tabsRef.current;
+    const list = desk.shown(tabsRef.current);
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { keepKeys.current = t.key; setTabs(moveTab(list, i, Math.max(0, i + (e.key === "ArrowLeft" ? -1 : 1)))); }
+    if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { keepKeys.current = t.key; setTabs(moveShown(tabsRef.current, list, i, Math.max(0, i + (e.key === "ArrowLeft" ? -1 : 1)))); }
     else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) setTabMenu({ x: at.left, y: at.bottom + 4, key: t.key });
     else if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    else if (e.key === "Enter" || e.key === " ") { if (t.key === activeTabRef.current) activeLive()?.focus(); else setTabs(list, t.key); }
-    else if (e.key === "F2") setRenaming({ key: t.key, value: tabLabel(t) });
-    else if (e.key === "Delete") void closeTabByKey(t.key, i);
+    else if (e.key === "Enter" || e.key === " ") { if (t.key === activeTabRef.current) activeLive()?.focus(); else setTabs(tabsRef.current, t.key); }
+    else if (e.key === "F2") setRenaming({ key: t.key, value: ownName(t) });
+    else if (e.key === "Delete") askCloseTab(t.key, () => void closeTabByKey(t.key, i));
     else {
       const to = tabStep(e.key, i, list.length);
       if (to === null) return;
@@ -1134,17 +1336,22 @@ export function App() {
     await closeTab(key);
     keepKeys.current = null;
     requestAnimationFrame(() => {
-      const list = tabsRef.current;
+      const list = desk.shown(tabsRef.current);
       if (list.length) focusTab(list[Math.min(i, list.length - 1)]?.key);
-      else tabStripRef.current?.parentElement?.querySelector<HTMLElement>(":scope > button")?.focus();
+      else tabStripRef.current?.parentElement?.querySelector<HTMLElement>(":scope > .ib")?.focus();
     });
   };
   // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
   // as the row in Mini's sidebar does. The whole title is in the tooltip.
   /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
-  const endedName = (id: string) => { const p = places.current[id]; return p?.name || (p?.cwd ? basename(p.cwd) : "") || "shell"; };
-  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || endedName(t.focus);
-  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || endedName(t.focus); };
+  const nameOfEnded = (id: string) => { const p = places.current[id]; return endedName(p, p?.cwd ? basename(p.cwd) : "", runs.current[id]); };
+  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || nameOfEnded(t.focus);
+  /** The session a tab is named after: the pane with the keyboard, unless (Labs, at work) one of the others asks the person something. */
+  const leadOf = (t: Tab) => { const ids = panes(t.layout), of = (id: string) => sessionsRef.current.find((s) => s.id === id); return (ids.length > 1 ? ids.map(of).find((v) => v?.work?.state === "waiting") : undefined) ?? of(t.focus); };
+  const tabLabel = (t: Tab) => { const v = t.name ? undefined : leadOf(t); return v ? rowName(v) : t.name || nameOfEnded(t.focus); };
+
+  /** What the name field starts with: a name that says what runs now is not one to keep, so only the person's own is there. */
+  const ownName = (t: Tab) => (work.on ? t.name || (t.layout.kind === "pane" && sessionsRef.current.find((s) => s.id === t.focus)?.customName) || "" : tabLabel(t));
 
   /** The pane with the keyboard fills its tab, or every pane shows again. */
   const fillPane = (key = activeTabRef.current) =>
@@ -1169,7 +1376,7 @@ export function App() {
       case "splitDown": void newSession({ split: "col" }); break;
       case "fillPane": fillPane(); break;
       case "reopenTab": void reopenClosed(); break;
-      case "closePane": if (activeRef.current) void close(activeRef.current); break;
+      case "closePane": if (activeRef.current) askClosePane(activeRef.current); break;
       case "nextPane": case "prevPane": if (t) focusPane(cycle(t.layout, t.focus, sc === "nextPane" ? 1 : -1)); break;
       case "focusLeft": case "focusRight": case "focusUp": case "focusDown": {
         const dir = ({ focusLeft: "left", focusRight: "right", focusUp: "up", focusDown: "down" } as const)[sc];
@@ -1193,8 +1400,9 @@ export function App() {
       case "scripts": scripts.current?.show(); break;
       case "runAgain": void runAgain(); break;
       case "sayIt": sayIt.current?.toggle(); break;
+      case "overview": atWork.current.toggle(); break;
       default:
-        if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
+        if (sc.startsWith("tab")) { const k = desk.shown(tabsRef.current)[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
     }
   }
@@ -1356,10 +1564,11 @@ export function App() {
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
     // "Open in Terminal" from another app (openTerminal.ts).
-    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
+    const asks = terminalAsks({ start: (o) => newSession({ ...o, asked: true }), live: (id) => live.current.get(id),
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
       show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); },
       waits: (id, ask) => same.wait(id, ask.command, ask.cwd, ask.reply, ask.session) });
+    openAsks.current = asks;
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1382,14 +1591,14 @@ export function App() {
         const extra = plus.current.asked;
         plus.current = { ready: true, asked: false };
         if (await asks.settled()) return;
-        if (extra && (list.length || endedRef.current.size) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
+        if (extra && (list.length || endedRef.current.size || desk.here) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
           requestedSession = undefined;
           return;
         }
-        // An ended pane offers its own "New session"; starting one here would open a tab in front of it.
-        if (!list.length && !endedRef.current.size && !opening.current.size) {
+        // An ended pane offers its own "New session"; starting one here would open a tab in front of it. A project with no terminal says so.
+        if (!desk.here && !list.length && !endedRef.current.size && !opening.current.size) {
           if (lookingRef.current && !ptyTaken()) await newSession();
           else initialized = false;
         }
@@ -1407,10 +1616,10 @@ export function App() {
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
       void startedNow.then((read) => { if (!dead) loadStarted(read); });
       if (settingsRef.current.persistHistory) {
-        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
-      }
+        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) { history.restore(hist); past.linesRead(); } });
+      } else past.linesRead();
       const [saved, prof] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
+        kvGet<{ tabs?: unknown; active?: unknown; fronts?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
         mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
@@ -1418,20 +1627,21 @@ export function App() {
       if (dead) return;
       if (saved) {
         tabsRef.current = readTabs(saved.tabs);
-        activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
+        activeTabRef.current = desk.load(tabsRef.current, typeof saved.active === "string" ? saved.active : null, saved.fronts);
         places.current = readPlaces(saved.places);
         runs.current = readRuns(saved.runs, settingsRef.current.persistHistory);
-        for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
+        for (const [id, v] of Object.entries(saved.schemes ?? {})) if (isThemeId(v)) schemes.current[id] = v;
         // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
         setTabsState(tabsRef.current);
         setActiveTab(activeTabRef.current);
       }
       if (prof.ok) setProfiles(readProfiles(prof.raw));
       setProfilesState(prof.ok ? "ready" : "unavailable");
+      void initialList.list.then((l) => { if (!dead) void tries.begin(!!saved || l.length > 0 || prof.ok && !!prof.raw); }, () => {});
       ready = true;
       await update(initialList);
     })();
-    mini.actions.list().then((l) => {
+    mini.actions.list({ apps: [AGENT_APP] }).then((l) => {
       if (dead) return;
       const listed = l.some((a) => a.appId === AGENT_APP);
       // This is the current action list, not an app installation or permission check.
@@ -1439,11 +1649,14 @@ export function App() {
         typeof a.id === "string" && a.id.length > 0);
       setAgentCatalogue({ listed, checked });
     }).catch(() => { if (!dead) setAgentCatalogue({ listed: null, checked: false }); });
-    const offTheme = mini.on("theme", (t) => live.current.forEach((s) => { s.setTheme(t === "dark"); }));
+    const offTheme = mini.on("theme", (t) => { live.current.forEach((s) => { s.setTheme(t === "dark"); }); themesRef.current?.refresh(); });
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
-    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    // Mini's text size comes the same way, and the terminal's letters follow it.
+    let scale = textScaleNow();
+    const followText = () => { if (scale === textScaleNow()) return; scale = textScaleNow(); live.current.forEach((s) => { s.apply(settingsRef.current); }); };
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { followPack(); followText(); });
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
     // While the shells are taken the host's copy waits; it is sent again once access comes back.
@@ -1453,18 +1666,25 @@ export function App() {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
       settingsRef.current = next;
+      servers.current?.look();
       setReading(next.screenReader);
+      themesRef.current?.refresh();
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
       scripts.current?.refresh();
       repeat.current?.refresh();
       sayIt.current?.refresh();
+      atWork.current.refresh();
+      runTime.current?.refresh();
+      noteSteps.current?.refresh();
+      runCard.current?.refresh();
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
-      if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
+      if (prev.persistHistory && !next.persistHistory) { void kvDelete(HISTORY_KEY); past.drop(); }
+      insightsRef.current?.refresh(); // it too: gone from storage, or kept from now on
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
-      if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
+      if (!prev.persistHistory && next.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); }
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
       if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
@@ -1487,9 +1707,15 @@ export function App() {
     const offCommand = mini.on("pty.command", (e) => {
       const id = String(e.id);
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
-      if (historyFeed.finished(id, e.command)) saveHistory();
+      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); insightsRef.current?.finished(id, e); }
+      else insightsRef.current?.passed(id);
+      everywhere.current?.heard(id, e.exitCode);
+      atWork.current.finished(id, { command: e.command, exitCode: e.exitCode, cwd: e.cwd });
     });
     const offParams = mini.on("params", (params) => {
+      teamShare.current?.openFrom(params);
+      runTime.current?.take(params);
+      noteSteps.current?.asked(params);
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -1510,6 +1736,7 @@ export function App() {
     const offVis = mini.onActive((v) => {
       if (lookingRef.current !== v) { pasteScope.current++; cancelPaste(); }
       lookingRef.current = v;
+      atWork.current.seen(v);
       watchNow();
       if (v) { startPoll(); void update(); arrange(); }
       else {
@@ -1519,7 +1746,7 @@ export function App() {
       }
     });
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width < 700 ? 0 : 9999);
+      for (const e of entries) if (e.target === rootRef.current) setWidth([480, 700].find((w) => e.contentRect.width < w) ?? 9999);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
     });
     if (rootRef.current) ro.observe(rootRef.current);
@@ -1529,7 +1756,7 @@ export function App() {
       // Kin: the row of another app's own screen, or the chat of an agent run, that asked (the host stamps who), never from
       // the data alone.
       const by = starterOf(input?.kinFrom, ctx?.actor);
-      const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
+      const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, asked: true, plain: !byPerson(ctx), ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");
       if (by) noteStarted(id, by);
       return { sessionId: id };
@@ -1548,6 +1775,7 @@ export function App() {
       s.clear();
       return { cleared: true };
     });
+    const offThemes = mini.handle("terminal.themes.open.v1", async () => { themesRef.current?.open(); return { open: true }; });
     const offOut = mini.handle("terminal.output.v1", async (input: { sessionId?: string; lines?: number } | undefined) => {
       const id = input?.sessionId ?? activeRef.current;
       const s = id ? live.current.get(id) : undefined;
@@ -1571,15 +1799,17 @@ export function App() {
       return { ok: true };
     });
     checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
+    values.current = shownValuesLink(() => live.current);
     lastRuns.current = lastRunLink({
-      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
+      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent, asked: () => servers.current?.look(), dismiss: (id) => servers.current?.dismiss(id),
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
+      remembers: () => settingsRef.current.labsAfterFail,
     });
     // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
     const offShow = mini.handle("terminal.show.v1", async (input: { sessionId?: string } | undefined, ctx) => {
       const id = input?.sessionId ?? "";
       const open = sessionsRef.current.some((x) => x.id === id);
-      if (open) select(id);
+      if (open) (byPerson(ctx) ? select : focusPane)(id);
       if (!open && initialized) throw new Error("That session has closed");
       if (byPerson(ctx)) mini.ui.openView({ view: "main", params: { sessionId: id } });
       return { sessionId: id };
@@ -1602,14 +1832,16 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsSayIt, settingsRef.current.labsScripts);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsSayIt, settingsRef.current.labsScripts, settingsRef.current.labsAtWork);
+      // All sessions lie over the terminal: a key for what is behind them waits.
+      if (atWork.current.open && sc !== "overview") return;
       // In a field (a snippet, a chat message, a tab's name) this chord is not about the terminal; held down, it is not another press.
       if (sc === "runAgain" && (e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")))) return;
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -1655,7 +1887,12 @@ export function App() {
     if (!mini.sidebar) return;
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
-      mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
+      mini.sidebar.on("close", async ({ id }) => {
+        if (!closeFor.current.running([id]).length || ptyTaken()) return { closed: await close(id) };
+        select(id); // the question is asked where the command can be seen
+        closeFor.current.ask(id);
+        return { closed: false };
+      }),
       // The plus on Terminal's row. A Terminal that opens for it with no shell starts one by itself: that is the one asked for.
       (mini.sidebar.on as (command: string, fn: () => unknown) => () => void)("create", async () => {
         if (!plus.current.ready) { plus.current.asked = true; return { ok: true }; }
@@ -1667,7 +1904,7 @@ export function App() {
   }, [select, close, newSession]);
 
   // The running clock ticks once a second, and only while the focused session runs a command.
-  const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
+  const ticking = !!activeId && !!cmdRuns[activeId] && cmdRuns[activeId].took === undefined && !sessions?.find((s) => s.id === activeId)?.ended;
   useEffect(() => {
     if (!ticking) return;
     setClock(Date.now());
@@ -1679,7 +1916,7 @@ export function App() {
   const tab = tabs.find((t) => t.key === activeTab);
   // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
   const dryRun = useBarDryRun(() => ({
-    sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current,
+    sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current, home: desk.here?.folder,
     linesOf: (id) => textLines((live.current.get(id)?.term as { buffer?: { active?: Parameters<typeof textLines>[0] } } | undefined)?.buffer?.active),
   }));
   // The bar knows the pane: the bar's form takes this pane's session for "Type into a terminal session" and "Read terminal output".
@@ -1719,9 +1956,11 @@ export function App() {
     if (!plan.text) { if (plan.note) mini.ui.toast(plan.note); return; }
     if (!s.ended && ptyTaken()) { setHeld("paste"); return; }
     if (!s.accepting) { mini.ui.toast(s.ended ? "This shell has ended: nothing was pasted" : "Not connected to this shell: nothing was pasted"); return; }
+    const epoch = pasteScope.current;
     const pasted = await s.pasteText(plan.text);
     if (live.current.get(id) !== s) return;
-    s.focus();
+    // A completed paste can report what happened without taking the keyboard back from a later pane visit.
+    if (lookingRef.current && activeRef.current === id && pasteScope.current === epoch) s.focus();
     if (pasted && plan.note) mini.ui.toast(plan.note);
   };
 
@@ -1736,11 +1975,34 @@ export function App() {
   };
   const sk = (sc: Shortcut) => shortcutLabel(sc, OS);
 
-  const empty = sessions !== null && sessions.length === 0;
   // One banner at a time: while the shells are taken it says so, and the host's refusals behind it are not shown.
   const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
   const noStart = busy || !!takenBanner;
-  const run = activeId ? cmdRuns[activeId] : undefined;
+  // Labs: a header on each pane of a split, inside the pane (atwork/parts.tsx).
+  useLayoutEffect(() => {
+    const ids = work.on && tab?.layout.kind === "split" ? panes(onScreen(tab)) : [];
+    const heads = ids.flatMap((id) => { const l = live.current.get(id), view = sessions?.find((s) => s.id === id); const at = placeOf.get(id); return l && view && !ended.has(id) ? [{ id, el: l.el, view, nth: at?.name === view.title ? at.dup : 0, focused: tab?.focus === id, filled: !!tab && isFilled(tab) }] : []; });
+    const moved = work.heads(heads, {
+      noStart, keys: { split: sk("splitRight"), fill: sk("fillPane"), close: sk("closePane") },
+      split: (id) => { focusPane(id); void newSession({ split: "row" }); }, fill: (id) => { focusPane(id); fillPane(); }, close: (id) => askClosePane(id),
+    });
+    if (moved) live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
+  });
+
+  const empty = sessions !== null && sessions.length === 0;
+  // The button that starts a shell is off while it starts, which takes the keyboard from it: back on it when no shell came. And once
+  // the last session is closed there is no terminal to go to: on to the way to a new one.
+  const startedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = startedFrom.current;
+    if (busy) { startedFrom.current = now instanceof HTMLElement && now.closest(".overlay") ? now : was; return; }
+    startedFrom.current = null;
+    if (!document.hasFocus() || (now && now !== document.body)) return;
+    if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
+  }, [busy, empty]);
+  // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
+  const seen = activeId && !active?.ended ? cmdRuns[activeId] : undefined, from = active?.cmdFrom, to = active?.cmdTo;
+  const run = useMemo(() => seen && withTimes(seen, { ...(from ? { cmdFrom: from } : {}), ...(to ? { cmdTo: to } : {}) }), [seen, from, to]);
   // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
   const [cmdSaid, setCmdSaid] = useState("");
   const running = useRef<{ id: string; since: number } | null>(null);
@@ -1756,19 +2018,21 @@ export function App() {
   const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
   const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
   const team = useTeamShare({
-    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
+  teamShare.current = team;
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
+    wants: () => settingsRef.current.labsAfterFail || !!lastRuns.current?.asks, tell: (id, said) => lastRuns.current?.server(id, said),
   });
   servers.current = serving;
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide, offered: serving.offers,
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: () => { team.hide(); noteSteps.current?.hide(); }, offered: serving.offers,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
-    settings: () => settingsRef.current, tabs: () => tabsRef.current, sessions: () => sessionsRef.current, places: () => places.current, live: (id) => live.current.get(id),
+    settings: () => settingsRef.current, tabs: () => desk.shown(tabsRef.current), sessions: () => sessionsRef.current, places: () => places.current, live: (id) => live.current.get(id),
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
@@ -1779,6 +2043,20 @@ export function App() {
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
   });
   scripts.current = scriptsLab;
+  const inProjects = useEverywhere({
+    desk, os: OS, settings: () => settingsRef.current, activeId, sessions: sessions ?? NO_SESSIONS, others: find.open || !!histOpen || !!snipOpen || scriptsLab.open,
+    live: (id) => live.current.get(id), tab: (id) => tabOf(tabsRef.current, id), show: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); select(id); live.current.get(id)?.focus(); }, typed: (line, id) => noteTyped(line, id, !!live.current.get(id)?.integrated),
+    start: (o) => newSession({ ...o, setup: { behind: true, place: (all, id, active) => { keepKeys.current = ""; return { tabs: [...all, { key: newTabKey(), name: "", layout: pane(id), focus: id }], active }; } } }),
+    close: async (id) => {
+      const key = tabOf(tabsRef.current, id)?.key ?? "";
+      closingTabs.current.add(key);
+      keepKeys.current = "";
+      try { await close(id); } finally { closingTabs.current.delete(key); keepKeys.current = null; }
+    },
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, focus: () => activeLive()?.focus(),
+    alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); scripts.current?.leave(); },
+  });
+  everywhere.current = inProjects;
   const repeats = useRepeat({
     settings: () => settingsRef.current, os: OS, activeId, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
   });
@@ -1786,26 +2064,61 @@ export function App() {
   const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
   agentChanges.current = changes;
   const say = useSayIt({
-    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open, history: () => history.list(), snippets, focusPane,
+    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open || inProjects.open, history: () => history.list(), snippets, focusPane,
     session: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), rect: (id) => (tab && !chatPanes.has(id) ? rects(tab.layout).get(id) : undefined),
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
-    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
+    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); everywhere.current?.leave(); },
   });
   sayIt.current = say;
+  const projectTabs = useDesk({
+    desk, tabs, sessions: sessions ?? NO_SESSIONS, label: (t) => [tabLabel(t), numbers.get(t.key) || ""].join(" ").trim(), loaded: () => restored.current || tabsRef.current.length > 0, pick: select, strip: tabStripRef, side: sideListRef,
+    front: activeTab, folder: folderOf, past, said: saidSessions, running: runningIds,
+    turn: () => {
+      const to = desk.turn(tabsRef.current, activeTabRef.current);
+      if (to !== activeTabRef.current && !deskTakesKeys()) keepKeys.current = "";
+      setTabs(tabsRef.current, to);
+    },
+    move: (key, project) => {
+      const was = tabsRef.current, next = was.map((t) => (t.key === key ? { ...t, project } : t));
+      setTabs(next, key === activeTabRef.current && !desk.shown(next).some((t) => t.key === key) ? desk.after(was, next, key) : undefined);
+    },
+  });
+  const timing = useRunTime({
+    settings: () => settingsRef.current, activeId, live: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf,
+    open: (ask) => openAsks.current?.add(ask), focus: () => activeLive()?.focus(),
+  });
+  runTime.current = timing;
+  const steps = useNoteSteps({
+    settings: () => settingsRef.current, activeId, over: compact, live: (id) => live.current.get(id), folder: folderOf, broadcasting, showTerminal,
+    view: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && { agent: !!v.agent, fg: !!v.fg }; }, start: (cwd) => newSession(cwd ? { cwd } : {}),
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, ask: agent === false ? undefined : (id) => { last.ask(id); }, opening: () => { team.hide(); commandLabs.current?.hide(); },
+  });
+  noteSteps.current = steps;
   const showLast = () => showStart(activeLive());
   const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
   sessionNote.current = noteLab;
+  const about = useRunCard({
+    settings: () => settingsRef.current, activeId, run, now: clock, session: (id) => live.current.get(id), again: (id) => { void runAgain(id); }, ask: (id) => { last.ask(id); },
+    showStart: () => { if (activeId) showTerminal(activeId); showLast(); },
+  });
+  runCard.current = about;
+  const timed = run && !run.readBack ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
+  // Broadcast is a warning, so its mark stays. On a phone's width the open tab needs the room of these, and they wait in More.
+  const folded = !!tab?.broadcast && (width <= 480 || mini.view.slot === "dock");
   const actions = (
     <>
+      {projectTabs.folder}
       {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && !saidInLine && (
-        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
-          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
+        <button type="button" class="cmdpill" title={`${pillTip}.`} aria-label={pillTip ?? undefined}
+          {...(about.on ? { "aria-haspopup": "dialog" as const, "aria-expanded": about.open } : {})} onClick={(e) => { if (!about.press(e.currentTarget)) showLast(); }}>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? (folded ? pill.text.split(" · ")[0] : pill.text)}</Pill>
         </button>
       ))}
       {serving.buttons}
       {say.button}
       {lists.button}
-      {team.button}
+      {!folded && team.button}
+      {steps.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1817,7 +2130,7 @@ export function App() {
         </span>
       )}
       {changes.button}
-      {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
+      {!folded && activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
         onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
@@ -1828,41 +2141,49 @@ export function App() {
   const labelSeen = new Map<string, number>();
   const labelTotal = new Map<string, number>();
   for (const t of tabs) labelTotal.set(tabLabel(t), (labelTotal.get(tabLabel(t)) ?? 0) + 1);
-  const stopKey = tabs.some((t) => t.key === tabStop) ? tabStop : activeTab;
+  const stopKey = shown.some((t) => t.key === tabStop) ? tabStop : activeTab;
   // The Sessions list says the same: a row carries its tab's number, and its place when the tab is split.
   const placeOf = new Map<string, { name: string; dup: number; pane?: number; front: boolean }>();
+  /** A tab's number among those of its name, or 0. All tabs count, so it is the same in a project, outside it and in Mini's sidebar. */
+  const numbers = new Map<string, number>();
+  for (const t of tabs) {
+    const name = tabLabel(t), nth = (labelSeen.get(name) ?? 0) + 1, dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0, ids = panes(t.layout);
+    labelSeen.set(name, nth);
+    numbers.set(t.key, dup);
+    for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab && (!isFilled(t) || t.focus === id), ...(ids.length > 1 ? { pane: k + 1 } : {}) });
+  }
   const tabBar = (
     <div ref={tabBarRef} class="tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
+      {projectTabs.chip}
       <div ref={tabStripRef} class="tab-strip" role="tablist" aria-label="Terminal tabs" onScroll={edgeCue}
         onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !tabStripRef.current?.contains(e.relatedTarget)) setTabStop(null); }}
         onWheel={(e) => { const el = e.currentTarget as HTMLElement; if (!e.deltaX && e.deltaY && el.scrollWidth > el.clientWidth) { el.scrollLeft += e.deltaY; e.preventDefault(); } }}>
-      {tabs.map((t, i) => {
-        const name = tabLabel(t);
-        const nth = (labelSeen.get(name) ?? 0) + 1;
-        labelSeen.set(name, nth);
-        const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
+      {shown.map((t, i) => {
+        const name = tabLabel(t), dup = numbers.get(t.key) ?? 0, mark = projectTabs.mark(t);
         const ids = panes(t.layout);
-        for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab && (!isFilled(t) || t.focus === id), ...(ids.length > 1 ? { pane: k + 1 } : {}) });
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
         const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
-        const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
+        const named = work.on ? leadOf(t) : undefined;
+        const ta = tabAgent(ids.map((id, k) => ({ agent: named && named.id !== id ? null : views[k]?.agent, unseen: unseen.has(id) })));
         return (
           // The close button stands beside its tab and is drawn on it: a control inside a tab is one a screen reader never hears of.
           // biome-ignore lint/a11y/noStaticElementInteractions: only takes a drop, a middle click and a right click for the two inside, which have keys of their own
           <div key={t.key} class="tab-cell" role="presentation"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
-            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
+            data-drop={dropAt === i && dragTab.current !== null && dragTab.current !== i ? (i > dragTab.current ? "after" : "before") : undefined}
+            onDragOver={(e) => { e.preventDefault(); if (dragTab.current !== null) setDropAt(i); }}
+            onDrop={(e) => { e.preventDefault(); setDropAt(null); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); askCloseTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
-          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-            draggable onDragStart={() => { dragTab.current = i; }}
+          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), recording: recordingsRef.current?.on(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+            draggable onDragStart={(e) => { dragTab.current = i; e.dataTransfer?.setData("application/x-mini-terminal-tab", t.key); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { dragTab.current = null; setDropAt(null); }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
-            onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
+            onDblClick={() => setRenaming({ key: t.key, value: ownName(t) })}
             onKeyDown={(e) => onTabKey(e, t, i)}
-            title={`${tabTitle(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
+            title={`${tabTitle(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}${mark ? ` · ${mark.said}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
+            {mark?.tile}
             {ta
               ? <>
                   <span class="tagent" role="img" aria-label={ta.agent.label} title={ta.agent.label}>{ta.agent.mark}</span>
@@ -1872,9 +2193,9 @@ export function App() {
                     </span>
                   )}
                 </>
-              : <span class="dot" aria-hidden="true" />}
+              : work.mark(named) ?? <span class="dot" aria-hidden="true" />}
             {renaming?.key === t.key ? (
-              <input class="tabname" autoFocus ref={takeFocus} onFocus={(e) => { e.currentTarget.select(); e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }} value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
+              <input class="tabname" autoFocus ref={takeFocus} onFocus={(e) => { e.currentTarget.select(); e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }} value={renaming.value} aria-label="Tab name" placeholder={work.on ? name : undefined} onClick={(e) => e.stopPropagation()}
                 onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
                 onCompositionStart={(e) => { renameComposition.current = e.currentTarget; }}
                 onCompositionEnd={() => { renameComposition.current = null; }}
@@ -1893,24 +2214,28 @@ export function App() {
                 }} />
             ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {repeats.repeats(ids) && <RepeatMark />}
+            {recordingsRef.current?.on(ids) && <TabRecording />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
           </div>
-          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) askCloseTab(t.key, () => void closeTabByKey(t.key, i)); else askCloseTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
-      {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
+      {!folded && profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
+      {projectTabs.elsewhere}
+      {inProjects.word}
       {busy && !empty && <Spinner />}
-      <span style={{ flex: 1 }} />
+      {(compact || lists.open) && work.button(sk("overview"))}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the + beside it is the button for it */}
+      <span class="tab-room" onDblClick={() => { if (!noStart) void newSession(); }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
   );
 
   // The Sessions list is one Tab stop too: the arrows, Home and End move along it, Enter opens the row.
-  const rowsShown = inTabOrder(sessions ?? [], [...placeOf.keys()]);
-  const rowAt = [rowStop, activeId].find((id) => rowsShown.some((s) => s.id === id)) ?? rowsShown[0]?.id;
+  const rowAt = [rowStop, activeId].find((id) => sideRows.some((s) => s.id === id)) ?? sideRows[0]?.id;
   const onRowKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
     const rows = [...(sideListRef.current?.querySelectorAll<HTMLElement>(".srow") ?? [])].filter((r) => !r.closest("[data-exit]"));
@@ -1920,16 +2245,67 @@ export function App() {
     rows[to]?.focus();
   };
 
-  const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
+  const menuTab = tabMenu ? shown.find((t) => t.key === tabMenu.key) : undefined;
   const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
   // Send to… is there only while a menu is open over something to send.
+  const themes = useThemes({
+    settings: () => settingsRef.current, repaint: () => live.current.forEach((s) => { s.refreshTheme(); }), focus: () => activeLive()?.focus(),
+    // Its own words, in names of colours: a value that looks like a secret is covered here as it is in every other picture.
+    yourLines: () => {
+      const s = activeLive();
+      if (!s) return null;
+      const p = pictureOf(s.term, NAMED), lines = maskedText(p.lines.join("\n")).split("\n");
+      return yourSample({ ...p, lines, inks: lines.map((l, i) => (l === p.lines[i] ? p.inks?.[i] ?? [] : [])) });
+    },
+    save: (file, text) => {
+      if (download(file, text)) { mini.ui.toast(`Saved ${file}`); return; }
+      void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Downloads are blocked here: copied the theme instead") : mini.ui.toastError("Could not save the theme")));
+    },
+  });
+  themesRef.current = themes;
+  const insights = useInsights({
+    settings: () => settingsRef.current, snippets, focus: () => activeLive()?.focus(), saveSnippet: (command) => { snipForm.current++; openSnippets(command); },
+    copy: (command) => copyToClipboard(command).then((ok) => (ok ? mini.ui.toast("Copied the command") : mini.ui.toastError("Could not copy"))),
+    target: () => {
+      const pane = activeRef.current, s = activeLive();
+      if (!pane || !s || endedRef.current.has(pane)) return null;
+      return {
+        name: atWork.current.titleOf(pane) ?? sessionsRef.current.find((x) => x.id === pane)?.title ?? "Terminal", busy: () => { const r = cmdRunsRef.current[pane]; return !!r && r.took === undefined; },
+        put: (command) => { const same = activeRef.current === pane && live.current.get(pane) === s && !endedRef.current.has(pane); if (same) s.insert(command); return same; },
+      };
+    },
+  });
+  insightsRef.current = insights;
+  const highlights = useHighlights({
+    live: () => live.current, focus: () => activeLive()?.focus(), profiles,
+    looking: (id) => { const t = tabsRef.current.find((x) => x.key === activeTabRef.current); return lookingRef.current && ((!!t && panes(t.layout).includes(id)) || !!everywhere.current?.watches(id)); },
+    titleOf: (id) => atWork.current.titleOf(id) ?? sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal",
+    yourLines: () => { const s = activeLive(), text = s?.text?.(12); return text?.trim() ? maskedText(text).split("\n") : null; },
+    theme: () => activeLive()?.colours ?? xtermTheme(shownTheme(undefined, mini.theme === "dark"), mini.theme === "dark"),
+    save: (file, text) => {
+      if (download(file, text)) { mini.ui.toast(`Saved ${file}`); return; }
+      void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Downloads are blocked here: copied the highlights instead") : mini.ui.toastError("Could not save the highlights")));
+    },
+  });
+  highlightsRef.current = highlights;
+  const recordings = useRecordings({
+    settings: () => settingsRef.current, os: OS, dark: () => mini.theme === "dark", live: (id) => live.current.get(id), active: () => activeRef.current, focus: () => activeLive()?.focus(),
+    titleOf: (id) => atWork.current.titleOf(id) ?? sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal",
+    save: (file, text) => { if (download(file, text)) mini.ui.toast(`Saved ${file}`); else mini.ui.toastError("Downloads are blocked here, so the recording could not be saved"); },
+  });
+  recordingsRef.current = recordings;
+  const pictures = usePictures({ list: (id) => live.current.get(id)?.pictures?.list() ?? [], focus: () => activeLive()?.focus() });
+  picturesRef.current = pictures;
+  const hasPictures = !!moreMenu && !!activeLive()?.pictures?.list().length;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
+  // Only for a command whose text is known: one with a secret in it is not kept.
+  const hasLastCommand = !!(moreMenu || menu) && hasLastOutput && !!activeLive()?.last.entry?.command;
   return (
-    <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
+    <div ref={rootRef} class={`term mini-root${work.on ? " atwork" : ""}`} style={{ gap: 0 }}>
       <main class="main">
         <h1 class="sr-only">Terminal</h1>
         {/* The screen is a picture to a screen reader until this is on. The first Tab stop, drawn only while the keyboard is on it. */}
@@ -1944,6 +2320,7 @@ export function App() {
             </Banner>
           )
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
+        {themes.bar}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
           <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !scriptsLab.open && live.current.get(activeId)?.focus()}>
@@ -1965,12 +2342,16 @@ export function App() {
             {/* The panes are appended to the screen by hand; this keeps the dividers before them, since Tab stops at a terminal. */}
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
+            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); insights.forget(command); }} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
+            {inProjects.panel}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
+            {tries.strip && activeId && tab && panes(tab.layout).length === 1 && !ended.has(activeId) && !active?.agent && !chatPanes.has(activeId) && !find.open && !histOpen && !snipOpen && !scriptsLab.open && tries.strip}
+            {activeId && tab && active?.ended && !ended.has(activeId) && !chatPanes.has(activeId) && <EndedHere at={rects(onScreen(tab)).get(activeId)} disabled={noStart} one={panes(tab.layout).length === 1} onStart={() => void restart(activeId)} onClose={() => void close(activeId)} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -1985,7 +2366,7 @@ export function App() {
                   actions={<>
                     <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void startAgain(id)}>New session</Button>
                     {runs.current[id]?.command && <Button disabled={noStart} title="Opens a new session here with that command at the prompt. It runs only when you press Enter" onClick={() => void startAgain(id, runs.current[id]?.command)}>Put it back at the prompt</Button>}
-                    {id === leadEnded && ended.size > 1 && <Button disabled={noStart} onClick={() => void startEnded([...ended])}>{`Start all ${ended.size}`}</Button>}
+                    {id === leadEnded && endedHere.length > 1 && <Button disabled={noStart} onClick={() => void startEnded(endedHere)}>{`Start all ${endedHere.length}`}</Button>}
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
               </section>
@@ -2001,8 +2382,8 @@ export function App() {
             {empty && busy && !error && <div class="overlay starting" role="status"><Spinner size={16} />Starting a terminal…</div>}
             {!(empty && busy && !error) && (empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
-                <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
-                  body={error ? "No shell was started. The reason is above." : "Start a shell in your workspace folder; it keeps running when you close this view."}
+                <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : projectTabs.none?.title ?? "No terminal sessions"}
+                  body={error ? "No shell was started. The reason is above." : projectTabs.none ? projectTabs.none.body : "Start one in your workspace folder. It keeps running when you leave Terminal."}
                   actions={<>
                     <Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>
                     {!error && closedName() && <Button icon="refresh" disabled={noStart} onClick={() => void reopenClosed()}>Reopen closed tab</Button>}
@@ -2015,13 +2396,15 @@ export function App() {
 
       {lists.panel}
       {team.panel}
-      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && (
+      {steps.panel}
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. With one session, in its
+          tab, there is nothing to list: the terminal has the room. */}
+      {!compact && !lists.open && !team.open && !steps.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
-          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
+          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sideRows.length && <span class="count"><RollingTally value={sideRows.length} /></span>}{work.on && <span class="wall">{work.button(sk("overview"))}</span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
           <div class="list" ref={sideListRef} onKeyDown={onRowKey} onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !sideListRef.current?.contains(e.relatedTarget)) setRowStop(null); }} data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {rowsShown.map((s) => {
+            {work.list(placeOf, activeId, { at: rowStop, set: setRowStop }) ?? sideRows.map((s) => {
               const at = placeOf.get(s.id);
               const sub = subline(s, !!at?.front, at?.pane, undefined, serving.at(s.id));
               return (
@@ -2031,11 +2414,16 @@ export function App() {
                 </button>
               );
             })}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
+            {sessions !== null && !sideRows.length && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "var(--fs-sm)" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}
 
+      {closeAsk && (
+        <Dialog title={closeAsk.names.length > 1 ? `Stop ${closeAsk.names.length} commands and close this ${closeAsk.what}?` : `Stop ${closeAsk.names[0] ? `“${closeAsk.names[0]}”` : "the command"} and close this ${closeAsk.what}?`}
+          sub={closeAsk.names.length > 1 ? "They are still running, and stop when it closes." : "It is still running, and stops when this closes."} width={400} onClose={() => { setCloseAsk(null); activeLive()?.focus(); }}
+          footer={<><Button onClick={() => { setCloseAsk(null); activeLive()?.focus(); }}>Keep it open</Button><Button kind="danger" onClick={() => { const { go } = closeAsk; setCloseAsk(null); go(); }}>Stop and close</Button></>} />
+      )}
       {pasteAsk && (
         <Dialog
           title={`Paste ${lineCount(pasteAsk.text)} lines?`}
@@ -2055,8 +2443,9 @@ export function App() {
         </Dialog>
       )}
 
+      {keysOpen && <KeysDialog os={OS} settings={settingsRef.current} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
       {profilesOpen && (profilesState === "ready"
-        ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
+        ? <ProfileDialog profiles={profiles} os={OS} dark={mini.theme === "dark"} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
         : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
             footer={<><Button onClick={() => setProfilesOpen(false)}>Close</Button>
               {profilesState === "unavailable" && <Button kind="primary" onClick={() => void retryProfiles()}>Retry profiles</Button>}</>}>
@@ -2070,7 +2459,14 @@ export function App() {
             <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
           </Dialog>)}
 
+      {themes.ui}
+      {insights.ui}
+      {highlights.ui}
+      {recordings.ui}
+      {pictures.ui}
       {setupsLab.dialog}
+      {work.overview(placeOf, activeId)}
+      {timing.dialog}
       {noteLab.dialog}
       {team.dialog}
 
@@ -2085,17 +2481,27 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
           {/* About ten rows at a time: past that the rarest, which the right-click menu, a key or New tab's menu also have, wait behind More…. */}
           <FoldedRows>
+          {folded && activeId && !chatPanes.has(activeId) && <MenuItem icon="search" onClick={() => { setMoreMenu(null); openFind(); }} shortcut={sk("find")}>Find in this session</MenuItem>}
+          {folded && team.row(() => setMoreMenu(null))}
+          {folded && profiles.length > 1 && <MenuItem icon="plus" disabled={busy} onClick={() => { setNewMenu({ x: moreMenu.x, y: moreMenu.y }); setMoreMenu(null); }}>New tab from a profile</MenuItem>}
           {activeId && <>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
             <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+            <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
+            <Rare n={20}>{recordings.rowStart(() => setMoreMenu(null))}</Rare>
+            <Rare n={19}>{hasPictures && <MenuItem icon="image" onClick={() => { setMoreMenu(null); pictures.open(activeId); }}>Pictures in this session…</MenuItem>}</Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
+            {steps.row(() => setMoreMenu(null))}
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
+            <Rare n={13}>{hasLastCommand && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void copyLastBoth(); }}>Copy last command and output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {about.row(() => setMoreMenu(null))}
+            {timing.rows(() => setMoreMenu(null))}
             {repeats.row(() => setMoreMenu(null))}
             {changes.row(() => setMoreMenu(null))}
             <Rare n={8}>{lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}</Rare>
@@ -2105,23 +2511,31 @@ export function App() {
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
+          <Rare n={4}>{inProjects.row(() => setMoreMenu(null))}</Rare>
           <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
           {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
-          {ended.size > 1 && <>
-            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
-            <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
+          {endedHere.length > 1 && <>
+            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded(endedHere); }}>{`Start all ${endedHere.length} stopped shells`}</MenuItem>
+            <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${endedHere.length} stopped shells`}</MenuItem>
           </>}
-          {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
+          {(activeId || broadcastable || inProjects.on || closedName() || endedHere.length > 1) && <MenuSep />}
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
+          <Rare n={19}>{recordings.rowOpen(() => setMoreMenu(null))}</Rare>
+          <Rare n={17}><MenuItem icon="sunmoon" onClick={() => { setMoreMenu(null); themes.open(); }}>Themes…</MenuItem></Rare>
+          <Rare n={21}><MenuItem icon="edit" onClick={() => { setMoreMenu(null); highlights.open(); }}>Highlights…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
+          <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>
         </Popover>
       )}
 
+      {projectTabs.menu}
+      {about.card}
+
       {tabMenu && menuTab && (
         <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">
-          <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
+          <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: ownName(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
           {folderOf(menuTab.focus) && <>
             <MenuItem icon="plus" disabled={noStart} onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ beside: menuTab.focus }); }} sub={basename(folderOf(menuTab.focus))}>New tab in this folder</MenuItem>
             <EditorFolderRow cwd={folderOf(menuTab.focus)} disabled={noStart} open={(cwd) => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ cwd }); }} />
@@ -2134,8 +2548,10 @@ export function App() {
           {panes(menuTab.layout).length > 1 && !isFilled(menuTab) && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
           {(panes(menuTab.layout).length > 1 || menuTab.broadcast) && <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
+          {projectTabs.row(menuTab, tabMenu, () => setTabMenu(null))}
           <MenuSep />
-          <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          <MenuItem icon="x" onClick={() => { setTabMenu(null); askCloseTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          {shown.length > 1 && <MenuItem icon="layers" onClick={() => { setTabMenu(null); void closeOthers(menuTab.key); }}>Close other tabs</MenuItem>}
           {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
@@ -2158,6 +2574,7 @@ export function App() {
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
           runbook={team.canShare && activeLive()?.last.entry ? () => { setMenu(null); team.bookOfCommands(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
+          copyBoth={hasLastCommand ? () => { setMenu(null); void copyLastBoth(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           repeat={repeats.row(() => setMenu(null))}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
@@ -2169,7 +2586,7 @@ export function App() {
           send={hasSelection || hasLastOutput ? () => { setMenu(null); void sendOutput(); } : undefined}
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
-          closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
+          closePane={activeId ? () => { setMenu(null); askClosePane(activeId); } : undefined} />
       ); })()}
     </div>
   );
@@ -2242,6 +2659,8 @@ function TerminalMenu(p: {
   findFiles?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
+  /** The same with the command itself; the plain one is the everyday row, so this waits behind More… */
+  copyBoth?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
   /** A chat waits for that command: the row above goes there, and this one starts another. */
@@ -2279,20 +2698,21 @@ function TerminalMenu(p: {
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
         {send}
       </>}
-      {!p.selected && p.share && <MenuItem icon="users" onClick={p.share}>Share the last command…</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
       {p.selected && <>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
-        {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
+        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
+        {!p.selected && p.copyBoth && <MenuItem icon="code" onClick={p.copyBoth}>Copy last command and output</MenuItem>}
         {p.selected && snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>

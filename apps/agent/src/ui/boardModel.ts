@@ -6,6 +6,7 @@ import { boardStatus, type BoardStatus } from "../core/liveboard/view";
 import { AUTO_MIN_STEPS, type BoardMode, type BoardTarget } from "../core/liveboard/types";
 import { readSettings } from "../core/settings";
 import type { Run } from "../core/types";
+import { sameWorkspace } from "../core/workspaceId";
 import type { ProjectChoice, UiState } from "./uiState";
 
 /** The Canvas app and the view a board opens in (the same pair the board's own links name, apps/canvas/src/links.ts). */
@@ -81,7 +82,7 @@ const STARTED: Record<NonNullable<BoardStatus["startedBy"]>, string> = {
 export function boardName(target: BoardTarget | undefined, contexts: ProjectChoice[] | null | undefined): string {
   if (target?.session) return "this chat's own board";
   if (!target?.ws) return "this workspace's board";
-  const ws = contexts?.find((c) => c.workspace === target.ws);
+  const ws = contexts?.find((c) => sameWorkspace(c.workspace, target.ws));
   if (target.prj) {
     const prj = ws?.projects.find((p) => p.id === target.prj);
     return prj ? `the ${prj.name} project's board` : "the project's board";
@@ -128,6 +129,10 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
   const b = boardStatus(run);
   if (!b?.on || b.closed) return [];
   const out: string[] = [];
+  if (!runLive(run)) {
+    const unanswered = b.waitingOwner + b.open;
+    return unanswered === 0 ? [] : [unanswered === 1 ? "One board edit was left unanswered when the task ended." : `${unanswered} board edits were left unanswered when the task ended.`];
+  }
   if (b.waitingOwner > 0) out.push(b.waitingOwner === 1 ? "An edit on the board is waiting for your answer." : `${b.waitingOwner} edits on the board are waiting for your answer.`);
   // `open` is the edits the model has still to answer; the ones handed to the owner are counted apart, not within it.
   const rest = b.open;

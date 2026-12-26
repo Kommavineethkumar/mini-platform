@@ -20,7 +20,7 @@ const TIMES_MOST = 3;
 
 // ---------------------------------------------------------------- when, in words
 
-type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "tzOffsetMinutes">;
+type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "record" | "tzOffsetMinutes">;
 const cleanWhen = (v: unknown): string => (typeof v === "string" ? [...seen(v.slice(0, WHEN_MOST * 4)).replace(/\s+/g, " ").trim()].slice(0, WHEN_MOST).join("") : "");
 /** As it stands inside a sentence: "every Monday at 9:00 AM". */
 export const inside = (when: string): string => when.charAt(0).toLowerCase() + when.slice(1);
@@ -57,10 +57,14 @@ export function whenOf(routines: readonly (Runs & Pick<Routine, "enabled">)[]): 
   return cleanWhen(`${namesOf(times.length > TIMES_MOST ? [...said, "at other times"] : said)}${zones.length === 1 ? ` (${zones[0]})` : ""}`);
 }
 
-/** When this person runs a shared recipe: the routines of their own recipe, or of the copies they added. */
+/** The person's own recipe behind a shared one, or the copies they added of it. */
+export const recipesFor = (item: Pick<TeamRecipe, "key" | "mine">, recipes: readonly Recipe[], links: TeamLinks): ReadonlySet<string> =>
+  new Set(recipes.filter((r) => !r.builtin && (links[r.id]?.key === item.key || (item.mine && item.key.startsWith(`${r.id}~`)))).map((r) => r.id));
+
+/** When this person runs a shared recipe: the routines of their own recipe, or of the copies they added. What they run for somebody else is not theirs. */
 export function myWhen(item: Pick<TeamRecipe, "key" | "mine">, recipes: readonly Recipe[], links: TeamLinks, routines: readonly Routine[]): string {
-  const own = new Set(recipes.filter((r) => !r.builtin && (links[r.id]?.key === item.key || (item.mine && item.key.startsWith(`${r.id}~`)))).map((r) => r.id));
-  return whenOf(routines.filter((r) => own.has(r.recipeId)));
+  const own = recipesFor(item, recipes, links);
+  return whenOf(routines.filter((r) => own.has(r.recipeId) && !r.cover));
 }
 
 // ---------------------------------------------------------------- the entries

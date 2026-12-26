@@ -72,7 +72,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 /** Wait, a task at a time and for at most `ms`, until `done`. */
 const until = async (done: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!done() && Date.now() < end) await flush(); expect(done()).toBe(true); };
 const rows = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")];
-const lines = () => rows().map((r) => r.children[2]?.textContent ?? "");
+const lines = () => rows().map((r) => r.children[1]?.textContent ?? "");
 const search = () => root.querySelector<HTMLInputElement>('input[placeholder="Search activity"]');
 const type = (text: string) => act(() => { const s = search(); if (!s) return; s.value = text; s.dispatchEvent(new Event("input", { bubbles: true })); });
 /** Scroll to the end until `n` rows are drawn, the page reading the log 60 at a time. */
@@ -174,7 +174,7 @@ describe(`Activity with ${N} events loaded`, () => {
     await openAll();
     const locked = pool.findIndex((e) => (e.detail?.error as { code?: string } | undefined)?.code === "conflict");
     expect(locked).toBeGreaterThan(0);
-    const result = () => rows()[locked]?.children[3]?.textContent;
+    const result = () => rows()[locked]?.children[2]?.textContent;
     expect(result()).toBe("Failed");
     act(() => { labPremended.value = true; });
     expect(result()).toBe("Refused");

@@ -1,6 +1,7 @@
 // Connects the glance relay to the main shell's state: what is published to the menu bar popover and the notch island, and which
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
+import * as MINI from "@mini/types/appIds";
 import { countedDown, countsDownTo, saysLeft, widgetCount } from "@mini/kit";
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { WidgetAction, WidgetData } from "@mini/types";
@@ -24,6 +25,7 @@ import { canUnfold, pressedAction, rowTarget, unfoldOf, type UnfoldInput } from 
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { shownLegacy, shownState } from "./inProgress";
 import { wireHandedRoutines } from "./handedRoutines";
 import { broker, wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
@@ -40,9 +42,10 @@ import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore,
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
-import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { isCovered } from "./widgetsCovered";
+import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "./widgets";
 import { pressWidgetButton } from "./widgetButton";
-import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
+import { buttonAllowed, instanceKey, oldWords, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
 /** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
@@ -54,10 +57,10 @@ export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>
 const WIDGET_HOLDER = "menubar";
 /** The longest the answer to a widget's button waits for the widget to be read again. */
 const WIDGET_REREAD_MS = 1500;
-const NOTES_APP = "dev.mini.notes";
+const NOTES_APP = MINI.notes;
 /** The entry Voice keeps while a session is open. */
 const VOICE_ENTRY = `${VOICE_ID}/voice.session`;
-const FOCUS_WIDGET = { app: "dev.mini.focus", widget: "active" };
+const FOCUS_WIDGET = { app: MINI.focus, widget: "active" };
 const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDER_APP, notes: NOTES_APP };
 
 /** The conversation held in the menu bar and what its box last made. In memory only: the Agent, the Builder and Notes keep their own. */
@@ -119,6 +122,10 @@ const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
 const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf));
 
+/** The widget as the person set it (`input`): what its row and every press on it read. Each stands here once. */
+const setAs = (appId: string, widget: string) => ({ app: appId, widget, input: placed.value.widgets.find((w) => w.appId === appId && w.widget === widget)?.input });
+const keyAs = (appId: string, widget: string) => instanceKey(appId, widget, setAs(appId, widget).input);
+
 /** The widget whose row is unfolded in the menu bar window. In memory only, and folded again when that window closes. */
 export const glanceUnfold = signal<{ appId: string; widget: string } | null>(null);
 const unfoldedNow = (appId: string, widget: string) => glancePopoverOpen.value && glanceUnfold.value?.appId === appId && glanceUnfold.value.widget === widget;
@@ -157,10 +164,10 @@ const undoFor = (appId: string, widget: string) => { const u = glanceUndo.value;
  */
 function pressable(appId: string, widget: string): Pick<UnfoldInput, "data" | "privacy" | "allowed"> | undefined {
   if (lockedNow.value || audienceContext.value.presenting) return undefined;
-  const st = widgetStates.value[instanceKey(appId, widget)];
+  const st = widgetStates.value[keyAs(appId, widget)];
   if (!st?.data || st.status === "off" || widgetTakenBy({ app: appId, widget })) return undefined;
   const privacy = manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy;
-  const seen = audienceFilter(st.data, privacy, "sidebar");
+  const seen = audienceFilter(st.data, privacy, "sidebar", keyAs(appId, widget));
   if (!seen.interactive || !seen.data) return undefined;
   const app = appById.value.get(appId);
   return { data: seen.data as unknown as WidgetData, privacy, allowed: (id) => buttonAllowed(app, id) };
@@ -197,12 +204,14 @@ function under(appId: string, widget: string) {
  * A row offers one button (`rowButton`). After one that can be taken back, the row stays for its Undo even when the widget has
  * nothing left to say (the last task was finished). So does the row that is unfolded: it does not go while the person is in it.
  */
-export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => {
+export const glanceWidgets = computed(() => placed.value.widgets.flatMap(({ input, ...w }) => {
   const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
   if (!chosen && audienceContext.value.presenting) return [];
-  const st = widgetStates.value[instanceKey(w.appId, w.widget)];
+  const key = instanceKey(w.appId, w.widget, input), st = widgetStates.value[key];
+  // Covered (state/widgetsCovered.ts): the rows the person chose stay, with their names alone.
+  if (isCovered(key)) return chosen ? [{ ...w, text: "" }] : [];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
-  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar"), w.title) : null;
+  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar", key), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
   const button = glanceButton(rowButton(w.appId, w.widget));
@@ -210,7 +219,9 @@ export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => 
   if (undo) return { ...w, text: undo.text, button };
   if (!(chip && unfoldedNow(w.appId, w.widget)) && (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen)) return [];
   const endsAt = saysLeft(chip?.text) ? countsDownTo(st?.data) : null;
-  return { ...w, text: chip?.text ?? "", ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
+  // Words that are not of now say how old they are.
+  const old = chip?.text ? oldWords(st, widgetNow.value) : "";
+  return { ...w, text: `${chip?.text ?? ""}${old && ` · ${old}`}`, ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
@@ -219,7 +230,7 @@ export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? 
 const activitiesNow = computed(() => {
   const hidden = menubarPrefs.value.hideActivities;
   // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
-  return buildPresented(withoutShellActivities(activityState.value), islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+  return buildPresented(withoutShellActivities(shownState.value), shownLegacy.value, nameOf, activityNow.value, audienceContext.value)
     // A talk in this window is on the window itself: its entry would say it twice.
     .filter((a) => !(glanceTalk.value && a.key === VOICE_ENTRY))
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
@@ -284,6 +295,7 @@ function open(target: GlanceTarget) {
   }
   if (target === "requests") routeEnv.openRequests();
   else if (target === "apps") openLauncher();
+  else if (target === "progress") navigate("progress");
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145
@@ -303,7 +315,7 @@ async function runHere(appId: string, widget: string, button: WidgetAction): Pro
   if (r.status === "pending") return;
   offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
   // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
-  await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
+  await Promise.race([readWidget(untracked(() => setAs(appId, widget)), true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
 }
 
 export const glanceEnv: GlanceEnv = {
@@ -330,10 +342,12 @@ export const glanceEnv: GlanceEnv = {
     if (on) glanceUnfold.value = { appId, widget };
     else if (glanceUnfold.peek()?.appId === appId && glanceUnfold.peek()?.widget === widget) glanceUnfold.value = null;
   },
-  async addToWidget(appId, widget, id, text) {
+  async addToWidget(appId, widget, id, text, read = {}) {
     const add = pressable(appId, widget)?.data.add;
     if (!add || under(appId, widget)?.add?.id !== id) throw new Error("No longer available");
-    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text }, done: add.done });
+    const parts = (["day", "when", "minutes"] as const).filter((k) => read[k] !== undefined);
+    if (parts.some((k) => !add[k])) throw new Error("No longer available");
+    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text, ...Object.fromEntries(parts.map((k) => [add[k], read[k]])) }, done: add.done });
     await Promise.race([run, new Promise((done) => setTimeout(done, WIDGET_ADD_MS))]);
   },
   open,
@@ -385,7 +399,7 @@ export function wireGlance(): void {
   // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.
   // They are read afresh on opening: the host's last answer can be five minutes old (`refreshSec`), and a task just ticked off or an
   // event just added would be missing from the one look the person takes.
-  const shownHere = computed(() => (glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets.map((w) => ({ app: w.appId, widget: w.widget })) : []));
+  const shownHere = computed(() => (glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets.map((w) => ({ app: w.appId, widget: w.widget, input: w.input })) : []));
   effect(() => {
     const list = shownHere.value;
     if (list.length) void watchWidgets(WIDGET_HOLDER, list).then(() => Promise.all(list.map((w) => readWidget(w, true))));
@@ -399,7 +413,7 @@ export function wireGlance(): void {
   const focusSaid = computed(() => islands.value[FOCUS_WIDGET.app]);
   effect(() => {
     void focusSaid.value;
-    if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
+    if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(setAs(FOCUS_WIDGET.app, FOCUS_WIDGET.widget), true); });
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
   effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); leftChats.value = []; glanceKeep.value = null; offerUndo(null); } });

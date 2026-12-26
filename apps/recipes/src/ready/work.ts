@@ -34,7 +34,7 @@ export const WORK: Recipe[] = [
           { heading: "Board tasks done", items: "{{steps.3.output.done}}", line: "- {{item.title}}" },
         ] },
       },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "My week, up to {{today}}\n\n{{steps.4.output.text}}" }, when: { value: "{{steps.4.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "My week, up to {{date}}\n\n{{steps.4.output.text}}" }, when: { value: "{{steps.4.output.count}}", is: "some" } },
     ],
     apps: [SCHEDULE, FOCUS, BOARD, NOTES],
     actions: ["schedule.events.list.v1", "focus.session.digest.v1", "notes.todos.ticked.v1", "teamboard.report.v1", "recipes.text.join.v1", "notes.create.v1"],
@@ -52,17 +52,17 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Look at today's meetings", action: "schedule.events.list.v1", input: { from: "{{today}}", to: "{{today}}" }, onFail: "carry" },
-      { label: "Find the to-dos that are due", action: "notes.todos.dated.v1", input: { from: "{{weekAgo}}", to: "{{today}}", today: "{{today}}" }, onFail: "carry" },
+      { label: "Find the to-dos that are due", action: "notes.todos.dated.v1", input: { from: "{{monthAgo}}", to: "{{today}}", today: "{{today}}" }, onFail: "carry" },
       { label: "Look at your Board", action: "teamboard.report.v1", input: { days: 1, assignee: "me" }, onFail: "carry" },
       {
         label: "Put the day together", action: "recipes.text.join.v1", input: { parts: [
           { heading: "Meetings", items: "{{steps.0.output.events}}", line: "- {{item.start}}: {{item.title}}", dateFields: ["start"], where: { field: "yours", is: "not", value: "false" } },
-          { heading: "To-dos due", items: "{{steps.1.output.todos}}", line: "- {{item.text}} (in {{item.note}})" },
+          { heading: "To-dos due", items: "{{steps.1.output.todos}}", line: "- {{item.due}}: {{item.text}} (in {{item.note}})", dateFields: ["due"] },
           { heading: "Late on the Board", items: "{{steps.2.output.overdue}}", line: "- {{item.title}}, was due {{item.due}}", dateFields: ["due"] },
           { heading: "Due on the Board today or tomorrow", items: "{{steps.2.output.soon}}", line: "- {{item.title}}, due {{item.due}}", dateFields: ["due"] },
         ] },
       },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "{{weekday}} {{today}}\n\n{{steps.3.output.text}}" }, when: { value: "{{steps.3.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "{{weekday}} {{date}}\n\n{{steps.3.output.text}}" }, when: { value: "{{steps.3.output.count}}", is: "some" } },
     ],
     apps: [SCHEDULE, BOARD, NOTES],
     actions: ["schedule.events.list.v1", "notes.todos.dated.v1", "teamboard.report.v1", "recipes.text.join.v1", "notes.create.v1"],
@@ -99,7 +99,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "List your open tabs", action: "browser.tabs.export.v1", input: {} },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Open tabs, {{now}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Open tabs, {{date}} at {{time}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
     ],
     apps: [BROWSER, NOTES],
     actions: ["browser.tabs.export.v1", "notes.create.v1"],
@@ -116,7 +116,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Find this week's bookmarks", action: "browser.bookmarks.list.v1", input: { sinceMs: "{{weekAgoMs}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Reading list, {{today}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Reading list, {{date}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
     ],
     apps: [BROWSER, NOTES],
     actions: ["browser.bookmarks.list.v1", "notes.create.v1"],
@@ -134,7 +134,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Look through your history", action: "browser.history.search.v1", input: { since: "{{weekAgoMs}}", limit: 200 } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Pages I read, up to {{today}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.text}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Pages I read, up to {{date}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.text}}", is: "some" } },
     ],
     apps: [BROWSER, NOTES],
     actions: ["browser.history.search.v1", "notes.create.v1"],
@@ -155,7 +155,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Start the timer", action: "focus.session.start.v1", input: { title: "{{what}}", minutes: "{{minutes}}" } },
-      { label: "Add it to your daily log", action: "notes.append.v1", input: { title: "Daily log", heading: "{{today}}", text: "- {{time}} Focus, {{minutes}} minutes: {{what}}" } },
+      { label: "Add it to your daily log", action: "notes.append.v1", input: { title: "Daily log", heading: "{{date}}", text: "- {{time}} Focus, {{minutes}} minutes: {{what}}" } },
     ],
     apps: [FOCUS, NOTES],
     actions: ["focus.session.start.v1", "notes.append.v1"],
@@ -172,7 +172,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Look at the Board", action: "teamboard.report.v1", input: { days: "{{days}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Board update, {{today}}\n\n{{steps.0.output.text}}" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Board update, {{date}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
     ],
     apps: [BOARD, NOTES],
     actions: ["teamboard.report.v1", "notes.create.v1"],
@@ -193,7 +193,7 @@ export const WORK: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Look through the commits", action: "platform.git.log.v1", input: { days: "{{days}}", author: "{{author}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Commits, up to {{today}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Commits, up to {{date}}\n\n{{steps.0.output.text}}" }, when: { value: "{{steps.0.output.count}}", is: "some" } },
     ],
     apps: [MINI, NOTES],
     actions: ["platform.git.log.v1", "notes.create.v1"],

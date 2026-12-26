@@ -280,7 +280,7 @@
 .hs-turn { display: inline-flex; align-items: center; flex: none; font-size: var(--fs-meta); }
 .hs-turn > .num { margin-inline-end: var(--sp-1); }
 .hs-who { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.hs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-ui); }
+.hs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .hs-task { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .hs-task:empty { display: none; }
 .hs-task[data-long] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }

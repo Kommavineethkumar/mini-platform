@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs): the shell's word that browsing data was deleted (Settings › Privacy, or Forget on the data receipt). The
+// Look again: the shell's word that browsing data was deleted (Settings › Privacy, or Forget on the data receipt). The
 // Browser runs its History check at once, without the 20 s limit, and a page last read inside the deleted range goes even when it
 // was read moments ago or its visit is still on its way to the list. Pages read outside the range are judged as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

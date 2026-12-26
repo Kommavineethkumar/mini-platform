@@ -3,6 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCollabRoom, type CollabHost } from "@mini/sdk";
 import { personalCollabScope } from "@mini/types";
+import { fakeCollabHost, fakePortal } from "../../../sdk/js/test/harness";
+import { noteScope } from "./shared-portal";
 import { NOTE_ENTRY_BYTES, roomStore, validNote, type NotesArrangement, type NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
 
@@ -119,5 +121,42 @@ describe("roomStore: search with a kind", () => {
     expect((await store.search("saved", "clip")).map((n) => n.id)).toEqual(["n_clip"]);
     expect(await store.search("saved", "note")).toHaveLength(100);
     expect(await store.search("saved", "recipe")).toEqual([]);
+  });
+});
+
+describe("roomStore: a pin on top of an edit made offline", () => {
+  it("keeps the words a teammate wrote meanwhile, as the edit alone does", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(noteScope("member"), { request: portal.request });
+    const enter = async () => await createCollabRoom<Note, NotesArrangement>(h.host, "notes", { validate: validNote, maxEntryBytes: NOTE_ENTRY_BYTES, presenceMs: 0 }) as NotesRoom;
+    portal.set("n_a", note("n_a", "Plan", 1));
+    const room = await enter(), store = roomStore(room, () => undefined);
+    portal.up = false;
+    await store.update("n_a", { text: "Plan, mine" });
+    await store.update("n_a", { pinned: true });
+    expect(room.get("n_a")?.value).toMatchObject({ text: "Plan, mine", pinned: true });
+    portal.up = true;
+    portal.set("n_a", note("n_a", "Plan, theirs", 2));
+    room.close();
+    // The next look at the room sends what still waited here.
+    const again = await enter();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(portal.entries.n_a.value.text).toBe("Plan, theirs");
+    again.close();
+  });
+});
+
+describe("roomStore: a note's icon and cover", () => {
+  it("is changed without touching the words or their time, stays through an edit, and a copy has it too", async () => {
+    const room = await open(), store = roomStore(room);
+    await room.update("n_1", note("n_1", "Plan", 10));
+    await store.update("n_1", { look: { icon: "🌱", cover: "gradient:dawn" } });
+    expect(room.get("n_1")?.value).toEqual({ ...note("n_1", "Plan", 10), look: { icon: "🌱", cover: "gradient:dawn" } });
+    await store.update("n_1", { text: "Plan B" });
+    await store.update("n_1", { pinned: true });
+    expect(room.get("n_1")?.value.look).toEqual({ icon: "🌱", cover: "gradient:dawn" });
+    const { id } = await store.create("Copy of Plan B", false, "ws_1", "n_1");
+    expect(room.get(id)?.value.look).toEqual({ icon: "🌱", cover: "gradient:dawn" });
+    await store.update("n_1", { look: { icon: null, cover: null } });
+    expect(room.get("n_1")?.value).not.toHaveProperty("look");
   });
 });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sectionEntries } from "./nav";
 import { hitName, ROW_NAMES } from "./rowNames";
-import { noSettingFor, ROW_IDS, searchSettings } from "./search";
+import { listSettings, noSettingFor, ROW_IDS, searchSettings } from "./search";
 
 const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
 
@@ -34,12 +34,34 @@ describe("the names rows are shown by", () => {
   });
 });
 
+describe("a setting is found by the name on its row", () => {
+  // Names that are also a page's own, or stand on two pages: the page, or the other row, may come first.
+  const SHARED = new Set(["Look", "Menu bar", "Shortcuts", "Voice", "Host", "Engine", "Device access"]);
+  it("opens that row, for every row of every page", () => {
+    const lost = Object.entries(ROW_IDS).flatMap(([section, rows]) => (section === "labs" ? [] : [...new Set(Object.values(rows))].flatMap((row) => {
+      const name = ROW_NAMES[row];
+      if (!name || SHARED.has(name) || row === "backup-kept") return []; // that row is there only while something is kept
+      const same = (h: { row?: string }) => !!h.row && ROW_NAMES[h.row] === name;
+      // Its own page alone: a search through all of them for each of some three hundred names takes seconds.
+      const page = all.filter((e) => e.value === section);
+      return page.length && !listSettings(page, name).some(same) ? [`${section} › ${name}`] : [];
+    })));
+    expect(lost).toEqual([]);
+  });
+  it.each(["Make a backup", "Restore from a backup", "restore backup", "Lock when the computer sleeps", "Sleep idle tabs after", "What it may do on its own"])("%s", (q) => {
+    const words = q.toLowerCase().split(" ");
+    const name = hitName(listSettings(all, q)[0] ?? {})?.toLowerCase() ?? "";
+    expect(words.every((w) => name.includes(w)), name).toBe(true);
+  });
+});
+
 describe("words a person would try first", () => {
   it.each([
-    ["dark", "appearance", "Theme"], ["font", "appearance", "Font"], ["font size", "appearance", "Text size"], ["wallpaper", "appearance", "Look"],
+    ["dark", "appearance", "Theme"], ["font", "appearance", "Font"], ["font size", "appearance", "Text size"], ["wallpaper", "appearance", "Theme pack"],
     ["password", "accounts", "Password"], ["sound", "notifications", "Play a sound when an agent finishes"], ["phone", "relay", "Remote access"],
     ["api key", "models", "Connect an AI service"], ["delete history", "privacy", "Delete browsing data"], ["startup", "general", "Start Mini at login"], ["homepage", "general", "Start page"],
     ["backup", "privacy", "Make a backup"], ["notifications off", "notifications", "Show notifications on this computer"], ["update", "about", "Updates"], ["mouse", "shortcuts", "Gestures"],
+    ["date format", "general", "Date format"], ["24 hour", "general", "24-hour clock"], ["week starts", "general", "Week starts on"],
     ["shortcuts", "shortcuts", undefined], ["privacy", "privacy", undefined], ["history", "privacy", undefined],
   ] as const)("%s opens %s", (q, section, name) => {
     const [first] = searchSettings(all, q);
@@ -47,6 +69,20 @@ describe("words a person would try first", () => {
   });
   it.each(["language", "printer", "Bluetooth"])("says that Mini has no setting for %s, and offers no experiment instead", (q) => {
     expect(noSettingFor(all, q)).toMatchObject({ say: expect.stringMatching(/^Mini has no /), hits: [] });
+  });
+  it.each([
+    ["default browser", "cannot be your computer's default browser", ["Default engine for new tabs"]], ["search engine", "Browser's own settings", []], ["pdf", "Browser's own settings", []],
+    ["incognito", "New private tab", []], ["ad blocker", "no ad blocker", [undefined]], ["camera", "no camera setting", []],
+    ["scroll", "no scroll setting", ["Gestures"]], ["cursor", "your computer's own settings", ["Cursor"]], ["spell check", "no spell check setting", [undefined]], ["print", "choose Print in Browser's menu", []],
+    ["full screen", "The window's own button", ["Sidebar"]],
+  ] as const)("answers %s in a line, with only what comes closest", (q, say, rows) => {
+    const found = noSettingFor(all, q);
+    expect(found?.say).toContain(say);
+    expect(found?.hits.map((h) => hitName(h))).toEqual(rows);
+    for (const h of found?.hits ?? []) expect(Object.values(ROW_IDS[h.value] ?? {}), h.row).toContain(h.row);
+  });
+  it.each(["microphone", "mic"])("%s opens the microphone to record from", (q) => {
+    expect(searchSettings(all, q)[0]).toMatchObject({ value: "voice", row: "voice-input" });
   });
   it("offers what comes closest to battery and sync", () => {
     expect(noSettingFor(all, "battery")?.hits.map((h) => hitName(h))).toEqual(["Sleep idle tabs after"]);

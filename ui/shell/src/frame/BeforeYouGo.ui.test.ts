@@ -204,6 +204,15 @@ describe("after Going away", () => {
     expect(portal.sent).toEqual([]);
   });
 
+  it("does not open the step of one workspace beside the people of another", async () => {
+    mine("Plan");
+    await dialogAway("u_priya", "Ask Priya to cover");
+    const press = must(toasts.value.at(-1)?.onAction);
+    await act(async () => { contexts.value = null; });
+    await act(async () => { press(); });
+    expect(beforeGo.value).toBeNull();
+  });
+
   it("says nothing more when nothing waits", async () => {
     index("Other");
     await dialogAway("", "Say you are away");
@@ -244,6 +253,19 @@ describe("coming back", () => {
     await changed("Map", { with: { to: { id: "u_priya", name: "Priya" }, by: leo, at: 3000 } });
     expect(s.querySelector(".activity-away")?.textContent).toContain("Map is with Priya now.");
     expect(button("Take back Map")).toBeUndefined();
+  });
+
+  it("does not take it back over somebody who passed it on in the same moment", async () => {
+    mine("Map");
+    await goAway();
+    choose("Map", "u_leo");
+    await click("Hand over 1 thing"); await click("Done"); await click("Clear your status");
+    const s = await sheet();
+    // Priya has it by now, and this window has not heard.
+    index("Map", { with: { to: { id: "u_priya", name: "Priya" }, by: leo, at: 3000 } });
+    await click("Take back Map");
+    expect(withNow("Map")?.to.id).toBe("u_priya");
+    expect(s.textContent).toContain("Priya has it now.");
   });
 });
 

@@ -1,7 +1,9 @@
 // One rule for every shell menu that runs long (docs/dev/SIMPLE_FIRST.md): about 10 rows show, and the less-used rows wait
 // behind one "More…" row, which shows them in place in the same pop-up (the kit has no submenus). Nothing is removed: every
 // row stays one press away.
-import { useEffect, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { useMakesRoom } from "@mini/kit";
 
 /** SIMPLE_FIRST's budget for a menu: about 10 rows. */
 export const MENU_BUDGET = 10;
@@ -20,4 +22,14 @@ export function useMoreFold(menuOpen = true): [open: boolean, reveal: () => void
   const [open, setOpen] = useState(false);
   useEffect(() => { if (!menuOpen) setOpen(false); }, [menuOpen]);
   return [menuOpen && open, () => setOpen(true)];
+}
+
+/**
+ * The box around a menu's More… row and what it shows: put the ref on a `<div class="menu-more">` that holds both. The rows it shows
+ * fade in where they stand, and what is under them slides down with the menu's edge (kit unfold.ts and menuSize.ts; motion.md).
+ */
+export function useMoreRoom(shown: boolean): RefObject<HTMLDivElement> {
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, shown ? "more" : "");
+  return box;
 }

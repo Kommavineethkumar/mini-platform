@@ -9,20 +9,23 @@
 // again whenever a binding changes, to the frames that are open. An app's own keys are never taken (RUN_KEYS_KEEP, RUN_CHORDS_KEEP).
 // A forwarded key runs the same command the key runs in the shell, under the same rules, and only when the frame that sent it is
 // the one the person is using: on screen, with the keyboard in it, in a window that is in use (`frameHasKeyboard`).
+import { markActed } from "@mini/kit";
 import { computed, effect } from "@preact/signals";
+import * as MINI from "@mini/types/appIds";
 import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
-import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { activeBindings, isReopenKey, recordingChord, runBinding, shortcutOs, shortcutPrefs, tapKeyRun } from "../state/shortcuts";
+import { BARS_PICKER, CALM_VIEW, LAST_APP, NEXT_APP, NEXT_SPACE, PREV_APP, PREV_SPACE, REOPEN_PANE, SAY_COMMAND_KEY, SIDEBAR_GO, SWITCH_APPS, TOAST_GO, TRAIL_BACK, TRAIL_FORWARD, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, isAppKey, platformKeys, runChordOf, spaceGoCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { SPACE_JUMPS } from "../state/spacesModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
 import { desktopWindowId } from "../state/popWindows";
 import { isRuntimeWindow, paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
-import { runCommandSoon } from "./commandsLoader";
+import { pageKeyed } from "./pageBack";
 
 /** The names a native web page gives the default keys of Back to the last app and Go to the sidebar. App frames are told them as chords (CHORD_COMMANDS). */
 const PAGE_NAMES: Readonly<Partial<Record<RunKey, string>>> = { "Ctrl+`": LAST_APP, "Ctrl+Shift+`": SIDEBAR_GO };
@@ -46,8 +49,8 @@ const DIGIT_KEYS = RUN_KEYS.filter((k) => /\d$/.test(k));
  * with Alt+1..9 (apps/capital/src/shortcuts.ts).
  */
 export const RUN_KEYS_KEEP: Readonly<Record<string, readonly RunKey[]>> = {
-  "dev.mini.terminal": DIGIT_KEYS,
-  "dev.mini.capital": RUN_KEYS.filter((k) => k.startsWith("Alt+")),
+  [MINI.terminal]: DIGIT_KEYS,
+  [MINI.capital]: RUN_KEYS.filter((k) => k.startsWith("Alt+")),
 };
 
 /** This platform's run keys the shell keeps now: each still runs its command (not moved in Settings › Shortcuts). F11 is added per frame. */
@@ -64,10 +67,17 @@ export const runKeysOn = computed<RunKey[]>(() => {
  * Moving between the open apps and into the sidebar, to a notification, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, SAY_COMMAND_KEY, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, REOPEN_PANE, PREV_SPACE, NEXT_SPACE, ...Array.from({ length: SPACE_JUMPS }, (_, i) => spaceGoCommand(i + 1))];
 
 /** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar, a notification and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
+
+/**
+ * May this command's key travel from an app frame? The ones above on any key, and every key the person gave by hand: to one of their own
+ * commands or any other row of the bar, to an app, or to a command they moved. A key they chose works wherever they type, or it is no
+ * shortcut; the app still has first claim to it (its runtime forwards only what the app left alone).
+ */
+const travels = (cmd: string): boolean => RUN_COMMANDS.has(cmd) || (!isAppKey(cmd) && (/^(row|open):/.test(cmd) || shortcutPrefs.value.overrides[cmd]?.key != null));
 
 /**
  * The chords the person has moved a run command to, that a frame may take (`runChordOf`), in a fixed order: each is the key of
@@ -79,7 +89,7 @@ const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   const defaults = platformKeys(shortcutOs);
   const out: (RunChord & { cmd: string })[] = [];
   for (const b of list) {
-    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd)) continue;
+    if (b.slot !== "key" || !travels(b.cmd)) continue;
     if (!CHORD_COMMANDS.includes(b.cmd) && b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
     const d = dispatchFor(b.chord, list, shortcutOs);
     const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
@@ -102,9 +112,13 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
  * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
  * be a dead end. Ctrl+Shift+, (to a notification) is nothing to a terminal either.
  */
+/** Reopen on its own key: a tab's in the apps that have tabs, and in a web page. */
+const reopensTab = (c: RunChord): boolean => isReopenKey(c.key);
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
-  "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
+  [MINI.browser]: reopensTab,
+  [MINI.editor]: reopensTab,
+  [MINI.terminal]: (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
+  [MINI.capital]: (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 
 /** The moved chords a frame of `appId` forwards: those kept now, less the ones that app keeps for itself. */
@@ -139,7 +153,7 @@ function commandOfName(key: string): string | null {
   if (key === "F11") return "toggleFullScreen";
   const chord = canonical(key, shortcutOs);
   const d = chord ? dispatchFor(chord, activeBindings.peek(), shortcutOs) : null;
-  return d?.kind === "run" && RUN_COMMANDS.has(d.cmd) ? d.cmd : null;
+  return d?.kind === "run" && travels(d.cmd) ? d.cmd : null;
 }
 
 /** A forwarded run key: run its command, as the shell's own handler does for the same press. False when it waits or is not ours to run. */
@@ -151,7 +165,10 @@ export function runRunKey(key: string): boolean {
   } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key || c.key === canonical(key, shortcutOs))) return false;
   const cmd = commandOfName(key);
   if (!cmd) return false;
-  runCommandSoon(cmd);
+  // A row can do real work, so a frame's word is not enough: the person has to have just pressed something.
+  if (cmd.startsWith("row:") && navigator.userActivation?.isActive === false) return false;
+  markActed();
+  runBinding(cmd);
   tapKeyRun(cmd);
   return true;
 }
@@ -168,6 +185,7 @@ export function runPageRunKey(key: string): boolean {
   const cmd = commandOfName(key);
   const here = cmd !== null && WINDOW_RUN_COMMANDS.has(cmd);
   fromPage = here;
+  pageKeyed();
   if (!runRunKey(key)) { fromPage = false; return false; }
   const win = windowMode.kind === "main" ? "main" : here ? desktopWindowId() : undefined;
   if (win && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: win });
@@ -177,7 +195,7 @@ export function runPageRunKey(key: string): boolean {
 /** The names a native web page gives a run key by itself (mini-desktop's page script); every other chord has to be told to it. */
 const PAGE_KNOWS: ReadonlySet<string | null> = new Set([...(shortcutOs === "mac" ? [...MAC_KEYS, "Ctrl+Mod+N"] : OTHER_KEYS), "F11", ...Object.keys(PAGE_NAMES)].map((k) => canonical(k, shortcutOs)));
 /** The run keys the person moved, for this window's native web pages to listen for: the desktop hands them on (`{type:"pageKeys"}`). */
-export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key)));
+export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key) && !reopensTab(c)));
 
 /** Every name a frame of `appId` was told: its default keys and the chords it was sent. */
 const namesFor = (appId: string): string[] => [...runKeysFor(appId), ...runChordsFor(appId).map((c) => c.key)];

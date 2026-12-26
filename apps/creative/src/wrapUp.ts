@@ -13,11 +13,13 @@
 // Hidden votes stay hidden: while they are, no count, no order from them and no "top card" leaves this file, and the
 // wrap-up asks whoever runs the session to show them, which is the reveal.
 import { peerHue, peerInitials } from "@mini/kit";
+import { LEAD } from "./handoff";
 import { hashOf } from "./lightUp";
 import {
-  CARD_APP_NAME, isLabel, LABEL_TEXT, LIMITS, oneLine, voteCount,
+  CARD_APP_NAME, isLabel, LABEL_TEXT, LIMITS, oneLine, veil, voteCount,
   type Board, type CardApp, type CardView, type Entry, type Item, type Kind, type Label,
 } from "./model";
+import { recapParts, type RecapPart, type StillOpen } from "./recapOrder";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const WRAP_UP_SETTING = "labsWrapUp";
@@ -179,32 +181,28 @@ export function madeByText(credits: readonly Credit[]): string {
 
 // ------------------------------------------------------------------ what happens next
 
-/** The lane in each kind of session that holds what was agreed or what to do next. */
-export const NEXT_LANE: Record<Kind, string> = { meeting: "actions", brainstorm: "decided", build: "todo", review: "change" };
-/** How many next steps the wrap-up names before it says how many more there are. */
+/** How many next steps, and how many open questions, the wrap-up names before it says how many more there are. */
 export const NEXT_MAX = 6;
 
 export interface NextStep { id: string; text: string; lane: string; votes: number; label?: Label }
+export interface Steps { steps: NextStep[]; more: number }
 
-/**
- * What the session decided and what to do next: every card in the kind's "what next" lane (Decided, Actions, To build,
- * To change), and any card elsewhere labelled Action. Most votes first when the votes show, else the order they were
- * written in.
- */
-export function nextStepsOf(board: Board, kind: Kind, veiled: boolean): { steps: NextStep[]; more: number; lane: string } {
-  const lead = NEXT_LANE[kind];
-  const pick: { c: CardView; lane: string; lead: boolean }[] = [];
-  let laneTitle = "";
-  for (const l of board.lanes) {
-    if (l.lane.id === lead) laneTitle = l.lane.title;
-    for (const c of l.cards) if (l.lane.id === lead || c.card.label === "action") pick.push({ c, lane: l.lane.title, lead: l.lane.id === lead });
-  }
-  pick.sort((a, b) => Number(b.lead) - Number(a.lead) || (veiled ? byWritten(a.c, b.c) : byVotes(a.c, b.c)));
+/** The recap's own parts of one stage (recapOrder.ts), as one short list. */
+function stepsOf(board: Board, kind: Kind, veiled: boolean, stage: RecapPart["stage"], open?: StillOpen): Steps {
+  const pick = recapParts(kind, veiled ? veil(board) : board, { open }).filter((p) => p.stage === stage).flatMap((p) => p.cards);
   const steps = pick.slice(0, NEXT_MAX).map(({ c, lane }) => ({
-    id: c.id, text: oneLine(c.card.text, 160), lane, votes: veiled ? 0 : c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
+    id: c.id, text: oneLine(c.card.text, 160), lane: lane.title, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
   }));
-  return { steps, more: Math.max(0, pick.length - steps.length), lane: laneTitle };
+  return { steps, more: Math.max(0, pick.length - steps.length) };
 }
+
+/** What the session decided and what to do next, as the recap opens. `lane`: the lane that would hold it. */
+export function nextStepsOf(board: Board, kind: Kind, veiled: boolean, open?: StillOpen): Steps & { lane: string } {
+  return { ...stepsOf(board, kind, veiled, "agreed", open), lane: board.lanes.find((l) => l.lane.id === LEAD[kind][0])?.lane.title ?? "" };
+}
+
+/** The questions nobody has answered yet. */
+export const openQuestionsOf = (board: Board, kind: Kind, veiled: boolean, open: StillOpen): Steps => stepsOf(board, kind, veiled, "open", open);
 
 /** The next steps as a Markdown checklist, to paste into a note, a task list or a message. */
 export function checklistText(title: string, steps: readonly NextStep[]): string {

@@ -1,7 +1,7 @@
 // Rows and columns taken out, put in and renamed: what the sheet then reads as, and what a CSV becomes. The rest of the file stays
 // as it was, byte for byte.
 import { describe, expect, it } from "vitest";
-import { cellsOf, cut, newTable, openTable, put, rowsIn, runsOf, withChanges } from "../src/file/index";
+import { cellsOf, cut, newTable, openTable, put, rowsIn, runsOf, withChanges, within } from "../src/file/index";
 import type { FileSheet, RowRun, SheetChanges } from "../src/types";
 import { bytesOf, textOf } from "./fileKit";
 
@@ -22,6 +22,7 @@ describe("rows as stretches", () => {
     expect(put(cut(all, [4]), 4, 4)).toEqual(all);
     expect(put([], 0, 7)).toEqual([[7, 1]]);
     expect(runsOf([3, 4, 5, 9])).toEqual([[3, 3], [9, 1]]);
+    expect([0, 3, 5, 6, 9, 10, 20].filter(within([[20, 1], [3, 3], [9, 1]]))).toEqual([3, 5, 9, 20]);
   });
 });
 

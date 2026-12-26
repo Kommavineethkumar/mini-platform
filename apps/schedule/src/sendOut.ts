@@ -3,6 +3,8 @@
 import { addDays, dayFromKey, dayKey, expandEvents, isJoinLink, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
 import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Back } from "./origin";
+import { everySaid } from "./onDays";
+import { splitWhere } from "./where";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 /** "Monday, December 28, 2026, 10:00 – 11:00", and through which day when it does not end on the one it starts on. */
@@ -19,11 +21,12 @@ export const eventBack = (eventId: string, day: string): Back => ({ view: "main"
 /** "Add to a task…": the event's title and the way back to it on that day. Board keeps such a link for this person alone, so an Only me event is fine. */
 export const eventToTask = (title: string, eventId: string, day: string): TaskLink => taskLink(title, eventBack(eventId, day));
 
-/** The event as words: when it is, how it repeats, where to join, and its notes. Its title goes beside them. */
-export function eventText(v: ScheduleEvent, hour12: boolean): string {
-  const repeats = repeatSaid(v);
-  const top = [whenWords(v, hour12), repeats, isJoinLink(v.link) ? v.link : null].filter(Boolean).join("\n");
-  return v.notes?.trim() ? `${top}\n\n${v.notes.trim()}` : top;
+/** The event as words: when it is, how it repeats, where to join, and its notes. Its title goes beside them. `on`: its weekdays, as digits, when it is on several. */
+export function eventText(v: ScheduleEvent, hour12: boolean, on = ""): string {
+  const repeats = v.repeat === "weekly" && on.length > 1 ? `Repeats ${everySaid(on, v.every ?? 1).replace("Every", "every")}` : repeatSaid(v);
+  const { where, notes } = splitWhere(v);
+  const top = [whenWords(v, hour12), repeats, where ? `Where: ${where}` : null, isJoinLink(v.link) ? v.link : null].filter(Boolean).join("\n");
+  return notes.trim() ? `${top}\n\n${notes.trim()}` : top;
 }
 
 /** A series as it is on one day it happens; anything else as it is. */

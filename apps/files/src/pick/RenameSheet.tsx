@@ -1,11 +1,12 @@
 // Pick several files (Labs): three plain ways to give many items new names, with every new name shown before any is given.
 // Names from what is inside (Labs, inside/) adds a fourth, and opens this sheet with only that one for a whole folder.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, Icon, Segmented, Sheet } from "@mini/kit";
 import { api, explain } from "../api";
 import { InsideNames } from "../inside/InsideNames";
 import { useInside } from "../inside/useInside";
 import { useLabSwitch } from "../labSwitch";
+import { useSwapped } from "../motion";
 import { parentPath } from "../policy";
 import { countItems } from "./job";
 import { inOrder, planNames, type NamePlan, type PickedItem, type RenameRule, type RenameWay } from "./names";
@@ -28,6 +29,8 @@ export function RenameSheet({ items, only, onRename, onClose }: {
   const four = useLabSwitch("labsNames");
   const [chosen, setWay] = useState<RenameWay>("replace");
   const way = only ?? (four || chosen !== "inside" ? chosen : "replace");
+  const ways = useRef<HTMLDivElement>(null);
+  useSwapped(ways, way, ":not(.pick-way)");
   const [refused, setRefused] = useState("");
   const [find, setFind] = useState("");
   const [to, setTo] = useState("");
@@ -76,11 +79,11 @@ export function RenameSheet({ items, only, onRename, onClose }: {
   return <Sheet title={only ? "Suggest better names" : `Rename ${countItems(items.length)}`} onClose={onClose} scrim width={way === "inside" ? 600 : four ? 480 : undefined}
     sub={way === "inside" ? "Files reads the start of each file, on this device, to see what it is. Nothing changes until you press Rename." : "The ending of a file, such as .md, stays as it is."}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={go}>{changing.length ? `Rename ${changing.length}` : "Rename"}</Button></>}>
-    {!only && <div class="pick-way"><Segmented label="How to rename" items={four ? FOUR : WAYS} value={way} onChange={setWay} /></div>}
+    {!only && <div ref={ways} class="pick-way"><Segmented kind="choice" label="How to rename" items={four ? FOUR : WAYS} value={way} onChange={setWay} /></div>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
     {way !== "inside" && <div class="pick-fields">
       {way === "replace" && <><Field label="Words to look for" value={find} onInput={setFind} onEnter={go} /><Field label="Put instead" value={to} onInput={setTo} onEnter={go} hint="Leave empty to take the words out." /></>}
-      {way === "add" && <><Field label="Words to add" value={text} onInput={setText} onEnter={go} hint="Add a space or a dash too, if you want one." /><Segmented label="Where to add them" items={WHERE} value={where} onChange={setWhere} /></>}
+      {way === "add" && <><Field label="Words to add" value={text} onInput={setText} onEnter={go} hint="Add a space or a dash too, if you want one." /><Segmented kind="choice" label="Where to add them" items={WHERE} value={where} onChange={setWhere} /></>}
       {way === "number" && <><Field label="Name for all of them" value={base} onInput={setBase} onEnter={go} /><Field label="Start at" value={from} onInput={setFrom} onEnter={go} width={96} error={badStart ? "Enter a whole number." : undefined} /></>}
     </div>}
     {failed && <div class="error-note" role="alert"><Icon name="warn" size={13} /> {failed} <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button></div>}

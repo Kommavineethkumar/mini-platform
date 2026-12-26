@@ -4,7 +4,7 @@
 // all, Update all stops there with that review open.
 import { signal } from "@preact/signals";
 import { activeContext } from "../../state/store";
-import { offerFor, startUpdate } from "../../state/updates";
+import { beginUpdateBatch, endUpdateBatch, offerFor, startUpdate } from "../../state/updates";
 import type { UpdateOffer } from "../../state/updatesModel";
 import { updateAllSummary } from "./installSteps";
 import { contextKey } from "./savedCatalog";
@@ -24,6 +24,7 @@ export async function updateAll(offers: readonly UpdateOffer[], mayStart?: (o: U
   let run: Run = { place, at: 0, of: offers.length };
   const updated: string[] = [], failed: string[] = [], alreadyUpdating: string[] = [], unconfirmed: string[] = [];
   let stoppedForReview: string | undefined;
+  beginUpdateBatch();
   try {
     for (const o of offers) {
       if (left) return undefined;
@@ -31,12 +32,13 @@ export async function updateAll(offers: readonly UpdateOffer[], mayStart?: (o: U
       if (running.peek() === null || running.peek() === run) running.value = next;
       run = next;
       if (!offerFor(o.appId, o) || mayStart?.(o) === false) continue; // its own icon was pressed meanwhile, or it may not start
-      const outcome = await startUpdate(o.appId, o, { quiet: "all" });
+      const outcome = await startUpdate(o.appId, o, { quiet: "all", skipRefresh: true });
       if (outcome === "review") { stoppedForReview = o.name; break; }
       (outcome === "updated" ? updated : outcome === "already-updating" ? alreadyUpdating : outcome === "unconfirmed" ? unconfirmed : failed).push(o.name);
     }
     return left ? undefined : updateAllSummary({ updated, failed, alreadyUpdating, unconfirmed, stoppedForReview });
   } finally {
+    endUpdateBatch();
     unwatch();
     if (running.peek() === run) running.value = null;
   }

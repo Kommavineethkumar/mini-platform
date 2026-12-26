@@ -2,7 +2,6 @@
 // A line without one offers "Make this a task" while it is pointed at or has the keyboard. In Write nothing is drawn over the
 // text: the bar under the note says the same of the line the caret rests on. What Board says is asked in useOnBoard.
 import { Button, Icon, Spinner } from "@mini/kit";
-import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { lineOf } from "../placeView";

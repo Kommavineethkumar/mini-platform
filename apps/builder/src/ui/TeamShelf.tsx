@@ -20,10 +20,12 @@ export interface TeamShelfProps {
   onOpen: (app: TeamApp) => void;
 }
 
-/** What a card says under the name: who shows it and when, then what was said about it. What is new since the person last looked is said to be. */
+/** What a card says under the name: who shows it and when, then what was said about it. What is new since the person last looked is said to be,
+ *  and then nothing else is: the rest is one press away, and all of it does not fit a card. */
 export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, good, versions, since }: Said): string {
-  const said = a.mine && fresh ? `${fresh} new ${fresh === 1 ? "comment" : "comments"}` : since?.replies ? `${since.replies} new ${since.replies === 1 ? "reply" : "replies"}` : all ? `${all} ${all === 1 ? "comment" : "comments"}` : "";
-  return [a.by, `${since?.version ? "new version " : ""}${since?.version ? agoInside(a.at) : ago(a.at)}`, versions ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
+  const news = Boolean(since?.version || since?.replies);
+  const said = a.mine && fresh ? `${fresh} new ${fresh === 1 ? "comment" : "comments"}` : since?.replies ? `${since.replies} new ${since.replies === 1 ? "reply" : "replies"}` : all && !news ? `${all} ${all === 1 ? "comment" : "comments"}` : "";
+  return [a.by, `${since?.version ? "new version " : ""}${since?.version ? agoInside(a.at) : ago(a.at)}`, versions && !news ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good && !news ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
 }
 
 export function TeamShelf({ team, apps, said, waits, canWrite, onOpen }: TeamShelfProps) {

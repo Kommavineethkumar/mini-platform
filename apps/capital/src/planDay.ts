@@ -1,9 +1,9 @@
 // Plan the day in one go (Labs, Capital's own `labsPlanDayHours` setting, off by default). What can go on the day comes from
 // the Board, the backlog and days already planned; what is ticked is laid into the free working hours, one hour each, and can
 // be shifted before anything is saved. Pure: PlanDayPanel.tsx asks and draws. The Board is only read, never changed.
-import { categories, type Row } from "./core";
+import { categories, type Row, USUAL_CATEGORY } from "./core";
 import { type Busy, startIn } from "./day/around";
-import { dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, WORK_END, WORK_START } from "./dayTime";
+import { COMMON_WORK, dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, type Work, WORK_START } from "./dayTime";
 import { addDays } from "./planTimes";
 
 export const PLAN_DAY_KEY = "labsPlanDayHours";
@@ -47,7 +47,8 @@ export function dueNote(due: string, today: string): string {
   if (due === today) return "Due today";
   if (due === addDays(today, 1)) return "Due tomorrow";
   const [y = 0, m = 1, d = 1] = due.split("-").map(Number);
-  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short" })}`;
+  // A picked task can be due weeks from now: a weekday alone would be read as the next one.
+  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], due <= addDays(today, DUE_DAYS) ? { weekday: "short" } : { month: "short", day: "numeric" })}`;
 }
 export const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
 
@@ -109,6 +110,10 @@ export function sameAs(hours: readonly Row[], today: string): SameAs[] {
   });
 }
 
+/** The first few usual days (usual/), each at its own times where those are free. */
+export const usualIdeas = (days: readonly { id: string; name: string; hours: readonly { id: string; startTime: string; intention: string; category: string; workMode: string; expectedOutput: string }[] }[]): SameAs[] =>
+  days.slice(0, 3).map(d => ({ day: d.id, label: d.name, ideas: d.hours.map(h => ({ key: `usual:${d.id}:${h.id}`, title: h.intention, category: h.category, expectedOutput: h.expectedOutput, workMode: h.workMode, prefer: toMinutes(h.startTime) as number })) }));
+
 /** One of each; hours of a day may repeat a name (two hours on one thing), other sources may not. */
 function unique(ideas: Idea[], byName = true): Idea[] {
   const seen = new Set<string>();
@@ -123,7 +128,7 @@ export function notYetToday(ideas: Idea[], hours: readonly Row[], today: string)
 
 /** The category of the hour planned last: the best guess for something that does not say. */
 export function lastCategory(hours: readonly Row[]): string {
-  let best = "", category: string = categories[0];
+  let best = "", category: string = USUAL_CATEGORY;
   for (const h of hours) { const c = knownCategory(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
   return category;
 }
@@ -134,29 +139,32 @@ export function lastCategory(hours: readonly Row[]): string {
 export interface Placed { idea: Idea; category: string; start: number | null }
 
 /** From when a working day can still take an hour. */
-export const planFrom = (now: number): number => Math.max(WORK_START, Math.ceil(now / HOUR) * HOUR);
-const starts = (taken: readonly number[], now: number, busy: readonly Busy[]): number[] =>
-  freeGaps(taken, planFrom(now), WORK_END, busy).flatMap(g => { const first = startIn(g, busy); return Array.from({ length: Math.floor((g.end - first) / HOUR) }, (_, i) => first + i * HOUR); });
+export const planFrom = (now: number, work: Work = COMMON_WORK): number => Math.max(work[0]?.start ?? WORK_START, Math.ceil(now / HOUR) * HOUR);
+const starts = (taken: readonly number[], now: number, busy: readonly Busy[], work: Work): number[] =>
+  work.flatMap(w => freeGaps(taken, Math.max(planFrom(now, work), w.start), w.end, busy))
+    .flatMap(g => { const first = startIn(g, busy); return Array.from({ length: Math.floor((g.end - first) / HOUR) }, (_, i) => first + i * HOUR); });
+/** Whether an hour from `at` can stand there: still ahead, and all of it worked. */
+const works = (at: number, now: number, work: Work): boolean => at >= planFrom(now, work) && work.some(w => at >= w.start && at + HOUR <= w.end);
 /** An hour from `start` runs into nothing: no other hour, no event. */
 const clear = (start: number, taken: readonly number[], busy: readonly Busy[]) => taken.every(t => Math.abs(t - start) >= HOUR) && !busy.some(e => e.start < start + HOUR && e.end > start);
 
 /** Every hour of today that could take one: what is free around the hours already planned and the day's events (`busy`). */
-export const openStarts = (hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] => starts(takenStarts(hours, today), now, busy);
+export const openStarts = (hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = [], work: Work = COMMON_WORK): number[] => starts(takenStarts(hours, today), now, busy, work);
 
 /** The same list with each unplaced one given the first free hour, its own old hour when that is free. Placed ones stay. */
-export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): Placed[] {
+export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = [], work: Work = COMMON_WORK): Placed[] {
   const taken = takenStarts(hours, today);
-  // One whose hour has passed, or was planned over meanwhile, is placed again.
+  // One whose hour has passed, was planned over meanwhile, or is not worked after all, is placed again.
   const out = list.map(p => {
-    const keep = p.start !== null && p.start >= planFrom(now) && clear(p.start, taken, busy);
+    const keep = p.start !== null && works(p.start, now, work) && clear(p.start, taken, busy);
     if (keep) taken.push(p.start as number);
     return keep ? p : { ...p, start: null };
   });
   return out.map(p => {
     if (p.start !== null) return p;
     const at = p.idea.prefer;
-    const own = at !== undefined && at >= planFrom(now) && at + HOUR <= WORK_END && clear(at, taken, busy);
-    const start = own ? at : starts(taken, now, busy)[0];
+    const own = at !== undefined && works(at, now, work) && clear(at, taken, busy);
+    const start = own ? at : starts(taken, now, busy, work)[0];
     if (start === undefined) return p;
     taken.push(start);
     return { ...p, start };
@@ -167,10 +175,10 @@ export function layOut(list: readonly Placed[], hours: readonly Row[], today: st
 export const inOrder = (list: readonly Placed[]): Placed[] => [...list].sort((a, b) => (a.start ?? 1e6) - (b.start ?? 1e6));
 
 /** The hours one of them can be shifted to: its own, every free one, and the others', which it changes places with. */
-export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] {
+export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = [], work: Work = COMMON_WORK): number[] {
   const others = list.filter(p => p.idea.key !== key && p.start !== null).map(p => p.start as number);
   const mine = list.find(p => p.idea.key === key)?.start;
-  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now, busy)])].sort((a, b) => a - b);
+  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now, busy, work)])].sort((a, b) => a - b);
 }
 
 /** Shift one to `start`; one that stands there takes its old hour. */

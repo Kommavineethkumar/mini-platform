@@ -58,8 +58,8 @@ export async function makeTask(o: MakeTask): Promise<Outcome> {
     return refused(codeOf(e) === "collab_too_large" ? "This project’s replies are full, so the task could not be noted here. No task was made." : `No task was made. ${sentence(e)}`);
   }
   const giveUp = () => room.remove(blocker.key, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
-  // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(blocker.key).catch(() => {}); return refused(OFFLINE); }
+  // Kept on this device only: nobody else knows yet, so two people could both go on. Taken back only over what was there before: a teammate's from meanwhile stays.
+  if (place.pending) { await room.remove(blocker.key, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
   const words = sameWords(input.title);

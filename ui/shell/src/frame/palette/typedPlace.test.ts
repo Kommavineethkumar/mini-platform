@@ -57,8 +57,8 @@ describe("offeredPlaces", () => {
 it("says what a place has not got, and only once it has looked", () => {
   const notes = must(all[0], "Notes");
   expect(placeSays(notes, "", false)).toBe("Only in Notes. Type what to look for.");
-  expect(placeSays(notes, "budget", true)).toBe('Looking for "budget" in Notes…');
-  expect(placeSays(notes, "budget", false)).toBe('Nothing in Notes matches "budget".');
+  expect(placeSays(notes, "budget", true)).toBe('Looking for “budget” in Notes…');
+  expect(placeSays(notes, "budget", false)).toBe('Nothing in Notes matches “budget”.');
 });
 
 it("has one place for each word, and a name for each", () => {

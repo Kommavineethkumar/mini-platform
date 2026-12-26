@@ -53,7 +53,7 @@ describe("store: list fields", () => {
   it("searches titles and what you wrote, with an excerpt", async () => {
     const st = new AgentStore(new MemoryKv());
     await st.saveConversation(conv("c1", "Flights to Oslo"));
-    await st.saveConversation(conv("c2", "Untitled", { items: [{ kind: "user", id: "u1", text: "Please book the cheapest train to Bergen next week", at: 1 } as any] }));
+    await st.saveConversation(conv("c2", "Untitled", { items: [{ kind: "user", id: "u1", text: "Please book the cheapest train to Bergen next week", at: 1 } as never] }));
     await st.saveConversation(conv("c3", "Other"));
     expect((await st.searchConversations("oslo")).map((h) => h.id)).toEqual(["c1"]);
     const hits = await st.searchConversations("cheapest bergen");
@@ -148,11 +148,11 @@ describe("usage of the last seven days", () => {
 
 function stub() {
   const kv = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const mini = {
     context: { workspace: "local:w" },
     settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);

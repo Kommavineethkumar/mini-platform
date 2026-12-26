@@ -1,15 +1,17 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
+import { Banner, Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
-import { mini } from "./host";
+import { mini, plainText, type PortalError } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { messagesParam } from "./messagesParam";
+import { thanksParam } from "./thanks";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
+import { reviewOfKey } from "./docTasks";
 import { messageOfKey } from "./fromMessage";
 import { boardOf, launcherPlace } from "./launcherOpen";
 import { projectOfKey } from "./sharedProject";
@@ -28,6 +30,7 @@ import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 import { Count } from "./moves";
 import { WaitingProvider, useWaiting } from "./waiting";
+import { AnnouncementsProvider, useAnnouncements } from "./announcementsApi";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -41,7 +44,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={messagesParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={thanksParam(initialParams) ?? messagesParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -52,38 +55,39 @@ export function App({ initialSection, initialParams }: { initialSection?: string
 
 const SERVER_COMMAND = "mini portal --data ./portal --listen 127.0.0.1:7420";
 
-function NoOrganisation() {
+export function NoOrganisation() {
   const [tried, setTried] = useState(false);
+  const [making, setMaking] = useState(false);
   // With no portal account there is no section to show. Answer at once, so a caller (the agent) learns why instead of
   // waiting out the host's view timeout.
   useEffect(() => mini.handle("portal.open.v1", () => {
     throw Object.assign(new Error("No portal account is connected. Join an organisation in Settings › Accounts first."), { code: "unavailable" });
   }), []);
-  const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } }); } catch { /* shown below */ } };
+  const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts", join: "invite", n: Date.now() } }); } catch { /* shown below */ } };
   return (
     <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)" }}>
       <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="org" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
+          <h1 class="t-head" style={{ margin: 0 }}>You are not in an organisation yet</h1>
           <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
-            An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
+            An organisation is where a team shares its workspaces, projects, messages and apps. Your personal workspaces stay on this computer and are never shared.
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
+          <Button kind="primary" size="lg" onClick={open}>Join with a link</Button>
+          <Button size="lg" expanded={making} onClick={() => setMaking(!making)}>Make one for your team</Button>
         </div>
-        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Join an organisation.</p>
-        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
-        <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
-          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
-            <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
+        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings › Accounts, and paste your link there.</p>}
+        {making && (
+          <div role="group" aria-label="Make one for your team" style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div>Run this in a terminal, on a computer that stays on. It prints a link: open it to name your team and invite people.</div>
             <div class="pt-cmd">
               <code class="mono">{SERVER_COMMAND}</code>
               <CopyButton text={SERVER_COMMAND} />
             </div>
           </div>
-        </Disclosure>
+        )}
       </div>
     </div>
   );
@@ -119,6 +123,9 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     const place = launcherPlace(at) ?? placeOf(at);
     if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
+    // What somebody was thanked for, from the shell's inbox.
+    const thanks = thanksParam(at);
+    if (thanks) { setPendingParams({ ...thanks, at: String(Date.now()) }); setPending("thanks"); return; }
     const messages = messagesParam(args?.params ?? args);
     if (messages) { setPendingParams(messages); setPending("messages"); return; }
     const entry = entryParam(args?.params ?? args);
@@ -127,20 +134,19 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
-  // A project a teammate has open, wrote about or handed over, or the message a task was made from. `at` opens it again after the person closed it.
+  // A project a teammate has open, wrote about or handed over, the message a task was made from, or the note of a document. `at` opens it again after the person closed it.
   useEffect(() => mini.shared?.onOpen((key) => {
     const said = messageOfKey(key);
     if (said) { setPendingParams({ ...said, at: String(Date.now()) }); setPending("messages"); return; }
-    const project = projectOfKey(key);
+    const doc = reviewOfKey(key), project = doc?.project ?? projectOfKey(key);
     if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
-    setPendingParams({ project, at: String(Date.now()) });
+    setPendingParams({ project, ...(doc ? { review: doc.review } : {}), at: String(Date.now()) });
     setPending("projects");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
   if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
-  // Loading who you are is a read; with Pre-mended on, the failure itself (not only its words) gives the three-part card.
-  if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.error ?? boot.message} onRetry={reload} read /></div>;
+  if (boot.state === "error") return <NotOpened error={boot.error ?? boot.message} onRetry={reload} />;
   if (boot.state === "empty") {
     return (
       <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
@@ -148,7 +154,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></WaitingProvider></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><AnnouncementsProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></AnnouncementsProvider></WaitingProvider></SessionProvider>;
 }
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
@@ -183,10 +189,10 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const { unread, offers } = useWaiting();
+  const { unread, offers } = useWaiting(), toConfirm = useAnnouncements().waiting;
   // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
   const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices
-    : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
+    : id === "announcements" ? toConfirm : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
@@ -247,7 +253,11 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
               badge={itemBadge} total={adminCount} onOpen={openItem} />
           ) : undefined}
-          footer={s.liveOn ? (
+          footer={s.offline ? (
+            <div class="muted portal-navfoot" title={s.portalHost ? `${s.portalHost} does not answer` : undefined}>
+              <span class="portal-navfoot-live"><Icon name="cloudoff" size={12} />Offline</span>
+            </div>
+          ) : s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
               <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
               <LiveUpdated at={s.liveAt} />
@@ -262,6 +272,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         </div>
       )}
       <div class="portal-pane" hidden={narrow && picking}>
+        {s.offline && <OfflineLine section={section} />}
         {/* A nav item with more than one section: its sections are the page's tabs. */}
         {tabs && item && (
           <div class="portal-navtabs">
@@ -269,10 +280,21 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
           </div>
         )}
         {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
-        <main ref={page} hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
+        <main ref={page} hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", scrollPaddingBlock: "var(--sp-2)", containerType: "inline-size" }} aria-label={sectionLabel}>
           <SectionView key={section} id={section} />
         </main>
       </div>
+    </div>
+  );
+}
+
+/** Over the page while the portal gives no answer: what is on show, and what becomes of what is written. */
+function OfflineLine({ section }: { section: SectionId }) {
+  return (
+    <div class="portal-offline">
+      <Banner icon="cloudoff" title="You are offline" role="status">{section === "messages"
+        ? "You can read the conversations kept on this computer. What you write is sent when the connection is back."
+        : "Some of this page may be missing or older. It is read again when the connection is back."}</Banner>
     </div>
   );
 }
@@ -286,12 +308,14 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   home: () => import("./sections/Home").then((m) => m.Home),
   messages: () => import("./sections/Messages").then((m) => m.Messages),
   projects: () => import("./sections/Projects").then((m) => m.Projects),
+  announcements: () => import("./sections/Announcements").then((m) => m.Announcements),
   shared: () => import("./sections/Shared").then((m) => m.Shared),
   knowledge: () => import("./sections/Knowledge").then((m) => m.Knowledge),
   releases: () => import("./sections/Releases").then((m) => m.Releases),
   rollouts: () => import("./sections/Rollouts").then((m) => m.Rollouts),
   people: () => import("./sections/People").then((m) => m.People),
   workspaces: () => import("./sections/WorkspacesHome").then((m) => m.WorkspacesHome),
+  thanks: () => import("./sections/Thanks").then((m) => m.Thanks),
   teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
   controlroom: () => import("./sections/ControlRoom").then((m) => m.ControlRoom),
   requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),
@@ -361,7 +385,23 @@ export function OrgMark({ s, size = 34 }: { s: Session; size?: number }) {
   if (logo && /^\s*<svg[\s>]/i.test(logo)) {
     return <img alt="" width={size} height={size} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo)}`} style={{ borderRadius: 9, flex: "none", objectFit: "contain", background: "var(--raised)", boxShadow: "var(--pill-shadow)" }} />;
   }
-  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 650, fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: "var(--fw-semibold)", fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
+}
+
+/**
+ * Nothing of the Portal could be loaded: said in the middle of the empty page, what happened and then what to do. With
+ * Pre-mended on, the failure itself (not only its words) gives the three-part card; loading who you are is a read.
+ */
+function NotOpened({ error, onRetry }: { error: PortalError | string; onRetry: () => void }) {
+  if (usePremended()) return <div style={{ padding: 26 }}><ErrorState error={error} onRetry={onRetry} read /></div>;
+  const words = plainText(typeof error === "string" ? error : error.message);
+  const end = words.indexOf(". ");
+  return (
+    <div role="alert" style={{ height: "100%", display: "grid", placeItems: "center" }}>
+      <Empty icon="cloudoff" title={end < 0 ? words : words.slice(0, end)} sub={end < 0 ? undefined : words.slice(end + 2)}
+        action={<Button size="lg" onClick={onRetry}>Try again</Button>} />
+    </div>
+  );
 }
 
 function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
@@ -380,8 +420,8 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left + 6, y: r.bottom + 4 }); }}
         style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
-        <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-          <span style={{ display: "block", fontWeight: 650, fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
+        <span style={{ flex: 1, minWidth: 0, lineHeight: "var(--lh-tight)" }}>
+          <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
           <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
         </span>
         {many && <Icon name="down" size={14} color="var(--muted)" />}

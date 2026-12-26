@@ -212,6 +212,123 @@ describe("finding and changing cards", () => {
     expect(await run("flashcards.deck.get.v1", { deck: "German" })).toEqual(before);
     await expect(run("flashcards.cards.delete.v1", { deck: "German", cards: [] })).rejects.toThrow("Name 1 to 400 cards by their ids.");
   });
+  describe("say how to take a change back, to the Agent too", () => {
+    const agent: Caller = { actor: { kind: "agent" }, task: "t1" } as Caller;
+    const back = (u: { action: string; input: Record<string, unknown> } | null | undefined, caller?: Caller) => run(u?.action as "flashcards.cards.update.v1", u?.input as never, caller);
+    const german = () => run("flashcards.deck.get.v1", { deck: "German" });
+    it("changed words, only while nobody changed them again", async () => {
+      const before = await german(), card = before.cards[0]!;
+      const { undo } = await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "a loaf" }, agent);
+      expect(undo).toEqual({ action: "flashcards.cards.update.v1", input: { deck: before.deck.id, card: card.id, back: card.back, expected: { back: "a loaf" } }, title: "Change the card back" });
+      await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "my own words" });
+      await expect(back(undo, agent)).rejects.toThrow("changed since");
+      await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "a loaf", paused: true });
+      await back(undo, agent);
+      expect((await german()).cards[0]).toEqual({ ...card, paused: true });
+      expect((await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: card.back })).undo).toBeNull();
+    });
+    it("a paused card, a moved one and a new name for the deck", async () => {
+      const before = await german(), card = before.cards[0]!;
+      const paused = await run("flashcards.cards.update.v1", { deck: "German", card: card.id, paused: true });
+      expect(paused.undo).toMatchObject({ input: { paused: false, expected: { paused: true } }, title: "Show the card again" });
+      await back(paused.undo);
+      const named = await run("flashcards.deck.rename.v1", { deck: "German", name: "Deutsch" }, agent);
+      const moved = await run("flashcards.cards.move.v1", { deck: "Deutsch", cards: [card.id], to: "French" }, agent);
+      expect(moved.undo.title).toBe("Move 1 card back to Deutsch");
+      await back(moved.undo, agent); await back(named.undo, agent);
+      const after = await german();
+      expect(after.deck.name).toBe("German");
+      expect(after.cards.map((c) => c.front).sort()).toEqual(before.cards.map((c) => c.front).sort());
+      await run("flashcards.deck.rename.v1", { deck: "German", name: "Deutsch" });
+      const again = await run("flashcards.deck.rename.v1", { deck: "Deutsch", name: "Words" });
+      await expect(back(named.undo)).rejects.toThrow("renamed since");
+      expect(again.undo?.title).toBe("Call it Deutsch again");
+    });
+    it("deleted cards by an id, once and for 30 days, with the deck that went with them", async () => {
+      const before = await german(), cards = before.cards.map((c) => c.id);
+      const gone = await run("flashcards.cards.delete.v1", { deck: "German", cards, emptyDeckToo: true }, agent);
+      expect(gone.deckRemoved).toBe(true);
+      expect(JSON.stringify(gone.undo)).not.toContain(before.cards[0]!.front);
+      await back(gone.undo, agent);
+      expect(await german()).toEqual(before);
+      await expect(back(gone.undo, agent)).rejects.toThrow("cannot be brought back any more");
+      await expect(run("flashcards.cards.restore.v1", { deck: "German", cards: gone.removed }, agent)).rejects.toThrow("Only the person");
+      const late = await run("flashcards.cards.delete.v1", { deck: "German", cards });
+      host.clock.advance(31 * DAY);
+      await expect(back(late.undo)).rejects.toThrow("cannot be brought back any more");
+    });
+    it("and to make it again: cards that came back can go again, and come back again", async () => {
+      const before = await german(), ids = before.cards.map((c) => c.id);
+      let undo = (await run("flashcards.cards.delete.v1", { deck: "German", cards: ids, emptyDeckToo: true }, agent)).undo;
+      for (let i = 0; i < 3; i++) {
+        expect(undo?.title).toBe(`Put ${ids.length} cards back in German`);
+        const there = await run("flashcards.cards.restore.v1", undo?.input as never, agent);
+        expect(there).toMatchObject({ restored: ids.length, undo: { title: `Delete ${ids.length} cards again` } });
+        expect(await german()).toEqual(before);
+        const gone = await run("flashcards.cards.restore.v1", there.undo?.input as never, agent);
+        expect(gone).toMatchObject({ restored: 0, removed: ids.length });
+        await expect(german()).rejects.toThrow();
+        await expect(back(there.undo, agent)).rejects.toThrow("cannot be deleted again this way any more");
+        undo = gone.undo;
+      }
+    });
+    it("an added card, taken back and added again, can be taken back once more", async () => {
+      const added = await run("flashcards.cards.add.v1", { deck: "New one", cards: [{ front: "a", back: "b" }] }, agent), names = async () => (await list()).decks.map((d) => d.name);
+      const out = await run("flashcards.cards.delete.v1", added.undo?.input as never), there = await run("flashcards.cards.restore.v1", out.undo?.input as never);
+      expect(await names()).toContain("New one");
+      const again = await run("flashcards.cards.restore.v1", there.undo?.input as never);
+      expect(await names()).not.toContain("New one");
+      await back(again.undo);
+      expect((await run("flashcards.deck.get.v1", { deck: "New one" })).cards.map((c) => c.front)).toEqual(["a"]);
+    });
+    it("deletes nothing again that was changed or practised since, or that no undo names", async () => {
+      const before = await german(), [one, two] = before.cards, ids = [one!.id, two!.id];
+      const there = await run("flashcards.cards.restore.v1", (await run("flashcards.cards.delete.v1", { deck: "German", cards: ids })).undo?.input as never);
+      const word = await run("flashcards.cards.update.v1", { deck: "German", card: one!.id, back: "my own words" });
+      await expect(back(there.undo, agent)).rejects.toThrow("Some of these cards were changed since, so all were left as they are.");
+      expect((await german()).cards).toHaveLength(before.cards.length);
+      await back(word.undo);
+      await run("flashcards.review.answer.v1", { deck: before.deck.id, card: two!.id, answer: "good", reps: two!.plan.reps });
+      await expect(back(there.undo, agent)).rejects.toThrow("changed since");
+      await expect(run("flashcards.cards.restore.v1", { deck: "German", again: true, cards: [one!] })).rejects.toThrow("nothing to delete again");
+      await expect(run("flashcards.deck.restore.v1", { deck: before.deck.id, again: "guess" }, agent)).rejects.toThrow("cannot be deleted again this way");
+      await expect(run("flashcards.deck.restore.v1", { deck: before.deck.id, again: "" }, agent)).rejects.toThrow("cannot be deleted again this way");
+    });
+    it("a deck, until it is used again", async () => {
+      const before = await german(), id = before.deck.id, bring = (input: unknown) => run("flashcards.deck.restore.v1", input as never, agent);
+      const gone = await run("flashcards.deck.delete.v1", { deck: "German" }, agent), there = await bring(gone.undo.input);
+      expect(there.undo.title).toBe("Delete German again");
+      host.clock.advance(1000);
+      const again = await bring(there.undo.input);
+      expect(again).toMatchObject({ deck: { id, name: "German" }, undo: { title: "Bring back German" } });
+      expect((await list()).decks.map((d) => d.name)).not.toContain("German");
+      const last = await bring(again.undo.input);
+      expect(await german()).toEqual(before);
+      await expect(bring(there.undo.input)).rejects.toThrow("cannot be deleted again this way any more");
+      host.clock.advance(1000);
+      // A change that was itself taken back leaves the deck as it came back.
+      await back((await run("flashcards.deck.rename.v1", { deck: "German", name: "Deutsch" })).undo);
+      const twice = await bring((await bring(last.undo.input)).undo.input);
+      await run("flashcards.cards.add.v1", { deck: "German", cards: [{ front: "neu", back: "new" }] });
+      await expect(bring(twice.undo.input)).rejects.toThrow("This deck was changed since, so it was left as it is.");
+    });
+    it("what came back takes no room from what is still deleted", async () => {
+      await add("Many", 40);
+      const cards = (await run("flashcards.deck.get.v1", { deck: "Many" })).cards, cut = async (i: number) => { host.clock.advance(1000); return (await run("flashcards.cards.delete.v1", { deck: "Many", cards: [cards[i]?.id ?? ""] })).undo; };
+      const first = await cut(0);
+      for (let i = 1; i < 19; i++) await back(await cut(i));
+      for (let i = 19; i < 30; i++) await cut(i);
+      await back(first);
+    });
+    it("keeps the newest 20 deletes", async () => {
+      await add("Many", 22);
+      const undo = [];
+      for (const c of (await run("flashcards.deck.get.v1", { deck: "Many" })).cards) { undo.push((await run("flashcards.cards.delete.v1", { deck: "Many", cards: [c.id] })).undo); host.clock.advance(1000); }
+      await expect(back(undo[0])).rejects.toThrow("cannot be brought back any more");
+      await back(undo[21]); await back(undo[2]);
+      expect((await run("flashcards.deck.get.v1", { deck: "Many" })).cards).toHaveLength(2);
+    });
+  });
 });
 
 describe("decks", () => {
@@ -371,6 +488,16 @@ describe("what is due, for the Agent and the widget", () => {
     for (const i of await review()) await run("flashcards.review.answer.v1", { deck: i.deck, card: i.card.id, answer: "easy", reps: 0 });
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to review now. 2 cards tomorrow." } });
   });
+  it("set to one deck, it counts and starts only that one, also when others are ready", async () => {
+    await add("A", 2); await add("B", 12);
+    const { choices } = await run("flashcards.widget.decks.v1", {});
+    expect(choices.map((c) => [c.label, c.hint])).toEqual([["A", "2 to review"], ["B", "10 to review"]]);
+    const deck = choices[0]?.value ?? "", one = async (id: string) => { const w = await run("flashcards.widget.due.v1", { deck: id }); expect(checkWidgetData(w)).toBeNull(); return w; };
+    expect(await one(deck)).toMatchObject({ value: 2, chosen: { text: "A" }, items: [{ title: "A", subtitle: "2 cards in the deck" }], footer: { text: "Review 2 cards", open: { params: { review: true, deck } } } });
+    for (const i of await review()) if (i.deck === deck) await run("flashcards.review.answer.v1", { deck, card: i.card.id, answer: "easy", reps: 0 });
+    expect(await one(deck)).toMatchObject({ kind: "empty", chosen: { text: "A" }, glance: { text: "Nothing to review" } });
+    expect(await one("nope")).toMatchObject({ value: 10, chosen: { gone: "deck" } });
+  });
   it("the gallery's preview is one Mini can draw", () => { for (const w of manifest.widgets) expect(checkWidgetData(w.preview)).toBeNull(); });
   it("junk in storage is skipped", async () => {
     host.kv.set("deck:x", "?"); host.kv.set("deck:y", { id: "y", name: "Y", chunks: [[1, 3]], total: 3, fresh: 3 }); host.kv.set("cards:y:1", null);
@@ -402,4 +529,78 @@ describe("on Notes' shelf", () => {
     host.clock.advance(1000); await add("B", 1, 5);
     expect((await list()).latest).toBe(a.deck.id);
   });
+});
+
+describe("cards read from a note", () => {
+  const read = (text: string, title = "") => run("flashcards.cards.read.v1", { text, title });
+  it("takes the lines with two sides, whatever marks the note puts before them, and adds nothing", async () => {
+    const got = await read("Spanish words\n\n## Food\n- [ ] el pan - bread\n* la leche – milk\n1. el agua - water\n---\nAsk Ana about these.", "Spanish words");
+    expect(got).toEqual({ deck: "Spanish words", count: 3, left: 1, cards: [{ front: "el pan", back: "bread" }, { front: "la leche", back: "milk" }, { front: "el agua", back: "water" }] });
+    expect(kvWrites()).toEqual([]);
+    expect((await read("Trip: Rome\nCapital: Rome\nRiver: Tiber", "Trip: Rome")).cards).toHaveLength(2);
+  });
+  it("finds no cards in a page of prose, and at most what one press adds", async () => {
+    expect(await read("Notes\nWe met on Monday.\nTodo: call Ann.\nThe plan is fine.\nIt rained.", "Notes")).toMatchObject({ count: 0, left: 4 });
+    expect(await read(pairs(230).map((p) => `${p.front} - ${p.back}`).join("\n"))).toMatchObject({ count: 200, left: 30, deck: "My cards" });
+  });
+  it("names a deck that fits, and never one that others would get", async () => {
+    expect((await read("a - b", `${"word ".repeat(20)}`)).deck.length).toBeLessThanOrEqual(60);
+    const shared = await add("Spanish", 1);
+    await run("flashcards.team.link.v1", { name: "Spanish", place: "w:1", where: "Studio", id: "abc123", deck: shared.deck.id });
+    expect((await read("a - b", "spanish")).deck).toBe("spanish (mine)");
+  });
+});
+
+describe("flashcards.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const, AT = { account: "acc", org: "org", workspace: "w1" }, ROOM = "collab/v1/t/w:acc/org/w1/decks";
+  const ask = (input: Actions["flashcards.linked.items.v1"]["input"], actor: object = PERSON, context: object = host.ctx.context) => worker["flashcards.linked.items.v1"](input, { ...host.ctx, actor, task: undefined, context } as never);
+  const put = (id: string, value: unknown, more: object = {}) => { host.kv.set(`${ROOM}/meta`, { seq: 1 }); host.kv.set(`${ROOM}/e/${id}`, { value, seq: 1, by: "asha", at: 1, ...more }); };
+  const FOOD = { name: "Spanish: food", from: "asha", who: "Asha", cards: 12 }, ROW = { key: "asha0001", title: "Spanish: food", kind: "Deck", detail: "12 cards, shared with the team" };
+
+  it("names decks by their key or by words, and never what is on a card", async () => {
+    const { deck: { id } } = await add("Spanish", 2);
+    await add("Anatomy", 1);
+    const row = { key: `mine:${id}`, title: "Spanish", kind: "Deck", detail: "2 cards" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "spanish" }, { kind: "agent" })).toEqual({ items: [row] });
+    expect(await ask({ query: "front" })).toEqual({ items: [] });
+    await run("flashcards.deck.delete.v1", { deck: id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("names a deck that the team shares where it is asked, until the person's access is taken away", async () => {
+    put("d:asha0001", FOOD); put("d:asha0002", { ...FOOD, name: "Spanish, old" }, { tomb: true }); put("r:asha0001", { name: "Spanish: food", from: "asha", who: "Asha", at: 1 });
+    expect(await ask({ keys: ["asha0001", "asha0002", "mine:asha0001", "r:asha0001"] }, PERSON, AT)).toEqual({ items: [ROW] });
+    expect(await ask({ query: "spanish" }, PERSON, AT)).toEqual({ items: [ROW] });
+    for (const elsewhere of [{ workspace: "w1" }, { ...AT, workspace: "w2" }, { ...AT, project: "p1" }]) expect(await ask({ keys: ["asha0001"] }, PERSON, elsewhere)).toEqual({ items: [] });
+    host.kv.set(`${ROOM}/access-removed`, true);
+    expect(await ask({ keys: ["asha0001"] }, PERSON, AT)).toEqual({ items: [] });
+  });
+  it("tells an assistant of none that a team shares, by words or by its key", async () => {
+    const { deck: { id } } = await add("Spanish", 1);
+    put("d:asha0001", FOOD);
+    for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", agentId: "a", name: "x" }, {}], [{ kind: "agent" }, { unattended: true }], [PERSON, { unattended: true }]] as const) {
+      expect((await ask({ query: "spanish", ...more }, actor, AT)).items.map((i) => i.key)).toEqual([`mine:${id}`]);
+      expect(await ask({ keys: ["asha0001"], ...more }, actor, AT)).toEqual({ items: [] });
+    }
+  });
+  it("finds one that the person has too once, as theirs", async () => {
+    put("d:asha0001", FOOD);
+    const { deck } = await run("flashcards.team.link.v1", { name: "Spanish: food", place: "w:acc/org/w1", where: "Studio", id: "asha0001" });
+    expect((await ask({ query: "food" }, PERSON, AT)).items.map((i) => i.key)).toEqual([`mine:${deck.id}`]);
+    expect(await ask({ keys: ["asha0001"] }, PERSON, AT)).toEqual({ items: [ROW] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "a" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+it("a day to know a deck by answers with a way back, and an agent cannot say where a card is from", async () => {
+  await add("Exam", 40);
+  const set = await run("flashcards.deck.day.v1", { deck: "exam", day: "2026-12-25" });
+  expect(set).toMatchObject({ day: "2026-12-25", perDay: 20, undo: { input: { day: "", expected: "2026-12-25" } } });
+  expect((await list()).decks[0]).toMatchObject({ ready: 20, own: { fresh: 40, begun: 0 } });
+  await run("flashcards.deck.day.v1", { deck: "exam", day: "2026-12-31" });
+  await expect(host.run(worker, "flashcards.deck.day.v1", set.undo?.input)).rejects.toThrow("changed since");
+  expect((await run("flashcards.deck.day.v1", { deck: "exam", day: "" })).perDay).toBe(10);
+  expect((await list()).decks[0]).not.toHaveProperty("own");
+  await run("flashcards.cards.add.v1", { deck: "Cells", front: "a", back: "b", source: { kind: "note", id: "n1" } }, { actor: { kind: "agent", appId: "dev.mini.agent" } } as never);
+  expect((await run("flashcards.deck.get.v1", { deck: "Cells" })).cards[0]).not.toHaveProperty("source");
 });

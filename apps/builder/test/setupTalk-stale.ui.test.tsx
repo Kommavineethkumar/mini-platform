@@ -48,7 +48,7 @@ it.each([false, true])("creates from the reviewed conversation, warning first if
     b.click();
   });
   const composeName = () => {
-    const label = [...root.querySelectorAll<HTMLLabelElement>('[aria-label="Compose"] label')].find((el) => el.textContent === "Name");
+    const label = [...root.querySelectorAll<HTMLLabelElement>('[aria-label="Set up your app"] label')].find((el) => el.textContent === "Name");
     const field = label?.control;
     if (!(field instanceof HTMLInputElement)) throw new Error("Missing Compose name input");
     return field;
@@ -128,6 +128,7 @@ it("compares once while Create is pending, then warns for the newer committed dr
   };
   try {
     await draw();
+    expect(root.querySelector<HTMLElement>('[role="log"]')?.tabIndex).toBe(0); // it scrolls, so it takes the keyboard
     await answer(root, "A pomodoro timer");
     await act(() => { clickCreate(); clickCreate(); });
     expect(compare).toHaveBeenCalledTimes(1);

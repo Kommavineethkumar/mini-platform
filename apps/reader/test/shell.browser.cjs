@@ -117,7 +117,7 @@ run('shell', async ({ page, shot, startOptions }) => {
   await shot('04-reflow-dark-hdr');
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('dialog', { name: 'Appearance' }).count(), 0);
-  await page.getByRole('button', { name: 'Reading view (reflow)' }).click(); // back to pages
+  await page.getByRole('button', { name: 'Reading view', exact: true }).click(); // back to pages
   await page.waitForSelector('.page.drawn');
   const filters = await page.$eval('.page canvas', (c) => getComputedStyle(c).filter);
   assert.match(filters, /invert\(0\.85\)/, 'dark is a filter on the drawn canvas'); assert.match(filters, /contrast/, 'HDR layers on top');

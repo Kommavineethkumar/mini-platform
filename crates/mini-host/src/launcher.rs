@@ -8,7 +8,7 @@
 use crate::apps;
 use crate::state::S;
 use mini_contract::launcher::{launcher_hidden, launcher_line_ok};
-use mini_contract::{Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
+use mini_contract::{app_ids, Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -34,6 +34,9 @@ const ROW_MAX: usize = 200;
 const PROMPT_MAX: usize = 4000;
 /// How many steps a command that does several things has.
 const STEPS: std::ops::RangeInclusive<usize> = 2..=8;
+const ASKS_MAX: usize = 3;
+/// How many choices a question of a command may have.
+const ASK_OPTIONS: std::ops::RangeInclusive<usize> = 2..=20;
 const JSON_MAX_BYTES: usize = 4096;
 const URL_MAX: usize = 2048;
 const QUERY_MAX: usize = 200;
@@ -126,7 +129,44 @@ fn own_problem(v: &Value) -> Option<String> {
     if get("keywords").is_some_and(|k| !k.as_array().is_some_and(|k| k.len() <= 12 && k.iter().all(|w| line_ok(Some(w), 40)))) {
         return bad("keywords must be at most 12 words of at most 40 characters");
     }
-    body_problem(v)
+    asks_problem(get("asks")).or_else(|| body_problem(v))
+}
+
+/// Not a name Mini fills in by itself (`{today}`, `{step1.id}`).
+fn ask_key_ok(v: Option<&Value>) -> bool {
+    id_ok(v, 20, |c| c.is_ascii_lowercase(), lower)
+        && v.and_then(Value::as_str).is_some_and(|k| !matches!(k, "today" | "tomorrow" | "time") && !k.strip_prefix("step").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())))
+}
+
+/// Why these are not the questions of a command, or `None`.
+fn asks_problem(v: Option<&Value>) -> Option<String> {
+    let v = v?;
+    let Some(asks) = v.as_array().filter(|a| (1..=ASKS_MAX).contains(&a.len())) else {
+        return Some(format!("asks must be 1 to {ASKS_MAX} questions"));
+    };
+    let mut keys = HashSet::new();
+    let options_ok = |a: &Value, o: &Value| {
+        let mut seen = HashSet::new();
+        a.get("kind").is_none() && o.as_array().is_some_and(|o| ASK_OPTIONS.contains(&o.len()) && o.iter().all(|x| line_ok(Some(x), 60) && seen.insert(x.as_str())))
+    };
+    asks.iter().enumerate().find_map(|(i, a)| {
+        let why = if !a.is_object() {
+            "must be an object".to_string()
+        } else if !ask_key_ok(a.get("key")) || !keys.insert(a["key"].as_str()) {
+            "needs a key of its own: 1 to 20 characters of a-z and 0-9 that starts with a letter, and not today, tomorrow, time or a step".into()
+        } else if !line_ok(a.get("title"), 40) {
+            "needs a title of 1 to 40 visible characters".into()
+        } else if a.get("kind").is_some_and(|k| !matches!(k.as_str(), Some("day" | "time" | "number"))) {
+            "kind must be day, time or number".into()
+        } else if a.get("options").is_some_and(|o| !options_ok(a, o)) {
+            format!("options must be {} to {} different lines, with no kind", ASK_OPTIONS.start(), ASK_OPTIONS.end())
+        } else if a.get("optional").is_some_and(|o| !o.is_boolean()) {
+            "optional must be true or false".into()
+        } else {
+            return None;
+        };
+        Some(format!("question {} {why}", i + 1))
+    })
 }
 
 /// Why this is not one step: `do` and its own fields.
@@ -192,6 +232,9 @@ fn read_own(v: &Value) -> Option<Value> {
         return None;
     }
     let mut out = keep(v, &["id", "title", "subtitle", "icon", "keywords"]);
+    if let Some(asks) = v["asks"].as_array() {
+        out.insert("asks".into(), asks.iter().map(|a| Value::Object(keep(a, &["key", "title", "kind", "options", "optional"]))).collect());
+    }
     out.extend(body(v));
     let by = &v["madeBy"];
     if matches!(by["kind"].as_str(), Some("agent" | "app")) && name_ok(by.get("name")) {
@@ -223,7 +266,7 @@ fn change(mut s: Settings, c: &Value) -> Result<Settings, String> {
     let what = c["do"].as_str().unwrap_or_default();
     let row = c["row"].as_str().unwrap_or_default().to_string();
     if matches!(what, "alias" | "hide" | "show" | "pin" | "unpin") && !row_ok(&row) {
-        return Err("row must be a launcher row id such as app:dev.mini.notes".into());
+        return Err(format!("row must be a launcher row id such as app:{}", app_ids::NOTES));
     }
     let drop = |l: &mut Vec<String>, row: &str| l.retain(|x| x != row);
     match what {
@@ -304,7 +347,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
     if v.is_null() {
         return Ok(());
     }
-    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The launcher setting must be an object.")) };
+    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The command bar setting must be an object.")) };
     let before = stored.map(read).unwrap_or_default();
     for (i, c) in v["commands"].as_array().into_iter().flatten().enumerate() {
         if let Some(problem) = own_problem(c) {
@@ -321,7 +364,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
         whole[k] = x.clone();
     }
     match whole.as_object().into_iter().flatten().find(|(k, x)| kept.get(k) != Some(x)) {
-        Some((k, _)) => Err(MiniError::invalid(format!("The launcher setting has something in {k} that it cannot keep."))),
+        Some((k, _)) => Err(MiniError::invalid(format!("The command bar setting has something in {k} that it cannot keep."))),
         None => Ok(()),
     }
 }
@@ -400,7 +443,7 @@ fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Setti
         let mut c = c.clone();
         // It would send an app what the person types (CONTRACT § 2 "Launcher search"), so it takes their own press.
         if c["do"] == "show" && c["row"].as_str().is_some_and(is_things_row) {
-            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the launcher.", i + 1)));
+            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the command bar.", i + 1)));
         }
         if let Some(own) = c.get_mut("command").and_then(Value::as_object_mut) {
             own.remove("madeBy");
@@ -421,7 +464,7 @@ fn open(state: &S, call: &CapCall, relay_session: Option<&str>) -> MiniResult<Va
     let mut show = json!({ "by": call.actor });
     if let Some(row) = call.args.get("row").filter(|v| !v.is_null()) {
         if !row.as_str().is_some_and(row_ok) {
-            return Err(MiniError::invalid("row must be a launcher row id such as app:dev.mini.notes."));
+            return Err(MiniError::invalid(format!("row must be a launcher row id such as app:{}.", app_ids::NOTES)));
         }
         show["row"] = row.clone();
     }

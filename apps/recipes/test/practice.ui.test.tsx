@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "Preview" in a recipe's sheet (`labsPractice`, on unless it was turned off): only for a recipe that changes something; a press
+// "Test run" in a recipe's sheet (`labsPractice`, on unless it was turned off): only for a recipe that changes something; a press
 // reads what only reads and calls nothing else, says in a line what a run would do, can be stopped, and says when it is out of date.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -57,14 +57,14 @@ const show = async (recipe = RECIPE) => { await act(() => render(<Detail recipe=
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
 const press = async (text: string) => { const b = button(text); if (!b) throw new Error(`No button ${text}`); await act(() => { b.click(); }); await settle(); };
-const panel = () => document.querySelector<HTMLElement>('section[aria-label="Preview"]');
+const panel = () => document.querySelector<HTMLElement>('section[aria-label="Test run"]');
 const set = async (v: Record<string, unknown>) => { settings = v; await act(() => { for (const cb of listeners.get("settings") ?? []) cb(v); }); await settle(); };
 const type = async (v: string) => { const i = document.querySelector<HTMLInputElement>('.mini-sheet input[type="text"]'); if (!i) throw new Error("No input"); await act(() => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
 
 it("turned off, or for a recipe that only reads, there is no Preview, and nothing is asked of the host", async () => {
   const footer = () => [...document.querySelectorAll(".mini-sheet .df button")].map((b) => b.textContent?.trim()).filter(Boolean);
   await show();
-  expect(footer()).toEqual(["Preview", "Make it a routine", "Run"]);
+  expect(footer()).toEqual(["Test run", "Make it a routine", "Run"]);
   await show({ ...RECIPE, steps: RECIPE.steps.slice(0, 1) });
   expect(footer()).toEqual(["Make it a routine", "Run"]);
   await show();
@@ -76,7 +76,7 @@ it("turned off, or for a recipe that only reads, there is no Preview, and nothin
 it("reads the step that only reads, as this app, and shows the rest as it would read, without running it", async () => {
   await show();
   expect(call).not.toHaveBeenCalled(); // only a press starts it
-  await press("Preview");
+  await press("Test run");
   expect(call.mock.calls.map((c) => c.slice(0, 2))).toEqual([["notes.search.v1", { query: "plans" }]]);
   expect(kvSet).not.toHaveBeenCalled();
   const p = panel();
@@ -101,7 +101,7 @@ it("reads the step that only reads, as this app, and shows the rest as it would 
   // Running it from here is the one primary action.
   const primary = [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet .btn.primary")];
   expect(primary.map((b) => [b.textContent?.trim(), b.disabled])).toEqual([["Run it now", false]]);
-  await press("Close the preview");
+  await press("Close the test run");
   expect(panel()).toBeNull();
   expect(button("Run")).toBeTruthy();
 });
@@ -109,15 +109,15 @@ it("reads the step that only reads, as this app, and shows the rest as it would 
 it("Stop ends it while a step waits; Run cannot overlap it; the focus stays on the one button", async () => {
   call.mockImplementation(() => new Promise(() => {}));
   await show();
-  button("Preview")?.focus();
-  await press("Preview");
+  button("Test run")?.focus();
+  await press("Test run");
   const stop = button("Stop");
   expect(document.activeElement).toBe(stop);
   expect(button("Run")?.disabled).toBe(true);
   expect(panel()?.querySelector(".pr-line")?.textContent).toBe("Reading step 1 of 3…");
   await press("Stop");
-  expect(panel()?.querySelector(".pr-line")?.textContent).toContain("You stopped the preview");
-  expect(button("Preview")).toBe(stop);
+  expect(panel()?.querySelector(".pr-line")?.textContent).toContain("You stopped the test run");
+  expect(button("Test run")).toBe(stop);
   expect(button("Run")?.disabled).toBe(false);
 });
 
@@ -125,12 +125,12 @@ it("is out of date once an input changes, during or after, and right again when 
   let finish: (v: unknown) => void = () => {};
   call.mockImplementation(() => new Promise((r) => { finish = r; }));
   await show();
-  await press("Preview");
+  await press("Test run");
   await type("other");
   expect(panel()?.textContent).toContain("out of date");
   await act(() => { finish({ text: "Old" }); }); await settle();
   expect(panel()?.textContent).toContain("Digest of plans"); // still what it was started with
-  expect(panel()?.textContent).toContain("Press Preview");
+  expect(panel()?.textContent).toContain("Press Test run");
   await type("plans");
   expect(panel()?.textContent).not.toContain("out of date");
   await show({ ...RECIPE, mode: "full" }); // edited since
@@ -139,8 +139,8 @@ it("is out of date once an input changes, during or after, and right again when 
 
 it("an input that is missing says so and asks the host nothing", async () => {
   await show({ ...RECIPE, inputs: [{ name: "q", label: "About", type: "text", required: true }] });
-  await press("Preview");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe("About is required.");
+  await press("Test run");
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Fill this in first.");
   expect(list).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });
@@ -148,7 +148,7 @@ it("an input that is missing says so and asks the host nothing", async () => {
 it("a list that cannot be read runs nothing", async () => {
   list.mockRejectedValue(new Error("offline"));
   await show();
-  await press("Preview");
+  await press("Test run");
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("none of them ran");
   expect(call).not.toHaveBeenCalled();
 });
@@ -157,14 +157,14 @@ it("turned off while it goes, it stops and goes; turned on again, the button is 
   let signal: AbortSignal | undefined;
   call.mockImplementation((_a: string, _i: unknown, o: { signal: AbortSignal }) => { signal = o.signal; return new Promise(() => {}); });
   await show();
-  await press("Preview");
+  await press("Test run");
   await set({ labsPractice: false });
   expect(signal?.aborted).toBe(true);
   expect(panel()).toBeNull();
   expect(button("Stop")).toBeUndefined();
   expect(button("Run")?.disabled).toBe(false);
   await set({});
-  expect(button("Preview")).toBeTruthy();
+  expect(button("Test run")).toBeTruthy();
   expect(panel()).toBeNull();
 });
 
@@ -172,18 +172,18 @@ it("closing the sheet or changing workspace stops it, and a real run takes its p
   const signals: AbortSignal[] = [];
   call.mockImplementation((_a: string, _i: unknown, o: { signal: AbortSignal }) => { signals.push(o.signal); return new Promise(() => {}); });
   await show();
-  await press("Preview");
+  await press("Test run");
   await act(() => { for (const cb of listeners.get("context") ?? []) cb({}); }); await settle();
   expect(signals[0]?.aborted).toBe(true);
   expect(panel()).toBeNull();
-  await press("Preview");
+  await press("Test run");
   await act(() => render(null, root));
   expect(signals[1]?.aborted).toBe(true);
 
   call.mockResolvedValue({ text: "x" });
   const run = vi.spyOn(api, "run").mockResolvedValue({ id: "1", recipeId: "digest", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Done", steps: [] });
   await show();
-  await press("Preview");
+  await press("Test run");
   expect(panel()).toBeTruthy();
   await press("Run it now");
   expect(run).toHaveBeenCalledTimes(1);

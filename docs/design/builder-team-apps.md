@@ -169,6 +169,8 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
+An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
+
 ### Suggesting a change to an app the team uses
 
 Most apps are used by people who did not make them. What they would change got back to the maker in a chat, or not at all.
@@ -251,7 +253,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 ## Limits
 
 - Rules count from when the team's room has opened, a moment after Builder. Whether an app keeps to them is up to the model; nothing
-  checks it.
+  checks it. The styles that an admin sets have their own rules, which the [vibe check](builder-styles.md) does look at.
 - An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the

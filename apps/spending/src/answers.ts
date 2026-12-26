@@ -1,17 +1,22 @@
 // What the actions answer with: entries and months as plain numbers in the app's currency, the widget, and the launcher's
 // screen. Pure.
-import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
-import { currencyOf } from "./currencies";
-import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
+import type { LauncherAnswer, LauncherItem, WidgetData, WidgetDays } from "@mini/types";
+import { appName, type Book, bookIn, categoryName, type Entry, signed, sum } from "./book";
+import { currencyOf } from "@mini/types/currencies";
+import { addMonths, beginsWithDate, dayInWords, dayNumber, daysInMonth, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { example, plainMoney, toDecimal } from "./money";
-import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
+import { type BudgetState, countsUnder, shortWords, type Standing, standing } from "./budgets";
+import { intact } from "./split";
+import { byCategory, type CategorySum, compareWords, limitWords, type Say, soFar } from "./month";
 
 export interface CurrencyOut { code: string; name: string; symbol: string; decimals: number }
-export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string }
-export interface CategoryOut { name: string; total: number; count: number; limit: number | null }
+export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string;
+  /** For one part of an entry that was split: the amount of the whole, and whether all its parts are there, so it can be put back together. */
+  partOf?: number; allParts?: true }
+/** `carried` and `state` are there beside a budget: what moved in from the month before, and how it stands (budgets.ts). */
+export interface CategoryOut { name: string; total: number; count: number; limit: number | null; carried?: number; state?: BudgetState }
 
 export interface MonthOut {
   month: string;
@@ -39,9 +44,11 @@ export function currencyOut(book: Book): CurrencyOut {
   return { code, name, symbol, decimals: digits };
 }
 
-export const entryOut = (e: Entry, book: Book): EntryOut => ({
+/** `whole`: the split entries whose parts are all there (split.ts), where the caller has looked. */
+export const entryOut = (e: Entry, book: Book, whole?: ReadonlySet<string>): EntryOut => ({
   id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), currency: book.cash.code, what: e.what, category: categoryName(book, e.cat), moneyBack: !!e.back,
   ...(e.note ? { note: e.note } : {}), ...(e.by ? { addedBy: appName(e.by.app) } : {}),
+  ...(e.part ? { partOf: toDecimal(e.part.of, book.cash), ...(whole?.has(e.part.id) ? { allParts: true as const } : {}) } : {}),
 });
 
 /** What to call an entry: its words, or its category when it has none. */
@@ -54,9 +61,12 @@ export function savedWords(verb: string, e: EntryOut, today: string, say: string
 }
 
 const limitedFor = (month: string, today: string): boolean => month >= monthOf(today);
+/** How a category's budget stands. `carried`: what moved into the month, by the category's id. */
+const standsIn = (c: CategorySum, entries: readonly Entry[], book: Book, carried: ReadonlyMap<string, number>, month: string, today: string): Standing | null =>
+  c.limit === null ? null : standing(entries.filter((e) => countsUnder(e, book) === c.id), c.limit, carried.get(c.id) ?? 0, month, today);
 
-export function monthOut(month: string, entries: readonly Entry[], before: readonly Entry[], book: Book, today: string, limit: number): MonthOut {
-  const say = sayIn(book), total = sum(entries), running = month === monthOf(today);
+export function monthOut(month: string, entries: readonly Entry[], before: readonly Entry[], now: Book, today: string, limit: number, carried: ReadonlyMap<string, number> = new Map()): MonthOut {
+  const book = bookIn(now, month), say = sayIn(book), total = sum(entries), running = month === monthOf(today), whole = intact(entries);
   // With nothing before to compare with, the sentence would only say the total again.
   const both = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null, compared = both?.before ? both : null;
   const dec = (n: number): number => toDecimal(n, book.cash);
@@ -65,15 +75,33 @@ export function monthOut(month: string, entries: readonly Entry[], before: reado
     month, currency: currencyOut(book), total: dec(total), count: entries.length, limit: book.limit === null ? null : dec(book.limit),
     comparison, limitNote,
     compared: compared ? { now: dec(compared.now), before: dec(compared.before) } : null,
-    byCategory: byCategory(entries, book, limitedFor(month, today)).map((c) => ({ name: c.name, total: dec(c.total), count: c.count, limit: c.limit === null ? null : dec(c.limit) })),
-    entries: entries.slice(0, limit).map((e) => entryOut(e, book)), more: Math.max(0, entries.length - limit),
+    byCategory: byCategory(entries, book, limitedFor(month, today)).map((c) => {
+      const s = standsIn(c, entries, book, carried, month, today);
+      return { name: c.name, total: dec(c.total), count: c.count, limit: c.limit === null ? null : dec(c.limit), ...(s ? { ...(s.carried ? { carried: dec(s.carried) } : {}), state: s.state } : {}) };
+    }),
+    entries: entries.slice(0, limit).map((e) => entryOut(e, book, whole)), more: Math.max(0, entries.length - limit),
     text: monthText(month, entries, book, today, [comparison, limitNote], say),
   };
 }
 
 // ------------------------------------------------------------------ the widget
 
-export function monthWidget(entries: readonly Entry[], book: Book, today: string): WidgetData {
+/**
+ * What was spent on each day of the month, and how it compares with the same day of the month before, or which day had the most when
+ * there is nothing to compare with. A day with more money back than spent is empty. Two days have to have something on them.
+ */
+export function monthDays(entries: readonly Entry[], before: readonly Entry[], book: Book, today: string): WidgetDays | undefined {
+  const month = monthOf(today), say = sayIn(book), minor = Array.from({ length: daysInMonth(month) }, () => 0);
+  for (const e of entries) minor[dayNumber(e.date) - 1] = (minor[dayNumber(e.date) - 1] ?? 0) + signed(e);
+  const spent = minor.map((n) => Math.max(0, n)), most = Math.max(...spent);
+  if (spent.filter((n) => n > 0).length < 2) return undefined;
+  const then = soFar(before, true, today), top = `${month}-${String(spent.indexOf(most) + 1).padStart(2, "0")}`, when = dayInWords(top, today);
+  const text = then ? compareWords(soFar(entries, true, today), then, month, today, say) : `Most ${beginsWithDate(when) ? `on ${when}` : when}: ${say(most)}`;
+  return { text, from: `${month}-01`, bars: spent.map((n) => toDecimal(n, book.cash)), today: dayNumber(today) - 1,
+    values: spent.map((n, i) => (i < dayNumber(today) || n ? say(n) : "")) };
+}
+
+export function monthWidget(entries: readonly Entry[], book: Book, today: string, before: readonly Entry[] = []): WidgetData {
   const month = monthOf(today), say = sayIn(book);
   const written = entries.filter((e) => e.date === today).length;
   const glance = { text: written ? `${entriesWord(written)} today` : "Nothing today", icon: "chart" };
@@ -81,11 +109,12 @@ export function monthWidget(entries: readonly Entry[], book: Book, today: string
   // The line the app itself reads: an amount, what it was for, and perhaps a day.
   const add = { id: "spending.add.v1", label: "Add spending", field: "text", placeholder: `${example(book.cash)} lunch`, done: "Written down" };
   if (!entries.length) return { kind: "empty", title, glance, add, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
-  const total = sum(entries);
+  const total = sum(entries), days = monthDays(entries, before, book, today);
   const top = byCategory(entries, book).filter((c) => c.total > 0).slice(0, 3).map((c) => `${c.name} ${say(c.total)}`);
   return {
     kind: "metric", title, glance, add, value: say(total),
     caption: book.limit === null ? `in ${monthName(month, today)}` : limitWords(total, book.limit, month, today, book.cash, say),
+    ...(days ? { days } : {}),
     ...(top.length ? { footer: { text: top.join(" · ") } } : {}),
   };
 }
@@ -112,14 +141,14 @@ export function findScreen(entries: readonly Entry[], book: Book, today: string)
   return { screen: "list", search: "app", placeholder: "Search spending", items: entries.map((e) => entryItem(e, book, today)), empty: { title: "Nothing has those words", text: "Try a shop, a category or part of a note." } };
 }
 
-export function monthScreen(entries: readonly Entry[], book: Book, today: string): LauncherAnswer {
+export function monthScreen(entries: readonly Entry[], book: Book, today: string, carried: ReadonlyMap<string, number> = new Map()): LauncherAnswer {
   const month = monthOf(today), say = sayIn(book);
   if (!entries.length) {
     return { screen: "list", items: [], empty: { title: `Nothing written down in ${monthName(month, today)} yet`, text: "Use “Add spending” and type an amount and what it was for, like 12.50 lunch." } };
   }
   const total = sum(entries);
-  const sums: LauncherItem[] = byCategory(entries, book, true).map((c) => ({
-    id: `category:${c.id}`, title: c.name, subtitle: entriesWord(c.count), icon: "tag", tags: [{ text: say(c.total) }, ...(c.limit === null ? [] : [{ text: limitShort(c.total, c.limit, say) }])],
+  const sums: LauncherItem[] = byCategory(entries, book, true).map((c) => ({ c, s: standsIn(c, entries, book, carried, month, today) })).map(({ c, s }) => ({
+    id: `category:${c.id}`, title: c.name, subtitle: entriesWord(c.count), icon: "tag", tags: [{ text: say(c.total) }, ...(s ? [{ text: shortWords(s, say) }] : [])],
     actions: [{ do: "open", title: "Show these entries", icon: "list", view: "main", params: { month, category: c.name } }],
   }));
   const rows = entries.slice(0, LAUNCHER_ENTRIES).map((e) => entryItem(e, book, today));
@@ -127,7 +156,7 @@ export function monthScreen(entries: readonly Entry[], book: Book, today: string
   return { screen: "list", title: monthTitle(month), placeholder: "Search this month", sections: [{ title: shorten(`${say(total)} spent${note}`), items: sums }, { title: "Entries, newest first", items: rows }] };
 }
 
-/** A section title holds 60 characters: the limit's daily part is the first to go. */
+/** A section title holds 60 characters: the budget's daily part is the first to go. */
 const shorten = (text: string): string => (text.length <= 60 ? text : (text.split(", about ")[0] ?? "").slice(0, 60));
 
 export const previousMonth = (month: string): string => addMonths(month, -1);

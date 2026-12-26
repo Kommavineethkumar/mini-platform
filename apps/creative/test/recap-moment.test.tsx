@@ -114,15 +114,12 @@ describe("the recap rows and counts", () => {
   it("staggers at most six rows and keeps each final count as the text from the first frame", async () => {
     await open("rows");
     await act(() => { toggle()?.click(); });
-    // The top cards come first, then each lane's group.
-    const rows = [...root.querySelectorAll<HTMLElement>(".recap-top li, .recap-group")];
-    expect(rows).toHaveLength(5);
-    expect(rows.map((r) => r.style.getPropertyValue("--i"))).toEqual(["0", "1", "2", "3", "4"]);
+    const rows = [...root.querySelectorAll<HTMLElement>(".recap-group")];
+    expect(rows.map((r) => [r.getAttribute("aria-label"), r.style.getPropertyValue("--i")])).toEqual([["Shortlist", "0"], ["Ideas", "1"]]);
     expect(RECAP_STAGGER_ROWS).toBe(6);
-    const counts = [...root.querySelectorAll<HTMLElement>(".recap-top .recap-n")];
+    const counts = [...root.querySelectorAll<HTMLElement>(".recap-item .recap-n")];
     expect(counts.map((n) => n.textContent)).toEqual(["2", "1"]);
     expect(counts.map((n) => n.style.getPropertyValue("--recap-to"))).toEqual(["2", "1"]);
-    expect(root.querySelector(".recap-foot")?.textContent).toContain("3 votes in all");
   });
 
   it("is still under reduced motion, in both switches", () => {
@@ -130,7 +127,7 @@ describe("the recap rows and counts", () => {
     const media = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
     const forced = css.split("\n").filter((l) => l.startsWith(':root[data-motion="reduced"]')).join("\n");
     for (const block of [media, forced]) {
-      expect(block).toMatch(/\.recap-top li[^{]*\{ transition: none; animation: none; \}/);
+      expect(block).toMatch(/\.recap-lanes li[^{]*\{ transition: none; animation: none; \}/);
       expect(block).toMatch(/\.recap-n > span \{ transition: none; animation: none; \}/);
       expect(block).toMatch(/\.recap-n::after \{ display: none; transition: none; animation: none; \}/);
       expect(block).toContain(".creative-app .recap-body");

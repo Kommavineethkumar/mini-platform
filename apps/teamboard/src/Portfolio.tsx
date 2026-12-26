@@ -8,6 +8,7 @@ import { viewClient } from "./api";
 import { buildPortfolioTimeline, buildRows, portfolioApi, summarize } from "./portfolio-model";
 import type { PortfolioData, PortfolioListing, PortfolioMarker, PortfolioRow, PortfolioTimeline } from "./portfolio-model";
 import { shortDay } from "./plan";
+import { KeepsFocus } from "./parts";
 
 const accessUnavailable = (error: unknown) => {
   const failure = error as { code?: string; status?: number } | null;
@@ -32,6 +33,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const acceptedDetail = useRef<PortfolioData | null>(null);
   const [detailRefresh, setDetailRefresh] = useState<{ api: typeof api; snapshot: PortfolioData; phase: DetailPhase }>();
   const body = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   type DetailRetry = { api: typeof api; id: string; checking: boolean };
   const detailRetryRef = useRef<DetailRetry>();
@@ -184,19 +186,20 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   return (
     <div class="tb mini-root pf">
       <header class="tb-head">
-        <div class="tb-head-row">
+        {/* "Refresh portfolio" and each "Retry" leave once they worked: the keyboard goes on to what is beside them, not to the page. */}
+        <KeepsFocus box={head} class="tb-head-row">
           {listing && listing.length > 1 ? (
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
               {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Portfolio not available" : p.name}</option>)}
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? (error || listError ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
-          <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
+          <span class="tb-head-sub muted" role="status">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
             <Button kind="primary" icon="check" disabled={busy || needsRefresh || detailPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
           </>}
-        </div>
+        </KeepsFocus>
         {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
         {sum && lead && (
           <div class="pf-sum" role="status">
@@ -212,7 +215,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       {lead && data?.portfolio.id === id && goalFor === id &&
         <GoalChangeProposal key={JSON.stringify([ctx.account, ctx.workspace, id, data.portfolio.leadUserId])}
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
-      <div class="pf-body" ref={body}>
+      <KeepsFocus box={body} class="pf-body">
         <ErrorNote error={error} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
         {detailRetry?.api === api && detailRetry.id === id && <Button disabled={detailRetry.checking} onClick={() => {
@@ -231,7 +234,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             </ul>
           </section>
         )}
-      </div>
+      </KeepsFocus>
     </div>
   );
 }
@@ -326,29 +329,38 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
     title={detailPhase === "checking" ? "Checking shared commitments…" : detailPhase === "unavailable"
       ? "Could not confirm current shared commitments." : "Nothing is shared into this portfolio yet."} />;
   return (
-    <div class="pf-table-wrap" {...fade} onKeyDown={onKeyDown as never}>
-      <table class="tv pf-table">
+    <div class="pf-table-wrap" {...fade}>
+      <table class="tv pf-table" onKeyDown={onKeyDown as never}>
         <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
         <thead>
           <tr>
-            <th scope="col">Project</th><th scope="col" class="tv-c-title">Commitment</th><th scope="col">Due</th><th scope="col">Status</th>
-            {lead && <th scope="col">Since last review</th>}
-            <th scope="col">Waits on</th><th scope="col">Blocks</th>
-            {lead && <th scope="col">At risk</th>}
+            <th scope="col" class="pf-more">Project</th><th scope="col" class="tv-c-title">Commitment</th><th scope="col">Due</th><th scope="col">Status</th>
+            {lead && <th scope="col" class="pf-more">Since last review</th>}
+            <th scope="col" class="pf-more">Waits on</th><th scope="col" class="pf-more">Blocks</th>
+            {lead && <th scope="col" class="pf-more">At risk</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} class={`${selected === r.key ? "sel" : ""}${r.causes.length || r.exposed ? " pf-risk" : ""}`}>
-              <td class="pf-c-project">{r.projectName}</td>
-              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
+              <td class="pf-c-project pf-more">{r.projectName}</td>
+              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span>
+                {/* In a slim pane the columns that do not fit are said here instead (styles.css shows one or the other). */}
+                <div class="pf-sub">
+                  <div class="pf-where">{r.item.kind} · {r.projectName}</div>
+                  {lead && r.changes.length > 0 && <div>{r.changes.map((c) => <Pill key={c} kind="warn">{c}</Pill>)}</div>}
+                  {r.waitsOn.length > 0 && <div>Waits on {r.waitsOn.join(", ")}</div>}
+                  {r.blocks.length > 0 && <div>Blocks {r.blocks.join(", ")}</div>}
+                  {lead && r.causes.map((c) => <div key={`${c.dependentTitle}${c.reasons.join()}`} class="pf-cause"><strong>{c.reasons.join("; ")}</strong> for {c.dependentTitle}. <span class="pf-owner">Decision: {c.owner}</span></div>)}
+                  {lead && !r.causes.length && r.exposed && <div>Waits on something at risk</div>}
+                </div></td>
               <td class="tv-c-due num">{r.item.due ? shortDay(r.item.due) : "No date"}</td>
               <td><Pill kind={r.status === "done" ? "ok" : r.status === "late" ? "danger" : "neutral"}>{r.status === "done" ? "Done" : r.status === "late" ? "Late" : "Open"}</Pill></td>
-              {lead && <td>{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
-              <td>{r.waitsOn.length ? <div class="pf-c-link">{r.waitsOn.join(", ")}</div> : <span class="muted">—</span>}</td>
-              <td>{r.blocks.length ? <div class="pf-c-link">{r.blocks.join(", ")}</div> : <span class="muted">—</span>}</td>
+              {lead && <td class="pf-more">{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
+              <td class="pf-more">{r.waitsOn.length ? <div class="pf-c-link">{r.waitsOn.join(", ")}</div> : <span class="muted">—</span>}</td>
+              <td class="pf-more">{r.blocks.length ? <div class="pf-c-link">{r.blocks.join(", ")}</div> : <span class="muted">—</span>}</td>
               {lead && (
-                <td>
+                <td class="pf-more">
                   {r.causes.map((c) => (
                     <div class="pf-cause"><strong>{c.reasons.join("; ")}</strong> for {c.dependentTitle}. <span class="pf-owner">Decision: {c.owner}</span></div>
                   ))}

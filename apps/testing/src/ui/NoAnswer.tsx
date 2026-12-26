@@ -26,6 +26,7 @@ const WORDS: Record<Trouble, (site: string, own: boolean) => Words> = {
   packed: (s) => ({ title: "The answer was held back", hint: `${s} packed its answer in a way Mini cannot open. Mini could not check it for your key, so it was not passed on.` }),
   keyPassedOn: (s) => ({ title: `${s} tried to pass your key on`, hint: "It sent the request on to another site with your key in the address, so Mini stopped. Check the address before you send it again." }),
   never: (s) => ({ title: `Mini does not connect to ${s}`, hint: "Some addresses belong to the network itself or to a cloud's own controls. No app in Mini can reach them." }),
+  elsewhere: (s) => ({ title: `${s} sent this on to another server`, hint: "The Agent may only reach the servers you said yes to, so Mini stopped there. Send it yourself to follow it." }),
   rule: () => ({ title: "One of your rules blocks this", hint: "You can change it in Settings, under Rules. Nothing was sent." }),
   older: () => ({ title: "This Mini is too old for a key from Vault", hint: "It would send the request without the key, so nothing was sent. Update Mini, or type the key for now under Sign-in.", act: "signIn" }),
   notAllowed: () => ({ title: "This request was not sent", hint: "", said: true }),

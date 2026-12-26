@@ -3,7 +3,7 @@
 // write, conflicts and room status are shown, view-only roles send nothing, and a personal workspace stays on the device.
 // The rooms are the SDK's real ones; the transport (a relay with the portal's ifSeq and merge rules), `mini.kv` and the
 // 2D context are faked.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
@@ -45,7 +45,7 @@ vi.mock("@mini/types", async (actual) => {
   return { ...real, COLLAB_LIMITS: { ...real.COLLAB_LIMITS, roomEntries: 10 } };
 });
 import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
-import type { Message, MiniEvent } from "@mini/types";
+import type { Message, MiniEvent, WireOp } from "@mini/types";
 import { App } from "../src/App";
 import { LINK_GONE, linkParams } from "../src/links";
 import { liveView } from "../src/follow";
@@ -74,9 +74,13 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+import { loadEvery } from "../src/late";
 import { closeMenus, moreOffers, moreRow, pickShape, reach } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
 import { leave } from "./leave";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -580,7 +584,7 @@ describe("Canvas in a team workspace", () => {
       await tick();
       await pointer("pointerup", 80, 50);
       await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 30, stroke: "danger" }));
-      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toBeUndefined());
     } finally { now.mockRestore(); }
   });
 
@@ -648,6 +652,90 @@ describe("Canvas in a team workspace", () => {
     await asha.batch([{ op: "set", id: "asha1:2", value: rect({ kind: "ellipse", x: 500 }), ifSeq: 0 }]);
     await tick();
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 3 shapes, 1 selected");
+  });
+
+  it.each(["same board", "reopened offline"] as const)("sends an offline rectangle once across two reconnects (%s)", async mode => {
+    const asha = await teammate();
+    await asha.arrange({ coords: { relativeAfter: 0 } });
+    const scope = teamScope("member");
+    const portal = net.driver({ room: "canvas", scope, session: "board", workspace: "ws_1" });
+    opened.push(portal);
+    const device = fakeKv();
+    const writes: WireOp[] = [];
+    const resync = new Set<(e: MiniEvent) => void>();
+    let offline = false;
+    let board!: CanvasRoom;
+    const screen = () => mount(scope, ({ collab }) => {
+      mocks.kv = device;
+      // Exercise the SDK team driver and its outbox. Merely changing the relay status still allows writes.
+      const h: CollabHost = {
+        kv: device as unknown as CollabHost["kv"], scope: collab.scope, onScope: collab.onScope, appId: () => "dev.mini.canvas",
+        hostEvent(type, cb) {
+          if (type === "portal.resync") resync.add(cb);
+          return () => { resync.delete(cb); };
+        },
+        async request<T>(method: string, path: string, body?: unknown) {
+          if (offline) throw new MiniApiError("network_error", "Disconnected by this fixture");
+          if (method === "GET") return await portal.load() as T;
+          if (path.includes("/presence")) return {} as T;
+          const { ops } = body as { ops: WireOp[] };
+          writes.push(...ops);
+          return await portal.send(ops) as T;
+        },
+      };
+      const open = collab.room.bind(collab);
+      collab.room = (async (name, opts) => {
+        if (name !== "canvas") return open(name, opts);
+        const room = await createCollabRoom(h, name, opts);
+        board = room as unknown as CanvasRoom;
+        return room;
+      }) as MiniCollab["room"];
+    });
+    const connection = async (up: boolean) => {
+      offline = !up;
+      await act(() => {
+        for (const cb of resync) cb({ type: "portal.resync", at: Date.now(), data: { orgId: scope.orgId } });
+      });
+      await waitFor(() => expect(board.status).toBe(up ? "live" : "offline"));
+      await waitFor(() => expect(host.querySelector(".bar")?.textContent?.includes("Offline")).toBe(!up));
+    };
+    await screen();
+    await connection(false);
+    expect(host.querySelector(".board-offline")?.textContent).toContain("Changes are kept on this device");
+    await click(tab("Rectangle"));
+    await drag([10, 20], [130, 100]);
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected"));
+    const { id, value } = must(board.entries()[0]);
+    expect(value).toMatchObject({ kind: "rect", x: 10, y: 20, w: 120, h: 80 });
+    if (mode === "reopened offline") {
+      await act(() => render(null, host));
+      expect(board.status).toBe("closed");
+      expect(resync.size).toBe(0);
+      drawn.length = 0;
+      await screen();
+    }
+    await waitFor(() => expect(rectsDrawn()).toContainEqual([10, 20, 120, 80]));
+    expect(board.status).toBe("offline");
+    expect(board.entries()).toMatchObject([{ id, value, pending: true }]);
+    expect(asha.entries()).toEqual([]);
+    expect(writes).toEqual([]);
+    await connection(true);
+    await waitFor(() => expect(asha.entries()).toMatchObject([{ id, value }]));
+    await waitFor(() => {
+      expect(board.get(id)?.seq).toBeGreaterThan(0);
+      expect(board.get(id)?.pending).toBeUndefined();
+    });
+    expect(button("Undo")?.disabled).toBe(true);
+    if (mode === "same board") {
+      const note = host.querySelector('[data-mini-region="save-note"]');
+      expect(note?.textContent).toContain("Confirmed 0 of 1 changes during this edit.");
+      expect(note?.querySelector("summary")?.textContent).toBe("Not confirmed during this edit (1)");
+    }
+    await connection(false);
+    await connection(true);
+    expect(writes).toMatchObject([{ op: "set", id, value, ifSeq: 0 }]);
+    expect(asha.entries()).toMatchObject([{ id, value }]);
+    expect(board.entries()).toMatchObject([{ id, value }]);
   });
 
   it("a drag travels live on presence and lands as one durable write on release", async () => {
@@ -1095,6 +1183,66 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDelete + 1);
   });
 
+  it("recovers a list typed in the field that shows each look, when a teammate removes the shape", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const asha = await teammate(), id = "asha1:1";
+    await asha.update(id, rect({ text: "- one\n- two" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLElement>(".words-field");
+    const field = must(editor());
+    field.focus();
+    await act(async () => {
+      field.dispatchEvent(Object.assign(new Event("beforeinput", { bubbles: true, cancelable: true }), { inputType: "insertText", data: " more" }));
+      await asha.remove(id);
+    });
+    await waitFor(() => expect(editor()).toBeNull());
+    // Typed where the press fell, with nothing that was there replaced.
+    const kept = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value ?? "";
+    expect([kept.includes(" more"), kept.replace(" more", "")]).toEqual([true, "- one\n- two"]);
+  });
+
+  it("keeps the words being typed on a shape to be copied when their writer may only view from then on", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ text: "Shared label" }));
+    const c = await mount(teamScope("member"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const draft = "  My unfinished words\nexactly  ";
+    await act(() => { const el = must(editor()); el.value = draft; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { c.setScope(teamScope("viewer")); });
+    await tick(40);
+    expect(editor()?.value).toBe(draft);
+    await act(async () => { must(editor()).blur(); });
+    await waitFor(() => expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value).toBe(draft));
+    expect(asha.get(id)?.value).toMatchObject({ text: "Shared label" });
+  });
+
+  it("keeps what was typed on a card to be copied when its writer may only view, and saves it if they may write again", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ card: { as: "part", id: "load", kind: "limit", title: "Load", value: "At most 60%" } }));
+    const c = await mount(teamScope("member"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    await tick(40);
+    const form = () => host.querySelector("form.card-edit");
+    const value = () => form()?.querySelector<HTMLInputElement>('[data-field="value"]');
+    await act(() => { const el = must(value()); el.value = "At most 95%"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { c.setScope(teamScope("viewer")); });
+    await tick(40);
+    expect(value()?.value).toBe("At most 95%");
+    expect(form()?.textContent).toContain("You can only view this board now, so the change was not kept. Copy what you need, then press Cancel.");
+    const keep = () => [...form()?.querySelectorAll("button") ?? []].find((b) => b.textContent === "Keep");
+    expect(keep()?.disabled).toBe(true);
+    await act(async () => { c.setScope(teamScope("member")); });
+    await tick(40);
+    expect(keep()?.disabled).toBe(false);
+    await act(async () => { form()?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ card: { value: "At most 95%" } }));
+  });
+
   it.each(["rect", "text"] as const)("keeps submitted Canvas %s text after a teammate refuses the in-flight write", async (kind) => {
     const asha = await teammate();
     const id = "asha1:1";
@@ -1383,6 +1531,7 @@ describe("Canvas in a team workspace", () => {
     // Unconfirmed shapes are listed by name; the id stays only in the title.
     expect(report?.querySelector('details [title="asha1:1"]')?.textContent).toBe("Frame");
     expect(report?.querySelector("details")?.textContent).not.toContain("asha1:1");
+    expect(report?.querySelector<HTMLElement>('[aria-label="Unconfirmed shapes"]')?.tabIndex).toBe(0);
     net.refuseAfter(Infinity);
     const sent = net.log.length;
     await click(button("Undo"));
@@ -1624,20 +1773,56 @@ describe("Canvas in a team workspace", () => {
       expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
     } finally { net.release("usr_me"); net.status("live"); }
   });
-  it("a view-only role sees the canvas but has no tools and sends nothing", async () => {
+  it.each(["live", "offline"] as const)("a view-only role sees the canvas but cannot change it (%s)", async connection => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
     const sent = net.log.length;
     await mount(teamScope("viewer"));
-    expect(host.querySelector('[role="tablist"]')).toBeNull();
-    expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
-    await drag([50, 50], [200, 200]);
-    await key("Delete");
-    expect(net.log.length).toBe(sent);
-    expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
-    // selecting still works, and teammates see it
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]);
+    const offlineNote = () => host.querySelector(".board-offline")?.textContent;
+    const boardLabel = () => canvas().getAttribute("aria-label");
+    if (connection === "offline") {
+      await act(() => { net.pause(); net.status("offline"); });
+      await waitFor(() => expect(offlineNote()).toBe("You are offline. The board may be out of date."));
+    }
+    try {
+      expect(host.querySelector('[role="tablist"]')).toBeNull();
+      expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
+      expect(boardLabel()).toBe("Canvas with 1 shape");
+      await key("r"); // Rectangles are unavailable to a viewer.
+      await drag([120, 120], [220, 220]);
+      expect(boardLabel()).toBe("Canvas with 1 shape");
+      await drag([50, 50], [200, 200]);
+      expect(boardLabel()).toBe("Canvas with 1 shape, 1 selected");
+      await key("Delete");
+      expect(boardLabel()).toBe("Canvas with 1 shape, 1 selected");
+      // The draw loop can already be idle. Invalidate its palette to inspect a fresh post-action frame.
+      const root = document.documentElement;
+      const probe = "data-test-canvas-repaint";
+      const previous = root.getAttribute(probe);
+      drawn.length = 0;
+      try {
+        await act(() => { root.toggleAttribute(probe); });
+        await waitFor(() => expect(rectsDrawn()).toContainEqual([0, 0, 100, 100]));
+      } finally {
+        await act(() => {
+          if (previous === null) root.removeAttribute(probe);
+          else root.setAttribute(probe, previous);
+        });
+      }
+      expect(net.log.length).toBe(sent);
+      if (connection === "live") await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]));
+      else {
+        expect(net.waiting).toBe(0);
+        await act(() => { net.resume(); net.status("live"); });
+        await waitFor(() => expect(offlineNote()).toBeUndefined());
+        await tick();
+        expect(boardLabel()).toBe("Canvas with 1 shape, 1 selected");
+        expect(net.log.length).toBe(sent);
+      }
+      expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
+    } finally {
+      if (connection === "offline") await act(() => { net.resume(); net.status("live"); });
+    }
   });
 });
 
@@ -1883,7 +2068,7 @@ function chatNet() {
         }
         if (p === "/api/v1/messages/conversations" && method === "GET") return { conversations: [...convs.values()].filter((c) => c.members.has(`user:${user}`)).map((c) => view(c, user)) };
         const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
-        if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
+        if (!c?.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
         if (need(one, "one")[2] === "/read") {
           reads.push({ user, seq: body.seq });
@@ -3696,6 +3881,12 @@ describe("Comments on frames", () => {
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("Copy this unfinished review.");
     expect(notes.entries()).toEqual([]);
+    // Each of these buttons goes as it is pressed, and the keyboard moves to the one in its place.
+    button("Discard draft…")?.focus();
+    await click(button("Discard draft…"));
+    expect(document.activeElement).toBe(must(button("Keep draft")));
+    await click(button("Keep draft"));
+    expect(document.activeElement).toBe(must(button("Discard draft…")));
 
     await open("viewer");
     await click(button("Discard draft…"));
@@ -3722,6 +3913,14 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toEqual([]);
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("");
+    await fillFrame(1, "Not this after all.");
+    await tick();
+    await click(button("Discard draft…"));
+    button("Discard local copy")?.focus();
+    await click(button("Discard local copy"));
+    await tick();
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    expect(document.activeElement).toBe(field("Comment on Frame 1"));
   });
 
   it("does not offer a second send after the panel is closed while a persisted submission is in flight", async () => {
@@ -5324,7 +5523,7 @@ describe("Comments on frames", () => {
     const outside = must(button("Close comments"));
     if (change === "focus already left") outside.focus();
 
-    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length] as const;
     if (change === "remove frame") await act(async () => { await asha.remove("asha1:1"); });
     else await act(async () => { await notes.patch(first, resolution(ASHA, 3), must(notes.get(first)).value); });
     await waitFor(() => expect(row(1)).toBeNull());
@@ -5333,7 +5532,7 @@ describe("Comments on frames", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector(".feedback")?.getAttribute("aria-label")).not.toMatch(/^Comments on Frame/);
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(change === "remove frame"
-      ? [before[0]! + 1, before[1]] : [before[0], before[1]! + 1]);
+      ? [before[0] + 1, before[1]] : [before[0], before[1] + 1]);
     if (change !== "remove frame") expect(row(2)?.disabled).toBe(false);
   });
 
@@ -6407,8 +6606,10 @@ describe("Comments on frames", () => {
       expect(reads).toBe(1);
 
       const retryAgain = must(button("Retry opening version history"), "reopened version history retry");
+      retryAgain.focus();
       await act(() => { retryAgain.click(); retryAgain.click(); });
       expect(reads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Next version");
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(writes()).toEqual(before);
       await act(async () => { release(); await held; });
@@ -6451,8 +6652,10 @@ describe("Comments on frames", () => {
     expect(commentReads).toBe(1);
     const retry = button("Retry opening comments");
     expect(retry, "comments need a deliberate read-only recovery after the initial failure").toBeTruthy();
+    retry?.focus();
     await act(() => { retry?.click(); retry?.click(); });
     expect(commentReads).toBe(2);
+    expect(document.activeElement).toBe(host.querySelector(".feedback .chat-title"));
     expect(shownThreads()).toHaveLength(0);
     expect(host.querySelector(".feedback")?.textContent).not.toContain("Fixture comment room read failed");
 
@@ -6503,8 +6706,10 @@ describe("Comments on frames", () => {
 
       await click(await inspectButton());
       const current = must(retry(), "current comments retry");
+      current.focus();
       await act(() => { current.click(); current.click(); });
       expect(commentReads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Comments here");
       expect(inspect()?.textContent).toContain("Loading comments");
       await act(async () => { release(); await held; });
       await waitFor(() => expect(inspect()?.textContent).toContain("Keep this pinned review"));
@@ -6838,7 +7043,9 @@ describe("Comments on frames", () => {
     expect(pinAt("asha1:1")).toContain("translate(440px, 140px)");
     // Open it from the marker and reply.
     await click(need(pins()[0], "pins()[0]"));
+    await waitFor(() => expect(button("Reply")).toBeTruthy());
     await click(button("Reply"));
+    await waitFor(() => expect(field("Reply to Asha")).toBeTruthy());
     await write("Reply to Asha", "Loosened it");
     expect(notes.entries().find((e) => e.value.kind === "reply")?.value).toMatchObject({ thread: tid, text: "Loosened it", author: { id: "usr_me" } });
     // The teammate moves the frame: the marker goes with it.
