@@ -69,6 +69,9 @@ it("repeats an invoice from its page, with the month in its words kept up to dat
   await press("Repeating invoices");
   expect(all("[role=tab]").map((t) => `${t.textContent} ${t.getAttribute("aria-selected")}`)).toEqual(["Invoices false", "Repeating true"]);
   expect(all(".card > li").map(nameOf)[0]).toContain("Tern Films");
+  // A tab leads to its list, not to the invoice that was open before.
+  await press("Invoices");
+  expect(control("New invoice")).toBeTruthy();
 });
 
 it("is written in one go, with a button for the month and what the next one says under the line", async () => {

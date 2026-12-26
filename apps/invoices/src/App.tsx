@@ -181,7 +181,7 @@ export function App() {
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={openMenu} />;
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
-  const inTeam = isTeamWorkspace(mini.context), places = <Places place={place} setPlace={setPlace} repeating={!!repeats && repeats.repeats.length > 0} />;
+  const inTeam = isTeamWorkspace(mini.context), places = <Places place={place} setPlace={(to) => { setPlace(to); setWhere({ at: "list" }); setRepeat({ at: "list" }); }} repeating={!!repeats && repeats.repeats.length > 0} />;
   useScreen(page, !shown ? "" : place === "repeating" ? `repeating ${repeat.at} ${repeat.at === "one" ? repeat.id : ""}` : where.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${where.at} ${where.at === "form" ? where.of?.id ?? where.turn ?? "" : ""}`, place === "invoices" && where.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
