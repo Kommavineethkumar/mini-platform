@@ -147,6 +147,8 @@ struct WatchArm {
 pub const DOM_EVENT_GAP: Duration = Duration::from_millis(40);
 /// Least time between two `overlayGrab` events of one page (a press is one event).
 pub const GRAB_EVENT_GAP: Duration = Duration::from_millis(300);
+/// How many failed documents a page remembers (its frames' too) until the main frame puts one's error page up.
+const DOC_FAILURES_KEPT: usize = 8;
 /// Longest `watch` lease (the page agent caps it the same way).
 pub const WATCH_MAX: Duration = Duration::from_secs(120);
 
@@ -169,6 +171,8 @@ pub struct PageAuto {
     sites: Mutex<SiteCounts>,
     /// Look again: what the current top document's response said about keeping a copy (`docCache`).
     doc: Mutex<super::sites::DocCache>,
+    /// Documents that did not arrive, by loader, with Chrome's word for why: the latest few ([`PageAuto::doc_failed`]).
+    doc_failures: Mutex<std::collections::VecDeque<(String, String)>>,
     /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
     /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
@@ -214,6 +218,7 @@ impl PageAuto {
             tracker: Mutex::new(NetTracker::default()),
             sites: Mutex::new(SiteCounts::default()),
             doc: Mutex::new(super::sites::DocCache::default()),
+            doc_failures: Mutex::default(),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
             menu: Mutex::new(None),
@@ -385,6 +390,21 @@ impl PageAuto {
     /// The main frame committed the document of `loader`.
     pub fn doc_commit(&self, loader: Option<&str>) {
         self.doc.lock().unwrap().commit(loader);
+    }
+    /// The document of `loader` did not arrive, and `why` (`net::ERR_…`).
+    pub fn doc_failed(&self, loader: &str, why: &str) {
+        let mut failures = self.doc_failures.lock().unwrap();
+        failures.retain(|(l, _)| l != loader);
+        if failures.len() >= DOC_FAILURES_KEPT {
+            failures.pop_front();
+        }
+        failures.push_back((loader.to_string(), why.to_string()));
+    }
+    /// Why the document of `loader` did not arrive, when Chrome said so. Asked once, by the error page that took its place.
+    pub fn doc_failure(&self, loader: Option<&str>) -> Option<String> {
+        let mut failures = self.doc_failures.lock().unwrap();
+        let at = failures.iter().position(|(l, _)| Some(l.as_str()) == loader)?;
+        failures.remove(at).map(|(_, why)| why)
     }
     /// The `docCache` result (CONTRACT § 3.1.1).
     pub fn doc_cache_read(&self) -> Value {

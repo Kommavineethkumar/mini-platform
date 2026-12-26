@@ -1285,6 +1285,50 @@ async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
     t.host.shutdown.shutdown();
 }
 
+/// Nobody asks the host for the address of a link, a form, Back or Reload, so its failure is not the answer to anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_followed_link_that_does_not_open_is_told_and_a_page_that_opens_or_is_stopped_is_not() {
+    if !have_chrome() { return; }
+    let t=start().await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let mut events=t.events(&tok).await;
+    let made=t.wv(&tok,"create",json!({"engine":PACK_A,"url":t.page("/"),"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await;
+    let id=made.body["id"].as_str().unwrap().to_owned();
+    wait_arrived(&mut events,&id,&t.page("/")).await;
+    let follow=|url: String| t.wv(&tok,"eval",json!({"id":id,"script":format!("setTimeout(()=>{{const a=document.createElement('a');a.href='{url}';document.body.append(a);a.click()}},0);true")}));
+    let failed=|e: &Value| e["event"]=="loadError"&&e["id"]==id.as_str();
+
+    let refusing=tokio::net::TcpSocket::new_v4().unwrap();
+    refusing.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port=refusing.local_addr().unwrap().port();
+    let gone=format!("http://127.0.0.1:{port}/page");
+    assert_eq!(follow(gone.clone()).await.status,200);
+    let error=wait_for(&mut events,"the link's failure",10,failed).await;
+    assert_eq!(error["url"],gone);
+    assert!(error["error"].as_str().unwrap().contains("net::ERR_CONNECTION_REFUSED"),"{error}");
+    let there=wait_for(&mut events,"the address that did not open",10,|e|e["event"]=="navigated"&&e["id"]==id.as_str()).await;
+    assert_eq!((&there["url"],&there["opened"]),(&json!(gone),&json!(false)));
+
+    // Reload says it again; Back opens the page before it and says nothing.
+    assert_eq!(t.wv(&tok,"reload",json!({"id":id})).await.status,200);
+    assert_eq!(wait_for(&mut events,"the reload's failure",10,failed).await["url"],gone);
+    assert_eq!(t.wv(&tok,"back",json!({"id":id})).await.status,200);
+    let back=wait_for(&mut events,"the page before it",10,|e|failed(e)||(e["event"]=="navigated"&&e["url"]==t.page("/").as_str())).await;
+    assert_eq!((&back["event"],&back["opened"]),(&json!("navigated"),&json!(true)),"{back}");
+
+    // A link to a site that never speaks, stopped by the person, is no failure.
+    let silent=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    assert_eq!(follow(format!("http://127.0.0.1:{}/",silent.local_addr().unwrap().port())).await.status,200);
+    wait_for(&mut events,"the link to start loading",10,|e|e["event"]=="loading"&&e["id"]==id.as_str()).await;
+    assert_eq!(t.wv(&tok,"stop",json!({"id":id})).await.status,200);
+    assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":t.page("/two")})).await.status,200);
+    let next=wait_for(&mut events,"the next page",10,|e|failed(e)||(e["event"]=="navigated"&&e["url"]==t.page("/two").as_str())).await;
+    assert_eq!((&next["event"],&next["opened"]),(&json!("navigated"),&json!(true)),"{next}");
+    t.host.shutdown.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn create_binds_header_reports_navigation_failure_and_updates_inspector_title() {
     if !have_chrome() { return; }

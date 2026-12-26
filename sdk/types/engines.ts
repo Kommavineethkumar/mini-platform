@@ -196,8 +196,9 @@ export interface WebviewFrameEvent {
 /**
  * The fields of `webview.event` `navigated` (CONTRACT § 3.1): the page's address changed. `canGoBack`/`canGoForward` come
  * only from an engine that knows its history (the Chromium engines); absent means unknown, so keep Back and Forward usable.
+ * `opened` comes from the Chromium pack: `false` while the engine's error page stands in for an address that did not open.
  */
-export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: string; title?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean }
+export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: string; title?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; opened?: boolean }
 
 /** `webview.event` `cursor`: the CSS cursor over the pointer on an off-screen page changed (`default` for `auto`). */
 export interface WebviewCursorEvent { id: string; event: "cursor"; cursor: string }
