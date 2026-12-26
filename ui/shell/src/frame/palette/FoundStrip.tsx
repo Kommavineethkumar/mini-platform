@@ -1,5 +1,6 @@
 // The strip under the launcher's field: where what is typed was found, as chips that show only that place, and a star that keeps the
-// search (state/keptSearches.ts). Alt with Up or Down goes through the chips, as it does through the Reel's places when that is on.
+// search (state/keptSearches.ts). A second press, or Escape, looks everywhere again. Alt with
+// Up or Down goes through the chips, as it does through the Reel's places when that is on.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
 import { CROSS_MIN_CHARS, type CrossHit } from "../../state/crossSearch";
@@ -58,15 +59,14 @@ export function FoundStrip({ found, place, kept, keepKey, onKeep, back }: { foun
   const chip = (f: FoundPlace) => {
     const on = place?.word === f.place.word, n = found.counted ? countWords(f) : null;
     return (
-      <button type="button" key={f.place.word} class="pal-found-chip" tabIndex={-1} aria-pressed={on} aria-label={`${f.place.label}${n ? `, ${f.more ? `${f.n} or more` : f.n} found` : ""}`} onMouseDown={still} onClick={() => { found.show(on ? null : f.place); back(); }}>
-        <Icon name={f.place.icon} size={12} /><span class="pal-found-name">{f.place.label}</span>{n && <span class="pal-found-n" aria-hidden="true">{n}</span>}
+      <button type="button" key={f.place.word} class="pal-found-chip" tabIndex={-1} aria-pressed={on} aria-label={`${f.place.label}${n ? `, ${f.more ? `${f.n} or more` : f.n} found` : ""}`} title={on ? "Search everywhere" : onlyIn(f.place)} onMouseDown={still} onClick={() => { found.show(on ? null : f.place); back(); }}>
+        <Icon name={f.place.icon} size={12} /><span class="pal-found-name">{f.place.label}</span>{n && <span class="pal-found-n" aria-hidden="true">{n}</span>}{on && <Icon name="x" size={12} />}
       </button>
     );
   };
   return (
-    <section class="pal-found" aria-label="Show only" data-all={all ? "" : undefined}>
+    <section class="pal-found" aria-label="Show only">
       <div class="pal-found-chips">
-        <button type="button" class="pal-found-chip" tabIndex={-1} aria-pressed={!place} onMouseDown={still} onClick={() => { if (place) found.show(null); back(); }}>All</button>
         {shown.map(chip)}
         {rest.length > 0 && <button type="button" class="pal-found-chip more" tabIndex={-1} aria-expanded={false} aria-label={`${rest.length} more places`} onMouseDown={still} onClick={() => { setAll(true); back(); }}>{rest.length} more</button>}
       </div>

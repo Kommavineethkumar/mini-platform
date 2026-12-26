@@ -758,6 +758,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Somebody else may see the screen: what only the person may see stays out of every list (palette/onlyYours.ts).
   const othersLook = useOthersLook(standalone, session.seq);
   const cross = useMemo(() => (othersLook ? withoutPrivate(crossGot) : crossGot), [crossGot, othersLook]);
+  // What was found everywhere, so that a place picked under the field shows its part of it at once, before its app has said more.
+  const wide = useRef(cross);
+  if (cross.place === undefined) wide.current = cross;
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
   // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
@@ -833,7 +836,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const oneApp = only?.things, asksOne = useMemo(() => (oneApp ? searches.filter((s) => s.appId === oneApp) : searches), [oneApp, searches]);
   const things = useAppThings({ on: (everything || !!oneApp) && !showsLock(protection.value), q, searches: asksOne, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
   // The searches the person kept, and what is new in them (palette/useKeptSearches.ts).
-  const kept = useKeptSearches({ on: (everything || !!only) && !showsLock(protection.value), q, place: only, places: placeFilter.here, searches, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, rows: searchRows, make: crossItems, say: (t) => setSaid(t), push,
+  const kept = useKeptSearches({ on: (everything || !!only) && !showsLock(protection.value), q, place: only, places: placeFilter.here, searches, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, rows: searchRows, make: crossItems, say: (t) => setSaid(t), push, pop,
     fill: (words, at) => { setSel(0); if (at) placeFilter.take(at, words); else { if (placeFilter.place) placeFilter.off(words); setQ(words); } input.current?.focus(); } });
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws && cross.place === only?.word ? bothFailed([...cross.failed, ...byTime.failed, ...things.failed], glance) ?? lines.notice : null;
 
@@ -1053,8 +1056,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (!locked && !standalone) readForGoals(q); }, [q, locked, standalone]);
   const ranked = useMemo(() => {
     const query = q.trim();
+    const got = only && cross.place !== only.word ? wide.current : cross;
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
-      ? liftOpened(exactFirst(currentHits(cross, ws).filter((h) => (((APP_SEARCHED.has(h.kind) || h.close) && cross.q === query) || lines.phrase || matches(query, h.title, h.url, h.sub, h.hay)) && lines.keeps(h)), lines.phrase ?? query), query, opened)
+      ? liftOpened(exactFirst(currentHits(got, ws).filter((h) => (((APP_SEARCHED.has(h.kind) || h.close) && got.q === query) || lines.phrase || matches(query, h.title, h.url, h.sub, h.hay)) && lines.keeps(h)), lines.phrase ?? query), query, opened)
       : [];
     const again = !query && scope === "all"
       ? pickUpItems(only ? opened.filter((o) => only.kinds?.includes(o.kind)) : opened, (id) => { const a = appById.value.get(id); return a?.enabled === true ? a.manifest.name : null; }, crossItems)
@@ -2996,8 +3000,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
         {/* The keys below are drawn as signs (↑↓ ↵ ⇥), which are read out as signs or not at all: the field is described by words. */}
-        <span class="sr-only" id="pal-hints-said">{refusedLong ? `${TOO_LONG} ` : ""}Up and Down move, {enterWord()} is {picks.on ? `${group.word}, for the ${picks.held.length} picked` : footVerb}{agent ? `, ${spokenKeys(formatShortcut("Mod+Enter")) ?? formatShortcut("Mod+Enter")} asks the agent instead` : ""}, Escape is {escWord}.</span>
-        <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
+        <span class="sr-only" id="pal-hints-said">{refusedLong ? `${TOO_LONG} ` : ""}Up and Down move, {enterWord()} is {picks.on ? `${group.word}, for the ${picks.held.length} picked` : footVerb}{agent ? `, ${spokenKeys(formatShortcut("Mod+Enter")) ?? formatShortcut("Mod+Enter")} asks the agent instead` : ""}{foundPlaces.list.length ? `, ${spokenKeys(formatShortcut("Alt+Down")) ?? formatShortcut("Alt+Down")} shows one place at a time` : ""}, Escape is {escWord}.</span>
+        <div class="pal-foot" id="pal-hints" data-place={placeFilter.place ? "" : undefined} data-incomplete={incomplete ? "" : undefined}>
           {/* A note takes the name's place, which gives way to it: the hints beside it do not move. */}
           {refusedLong ? (
             <div class="pal-foot-note">

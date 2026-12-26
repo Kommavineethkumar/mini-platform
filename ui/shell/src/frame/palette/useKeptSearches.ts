@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
 import { searchWorkspace, type CrossHit, type CrossKind } from "../../state/crossSearch";
-import type { SbEntry } from "../../state/sidebar";
 import { forgetSearch, keepSearch, keptAs, keptIn, keptSearches, keptTitle, marksOf, nameSearch, newOnes, reloadKept, sawSearch, KEPT_NAME_MAX, type Found, type KeptSearch } from "../../state/keptSearches";
 import { takesBack } from "../../state/launcherUndo";
 import { lettingGo } from "../../state/letGo";
@@ -39,14 +38,14 @@ export interface KeptOptions {
   /** Somebody else may see the screen (othersLook.ts). */
   hide: boolean;
   /** The sidebar's rows, which Creative's sessions are found among. */
-  rows: () => readonly SbEntry[];
+  rows: () => NonNullable<Parameters<typeof searchWorkspace>[7]>;
   make: (hits: readonly CrossHit[]) => PaletteItem[];
-  say: (text: string) => void; push: (p: Place) => void;
+  say: (text: string) => void; push: (p: Place) => void; /** Back out of what was pushed last. */ pop: () => void;
   /** Put the search in the field again, in its place. */
   fill: (q: string, place: TypedPlace | null) => void;
 }
 
-export function useKeptSearches({ on, q, place, places, searches, actions, workspace, context, opening, hide, rows, make, say, push, fill }: KeptOptions) {
+export function useKeptSearches({ on, q, place, places, searches, actions, workspace, context, opening, hide, rows, make, say, push, pop, fill }: KeptOptions) {
   useMemo(reloadKept, [opening]);
   const all = keptSearches.value;
   const mine = useMemo(() => (on ? keptIn(all, workspace) : []), [on, all, workspace]);
@@ -106,7 +105,7 @@ export function useKeptSearches({ on, q, place, places, searches, actions, works
   const rename = (k: KeptSearch) => push({
     kind: "form", title: "Rename search", icon: "star", submit: "Save", note: "Leave it empty to go by the words you typed.",
     fields: [{ key: "name", label: "Name", type: "string", required: false }], values: { name: keptTitle(k) },
-    done: (given) => { const no = nameSearch(k.id, String(given.name ?? "").slice(0, KEPT_NAME_MAX)); if (!no) say("Saved the new name."); return no; },
+    done: (given) => { const no = nameSearch(k.id, String(given.name ?? "").slice(0, KEPT_NAME_MAX)); if (!no) { say("Saved the new name."); pop(); } return no; },
   });
   const run = (it: PaletteItem | undefined): boolean => {
     const k = keptOf(it);

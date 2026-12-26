@@ -23,7 +23,7 @@ const text = (v: unknown, max: number): v is string => typeof v === "string" && 
 function readOne(v: unknown): KeptSearch | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Partial<KeptSearch>, q = line(o.q, QUERY_MAX), name = line(o.name, KEPT_NAME_MAX);
-  if (!text(o.id, 40) || !text(o.ws, 2000) || !q || typeof o.at !== "number" || !Number.isFinite(o.at) || (o.place !== undefined && !text(o.place, 200))) return null;
+  if (!text(o.id, 40) || typeof o.ws !== "string" || o.ws.length > 2000 || !q || typeof o.at !== "number" || !Number.isFinite(o.at) || (o.place !== undefined && !text(o.place, 200))) return null;
   const seen = Array.isArray(o.seen) ? o.seen.filter((m): m is string => text(m, 16)).slice(0, MARKS_MAX) : undefined;
   return { id: o.id, ws: o.ws, q, ...(o.place ? { place: o.place } : {}), ...(name ? { name } : {}), at: o.at, ...(seen ? { seen } : {}) };
 }
@@ -95,7 +95,7 @@ export function keepSearch(ws: string, q: string, place?: string, now = Date.now
   reloadKept();
   const list = keptSearches.peek(), words = line(q, QUERY_MAX), had = keptAs(list, ws, words, place);
   if (had) return had;
-  if (!ws || !words) return "Type what to look for first, then keep the search.";
+  if (!words) return "Type what to look for first, then keep the search.";
   if (keptIn(list, ws).length >= KEPT_PER_WORKSPACE || list.length >= KEPT_MAX) return `You have kept ${keptIn(list, ws).length} searches here, which is the most Mini keeps. Remove one first.`;
   const k: KeptSearch = { id: fresh(), ws, q: words, ...(place ? { place } : {}), at: now };
   return write([...list, k]) ? k : NOT_SAVED;

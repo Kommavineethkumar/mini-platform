@@ -1,7 +1,6 @@
 /* Where what is typed was found (FoundStrip.tsx): one quiet line of chips under the field, and the star that keeps the search. */
 .pal-found { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
-.pal-found-chips { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); overflow: hidden; }
-.pal-found[data-all] .pal-found-chips { flex-wrap: wrap; }
+.pal-found-chips { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
 .pal-found :is(.pal-found-chip, .pal-found-keep) { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 1px solid transparent; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; white-space: nowrap; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .pal-found-chip:hover, .pal-found-keep:hover { background: var(--hover); color: var(--ink); }
 .pal-found .pal-found-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); color: var(--ink); font-weight: var(--fw-medium); }
@@ -10,8 +9,8 @@
 .pal-found-keep[aria-pressed="true"] { color: var(--ink); }
 .pal-found-keep[aria-pressed="true"] svg { color: var(--accent); }
 .pal-found-keep[aria-pressed="true"] svg path { fill: currentColor; }
-@container pal-root (max-width: 46em) { .pal-found-key { display: none; } }
-@media (max-width: 560px) { .pal-found-chips { overflow-x: auto; scrollbar-width: none; } }
+@container pal-root (max-width: 54em) { .pal-found-key { display: none; } }
+@media (max-width: 560px) { .pal-found-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
 @media (forced-colors: active) { .pal-found .pal-found-chip[aria-pressed="true"] { border-color: Highlight; } }
 
 /* A kept search beside the list (KeptDetail.tsx): what it finds now, the new ones marked. */
@@ -23,3 +22,5 @@
 .pal-kept-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pal-kept-text > .sub { color: var(--muted); font-size: var(--fs-sm); }
 .pal-kept-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* While one place is looked in, the foot's longer word for Escape takes the room of the other hint. */
+@container pal-root (max-width: 54em) { .pal-foot[data-place] > .pal-tip { display: none; } }
