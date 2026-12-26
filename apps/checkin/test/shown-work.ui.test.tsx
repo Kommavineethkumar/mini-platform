@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { wordsIn } from "../src/highlights";
 import { key } from "../src/service";
 import { shownId, type ShownValue, type Thing } from "../src/shownWork";
-import { body, button, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
+import { body, button, cap, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
 import { joinRooms, makeRoom } from "./roomHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 const SMALL = { src: "data:image/png;base64,iVBORw0KGgo=", w: 40, h: 30, tone: "#336699" };
@@ -16,7 +16,7 @@ import { App } from "../src/App";
 
 const NOW = local(2026, 12, 10, 16), HOUR = 3_600_000, LINE = "Shipped the importer";
 const list = [post("mine", NOW - HOUR, body(`- ${LINE}\n- Wrote notes`, "", ""), { id: "me1", name: "Me" }), post("hers", NOW - 2 * HOUR, body("- Ran interviews", "", ""), { id: "u1", name: "Asha" })];
-const mini = fake as unknown as Record<string, unknown>, openItem = vi.fn(() => true);
+const mini = fake as unknown as Record<string, unknown>, openItem = vi.fn(() => true), ordinary = cap;
 let room: ReturnType<typeof makeRoom<ShownValue>>;
 const open = (viewer = false) => { room = makeRoom<ShownValue>("shown", { viewer }); joinRooms([room, makeRoom("replies", { viewer }), makeRoom("highlights", { viewer })]); };
 const put = (on: string, line: string, thing: Thing, by: string) => { const v: ShownValue = { ...thing, on, said: list.find(u => u.id === on)?.createdAt ?? 0, words: wordsIn(line), line, name: "" }; room.put(shownId(v, by), v, by, NOW - HOUR / 2); };
@@ -29,9 +29,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW }); small.mockClear(); openItem.mockClear();
   Object.assign(state, { context: SHARED, updates: list, people: [{ id: "me1", name: "Me", role: "member" }, { id: "u1", name: "Asha", role: "member" }] });
   mini.shared = { show() {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss() {}, openItem, pick: async () => ({ link: "mini://open?app=dev.mini.teamboard&item=board-1&ws=ws1&prj=p1", title: "Launch plan", app: "Board" }) };
+  // The device keeps what the app writes there, so that a draft can come back.
+  mini.cap = async (...a: Parameters<typeof cap>) => { if (a[1] === "set") state.store.set(a[2].key, structuredClone(a[2].value)); return ordinary(...a); };
   open();
 });
-afterEach(async () => { await reset(); delete mini.collab; delete mini.shared; vi.useRealTimers(); });
+afterEach(async () => { await reset(); mini.cap = ordinary; delete mini.collab; delete mini.shared; vi.useRealTimers(); });
 
 it("puts a pasted link with a line of one's own check-in, and takes it off with Undo", async () => {
   await mount(App);
