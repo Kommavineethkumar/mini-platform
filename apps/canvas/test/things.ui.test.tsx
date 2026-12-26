@@ -385,6 +385,8 @@ describe("cards from your other apps", () => {
       await eventually(() => button("Tell it something: Launch chat"));
       await menu("Pause, stop and more for Launch chat", "Pause");
       expect(calls("agent.run.pause.v1")).toEqual([{ task: "r_1" }]);
+      await menu("Pause, stop and more for Launch chat", "Go on");
+      expect(calls("agent.run.pause.v1")).toEqual([{ task: "r_1" }, { task: "r_1", resume: true }]);
       await menu("Pause, stop and more for Launch chat", "Stop");
       expect(calls("agent.run.cancel.v1")).toEqual([{ task: "r_1" }]);
     });

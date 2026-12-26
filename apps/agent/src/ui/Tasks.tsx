@@ -373,7 +373,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const hosted = inShell();
   // Side by side by setup, once there is a chat that works by one. Which of the two was looked at last is kept for next time.
   const can = worthShowing(s), [look, setLook] = useState<Look>(lastLook ?? "list"), bySetup = can && look === "setup";
-  useEffect(() => { if (lastLook === undefined) void c.store.kv.get<unknown>(LOOK_KEY).then((v) => { lastLook ??= v === "setup" ? "setup" : "list"; setLook(lastLook); }).catch(() => { /* the list */ }); }, [c]);
+  useEffect(() => { if (can && lastLook === undefined) void c.store.kv.get<unknown>(LOOK_KEY).then((v) => { lastLook ??= v === "setup" ? "setup" : "list"; setLook(lastLook); }).catch(() => { /* the list */ }); }, [c, can]);
   const pick = (v: Look) => { lastLook = v; setLook(v); void Promise.resolve(c.store.kv.set(LOOK_KEY, v)).catch(() => { /* kept until the page closes */ }); };
   return (
     <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">

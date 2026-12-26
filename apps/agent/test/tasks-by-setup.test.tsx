@@ -17,7 +17,7 @@ const type = async (el: HTMLInputElement, v: string) => act(() => { el.value = v
 
 function show(w: WorkRow) {
   const onChat = vi.fn(), onChange = vi.fn(), call = vi.fn(async () => ({ steered: true }));
-  const c = { requestPause: vi.fn(async () => {}), requestResume: vi.fn(async () => {}), requestStop: vi.fn(async () => {}), mini: { call }, store: {} };
+  const c = { requestPause: vi.fn(async () => {}), requestResume: vi.fn(async () => {}), requestStop: vi.fn(async () => {}), mini: { call }, store: {}, state: { tasks: { pausing: [] as string[] } } };
   act(() => { render(<WorkCard c={c as never} w={w} onChat={onChat} onChange={onChange} />, root); });
   return { c, call, onChat, onChange };
 }
@@ -32,6 +32,10 @@ describe("a card", () => {
     const t = show(row());
     await press("More for Faster start"); await press("Pause");
     expect(t.c.requestPause).toHaveBeenCalledWith("r1");
+    // Asked to pause and not there yet, as while a question waits: the pause can be taken back.
+    t.c.state.tasks.pausing.push("r1");
+    await press("More for Faster start"); await press("Go on");
+    expect(t.c.requestResume).toHaveBeenCalledWith("r1");
     await press("More for Faster start"); await press("Tell it something…");
     await type(root.querySelector("input")!, "Leave the icons alone");
     await press("Send");

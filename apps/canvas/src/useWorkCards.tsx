@@ -54,7 +54,8 @@ export function useWorkCards(host: WorkCardsHost): WorkCardsNow {
   const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => { void host.kv?.get<unknown>(SENT_KEY).then((v) => { if (Array.isArray(v)) setSent((was) => new Set([...v.filter((x): x is string => typeof x === "string"), ...was])); }).catch(() => {}); }, [host.kv]);
   // Asked to pause and not there yet: it holds at its next step, or once its question is answered. Until then "Go on" takes the pause back.
-  const holding = useRef(new Set<string>());
+  const [holding, setHolding] = useState<ReadonlySet<string>>(new Set());
+  const hold = (run: string, on: boolean) => setHolding((was) => { const next = new Set(was); if (on) next.add(run); else next.delete(run); return next; });
   const call = (action: string, input: object): Promise<unknown> => (live.current.call ? live.current.call(action, input) : mini.call<unknown>(action, input, { timeoutMs: 15_000 }));
   const failed = () => live.current.say("The Agent could not be reached. Try again, or open the chat.", false);
   const rowOf = (t: Thing | undefined): WorkRow | undefined => { const s = t && live.current.state(t); return s?.is === "known" ? s.work : undefined; };
@@ -108,9 +109,8 @@ export function useWorkCards(host: WorkCardsHost): WorkCardsNow {
       rows.push({ label, icon: "send", run: press });
       more.push({ label: "Tell it…", ...(b.length ? {} : { unless: "tell" }), run: () => setPanel({ thing, what: "tell" }) });
       const run = w.run!;
-      if (w.stands === "paused") holding.current.delete(run);
-      more.push(w.stands === "paused" || holding.current.has(run) ? { label: "Go on", run: () => { holding.current.delete(run); void act(PAUSE, { task: run, resume: true }, "It goes on."); } }
-        : { label: "Pause", run: () => { void act(PAUSE, { task: run }, w.stands === "asks" ? "It pauses once you have answered." : "It pauses after this step.").then((ok) => { if (ok) holding.current.add(run); }); } }, { label: "Stop", run: () => { void act(CANCEL, { task: w.run }, "It is stopping."); } });
+      more.push(w.stands === "paused" || holding.has(run) ? { label: "Go on", run: () => { hold(run, false); void act(PAUSE, { task: run, resume: true }, "It goes on."); } }
+        : { label: "Pause", run: () => { void act(PAUSE, { task: run }, w.stands === "asks" ? "It pauses once you have answered." : "It pauses after this step.").then((ok) => { if (ok) hold(run, true); }); } }, { label: "Stop", run: () => { void act(CANCEL, { task: w.run }, "It is stopping."); } });
     }
     if (thing.part === "time" || (!thing.part && w.setup && going)) {
       const choices = TIMES.map((x): ContextRow => ({ label: x.label, now: w.minutes === x.minutes, run: () => { void act(SET, { chat: w.chat, minutes: x.minutes }, "It asks no more than fits in that."); } }));
@@ -129,6 +129,10 @@ export function useWorkCards(host: WorkCardsHost): WorkCardsNow {
     }
     if (more.length) { ways.push({ key: "more", label: "More", name: `Pause, stop and more for ${w.title}`, menu: "More", rank: 2, choices: [...more, { label: "Open chat", unless: "open", run: () => live.current.open(thing) }] }); rows.push(...more.filter((m) => m.label !== "Tell it…" || rows.every((r) => r.label !== m.label)).map((m) => ({ ...m, icon: { Pause: "pause", Stop: "stop", "Go on": "play" }[m.label] ?? "chat" }))); }
   }
+
+  // Once it holds, the card says so itself.
+  const held = w?.stands === "paused" && w.run && holding.has(w.run) ? w.run : undefined;
+  useEffect(() => { if (held) hold(held, false); }, [held]);
 
   const shown = panel && rowOf(panel.thing);
   // What it asked is settled, or it is over: there is nothing to answer or tell any more.

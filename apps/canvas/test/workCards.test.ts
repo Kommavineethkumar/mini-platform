@@ -40,6 +40,10 @@ describe("what a card says", () => {
     expect(workNow({ ...W, part: "choices" }, full)).toMatchObject({ title: "What it chose", line: "Faster start" });
     expect(partLines("choices", full).map((l) => l.text)).toEqual(["Icons", "Keep them", "Or: Load late"]);
     expect(partLines("result", full).map((l) => [l.text, l.right])).toEqual([["Done", undefined], ["Requirements met", "1 of 2"], ["Left to do", undefined], ["Tell Ana", undefined]]);
+    const waits = work({ stands: "asks", time: "2 min left" });
+    expect(workNow({ ...W, part: "ask" }, waits)).toMatchObject({ calls: true });
+    expect(workNow({ ...W, part: "targets" }, waits).calls).toBeUndefined();
+    expect(workNow({ ...W, part: "time" }, waits)).toMatchObject({ title: "Your time", line: "2 min left · Faster start" });
     const none = workNow({ ...W, part: "ask" }, work());
     expect(none).toMatchObject({ title: "What it asks", line: "Nothing to answer now · Faster start" });
     expect(none.inside).toBeUndefined();
