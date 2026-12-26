@@ -214,9 +214,9 @@ function HelpTip({ label, change, children }: { label: string; change?: RowChang
         onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={leave}
         onClick={() => { if (shown) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
       {/* With Put back in it the bubble is not a tooltip, which may hold no button: Tab goes from the "?" into it. */}
-      {shown && !change && <span id={tipId} class="set-tip" role="tooltip">{children}</span>}
+      {shown && !change && <span key="tip" id={tipId} class="set-tip" role="tooltip">{children}</span>}
       {shown && change && (
-        <span ref={leaving} class="set-tip" data-change="" onFocusOut={leave}>
+        <span key="back" ref={leaving} class="set-tip" data-change="" onFocusOut={leave}>
           <span id={tipId}>{children && <span class="set-tip-help">{children}</span>}Changed from default. It was {change.dflt}.</span>
           <Button size="sm" class="set-tip-back" label={`Put back ${label}`} disabled={change.busy} onClick={change.back}>Put back</Button>
         </span>
