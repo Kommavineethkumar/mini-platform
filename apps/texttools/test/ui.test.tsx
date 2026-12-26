@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => {
     if (h.refuse) throw new Error("Mini is not answering. Try again in a moment.");
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input, { actor: { kind: "app" as const, appId: "dev.mini.texttools" } })));
   };
-  return { mini: { call, typed: () => ({ call }), onViewParams: (fn: (p: unknown) => void) => { fn(h.params); h.params$ = fn; return () => {}; }, intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, status: "opened" }; } }, ui: { toastError: () => {}, setTitle: (_: string, state?: string) => { h.title = state; } } } };
+  return { mini: { app: { id: "dev.mini.texttools" }, on: () => () => {}, call, typed: () => ({ call }), onViewParams: (fn: (p: unknown) => void) => { fn(h.params); h.params$ = fn; return () => {}; }, intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, status: "opened" }; } }, ui: { toastError: () => {}, setTitle: (_: string, state?: string) => { h.title = state; } } } };
 });
 import { App } from "../src/App";
 
@@ -206,6 +206,47 @@ describe("choosing what to keep from two texts", () => {
   });
   it("is not offered while the texts are the same", async () => {
     await open({ text: "same" }); await press("Compare"); await write("After", "same"); expect(has("Choose what to keep")).toBe(false);
+  });
+});
+
+describe("saved steps", () => {
+  const menuOf = () => [...document.querySelectorAll('[role^="menuitem"]')].map((e) => e.querySelector(".t")?.textContent ?? e.textContent);
+  const two = async () => { await pick("Lines", "Sort A to Z"); await pick("Lines", "Remove repeated lines"); };
+  it("keeps steps under a name and runs them on another text", async () => {
+    await open({ text: "b\na\nb" }); expect(has("Saved steps")).toBe(false);
+    await two(); await press("Save these steps…");
+    expect(find<HTMLInputElement>("Name").value).toBe("Sort A to Z, Remove repeated lines");
+    await write("Name", "Guest list"); await press("Save"); await settle(30);
+    expect(page()).toContain("Saved: Guest list."); expect(page()).toContain("Saved as “Guest list”"); expect(has("Save these steps…")).toBe(false);
+    await close(); await open({ text: "d\nc\nd" });
+    await press("Saved steps"); expect(menuOf()[0]).toContain("Guest list"); await press("Guest list"); expect(result()).toBe("c\nd");
+  });
+  it("takes the place of other steps with a way back, and takes a change of the steps", async () => {
+    await open({ text: "b\na\nb" }); await two(); await press("Save these steps…"); await write("Name", "Guest list"); await press("Save"); await settle(30);
+    await press("Take off Sort A to Z"); await press("Take off Remove"); await pick("Letters", "UPPER CASE");
+    await press("Saved steps"); await press("Guest list"); expect(result()).toBe("a\nb");
+    await press("Undo"); expect(result()).toBe("B\nA\nB");
+    await press("Saved steps"); await press("Guest list"); await pick("Letters", "UPPER CASE"); await press("Save to “Guest list”"); await settle(30);
+    expect(page()).toContain("“Guest list” has these steps now."); expect([...h.host.kv.values()]).toMatchObject([{ name: "Guest list", steps: [{ do: "sort" }, { do: "unique" }, { do: "upper" }] }]);
+  });
+  it("offers no old name for steps that were put together anew", async () => {
+    await open({ text: "b" }); await two(); await press("Save these steps…"); await write("Name", "Guest list"); await press("Save"); await settle(30);
+    await press("Take off Sort A to Z"); expect(has("Save to “Guest list”")).toBe(true); await press("Take off Remove"); await pick("Letters", "UPPER CASE");
+    expect(has("Save to “Guest list”")).toBe(false); expect(has("Save these steps…")).toBe(true);
+  });
+  it("renames, refuses a name that is taken, deletes and brings back", async () => {
+    for (const [id, name] of [["aaaa1", "One"], ["aaaa2", "Two"]]) h.host.kv.set(`set:${id}`, { v: 1, id, name, steps: [{ do: "sort" }], at: 1 });
+    await open({ text: "b\na" }); await press("Saved steps"); await press("Rename or delete…");
+    await press("Rename One"); await write("Name", "two"); await press("Rename"); expect(page()).toContain("You already have steps called “Two”.");
+    await write("Name", "First"); await press("Rename"); await settle(30); expect(has("Rename First")).toBe(true);
+    await press("Delete Two"); await settle(30); expect(has("Rename Two")).toBe(false);
+    await press("Undo"); await settle(30); expect(has("Rename Two")).toBe(true);
+    await press("First"); expect(result()).toBe("a\nb");
+  });
+  it("opens with the steps the command bar named", async () => {
+    h.host.kv.set("set:aaaa1", { v: 1, id: "aaaa1", name: "One", steps: [{ do: "sort" }], at: 1 });
+    await open({ set: "aaaa1" }); await settle(30); expect(has("Take off Sort A to Z")).toBe(true);
+    await act(async () => h.params$({ set: "gone" })); await settle(30); expect(page()).toContain("Those steps are not saved any more.");
   });
 });
 
