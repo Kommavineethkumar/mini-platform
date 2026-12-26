@@ -222,6 +222,10 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(b) = opt_bool(o, "pinned")? {
         out.insert("pinned".into(), json!(b));
     }
+    // `archived` (additive): the app put the thing away. The shell leaves the row out of the sidebar, and its search still finds it.
+    if opt_bool(o, "archived")? == Some(true) {
+        out.insert("archived".into(), json!(true));
+    }
     // `private` (additive, see mini_contract::sidebar_privacy): a mark the shell uses to show a neutral placeholder while Presenting or locked.
     if let Some(b) = opt_bool(o, "private")? {
         out.insert("private".into(), json!(b));
@@ -1121,6 +1125,10 @@ mod kin_tests {
 
     #[test]
     fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let archived = |v: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Launch", "archived":v}));
+        assert_eq!(archived(json!(true)).unwrap().get("archived"), Some(&json!(true)));
+        assert_eq!(archived(json!(false)).unwrap().get("archived"), None);
+        assert!(archived(json!("yes")).is_err());
         let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
         assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
         assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));

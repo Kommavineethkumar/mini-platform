@@ -3,6 +3,7 @@
 .goal-bar > span { display: block; block-size: 100%; border-radius: inherit; background: var(--ink); transition: inline-size var(--dur-layout) var(--ease); }
 .goal-bar[data-all] > span { background: var(--ok-ink); }
 .home-row .goal-bar { max-inline-size: 320px; }
+.goal-words { display: block; margin-block-start: var(--sp-05); }
 .goal-due { font-variant-numeric: tabular-nums; }
 .goal-due[data-late] { color: var(--warn-ink); }
 

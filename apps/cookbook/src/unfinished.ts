@@ -7,8 +7,11 @@ import { useEffect, useState } from "preact/hooks";
 export interface Draft { name: string; serves: number | null; minutes: number | null; ingredients: string; steps: string; tags: string; notes: string; source: string }
 /** A dish that is not saved yet. `start`: the fields before the person changed them, `text`: a whole recipe, `reading`: that text is what was open. */
 export interface Written { d: Draft; start: Draft; text: string; reading: boolean; wasPasted: boolean }
-/** Where the person is with a dish today. `timers`: when the timers started from a step are up, by step and minutes. */
-export interface Place { day: string; ticked: ReadonlySet<number>; step: number; all: boolean; timers: Readonly<Record<number, Readonly<Record<number, number>>>> }
+/** One of Mini's timers that was started while cooking. `at`: when it is up. `left`: it is paused, with so many milliseconds to go.
+ *  `minutes`: how long it was set for. `id`: what Mini knows it by; "" in one kept before version 0.31, which can only be watched. */
+export interface CookTimer { id: string; step: number; minutes: number; at: number; left?: number }
+/** Where the person is with a dish today. `servings`: for how many they cook, once they changed it. `name`, `steps`: to say what is cooking without reading the dish. */
+export interface Place { day: string; ticked: ReadonlySet<number>; step: number; all: boolean; timers: readonly CookTimer[]; servings?: number; name?: string; steps?: number }
 
 /** Keys that start with this hold nothing of the cookbook itself. */
 export const OPEN = "open:";
@@ -34,15 +37,29 @@ export function readWritten(raw: unknown, now: number): Written | null {
   return JSON.stringify(d) === JSON.stringify(start) && !text.trim() ? null : { d, start, text, reading: b.reading === true, wasPasted: b.wasPasted === true };
 }
 
+const TIMERS_KEPT = 20;
+function readTimers(raw: unknown): CookTimer[] {
+  if (Array.isArray(raw)) {
+    return raw.flatMap((v) => {
+      const b = bag(v), step = num(b?.step), minutes = num(b?.minutes), at = num(b?.at), left = num(b?.left);
+      return b && step !== null && minutes !== null && at !== null ? [{ id: str(b.id), step, minutes, at, ...(left === null ? {} : { left }) }] : [];
+    }).slice(0, TIMERS_KEPT);
+  }
+  // Before version 0.31: when each is up, by its step and minutes.
+  return Object.entries(bag(raw) ?? {}).flatMap(([step, of]) => Object.entries(bag(of) ?? {}).flatMap(([minutes, at]) => (num(at) === null ? [] : [{ id: "", step: Number(step), minutes: Number(minutes), at: at as number }]))).slice(0, TIMERS_KEPT);
+}
+
 /** The places of today: tomorrow a dish is cooked from its beginning. */
 export function readPlaces(raw: unknown, today: string): Map<string, Place> {
   const out = new Map<string, Place>();
   for (const [id, v] of Object.entries(bag(raw) ?? {})) {
     const b = bag(v);
     if (!b || b.day !== today) continue;
-    const timers: Record<number, Record<number, number>> = {};
-    for (const [step, of] of Object.entries(bag(b.timers) ?? {})) for (const [minutes, at] of Object.entries(bag(of) ?? {})) if (num(at) !== null) timers[Number(step)] = { ...timers[Number(step)], [minutes]: at as number };
-    out.set(id, { day: today, ticked: new Set((Array.isArray(b.ticked) ? b.ticked : []).filter((n): n is number => Number.isInteger(n) && n >= 0)), step: Math.max(0, Math.trunc(num(b.step) ?? 0)), all: b.all === true, timers });
+    const servings = num(b.servings), steps = num(b.steps), name = str(b.name);
+    out.set(id, {
+      day: today, ticked: new Set((Array.isArray(b.ticked) ? b.ticked : []).filter((n): n is number => Number.isInteger(n) && n >= 0)), step: Math.max(0, Math.trunc(num(b.step) ?? 0)), all: b.all === true, timers: readTimers(b.timers),
+      ...(servings !== null && Number.isInteger(servings) && servings >= 1 ? { servings } : {}), ...(name ? { name } : {}), ...(steps ? { steps } : {}),
+    });
   }
   return out;
 }
@@ -57,28 +74,33 @@ export const keep = async (key: string, value: Bag | null, at?: string): Promise
 export const writtenOf = async (id: string | undefined, at?: string): Promise<Written | null> => readWritten(await kept(writtenKey(id), at), Date.now());
 
 const places = new Map<string, Place>();
+const watching = new Set<() => void>();
+const changed = (): void => { for (const look of [...watching]) look(); };
 let read: { at?: string; done: Promise<void> } | null = null;
 /** Reads the places that were kept, once for each workspace. What was done here meanwhile stays. */
 export function readKept(today: string): Promise<void> {
   const at = here();
   if (!read || read.at !== at) {
     if (read) places.clear();
-    read = { at, done: kept(COOKING, at).then((raw) => { if (read?.at === at) for (const [id, p] of readPlaces(raw, today)) if (!places.has(id)) places.set(id, p); }) };
+    read = { at, done: kept(COOKING, at).then((raw) => { if (read?.at === at) for (const [id, p] of readPlaces(raw, today)) if (!places.has(id)) places.set(id, p); changed(); }) };
   }
   return read.done;
 }
 export const placeOf = (id: string, today: string): Place | undefined => { const p = places.get(id); return p?.day === today ? p : undefined; };
-/** Whether something of this dish is ticked or a step further than the first is open. */
-export const isCooking = (id: string, today: string): boolean => { const p = placeOf(id, today); return !!p && (p.step > 0 || p.ticked.size > 0); };
 export function setPlaceOf(id: string, place: Place | null, today: string): void {
   if (place) places.set(id, place); else places.delete(id);
+  changed();
   const at = here();
   // Only once what was there is read, so that it is not written over.
   void readKept(today).then(() => { const out = placesOut(places, today); return keep(COOKING, Object.keys(out).length ? out : null, at); });
 }
-/** What the button that begins to cook says: a dish they are in the middle of is carried on with. */
-export function useCook(id: string, today: string): string {
-  const [, setRead] = useState(false);
-  useEffect(() => { let live = true; void readKept(today).then(() => { if (live) setRead(true); }); return () => { live = false; }; }, []);
-  return isCooking(id, today) ? "Carry on cooking" : "Cook";
+/** What is being cooked today, the one begun last at the end. Drawn again when any of it changes. */
+export function usePlaces(today: string): readonly (Place & { id: string })[] {
+  const [, turn] = useState(0);
+  useEffect(() => { const look = (): void => turn((n) => n + 1); watching.add(look); void readKept(today).then(look); return () => { watching.delete(look); }; }, [today]);
+  return [...places].filter(([, p]) => p.day === today).map(([id, p]) => ({ ...p, id }));
 }
+/** Someone is in the middle of it: something is ticked, a further step is open, or a timer runs for it. */
+export const begun = (p: Place): boolean => p.step > 0 || p.ticked.size > 0 || p.timers.length > 0;
+/** What the button that begins to cook says: a dish they are in the middle of is carried on with. */
+export const useCook = (id: string, today: string): string => { const p = usePlaces(today).find((x) => x.id === id); return p && begun(p) ? "Carry on cooking" : "Cook"; };
