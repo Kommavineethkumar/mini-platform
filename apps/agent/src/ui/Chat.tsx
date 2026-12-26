@@ -623,6 +623,13 @@ export function Chat({ c }: { c: Controller }) {
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
   const [scrub, setScrub] = useState<{ convId: string; laterFrom?: string; focus?: NonNullable<UiState["replayFocus"]> } | null>(null);
   const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
+  // A bot was just made: its chat is open, and the next thing is to write to it. The sheet gives the keyboard back to a button that has gone.
+  const [made, setMade] = useState(0);
+  useEffect(() => {
+    if (!made) return;
+    const t = setTimeout(() => messageBox()?.focus({ preventScroll: true }), 0);
+    return () => clearTimeout(t);
+  }, [made]);
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧X ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
@@ -1027,7 +1034,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
-      {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
+      {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => { setPage("chat"); setMade((n) => n + 1); }} />}
       {s.importChats && <LazyImportChats c={c} brought={s.broughtChats} onClose={() => c.set({ importChats: false, broughtChats: undefined })} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}

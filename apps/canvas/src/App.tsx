@@ -67,6 +67,7 @@ import { useLayoutParts } from "./KeptLayouts";
 import { placeLayout } from "./teamLayouts";
 import { useTeamLayouts } from "./useTeamLayouts";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
+import { nameSpot, useTypeView } from "./typeView";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { intoView, usePointerInput } from "./usePointerInput";
@@ -2049,6 +2050,14 @@ export function App() {
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
+  useTypeView({
+    editing, vpRef, stageRef, easeTo, setViewport,
+    at: () => {
+      const s = editing ? store.current.doc.get(editing) : undefined, box = editing ? store.current.textRect(editing) : undefined;
+      if (!s || !box) return null;
+      return s.kind === "frame" ? nameSpot(box, vpRef.current.zoom) : { box, px: textPx(isKnown(s) ? s : undefined) };
+    },
+  });
   // The editor belongs to the board it was opened on. There it stays until it is closed, also when its card is taken away meanwhile.
   const cardOpen = cardEdit?.room === room && !readOnly ? cardEdit : null;
   const lastPlace = useRef<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: 0 });

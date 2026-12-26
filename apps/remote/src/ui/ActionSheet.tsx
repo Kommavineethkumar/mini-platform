@@ -1,18 +1,27 @@
 // The action input sheet: a form generated from an action's JSON schema, and the confirmation for destructive or
 // external actions. In the strip it is one horizontal row; elsewhere a small card.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, NumberField, Toggle } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Icon, LinkButton, NumberField, Toggle } from "@mini/kit";
 import { coerceForm, initialValues, needsConfirm, schemaFields, type FormField, type FormValues } from "../model";
 import { focusFree } from "./bits";
+import { draftOf, keepDraft } from "./drafts";
 import type { RemoteCtl, SheetRequest } from "./state";
 
 export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetRequest; compact?: boolean }) {
   const fields = useMemo(() => schemaFields(req.action?.input).filter((f) => !(req.preset && f.key in req.preset)), [req]);
-  const [values, setValues] = useState<FormValues>(() => ({ ...initialValues(fields), ...req.again?.values }));
+  const empty = useMemo(() => initialValues(fields), [fields]);
+  // Closed by a press beside it, half a form is back the next time; what did not run brings its own words.
+  const [back, setBack] = useState(() => !req.again && !!draftOf(ctl.source, req));
+  const [values, setValues] = useState<FormValues>(() => ({ ...empty, ...(req.again?.values ?? draftOf(ctl.source, req)) }));
+  const left = useRef<FormValues | null>(null);
+  left.current = JSON.stringify(values) === JSON.stringify(empty) ? null : values;
+  const over = useRef(false);
+  useEffect(() => () => keepDraft(ctl.source, req, over.current ? null : left.current), []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const confirm = req.confirm ?? needsConfirm(req.action);
-  const close = () => ctl.setSheet(null);
+  /** Cancelled or sent on: the words have done what they were for. */
+  const close = () => { over.current = true; ctl.setSheet(null); };
   const set = (k: string, v: string | boolean) => { setValues((x) => ({ ...x, [k]: v })); setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); };
 
   // Enter in a field asks for the confirmation, which takes the fields away: the keyboard goes on to Cancel, never to the yes.
@@ -26,7 +35,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
     if (confirm && !confirming) { setConfirming(true); return; }
     close();
     const ran = await ctl.run(req.appId, req.actionId, { ...(req.preset ?? {}), ...r.input }, req.key);
-    if (ran.ok && ran.status !== "pending") req.onDone?.();
+    if (ran.ok && ran.status !== "pending") req.onDone?.(ran.output);
     // It closed so the press feels like one. What was typed comes back when nothing ran.
     if (!ran.ok && fields.length) ctl.sheetAgain({ ...req, again: { values, say: ran.error?.message ?? "That did not work." } });
   }
@@ -39,6 +48,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
         {req.action?.description && !compact && <span class="muted sheet-desc">{req.action.description}</span>}
       </div>
       {req.again && !confirming && <p class="sheet-confirm" role="alert">{req.again.say} What you typed is still here.</p>}
+      {back && !confirming && <p class="sheet-back muted" role="status">What you typed is back. <LinkButton size="inline" onClick={() => { setValues(empty); setErrors({}); setBack(false); }}>Start over</LinkButton></p>}
       {!confirming && fields.length > 0 && (
         <div class="sheet-fields">
           {fields.map((f) => <FieldInput key={f.key} f={f} value={values[f.key]} error={errors[f.key]} onChange={(v) => set(f.key, v)} compact={compact} />)}

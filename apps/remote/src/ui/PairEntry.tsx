@@ -27,7 +27,8 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
     globalThis.addEventListener("offline", off);
     return () => { globalThis.removeEventListener("online", on); globalThis.removeEventListener("offline", off); };
   }, []);
-  const message = err ?? error ?? null;
+  // Only a code that was typed here and refused is a mistake. That the computer stopped sharing is news, and says what to do next.
+  const message = err ?? error ?? null, news = !err && !!error;
   const ready = code.length === CODE_LENGTH;
   const submit = async (value: string) => {
     if (pairing.current) return;
@@ -45,8 +46,8 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
         <h1>Connect to your Mini</h1>
         <p class="muted">On your computer, open Remote and choose <strong>Connect a phone</strong>. Scan the code with this phone, or type it here.</p>
         <CodeInput key={attempt} label="Code from your computer" length={CODE_LENGTH} alphabet="alphanumeric" value={code} onChange={change} onComplete={(v) => void submit(v)}
-          error={message && !typing ? true : undefined} autoFocus />
-        {message && <p class="field-err pair-err" role="alert"><Icon name="warn" size={14} />{message}</p>}
+          error={err && !typing ? true : undefined} autoFocus />
+        {message && <p class={news ? "pair-err pair-news" : "field-err pair-err"} role="alert"><Icon name={news ? "info" : "warn"} size={14} />{message}</p>}
         <button type="submit" class="big-btn" disabled={busy || !ready}>{busy ? "Connecting…" : "Connect"}</button>
         <p class="muted">Keep Mini open and your computer awake. A code works for a few minutes. If it has run out, choose Get a new code on your computer.</p>
       </form>

@@ -203,13 +203,21 @@ export function tickLine(text: string, line: number, done: boolean): string | nu
   return lines.join("");
 }
 
+const LINES = new WeakMap<Block | ListItem, number>();
+/** The 0-based line of the file a block or an item of a list begins on. */
+export const lineOf = (part: Block | ListItem): number | undefined => LINES.get(part);
+
 /** `at`: the line of the file each of `lines` came from. */
 function blocks(lines: string[], depth: number, at: number[]): Block[] {
   const out: Block[] = [];
-  let i = 0;
+  let i = 0, began = 0;
   while (i < lines.length) {
     const line = lines[i];
+    // Every way through here ends in one more block, or in none.
+    const made = out.at(-1);
+    if (made && !LINES.has(made)) LINES.set(made, began);
     if (!line.trim()) { i++; continue; }
+    began = i < at.length ? at[i] : i;
 
     // Comments are notes to whoever edits the file; the Text look shows them.
     if (line.trimStart().startsWith("<!--")) {
@@ -267,7 +275,9 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
         }
         const task = /^\[([ xX])\](?:\s+(.*))?$/.exec(body[0]);
         if (task) body[0] = task[2] ?? "";
-        list.items.push({ ...(task ? { checked: task[1] !== " ", line: from[0] } : {}), children: blocks(body, depth + 1, from) });
+        const one: ListItem = { ...(task ? { checked: task[1] !== " ", line: from[0] } : {}), children: blocks(body, depth + 1, from) };
+        LINES.set(one, from[0]);
+        list.items.push(one);
         let k = i;
         while (k < lines.length && !lines[k].trim()) k++;
         const next = k < lines.length ? ITEM.exec(lines[k]) : null;
@@ -309,6 +319,8 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
     const children = parseInline(para.join("\n").replace(/\\$/, ""));
     out.push(heading ? { t: "heading", level: heading, children, ...(depth ? {} : { line: start }) } : { t: "para", children });
   }
+  const made = out.at(-1);
+  if (made && !LINES.has(made)) LINES.set(made, began);
   return out;
 }
 
@@ -337,4 +349,19 @@ export function parsePage(src: string): { blocks: Block[]; outline: OutlineEntry
     if (text) outline.push({ id: b.id, text, level: b.level, line: b.line });
   }
   return { blocks: all, outline };
+}
+
+/** The headings of a text being written, with the lines they are on. Read on every key, so it looks at the lines alone and lays nothing out. */
+export function headingsOf(text: string): OutlineEntry[] {
+  const out: OutlineEntry[] = [], lines = text.split("\n");
+  let fence = "";
+  for (let i = 0; i < lines.length; i++) {
+    const f = FENCE.exec(lines[i]);
+    if (fence) { if (f && f[2][0] === fence[0] && f[2].length >= fence.length && !f[3]) fence = ""; continue; }
+    if (f) { fence = f[2]; continue; }
+    const m = lines[i].trimStart().startsWith("#") ? HEADING.exec(lines[i]) : null;
+    const words = m && plain(parseInline((m[2] ?? "").trim().replace(/(^|\s)#+$/, "").trimEnd())).trim();
+    if (m && words) out.push({ id: String(i), text: words, level: m[1].length, line: i });
+  }
+  return out;
 }
