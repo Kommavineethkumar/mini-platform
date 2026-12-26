@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { view, type Note } from "../src/core";
 import { cutWords, monthOf, onThisDay, readDay, runOf, runWords, weekStart, weekdays, weeksOf, type Day } from "../src/today/days";
-import { lookBack, lookBackNote, spanDays } from "../src/today/lookback";
+import { lookBack, lookBackNote, spanDays } from "../src/today/spans";
 import { dayNotes, dayOfTitle, dayTitle } from "../src/today/model";
 import { moodOf, withMood, withoutMood } from "../src/today/mood";
 import { QUESTIONS, questionFor, withQuestion } from "../src/today/questions";

@@ -474,7 +474,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   tilt: ["Tiles that lean", "Tilt", "Tilting tiles", "Launcher tilt"],
   timesplit: ["Where the time went", "Time split", "How long a run waited", "Time spent waiting for me"],
   tipscreative: ["Tips while you learn Creative", "Tips in Creative", "Creative tips", "Learn Creative", "Show tips again in Creative"],
-  todaynote: ["A note for today", "Daily note", "Today's note", "Carry over to-dos", "Yesterday's to-dos", "Work diary"],
+  todaynote: ["A note for today", "Journal", "Diary", "Mood of the day", "On this day", "Look back over the week", "Daily note", "Today's note", "Carry over to-dos", "Yesterday's to-dos", "Work diary"],
   todos: ["To-dos in one place", "All my to-dos", "Open tasks in notes", "Unchecked boxes", "Overdue to-dos", "What is left to do"],
   todowho: ["Give a to-do to a teammate", "Assign a to-do in a note"],
   together: ["Build an app together", "Build together", "Steer the build", "Whose turn to steer"],

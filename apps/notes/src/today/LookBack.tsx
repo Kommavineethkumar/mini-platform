@@ -2,7 +2,7 @@
 import { useState } from "preact/hooks";
 import { Button, IconButton, Segmented } from "@mini/kit";
 import { LEVEL_WORDS, wrote, type Day } from "./days";
-import { count, lookBack, lookBackNote, spanName, stepSpan, type Span } from "./lookback";
+import { count, lookBack, lookBackNote, spanName, stepSpan, type Span } from "./spans";
 import { dateOf, dayTitle } from "./model";
 import { MoodFace } from "./MoodFace";
 

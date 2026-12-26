@@ -11,7 +11,7 @@ import { PictureBlock, PictureInLine } from "../pictures/PictureViews";
 import type { Announce } from "../ui/types";
 import { LEVEL_WORDS, addDays, addMonths, dayInMonth, daysOfMonth, monthName, monthOf, onThisDay, runWords, sumOf, weekStart, weekdays, weeksOf, wrote, type Day } from "./days";
 import { LookBackView } from "./LookBack";
-import { count } from "./lookback";
+import { count } from "./spans";
 import { dateOf, dayTitle, dayWord } from "./model";
 import { MOODS, withoutMood, type Mood } from "./mood";
 import { MoodFace, MoodPick } from "./MoodFace";
