@@ -19,7 +19,7 @@ import { ProjectHead, onlyInWords } from "./ProjectTiles";
 import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
 import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
-import { StackBar, arrival, drawnItems, flipTo, membersOf, stackFronts, useStackGestures } from "./Stack";
+import { StackBar, StackEmpty, arrival, drawnItems, flipTo, holdFront, membersOf, stackFronts, useStackGestures } from "./Stack";
 import type { Why } from "../core/stacks";
 import { AudienceView, audience, redact } from "./Redacted";
 import { canChooseTile, ChoiceLine, chosenTitle } from "./tileChoice";
@@ -68,7 +68,7 @@ export function Grid() {
       <ProjectHead store={store} />
       <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
-        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} why={frontOfTile(inst)?.why} auto={frontOfTile(inst)?.auto} />)}
+        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} why={frontOfTile(inst)?.why} auto={frontOfTile(inst)?.auto} all={frontOfTile(inst)?.all} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
       </DashCallScope>
@@ -104,7 +104,7 @@ export function tileIcon(store: Store, inst: Instance): ComponentChildren {
   return url ? <AppIcon src={url} size={16} /> : <Icon name="puzzle" size={13} />;
 }
 
-const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id }: { inst: Instance; ctl: GridCtl; index: number; total: number; /** It is in front of a stack, and this is why. */ why?: Why; /** The tile its stack would show by itself. */ auto?: string }) {
+const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id, all }: { inst: Instance; ctl: GridCtl; index: number; total: number; /** It is in front of a stack, and this is why. */ why?: Why; /** The tile its stack would show by itself. */ auto?: string; /** Its whole stack is loading, or empty. */ all?: "loading" | "empty" | "mixed" }) {
   const store = useStore();
   const editing = store.editing.value;
   const st = store.state(inst.id).value;
@@ -132,7 +132,9 @@ const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id }
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.
   const hasMenu = !editing && !bare && (pin || !!members || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
-  const view = tileView(store, inst, st, act);
+  // Every widget in the spot is empty: the stack says so once. A tile flipped to by hand, or pinned, shows its own words.
+  const own = tileView(store, inst, st, act);
+  const view = members && all === "empty" && why !== "chosen" && why !== "pinned" && !editing ? { body: <StackEmpty store={store} members={members} /> } : own;
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
   const tile = useRef<HTMLElement | null>(null);
@@ -148,11 +150,12 @@ const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id }
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
-        if (!editing) { store.writer?.press(inst.id); return; } // Dashboard that writes itself: a press means the widget is in use
+        if (!editing) { store.writer?.press(inst.id); if (members) holdFront(inst); return; } // Dashboard that writes itself: a press means the widget is in use
         if (!(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id);
       }}
       onKeyDown={(e) => {
         if (!editing && (e.key === "Enter" || e.key === " ")) store.writer?.press(inst.id);
+        if (!editing && members) holdFront(inst);
         if (look && isLookKey(e)) { e.preventDefault(); lookCloser(inst.id); return; }
         if (!editing || e.target !== e.currentTarget) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter") { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.top + 12 }); return; }

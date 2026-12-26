@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Disclosure, IconButton, Select } from "@mini/kit";
 import { PART_WORD, type Part } from "../core/dayparts";
-import { ChangeLog, MAX_STACK, WHY_WORDS, dataFacts, frontOf, stackOf, type Facts, type Flip, type Why } from "../core/stacks";
+import { ChangeLog, HOLD_MS, MAX_STACK, WHY_SHORT, WHY_WORDS, dataFacts, frontOf, stackOf, stackStanding, stripFor, type Facts, type Flip, type Why } from "../core/stacks";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { atRest, waitingCount } from "./builtins";
@@ -18,6 +18,10 @@ const log = new ChangeLog();
 const shown = new Map<string, string>();
 let lastMove: { stack: string; dir: "next" | "prev" | "auto"; at: number; focus?: boolean } | null = null;
 const MOVE_MS = 600;
+/** The tile of each stack the person last pressed or typed in, and when. */
+const used = new Map<string, { id: string; at: number }>();
+/** The person is doing something in the tile in front of a stack: it stays there for a short while (HOLD_MS). */
+export function holdFront(inst: { id: string; stack?: string }, now = Date.now()): void { if (inst.stack) used.set(inst.stack, { id: inst.id, at: now }); }
 
 /** What a tile has to show now, for the rule. */
 export function factsFor(inst: Instance, st: WState, now: number): Facts {
@@ -34,7 +38,7 @@ export function factsFor(inst: Instance, st: WState, now: number): Facts {
   return { standing: f.empty ? "empty" : "content", now: f.now, changedAt };
 }
 
-export interface Front { id: string; why: Why; /** The tile that holds the spot. */ first: string; /** What the stack would show by itself. */ auto: string }
+export interface Front { id: string; why: Why; /** The tile that holds the spot. */ first: string; /** What the stack would show by itself. */ auto: string; /** Every tile in it is still loading, or has nothing to show. */ all: "loading" | "empty" | "mixed" }
 
 /** The tile in front of every stack among `items` (the tiles on screen now), by stack id. Reads each stacked tile's state. */
 export function stackFronts(store: Store, items: readonly Instance[]): Map<string, Front> {
@@ -49,14 +53,24 @@ export function stackFronts(store: Store, items: readonly Instance[]): Map<strin
     const auto = frontOf(members, factOf, now).auto;
     if (flip && flip.auto === "") { flip = { id: flip.id, auto }; flips.set(key, flip); } // flipped to before the stack was first drawn
     if (flip && flip.auto !== auto) { flips.delete(key); flip = undefined; }              // something changed: the stack chooses again
-    const f = frontOf(members, factOf, now, flip);
+    const use = used.get(key), hold = use && now - use.at < HOLD_MS && use.id === shown.get(key) ? use.id : null;
+    if (use && !hold) used.delete(key);
+    const f = frontOf(members, factOf, now, flip, hold);
+    if (use && hold && f.why === "held") wake(use.at + HOLD_MS - now);
     const was = shown.get(key);
     if (was && was !== f.id && !(lastMove && lastMove.stack === key && now - lastMove.at < MOVE_MS)) lastMove = { stack: key, dir: "auto", at: now };
     shown.set(key, f.id);
-    out.set(key, { id: f.id, why: f.why, first: members[0].id, auto: f.auto });
+    out.set(key, { id: f.id, why: f.why, first: members[0].id, auto: f.auto, all: stackStanding(members, factOf) });
   }
-  for (const key of [...shown.keys()]) if (!groups.has(key)) { shown.delete(key); flips.delete(key); }
+  for (const key of [...shown.keys()]) if (!groups.has(key)) { shown.delete(key); flips.delete(key); used.delete(key); }
   return out;
+}
+
+/** Look again when a hold runs out, so the stack can choose once the person is done. One timer, the soonest. */
+let waking: ReturnType<typeof setTimeout> | null = null;
+function wake(ms: number): void {
+  if (waking) return;
+  waking = setTimeout(() => { waking = null; flipN.value++; }, Math.max(50, ms + 20));
 }
 
 /** The tiles the grid draws: of each stack only the one in front, at the stack's spot. */
@@ -82,6 +96,7 @@ export function flipTo(store: Store, members: readonly Instance[], from: Instanc
   const n = members.length, next = members[((to % n) + n) % n], at = members.findIndex((m) => m.id === from.id);
   if (!next || next.id === from.id || !from.stack) return;
   flips.set(from.stack, { id: next.id, auto });
+  used.delete(from.stack);
   lastMove = { stack: from.stack, dir: to > at ? "next" : "prev", at: Date.now(), focus };
   flipN.value++;
   store.announce.value = `${store.titleOf(next)} is in front, ${members.indexOf(next) + 1} of ${n}.`;
@@ -123,6 +138,7 @@ export function useStackGestures(flip: ((delta: 1 | -1) => void) | null) {
 
 /** The strip under a stacked tile: one dot for each widget in the spot, arrows, and the pin. */
 export function StackBar({ store, inst, members, why, auto }: { store: Store; inst: Instance; members: Instance[]; why: Why; auto: string }) {
+  const room = stripFor(inst.size);
   const at = Math.max(0, members.findIndex((m) => m.id === inst.id)), n = members.length;
   const title = store.titleOf(inst), fixed = store.fixed.value;
   const dots = useRef<HTMLDivElement>(null);
@@ -144,16 +160,27 @@ export function StackBar({ store, inst, members, why, auto }: { store: Store; in
     go(to, true);
   };
   return (
-    <div class="stk" data-pinned={inst.stackPin ? "" : undefined} data-why={why} onPointerDown={(e) => e.stopPropagation()}>
-      <IconButton icon="left" label="Previous widget in this spot" size={12} onClick={() => go(at - 1)} />
+    <div class="stk" data-size={inst.size} data-pinned={inst.stackPin ? "" : undefined} data-why={why} onPointerDown={(e) => e.stopPropagation()}>
+      {room.reason && <span class="stk-why" aria-hidden="true">{WHY_SHORT[why]}</span>}
+      {room.arrows && <IconButton icon="left" label="Previous widget in this spot" size={12} onClick={() => go(at - 1)} />}
       <div class="stk-dots" role="toolbar" ref={dots} aria-label={`${n} widgets share this spot. ${WHY_WORDS[why]}`} title={WHY_WORDS[why]} onKeyDown={key}>
         {members.map((m, i) => {
-          const name = store.titleOf(m);
-          return <button type="button" class="stk-dot" key={m.id} aria-current={i === at ? "true" : undefined} tabIndex={i === at ? 0 : -1} aria-label={`${name}, ${i + 1} of ${n}${m.stackPin ? ", pinned" : ""}`} title={name} onClick={() => go(i, true)}><i /></button>;
+          const name = store.titleOf(m), st = store.state(m.id).value, failed = st.status === "error" && st.data === undefined;
+          return <button type="button" class="stk-dot" key={m.id} data-state={failed ? "error" : undefined} aria-current={i === at ? "true" : undefined} tabIndex={i === at ? 0 : -1} aria-label={`${name}, ${i + 1} of ${n}${m.stackPin ? ", pinned" : ""}${failed ? ", could not load" : ""}`} title={failed ? `${name} could not load` : name} onClick={() => go(i, true)}><i /></button>;
         })}
       </div>
-      <IconButton icon="right" label="Next widget in this spot" size={12} onClick={() => go(at + 1)} />
-      {!fixed && <IconButton icon="pin" label={inst.stackPin ? `Unpin ${title}` : `Pin ${title} in front`} title={inst.stackPin ? "Pinned in front. Press to let the stack choose." : "Pin in front"} pressed={!!inst.stackPin} active={!!inst.stackPin} size={12} onClick={pin} />}
+      {room.arrows && <IconButton icon="right" label="Next widget in this spot" size={12} onClick={() => go(at + 1)} />}
+      {!fixed && room.pin && <IconButton icon="pin" label={inst.stackPin ? `Unpin ${title}` : `Pin ${title} in front`} title={inst.stackPin ? "Pinned in front. Press to let the stack choose." : "Pin in front"} pressed={!!inst.stackPin} active={!!inst.stackPin} size={12} onClick={pin} />}
+    </div>
+  );
+}
+
+/** Every widget in the spot has nothing to show: one calm line for the whole stack, and one thing to do. */
+export function StackEmpty({ store, members }: { store: Store; members: Instance[] }) {
+  return (
+    <div class="failed stk-empty" role="status">
+      <div class="e-tx">Nothing to show in this spot now.</div>
+      <button type="button" class="btn sm" onClick={() => { for (const m of members) store.refresh(m.id); }}>Check again</button>
     </div>
   );
 }

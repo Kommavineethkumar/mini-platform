@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placeFromCatalog, removeInstance, sanitizeDoc, setSize } from "../src/core/doc";
-import { CHANGED_MS, ChangeLog, MAX_STACK, autoFront, dataFacts, frontOf, moveInStack, pinInStack, setStackWhen, stackOf, stackTogether, tidyStacks, unstackAll, unstackOne, wholeOrder, type Facts } from "../src/core/stacks";
+import { CHANGED_MS, ChangeLog, MAX_STACK, stackStanding, stripFor, autoFront, dataFacts, frontOf, moveInStack, pinInStack, setStackWhen, stackOf, stackTogether, tidyStacks, unstackAll, unstackOne, wholeOrder, type Facts } from "../src/core/stacks";
 import type { Doc, Instance } from "../src/core/types";
 
 const tile = (id: string, o: Partial<Instance> = {}): Instance => ({ id, ref: { t: "builtin", id: "clock" }, size: "m", ...o });
@@ -97,6 +97,27 @@ describe("which widget is in front", () => {
     expect(frontOf(members, all({}), MORNING, flip)).toEqual({ id: "b", why: "chosen", auto: "a" });
     expect(frontOf(members, all({ c: { standing: "content", now: true } }), MORNING, flip)).toEqual({ id: "c", why: "now", auto: "c" });
     expect(frontOf(members, all({}), MORNING, { id: "gone", auto: "a" }).id).toBe("a");
+  });
+});
+
+describe("a stack as a whole", () => {
+  const members = [tile("a", { stack: "s" }), tile("b", { stack: "s" })];
+  it("keeps the widget the person is using in front, unless they flipped away from it", () => {
+    const f = all({ a: { standing: "empty" } });
+    expect(frontOf(members, f, MORNING).id).toBe("b");
+    expect(frontOf(members, f, MORNING, null, "a")).toEqual({ id: "a", why: "held", auto: "b" });
+    expect(frontOf(members, f, MORNING, { id: "b", auto: "b" }, "a").id).toBe("b");
+    expect(frontOf(members, f, MORNING, null, "gone").id).toBe("b");
+  });
+  it("knows when all of it is loading, or empty", () => {
+    expect(stackStanding(members, all({ a: { standing: "loading" }, b: { standing: "loading" } }))).toBe("loading");
+    expect(stackStanding(members, all({ a: { standing: "empty" }, b: { standing: "empty" } }))).toBe("empty");
+    expect(stackStanding(members, all({ a: { standing: "empty" }, b: { standing: "error" } }))).toBe("mixed");
+  });
+  it("gives the strip a layout for each size", () => {
+    expect(stripFor("s")).toEqual({ arrows: false, pin: false, reason: false });
+    expect(stripFor("m")).toEqual({ arrows: true, pin: true, reason: false });
+    expect(stripFor("l").reason && stripFor("xl").reason).toBe(true);
   });
 });
 

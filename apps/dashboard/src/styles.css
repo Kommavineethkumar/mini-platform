@@ -1189,6 +1189,16 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .w:hover .stk .ib, .w:focus-within .stk .ib, .stk .ib[aria-pressed="true"], .grid.editing .stk .ib { opacity: 1; }
 .stk .ib[aria-pressed="true"] { color: var(--accent-text, var(--accent)); }
 @media (hover: none) { .stk .ib { opacity: 1; } }
+/* A layout for each size: small is the dots alone, medium adds the arrows and the pin, large and extra large say why in words. */
+.stk { position: relative; }
+.stk-why { position: absolute; left: var(--sp-4); top: 0; height: 18px; display: inline-flex; align-items: center; max-width: calc(50% - 70px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); opacity: 0; transition: opacity var(--dash-hover) ease; pointer-events: none; }
+.w:hover .stk-why, .w:focus-within .stk-why, .stk[data-pinned] .stk-why, .stk[data-why="now"] .stk-why, .stk[data-why="held"] .stk-why { opacity: 1; }
+.stk[data-size="s"] .stk-dot { width: 11px; }
+.stk[data-size="s"] .stk-dot > i { width: 5px; height: 5px; }
+.stk[data-size="s"] .stk-dot[aria-current="true"] > i { width: 9px; }
+/* A widget behind that could not load is marked on its dot, in shape as well as colour. */
+.stk-dot[data-state="error"] > i { background: var(--danger); opacity: .9; border-radius: 1px; transform: rotate(45deg); } /* style-ok: a 6px diamond, the failed mark */
+.stk-empty .e-tx { color: var(--muted); }
 /* The tile that comes forward slides in from the side it was flipped from, or fades in when the stack chose it. */
 @keyframes stk-next { from { opacity: 0; transform: translateX(14px) scale(.985); } }
 @keyframes stk-prev { from { opacity: 0; transform: translateX(-14px) scale(.985); } }

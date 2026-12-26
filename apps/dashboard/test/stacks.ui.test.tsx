@@ -73,4 +73,61 @@ describe("Widget stacks", () => {
     await press("Undo");
     expect(store.doc.value?.items.filter((i) => i.stack).length).toBe(2);
   });
+
+  it("does a task inside the widget in front, and the stack does not flip away under the hand", async () => {
+    const h = host();
+    const done: unknown[] = [];
+    h.invokePerson = async (id, input) => { done.push([id, input]); h.data["dev.mini.teamboard/due"] = { kind: "empty", title: "Due soon", empty: { text: "Nothing due." } }; return {}; };
+    h.data["dev.mini.teamboard/due"] = { kind: "list", title: "Due soon", items: [{ id: "t1", title: "Send the invoice", action: { id: "teamboard.task.done", input: { id: "t1" }, label: "Mark done", done: "Marked done." } }], add: { id: "teamboard.task.add", label: "Add a task", field: "title" } };
+    const { store } = await mountLab(root, { host: h, items: [app("due", "due", { stack: "s" }), app("done", "done", { stack: "s" })] });
+    await settle();
+    expect(shown()).toEqual(["due"]);
+    // The row's own button and the add box are there on the tile in front of a stack, as on any tile.
+    const tick = root.querySelector<HTMLButtonElement>('.w[data-stack] .wg [data-wact="teamboard.task.done"]');
+    expect(tick).toBeTruthy();
+    expect(root.querySelector(".w[data-stack] .wg input, .w[data-stack] .wg [aria-label*='Add a task']")).toBeTruthy();
+    await act(async () => { tick?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); tick?.click(); });
+    await settle();
+    await act(async () => { store.refresh("due"); });
+    await settle();
+    expect(done).toEqual([["teamboard.task.done", { id: "t1" }]]);
+    // Due soon is empty now and Done lately has something to show, yet the tile the person is using stays.
+    expect((store.state("due").value.data as { kind: string }).kind).toBe("empty");
+    expect(shown()).toEqual(["due"]);
+    expect(root.querySelector(".stk-dots")?.getAttribute("aria-label")).toContain("Staying in front while you use it.");
+  });
+
+  it("says once that a whole stack is empty, and a widget flipped to says its own words", async () => {
+    const h = host();
+    h.data["dev.mini.teamboard/due"] = { kind: "empty", title: "Due soon", empty: { text: "Nothing due." } };
+    await mountLab(root, { host: h, items: [app("due", "due", { stack: "s" }), app("notes", "notes", { stack: "s" })] });
+    await settle();
+    expect(root.querySelector(".w[data-stack]")?.textContent).toContain("Nothing to show in this spot now.");
+    await press("Check again");
+    await settle();
+    await press("Next widget in this spot");
+    expect(shown()).toEqual(["notes"]);
+    expect(root.querySelector(".w[data-stack]")?.textContent).toContain("No pinned notes yet.");
+  });
+
+  it("marks a widget behind that failed, says what failed with Try again, and still flips", async () => {
+    const h = host();
+    const read = h.widgetRead as (...a: unknown[]) => Promise<unknown>;
+    let asked = 0;
+    h.widgetRead = (async (...a: unknown[]) => { if (a[1] === "done") { asked++; throw Object.assign(new Error("The board did not answer."), { code: "unavailable" }); } return read.apply(h, a); }) as typeof h.widgetRead;
+    await mountLab(root, { host: h, items: [app("done", "done", { stack: "s" }), app("due", "due", { stack: "s" })] });
+    await settle();
+    // The first one failed, so the one with something to show is in front, and the dot of the other says so.
+    expect(shown()).toEqual(["due"]);
+    expect(root.querySelector('.stk-dot[data-state="error"]')?.getAttribute("aria-label")).toBe("Done lately, 1 of 2, could not load");
+    await press("Previous widget in this spot");
+    expect(shown()).toEqual(["done"]);
+    expect(root.querySelector(".w[data-stack] [role=alert]")?.textContent).toContain("Try again");
+    const was = asked;
+    await press("Try again");
+    await settle();
+    expect(asked).toBeGreaterThan(was);
+    await press("Next widget in this spot");
+    expect(shown()).toEqual(["due"]);
+  });
 });

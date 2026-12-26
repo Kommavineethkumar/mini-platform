@@ -153,18 +153,35 @@ export function wholeOrder(items: readonly Instance[], order: readonly string[])
 export type Standing = "content" | "empty" | "loading" | "error";
 export interface Facts { standing: Standing; /** Something in it is due, late, running or waiting for the person now. */ now?: boolean; /** When what it shows last became different (ms). */ changedAt?: number }
 /** Why a tile is in front, strongest first. */
-export type Why = "pinned" | "chosen" | "now" | "time" | "changed" | "content" | "order";
+export type Why = "pinned" | "chosen" | "held" | "now" | "time" | "changed" | "content" | "order";
 
 /** One plain sentence for each reason. */
 export const WHY_WORDS: Record<Why, string> = {
   pinned: "Pinned in front.",
   chosen: "You picked this one for now.",
+  held: "Staying in front while you use it.",
   now: "In front because something here is due or waiting now.",
   time: "In front because you set it for this part of the day.",
   changed: "In front because it changed a few minutes ago.",
   content: "In front because the others have nothing to show now.",
   order: "In front because it is first in the stack.",
 };
+
+/** The same in a word or two, for the strip of a large tile. */
+export const WHY_SHORT: Record<Why, string> = { pinned: "Pinned", chosen: "Your pick", held: "In use", now: "Due now", time: "For this time of day", changed: "Just changed", content: "Has something to show", order: "First in the stack" };
+/** After a press or a key in the tile in front, it stays in front this long: a row ticked off must not make the stack flip under the hand. */
+export const HOLD_MS = 20_000;
+
+/** How much of the strip a tile of each size has room for: small is the dots alone, medium adds the arrows and the pin, large and extra large the reason in words too. */
+export function stripFor(size: Instance["size"]): { arrows: boolean; pin: boolean; reason: boolean } {
+  return size === "s" ? { arrows: false, pin: false, reason: false } : size === "m" ? { arrows: true, pin: true, reason: false } : { arrows: true, pin: true, reason: true };
+}
+
+/** What a whole stack has to show: every tile still loading, every tile empty, or something else. */
+export function stackStanding(members: readonly Instance[], facts: (id: string) => Facts): "loading" | "empty" | "mixed" {
+  const all = members.map((m) => facts(m.id).standing);
+  return all.every((s) => s === "loading") ? "loading" : all.every((s) => s === "empty") ? "empty" : "mixed";
+}
 
 const STANDING: Record<Standing, number> = { content: 100, empty: 20, loading: 10, error: 0 };
 const urgentTint = (t: unknown) => t === "warn" || t === "danger";
@@ -215,8 +232,9 @@ export interface Flip { id: string; auto: string }
  * (something became due, changed, the part of the day turned, or the pin moved): then that one comes forward. Flipping past a
  * pinned tile is a look at the others; the pin is what the stack opens on next time.
  */
-export function frontOf(members: readonly Instance[], facts: (id: string) => Facts, now: number, flip?: Flip | null): { id: string; why: Why; auto: string } {
+export function frontOf(members: readonly Instance[], facts: (id: string) => Facts, now: number, flip?: Flip | null, /** The tile the person is using now: it stays, unless they flipped away from it. */ hold?: string | null): { id: string; why: Why; auto: string } {
   const auto = autoFront(members, facts, now);
+  if (hold && hold !== auto.id && (!flip || flip.id === hold) && members.some((m) => m.id === hold)) return { id: hold, why: "held", auto: auto.id };
   if (flip && flip.auto === auto.id && members.some((m) => m.id === flip.id)) return { id: flip.id, why: flip.id === auto.id ? auto.why : "chosen", auto: auto.id };
   return { ...auto, auto: auto.id };
 }
