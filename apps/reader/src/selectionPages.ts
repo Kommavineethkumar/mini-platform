@@ -54,6 +54,12 @@ export function selectionOn(stage: HTMLElement | null, page: number): SelectedPa
 /** "page 3", or "pages 3 to 4". */
 export const pagesWords = (from: number, to: number): string => (to > from ? `pages ${from} to ${to}` : `page ${from}`);
 
+/** The words selected on the pages, for Find: one line of at most 100 characters, or null. A longer passage is not looked for again. */
+export function wordsToFind(stage: HTMLElement | null): string | null {
+  const text = selectedPages(stage)?.text.replace(/\s+/g, " ").trim() ?? "";
+  return text && text.length <= 100 ? text : null;
+}
+
 const LETTER = /[\p{L}\p{M}\p{N}]/u;
 /** Scripts written without spaces: there the end of a selection says nothing about where a word ends. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -89,6 +95,9 @@ function textsOf(el: Element): Text[] {
   return out;
 }
 
+/** A page's own number, alone at its head or foot: "12", "- 12 -", "iv". Nobody means it as a paragraph. */
+const FOLIO = /^[^\p{L}\p{N}]*(?:\p{N}{1,5}|[ivxlc]{1,7})[^\p{L}\p{N}]*$/iu;
+
 /** The paragraphs of a drawn page, from where its lines stand: another begins after a gap, at another size of type, or in another column. */
 function drawnParagraphs(layer: Element): Text[][] {
   const out: Text[][] = [];
@@ -103,7 +112,8 @@ function drawnParagraphs(layer: Element): Text[][] {
     // The pieces of one line stand beside each other: together they are the line that the next one is held against.
     line = beside && line ? new DOMRect(Math.min(line.left, box.left), line.top, Math.max(line.right, box.right) - Math.min(line.left, box.left), line.height) : box;
   }
-  return out;
+  const said = out.filter((p) => !FOLIO.test(p.map((t) => t.data).join("")));
+  return said.length ? said : out;
 }
 
 /** Selects a paragraph for a person without a mouse: the one after the selection, else the first that starts in sight. From there

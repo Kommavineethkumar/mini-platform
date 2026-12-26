@@ -124,7 +124,7 @@ it("asks under the usual three; an empty question leaves no trace and an answer 
   expect(answer(1).value).toBe("");
   // It reads as headings and words in the list, with nothing of how it is kept.
   const card = must([...root.querySelectorAll(".entry .body")].find(b => b.textContent?.includes("Cara")), "the check-in");
-  expect([...card.querySelectorAll("h3")].map(h => h.textContent)).toEqual(["Completed", "Up next", "Blockers", "Who helped you?"]);
+  expect([...card.querySelectorAll("h3")].map(h => h.textContent)).toEqual(["Who helped you?"]);
   expect(card.lastElementChild?.textContent).toBe("Ben\n## and Cara");
   expect(card.textContent).not.toContain("# Check-in");
 });

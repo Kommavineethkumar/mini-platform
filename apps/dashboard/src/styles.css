@@ -40,7 +40,7 @@ body { overflow: hidden; background: var(--ground); }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) var(--sp-5) var(--sp-8); }
 .dash-body > .scroll { flex: 1; min-width: 0; }
 /* While the tiles make room for the catalog they reach past the edge for a moment: no scroll bar for that. */
-.is-editing > .dash-body > .scroll { overflow-x: hidden; }
+.is-editing > .dash-body > .scroll { overflow-x: hidden; padding-bottom: calc(var(--sp-10) + var(--sp-10)); }
 .pulse { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) auto var(--sp-3); max-width: 1400px; }
 .dash .mk-metric-pill { border-radius: var(--c-tile-r, 7px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); }
 .dash button.mk-metric-pill:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); box-shadow: var(--card-lift); }

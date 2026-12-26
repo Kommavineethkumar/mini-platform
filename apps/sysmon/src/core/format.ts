@@ -1,4 +1,6 @@
-// Plain formatting for numbers people read. No imports: bundled into the worker as well.
+// Plain formatting for numbers people read. Bundled into the worker as well.
+import * as MINI from "@mini/types/appIds";
+import { NOT_FROM_MINI, appNameFromId, isMiniAppId, tidyAppId } from "@mini/types/appNames";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
@@ -46,13 +48,6 @@ export function clock(t: number, seconds = true): string {
   return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) }).replace(/[\u2009\u202f\u00a0]/g, " ");
 }
 
-/** `14:02:09` in local time, for a widget: the worker that writes it does not know the reader's clock. */
-export function stamp(t: number): string {
-  const d = new Date(t);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
 /** `just now`, `40 s ago`, `5 min ago`. */
 export function ago(t: number, now: number): string {
   const s = Math.max(0, Math.round((now - t) / 1000));
@@ -63,18 +58,16 @@ export function ago(t: number, now: number): string {
 /** `1 process`, `3 processes`. */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The first-party names; anything else shows the last part of its id (`dev.acme.maps` becomes `maps`). */
-const KNOWN: Record<string, string> = {
-  "dev.mini.terminal": "Terminal",
-  "dev.mini.browser": "Browser",
-  "dev.mini.editor": "Editor",
-  "dev.mini.agent": "Agent",
-  "dev.mini.notes": "Notes",
-  "dev.mini.engine.chromium": "Chromium engine",
-};
+/** The names of Mini's own apps, which nobody else's may pass for. */
+const MINIS: ReadonlySet<string> = new Set(Object.values(MINI).map(appNameFromId));
+
+/** What an app is called, from its id: Mini's own by their names, another's by the last part (`dev.acme.maps` is "Maps"), marked when that is also one of Mini's. */
 export function appName(id: string | null | undefined): string {
   if (!id) return "";
-  return KNOWN[id] ?? id.split(".").pop() ?? id;
+  if (id === MINI.engineChromium) return "Chromium engine";
+  if (isMiniAppId(id)) return appNameFromId(id);
+  const name = tidyAppId(id);
+  return MINIS.has(name) ? `${name} ${NOT_FROM_MINI}` : name;
 }
 
 /** "2 seconds" -> 2000. The host never samples faster than once a second, whatever is asked. */

@@ -9,7 +9,9 @@ import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
 import { ExampleLine, isExample } from "./FirstDeck";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
+import { deleteDeck, renameDeck } from "./deckRow";
 import { EditCard, editNote, ExportDeck, MoveCards, RenameDeck } from "./dialogs";
+import { Found } from "./found";
 import { Counted, useScrolledOn } from "./motion";
 import { KnowByLine, OwnDayLine, SetDay, SetOwnDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
@@ -53,8 +55,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const [open, setOpen] = useState<Open>(null);
   /** For a screen reader only: a card saved here is seen in its row. */
   const [saved, setSaved] = useState("");
-  /** Only the cards that others added or changed, or that somebody asks about. */
-  const [part, setPart] = useState<"news" | "asked" | null>(null);
+  /** Only the cards that others added or changed, that somebody asks about, or that are paused. */
+  const [part, setPart] = useState<"news" | "asked" | "paused" | null>(null);
   /** The cards chosen, by their ids, while several are being chosen. */
   const [picks, setPicks] = useState<ReadonlySet<string> | null>(null), [changing, setChanging] = useState(false), lastPick = useRef("");
   const [order, setOrder] = useOrder();
@@ -87,7 +89,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const asked = useAsked(data?.deck.team && { id: data.deck.team.id, name: data.deck.name }, data?.cards, ways, team, !standing || standing.behind);
   const wanted = data && ways ? ways.wanted(data.cards.map((c) => c.front)) : [], link = data?.deck.team;
   useListed(!!data && !!ways?.mayWrite && !!team?.ready && !!standing && !standing.behind, link?.id, wanted.length, link && team ? team.openOf(link.id) : 0, () => link && team?.setOpen(link.id, data.deck.name, wanted.length));
-  const only = part === "news" ? news && part : asked.cards.length ? part : null, listed = only === "news" ? news?.cards : only ? asked.cards : data?.cards;
+  const resting = data?.cards.filter((c) => c.paused) ?? [];
+  const only = part === "news" ? news && part : (part === "paused" ? resting : asked.cards).length ? part : null, listed = only === "news" ? news?.cards : only === "paused" ? resting : only ? asked.cards : data?.cards;
   const found = useMemo(() => ordered(findCards(listed ?? [], query), order), [data, query, only, listed?.length, order]);
   const chunk = useAutoChunk(found.length, { resetKey: `${only} ${query} ${order}` });
   // "empty" and "cards" are two pages of one deck; a card added, deleted or put back moves among the others.
@@ -139,9 +142,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", async () => { await call("flashcards.cards.restore.v1", { deck: id, cards: removed }); team?.did(deck.team?.id, "put a card back"); });
   });
   const removeDeck = () => run(async () => {
-    await call("flashcards.deck.delete.v1", { deck: id });
+    await deleteDeck(deck, tell);
     onBack();
-    tell(deck.team ? `Deleted ${deck.name} from your decks. ${where} still has it.` : deck.cards ? `Deleted ${deck.name} and its ${counted(deck.cards, "card")}.` : `Deleted ${deck.name}.`, () => call("flashcards.deck.restore.v1", { deck: id }));
   });
   const leave = () => run(async () => {
     await team?.leave(deck);
@@ -208,6 +210,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
           ...(cards.length > 1 && !picks ? [{ label: "Choose several cards", icon: "check" as const, onSelect: () => { lastPick.current = ""; setPicks(new Set()); } }] : []),
+          ...(resting.length && resting.length < cards.length && only !== "paused" ? [{ label: `Show ${counted(resting.length, "paused card")}`, icon: "pause" as const, onSelect: () => { setQuery(""); setPart("paused"); } }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           ...(inUse && near.plan ? [{ label: "Set a time to review", icon: "clock" as const, onSelect: () => setOpen({ kind: "time" }) }] : []),
           ...(inUse && !deck.team && !deck.own ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),
@@ -243,6 +246,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           {changed && <div class="news"><p role="status"><Words>{`“${sourceTitle(changed.source)}”`}</Words>{` changed. ${counted(stale, "card")} may be out of date.`}</p><Button size="sm" onClick={() => askAgent(updatePrompt(sourceTitle(changed.source), deck.name), tell)}>Ask the Agent to update</Button></div>}
           {news && <NewsLine news={news} all={cards.length} only={only === "news"} onOnly={(on) => setPart(on ? "news" : null)} />}
           {needed}
+          {only === "paused" && <div class="news"><p>{`${counted(resting.length, "card")} ${resting.length === 1 ? "is" : "are"} paused: kept, and not shown in reviews.`}</p><Button size="sm" onClick={() => setPart(null)}>Show all cards</Button></div>}
           <AskedLine asked={asked} me={ways?.me ?? ""} all={cards.length} only={only === "asked"} onOnly={(on) => setPart(on ? "asked" : null)} />
           <div class="list-head" ref={search}>
             <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : counted(cards.length, "card")} /></h2>
@@ -256,10 +260,10 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           <ul role="list" class="rows mini-home-list cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => { const q = asked.of(c), open = isAsked(q); return (
               <li key={c.id} data-flip-key={c.id}>
-                <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={only === "news" ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : open ? "To check" : c.paused ? "Paused" : capital(comesBack(c.plan, now))}
+                <ListRow size="lg" data-col="open" title={<Found query={query}>{c.front}</Found>} sub={<Found query={query}>{c.back}</Found>} tip={`${c.front}\n${c.back}`} meta={only === "news" ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : open ? "To check" : c.paused ? "Paused" : capital(comesBack(c.plan, now))}
                   data-card={c.id} lead={picks ? <Tick on={picks.has(c.id)} /> : undefined} selected={picks?.has(c.id)} aria-pressed={picks ? picks.has(c.id) : undefined}
                   onClick={(e) => (picks || e.shiftKey || e.ctrlKey || e.metaKey ? pick(c, e.shiftKey) : setOpen({ kind: open && ways?.mayWrite ? "check" : "edit", card: c }))}
-                  actions={picks ? undefined : <span data-col="menu"><More label={`More for ${c.front}`} items={[
+                  actions={picks ? undefined : <span data-col="menu"><More row label={`More for ${c.front}`} items={[
                     { label: "Edit card", icon: "edit", onSelect: () => setOpen({ kind: "edit", card: c }) },
                     ...(c.source ? [{ label: `See it in the ${kindWord(c.source)}`, icon: "link" as const, onSelect: () => c.source && openSource(c.source, tell) }] : []),
                     ...(ways?.mayWrite && c.shared ? [{ label: "A way to remember it", icon: "chat" as const, onSelect: () => setOpen({ kind: "way", card: c }) }, ...(open ? [] : [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setOpen({ kind: "ask", card: c }) }]), { label: ways.pageOf(c.shared.id) ? "Change the web page" : "Add the web page it is from", icon: "globe" as const, onSelect: () => setOpen({ kind: "page", card: c }) }] : []),
@@ -302,9 +306,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         await refresh();
       }} />}
       {open?.kind === "rename" && <RenameDeck name={deck.name} onClose={() => setOpen(null)} onSave={async (name) => {
-        const r = await call("flashcards.deck.rename.v1", { deck: id, name });
+        await renameDeck(deck, name, tell);
         setOpen(null);
-        if (r.before !== name) tell(`Renamed to ${r.deck.name}.`, () => call("flashcards.deck.rename.v1", { deck: id, name: r.before }));
         await refresh();
       }} />}
       {open?.kind === "time" && <SetTime deck={{ id, name: deck.name }} ready={deck.ready} near={near} tell={tell} onReview={onReview} onSet={() => setTimes((n) => n + 1)} onClose={() => setOpen(null)} />}
