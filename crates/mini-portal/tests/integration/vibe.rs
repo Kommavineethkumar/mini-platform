@@ -243,3 +243,94 @@ fn a_project_or_workspace_cannot_ask_for_less_than_the_organisation() {
     // nor does keeping an app to oneself
     assert_eq!(p.ok(p.upload(&t.ravi.0, &app("1.0.9", None), &[("scopeKind", "user")]))["listing"]["status"], "approved");
 }
+
+fn house() -> Value {
+    json!({"items": [{"id": "house", "name": "House", "rules": ["One main button"]}]})
+}
+fn only_passing(t: &Team, p: &TestPortal, check: Value) {
+    p.ok(t.set(p, &t.asha.0, json!({"styles": house(), "defaultStyle": "house", "vibeCheck": check})));
+}
+fn try_share(t: &Team, p: &TestPortal, who: &str, package: &[u8], vibe: Option<Value>) -> (u16, Value) {
+    let v = vibe.map(|v| v.to_string());
+    let mut f = vec![("scopeKind", "workspace"), ("scopeId", t.w.eng.as_str())];
+    if let Some(v) = &v {
+        f.push(("vibe", v));
+    }
+    p.upload(who, package, &f)
+}
+
+#[test]
+fn where_only_apps_that_pass_are_shared_nobody_shares_another() {
+    let p = start();
+    let t = team(&p);
+    only_passing(&t, &p, json!({"mode": "maker", "mustPass": true}));
+    let yes = |r: Value| Some(json!({"result": r, "confirmed": true}));
+    let mut other = result("clear");
+    other["style"]["id"] = json!("mini");
+    let mut partial = result("clear");
+    partial["items"][0]["rule"] = json!("Another rule");
+    // the admin is held to it like everybody else
+    for who in [&t.ravi.0, &t.asha.0] {
+        for (vibe, why) in [(None, "no check"), (yes(result("look")), "something to change"), (yes(result("unchecked")), "not checked"), (yes(other.clone()), "another style"), (yes(partial.clone()), "a rule left out")] {
+            let (st, b) = try_share(&t, &p, who, &app("1.0.0", None), vibe);
+            assert_eq!((st, &b["error"]["detail"]["reason"]), (403, &json!("vibe_must_pass")), "{why}: {b}");
+        }
+    }
+    assert!(!t.gets(&p, &t.asha.0), "nothing was sent");
+    let (st, b) = try_share(&t, &p, &t.asha.0, &app("1.0.0", None), yes(result("clear")));
+    assert_eq!((st, &b["listing"]["status"]), (200, &json!("approved")), "{b}");
+
+    // a project of the workspace cannot let go of it
+    let e = p.ok(p.get(&format!("/orgs/{}/apps/{BUILDER}/config?workspace={}", t.w.org, t.w.eng), &t.ravi.0));
+    assert_eq!(e["values"]["vibeCheck"], json!({"mode": "maker", "mustPass": true}));
+    p.ok(p.put(&format!("/orgs/{}/apps/{BUILDER}/config", t.w.org), &t.w.op, json!({"values": {"vibeCheck": {"mode": "admin"}}})));
+    let e = p.ok(p.get(&format!("/orgs/{}/apps/{BUILDER}/config?workspace={}", t.w.org, t.w.eng), &t.ravi.0));
+    assert_eq!(e["values"]["vibeCheck"], json!({"mode": "admin", "mustPass": true}), "the strictest of both");
+}
+
+#[test]
+fn an_admin_cannot_let_in_what_does_not_pass() {
+    let p = start();
+    let t = team(&p);
+    only_passing(&t, &p, json!({"mode": "admin", "mustPass": true}));
+    // the word of whoever asks is shown, and does not count
+    let l = t.share(&p, &t.ravi.0, &app("1.0.0", None), Some(json!({"result": result("clear"), "confirmed": true})));
+    assert_eq!((&l["status"], &l["vibe"]["passes"]), (&json!("pending"), &json!(false)));
+    for said in [None, Some("skipped"), Some("cleared")] {
+        assert_eq!(t.decide(&p, &t.asha.0, &l, said).0, 403, "{said:?}");
+    }
+    p.ok(t.answer(&p, &t.asha.0, &l, "admin", result("look")));
+    assert_eq!(t.decide(&p, &t.asha.0, &l, Some("cleared")).0, 403);
+    let a = p.ok(t.answer(&p, &t.asha.0, &l, "admin", result("clear")));
+    assert_eq!(a["listing"]["vibe"]["passes"], true);
+    // a rule that was added meanwhile was not looked at
+    p.ok(t.set(&p, &t.asha.0, json!({"styles": {"items": [{"id": "house", "name": "House", "rules": ["One main button", "Say technician"]}]}})));
+    assert_eq!(t.decide(&p, &t.asha.0, &l, Some("cleared")).0, 403);
+    p.ok(t.set(&p, &t.asha.0, json!({"styles": house()})));
+    p.ok(t.decide(&p, &t.asha.0, &l, Some("cleared")));
+    assert!(t.gets(&p, &t.asha.0));
+}
+
+#[test]
+fn a_bot_sends_back_what_does_not_pass_and_the_next_version_is_not_held_for_it() {
+    let p = start();
+    let t = team(&p);
+    only_passing(&t, &p, json!({"mode": "bot", "bot": t.bot, "botName": "Style bot", "whenClear": "publish", "mustPass": true}));
+    let l = t.share(&p, &t.ravi.0, &app("1.0.0", None), None);
+    let a = p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("look")));
+    assert_eq!((&a["shared"], &a["held"], &a["listing"]["status"]), (&json!(false), &json!("failed"), &json!("rejected")));
+    assert!(a["listing"]["note"].as_str().unwrap().contains("One main button"));
+    let told = p.ok(p.get(&format!("/orgs/{}/notifications?apps=1", t.w.org), &t.ravi.0));
+    let n = told["notifications"].as_array().unwrap().iter().find(|n| n["kind"] == "app_decided").unwrap();
+    assert_eq!((&n["sender"], &n["status"]), (&json!("Style bot"), &json!("rejected")));
+    assert!(t.told(&p, &t.asha.0).is_empty(), "the admin has nothing to do");
+    // the next version passes and goes out
+    let l = t.share(&p, &t.ravi.0, &app("1.0.1", None), None);
+    let a = p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("clear")));
+    assert_eq!((&a["shared"], &a["listing"]["status"]), (&json!(true), &json!("approved")), "{a}");
+    // a bot that could not check is no answer: an admin runs it
+    let l = t.share(&p, &t.ravi.0, &app("1.0.2", None), None);
+    p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("unchecked")));
+    assert!(t.told(&p, &t.asha.0).contains(&"app_review".to_string()));
+    assert_eq!(t.decide(&p, &t.asha.0, &l, Some("skipped")).0, 403);
+}

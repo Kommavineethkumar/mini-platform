@@ -256,6 +256,9 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
     let here_already = tx.listings_for_package(package_id)?.iter().any(|l| {
         l.version == version && l.scope_kind == input.scope_kind && l.scope_id == scope_id && l.status == ListingStatus::Approved
     });
+    if !here_already {
+        vibe::passed_or_refused(tx, &rule, org_id.as_deref(), input.scope_kind, scope_id.as_deref(), approver, input.vibe.as_ref())?;
+    }
     let looked_at = here_already || vibe::lets_through(&rule, approver, input.vibe.as_ref());
     let auto = !review_own && (approver || alone) && looked_at;
     let now = now_ms();

@@ -203,11 +203,13 @@ pub struct CheckRule {
     pub bot_name: String,
     /// With a bot: it shares an app that is clear. Otherwise an admin still says yes.
     pub publish: bool,
+    /// Only an app that the check finds clear is shared, whoever shares it and whoever could let it in.
+    pub must_pass: bool,
 }
 
 impl Default for CheckRule {
     fn default() -> Self {
-        Self { mode: Mode::Off, bot: None, bot_name: String::new(), publish: false }
+        Self { mode: Mode::Off, bot: None, bot_name: String::new(), publish: false, must_pass: false }
     }
 }
 
@@ -220,8 +222,13 @@ impl CheckRule {
             Some("bot") => Mode::Bot,
             _ => return Err(MiniError::invalid("The vibe check is off, maker, admin or bot.")),
         };
+        let must_pass = match &v["mustPass"] {
+            Value::Null => false,
+            Value::Bool(b) => *b && mode != Mode::Off,
+            _ => return Err(MiniError::invalid("mustPass is true or false.")),
+        };
         if mode != Mode::Bot {
-            return Ok(CheckRule { mode, ..Default::default() });
+            return Ok(CheckRule { mode, must_pass, ..Default::default() });
         }
         let bot = v["bot"].as_str().filter(|b| Address::parse(b).is_some_and(|a| a.is_bot() && a.is_local())).ok_or_else(|| MiniError::invalid("Choose a bot for the vibe check."))?;
         let bot_name = line(v.get("botName"), 80).map_err(|e| MiniError::invalid(format!("The bot's name {e}.")))?;
@@ -230,7 +237,7 @@ impl CheckRule {
             Some("wait") | None => false,
             _ => return Err(MiniError::invalid("After the check, an app is shared (publish) or waits for an admin (wait).")),
         };
-        Ok(CheckRule { mode, bot: Some(bot.into()), bot_name, publish })
+        Ok(CheckRule { mode, bot: Some(bot.into()), bot_name, publish, must_pass })
     }
 
     /// As stored. A value that cannot be read asks an admin: a damaged setting never opens the door.
@@ -239,12 +246,16 @@ impl CheckRule {
     }
 
     fn json(&self) -> Value {
-        match self.mode {
+        let mut out = match self.mode {
             Mode::Off => json!({"mode": "off"}),
             Mode::Maker => json!({"mode": "maker"}),
             Mode::Admin => json!({"mode": "admin"}),
             Mode::Bot => json!({"mode": "bot", "bot": self.bot, "botName": self.bot_name, "whenClear": if self.publish { "publish" } else { "wait" }}),
+        };
+        if self.must_pass {
+            out["mustPass"] = json!(true);
         }
+        out
     }
 
     /// How much it asks for. With the last two an admin says yes in the end.
@@ -266,12 +277,16 @@ impl CheckRule {
 /// The strictest of what the levels ask for; of two that ask for as much, the one nearest to the app.
 fn strictest<'a>(levels: impl Iterator<Item = (&'static str, &'a Value)>) -> (CheckRule, &'static str) {
     let mut best = (CheckRule::default(), "default");
+    // Asked for at any level, it holds for all: a project cannot let in what its workspace would not.
+    let mut must_pass = false;
     for (level, v) in levels {
         let rule = CheckRule::of(v);
+        must_pass |= rule.must_pass;
         if rule.weight() >= best.0.weight() {
             best = (rule, level);
         }
     }
+    best.0.must_pass = must_pass;
     best
 }
 
@@ -326,7 +341,7 @@ pub fn rule_for(tx: &mut Tx<'_>, org: Option<&str>, kind: ScopeKind, id: Option<
     let rule = strictest(each_level(&layers, CHECK)).0;
     if let Some(bot) = rule.bot.as_deref().and_then(Address::parse) {
         if !bot_stands(tx, org, &bot, kind, id)? {
-            return Ok(CheckRule { mode: Mode::Admin, ..Default::default() });
+            return Ok(CheckRule { mode: Mode::Admin, must_pass: rule.must_pass, ..Default::default() });
         }
     }
     Ok(rule)
@@ -460,6 +475,41 @@ pub fn lets_through(rule: &CheckRule, decides: bool, input: Option<&VibeIn>) -> 
     }
 }
 
+/// Whether a check found an app clear against this style: every rule the style has now was looked at and is kept. Mini's own styles
+/// are known to Builder only, so for one of those a rule has to have been read at all.
+fn passes(guide: &Value, result: &Value) -> bool {
+    let items = result["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    result["verdict"] == "clear"
+        && result["style"]["id"] == guide["id"]
+        && match guide["rules"].as_array() {
+            Some(rules) => rules.iter().all(|r| items.iter().any(|i| i["rule"] == *r && i["state"] == "ok")),
+            None => items.iter().any(|i| i["by"] == "model"),
+        }
+}
+
+fn must_pass(why: &str) -> MiniError {
+    MiniError::forbidden(format!("Only apps that pass the vibe check can be shared here. {why}")).with_detail(json!({"reason": "vibe_must_pass"}))
+}
+
+/// Where only apps that pass are shared, somebody whose own check counts is stopped before anything is sent. Everybody else's app
+/// waits for the bot or an admin, and passes there or not at all.
+pub fn passed_or_refused(tx: &mut Tx<'_>, rule: &CheckRule, org: Option<&str>, kind: ScopeKind, id: Option<&str>, decides: bool, input: Option<&VibeIn>) -> MiniResult<()> {
+    let (true, Some(org), Some(id)) = (rule.must_pass && (rule.mode == Mode::Maker || decides), org, id) else { return Ok(()) };
+    let Some(input) = input else { return Err(must_pass("Run the check first. If you can't, update Mini.")) };
+    let result = clean_result(&input.result);
+    let guide = guide(tx, org, kind, id, result["style"]["id"].as_str())?;
+    if passes(&guide, &result) { Ok(()) } else { Err(must_pass("This one has something to change first, or was not checked against the style here as it is now.")) }
+}
+
+/// Whether the check that counts for an app that waits found it clear: the newest one by the bot or an admin where the place asks
+/// for theirs, and never the word of whoever asks.
+fn passed(tx: &mut Tx<'_>, l: &Listing, rule: &CheckRule) -> MiniResult<bool> {
+    let (Some(org), Some(id)) = (l.org_id.as_deref(), l.scope_id.as_deref()) else { return Ok(false) };
+    let counts = |c: &VibeCheck| !rule.holds() || c.kind == "bot" || (c.kind == "admin" && c.by_user != l.requested_by);
+    let Some(c) = tx.vibe_checks(&l.id)?.into_iter().find(counts) else { return Ok(false) };
+    Ok(passes(&guide(tx, org, l.scope_kind, id, c.result["style"]["id"].as_str())?, &c.result))
+}
+
 /// A bot was asked and still has time to answer: nobody else has to look yet.
 pub fn bot_has_it(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<bool> {
     if l.status != ListingStatus::Pending || now_ms() - l.requested_at >= BOT_HAS_MS {
@@ -474,9 +524,10 @@ pub fn bot_owner(rule: &CheckRule) -> Option<String> {
     rule.bot.as_deref().and_then(Address::parse).map(|a| a.owner().into_owned())
 }
 
-/// The name of the bot whose clear check let this app in, where one did.
-pub fn shared_by_bot(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Option<String>> {
-    Ok(tx.vibe_checks(&l.id)?.into_iter().find(|c| c.kind == "bot" && c.result["verdict"] == "clear" && c.result["held"].is_null())
+/// The name of the bot that answered this request by itself, where one did: its check let the app in, or sent it back.
+pub fn answered_by_bot(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Option<String>> {
+    let yes = l.status == ListingStatus::Approved;
+    Ok(tx.vibe_checks(&l.id)?.into_iter().find(|c| c.kind == "bot" && if yes { c.result["verdict"] == "clear" && c.result["held"].is_null() } else { l.status == ListingStatus::Rejected && c.result["held"] == FAILED })
         .map(|c| c.bot_name.filter(|n| !n.is_empty()).unwrap_or_else(|| "A bot".into())))
 }
 
@@ -510,6 +561,9 @@ pub fn view(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
             let chosen = kept.iter().find_map(|c| c.result["style"]["id"].as_str().map(String::from));
             out["guide"] = guide(tx, org, l.scope_kind, id, chosen.as_deref())?;
         }
+        if rule.must_pass {
+            out["passes"] = json!(passed(tx, l, &rule)?);
+        }
         if let Some(why) = kept.iter().find(|c| c.kind == "bot").and_then(|c| c.result["held"].as_str()) {
             out["held"] = json!(why);
         }
@@ -520,6 +574,9 @@ pub fn view(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
 /// An admin lets an app in where someone has to have looked: they say that it is cleared, or that they let it in without a check.
 pub fn said_with_yes(tx: &mut Tx<'_>, l: &Listing, said: Option<&str>) -> MiniResult<Option<String>> {
     let rule = rule_for(tx, l.org_id.as_deref(), l.scope_kind, l.scope_id.as_deref())?;
+    if rule.must_pass {
+        return if passed(tx, l, &rule)? { Ok(Some("cleared".into())) } else { Err(must_pass("Run the check, and say no with what to change if it finds something.")) };
+    }
     match said {
         Some("cleared") if tx.vibe_checks(&l.id)?.iter().all(|c| c.result["verdict"] == "unchecked") => {
             Err(MiniError::invalid("Nobody has checked this app yet. Run the vibe check, or share it without one.").with_detail(json!({"reason": "vibe_unchecked"})))
@@ -531,6 +588,9 @@ pub fn said_with_yes(tx: &mut Tx<'_>, l: &Listing, said: Option<&str>) -> MiniRe
         None => Ok(None),
     }
 }
+
+/// Why a bot sent an app back by itself, as its check keeps it.
+const FAILED: &str = "failed";
 
 // ---------------------------------------------------------------- the bot
 
@@ -632,12 +692,19 @@ pub fn answer(tx: &mut Tx<'_>, user: &User, id: &str, input: AnswerIn) -> MiniRe
     let mut c = keep(tx, &l, user, "bot", Some((&bot, &rule.bot_name)), &VibeIn { confirmed: false, ..input.vibe })?;
     let held = match c.result["verdict"].as_str() {
         Some("clear") => bot_may_not(tx, &l, user, &rule)?,
+        // Nobody could let it in as it is, so it goes back to whoever asked, with what to change.
+        Some("look") if rule.must_pass => Some(FAILED),
         Some("look") => Some("look"),
         _ => Some("unchecked"),
     };
+    // Clear, but against the style as it was when the check began.
+    let held = if held.is_none() && rule.must_pass && !passed(tx, &l, &rule)? { Some("unchecked") } else { held };
     if let Some(why) = held {
         c.result["held"] = json!(why);
         tx.vibe_check_result(&c)?;
+        if why == FAILED {
+            return send_back(tx, l, user, &rule, &c.result);
+        }
         said(tx, &l, user, Some(why))?;
         return Ok(json!({"listing": packages::listing_json(tx, &l)?, "shared": false, "held": why}));
     }
@@ -654,6 +721,22 @@ pub fn answer(tx: &mut Tx<'_>, user: &User, id: &str, input: AnswerIn) -> MiniRe
         json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note, "scopeKind": l.scope_kind, "scopeId": l.scope_id,
                "people": l.people, "requestedBy": l.requested_by, "vibe": "cleared", "bot": bot, "auto": true}))?;
     Ok(json!({"listing": packages::listing_json(tx, &l)?, "shared": true}))
+}
+
+/// The bot's check found something to change where only apps that pass are shared: the request ends, and says what to change. It is
+/// no word on whoever asked, so their next version is not held back for it (`app_sharing::was_refused`).
+fn send_back(tx: &mut Tx<'_>, mut l: Listing, user: &User, rule: &CheckRule, result: &Value) -> MiniResult<Value> {
+    let off: Vec<&str> = result["items"].as_array().into_iter().flatten().filter(|i| i["state"] != "ok").filter_map(|i| i["rule"].as_str()).collect();
+    let more = if off.len() > 3 { format!(", and {} more", off.len() - 3) } else { String::new() };
+    l.status = ListingStatus::Rejected;
+    l.decided_by = Some(user.id.clone());
+    l.decided_at = Some(now_ms());
+    l.note = Some(format!("The vibe check found something to change: {}{more}.", off.iter().take(3).copied().collect::<Vec<_>>().join("; ")));
+    tx.update_listing(&l)?;
+    app_sharing::tell_requester(tx, &l, user)?;
+    audit(tx, l.org_id.as_deref(), Some(user), "listing.reject", "listing", &l.id,
+        json!({"packageId": l.package_id, "version": l.version, "note": l.note, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "requestedBy": l.requested_by, "bot": rule.bot, "auto": true}))?;
+    Ok(json!({"listing": packages::listing_json(tx, &l)?, "shared": false, "held": FAILED}))
 }
 
 /// Those who can let the app in, and whoever asked, hear that there is an answer.
