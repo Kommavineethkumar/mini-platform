@@ -94,6 +94,8 @@ In Labs, off until you turn them on:
 ### Search and command bar
 
 - **An Actions menu for every result:** Press Cmd+K or Ctrl+K on a selected row to see everything you can do with it.
+- **Make your own commands:** Add an event, a note or a task straight from the command bar, or chain several actions into one press, such as an event with a note for it. Open Your commands to build one, start from a ready-made one, and take a whole chain back with one Undo.
+- **Your words and shortcuts in one place:** Give any command, app or setting a short word or a keyboard shortcut under Your commands, Names and shortcuts. Mini says when one is taken and lets you choose.
 - **Several things at once:** Type or paste "Buy milk, call Sam tomorrow 3pm, spent 12 on lunch" and each part goes to the right app, with a way to move or undo it.
 - **Ask about your team's work:** Type a question such as "what did we decide about pricing" or "who knows about the launch plan" to find it.
 - **Find what the team said:** Search your team's decisions, comments, shared items and tasks from the command bar, and narrow it to one person or one app.
