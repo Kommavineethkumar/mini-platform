@@ -1,0 +1,1 @@
+patch: The way back from a figure or a chart goes to its own sheet and keeps what you changed since, files with long names can be exported, and a long name in a summary no longer pushes its figures out of sight
