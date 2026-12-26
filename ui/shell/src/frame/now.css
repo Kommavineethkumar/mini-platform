@@ -9,7 +9,8 @@
 
 /* ---- in the bar ---- */
 .tb-now-it .now-ring { margin-inline: calc(-1 * var(--sp-05)) 0; }
-.tb-now-it[data-now="next"] .tb-st-t { max-width: 22ch; }
+.tb-now-it[data-now="next"] .tb-st-t { max-width: 18ch; }
+.tb-now-when { color: var(--muted); }
 /* What waits for the person has a dot as well as its words. */
 .tb-now-it[data-waits]::after { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--agent); }
 .tb-status > .tb-now { flex: none; color: var(--tb-ink2, var(--muted)); }

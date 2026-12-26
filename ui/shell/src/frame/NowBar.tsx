@@ -24,7 +24,9 @@ function Face({ x }: { x: NowItem }) {
   return x.part === undefined ? icon : <NowRing part={x.part} size={20} stroke={2}><Icon name={x.icon.startsWith("data:") ? "box" : x.icon} size={10} /></NowRing>;
 }
 /** What stands beside the icon: the time, the percent or the state, and for the rest its name. */
-const faceWords = (x: NowItem): string => (x.group === "apps" ? x.short : x.group === "next" ? `${x.title} ${x.short === "Now" ? "now" : x.short}` : x.short || x.title);
+const faceWords = (x: NowItem): string => (x.group === "apps" ? x.short : x.group === "next" ? x.title : x.short || x.title);
+/** When something coming up starts: apart from its name, so a long name is cut and never the time. */
+const faceWhen = (x: NowItem): string => (x.group !== "next" ? "" : x.short === "Now" ? "now" : x.short);
 
 function ItemMenu({ x, at, onClose }: { x: NowItem; at: { x: number; y: number }; onClose: () => void }) {
   const kept = nowPrefs.value.pins.includes(x.key), go = (run: () => void) => () => { onClose(); run(); };
@@ -81,6 +83,7 @@ export function NowBar({ taken }: { /** How many places something more pressing 
               onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); showMenu(x, e.currentTarget as HTMLElement); } }}>
               <Face x={x} />
               {!icons && faceWords(x) && <span class="tb-st-t">{faceWords(x)}</span>}
+              {!icons && faceWhen(x) && <span class="tb-now-when num">{` ${faceWhen(x)}`}</span>}
             </TipButton>
           );
         })}
