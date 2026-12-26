@@ -2277,8 +2277,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "creativefind",
     name: "Find in a session",
-    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
-    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    get sentence() { return `${formatShortcut("Mod+F")} in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.`; },
+    get where() { return `Creative, in a session (${formatShortcut("Mod+F")}, or More › Find on the board)`; },
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
   },
   {

@@ -34,11 +34,11 @@ export interface QuotesViewProps {
   where: QuoteWhere; onWhere: (to: QuoteWhere) => void;
   /** The tabs above the list, and the menu beside its button. */
   places: ComponentChildren; more: ComponentChildren; /** Said under the list where a team works together. */ alone: string;
-  onOpenInvoice: (id: string) => void; onDetails: () => void;
+  onOpenInvoice: (id: string) => void; onDetails: () => void; onClient: (name: string) => void;
   onPrint: (sheet: Sheet, logo: string | null, id: string, also?: { label: string; run: () => void }) => void;
 }
 
-export function QuotesView({ setup, desk, version, where, onWhere, places, more, alone, onOpenInvoice, onDetails, onPrint }: QuotesViewProps) {
+export function QuotesView({ setup, desk, version, where, onWhere, places, more, alone, onOpenInvoice, onDetails, onClient, onPrint }: QuotesViewProps) {
   const [typed, setTyped] = useState(""), [query, setQuery] = useState(""), [state, setState] = useState<QuoteState | null>(null), [limit, setLimit] = useState(STEP), [dialog, setDialog] = useState<Open | null>(null);
   const { list, error, reload } = useQuotes(query, state, limit, version), box = useRef<HTMLDivElement>(null), cameFrom = useRef<string | null>(null), making = useRef(false);
   useEffect(() => { const t = setTimeout(() => setQuery(typed.trim()), typed ? FIND_MS : 0); return () => clearTimeout(t); }, [typed]);
@@ -109,7 +109,7 @@ export function QuotesView({ setup, desk, version, where, onWhere, places, more,
   }
   if (where.at === "one") {
     return <>
-      <QuotePage id={where.id} version={version} onBack={() => toList(where.id)} onGone={() => toList()} onDetails={onDetails} onOpenInvoice={onOpenInvoice} onCopyText={(q) => void copy(q)} onInvoice={(q) => void invoice(q)}
+      <QuotePage id={where.id} version={version} onBack={() => toList(where.id)} onGone={() => toList()} onDetails={onDetails} onClient={onClient} onOpenInvoice={onOpenInvoice} onCopyText={(q) => void copy(q)} onInvoice={(q) => void invoice(q)}
         onPrint={(q, logo) => onPrint(quoteSheet(q), logo, q.id, q.state === "draft" && q.client && q.lines.length ? { label: "Mark as sent", run: () => void mark(q, "sent") } : undefined)}
         onStatus={(q, status) => void mark(q, status)} onAnswer={(q, is) => setDialog({ kind: "answer", of: q, is })} onSentDay={(q) => setDialog({ kind: "day", of: q })}
         onEdit={(q) => (q.sentOn ? setDialog({ kind: "sent", of: q }) : onWhere({ at: "form", of: q }))} onAgain={(q) => void again(q, false)} onDelete={(q) => void attempt(() => api.call("invoices.quote.delete.v1", { id: q.id }), () => toList())} />

@@ -46,12 +46,18 @@ export class Scheduler {
   }
 
   /** Start tracking a widget: it loads right away (unless paused), then every `refreshSec` (at least 30 s). `refreshSec` 0 = load once.
-   * `kept`: Mini keeps the answer and knows when its app changed something, so a look on coming back costs next to nothing. */
-  add(id: string, refreshSec: number, load: () => Promise<void>, kept = false): void {
+   * `kept`: Mini keeps the answer and knows when its app changed something, so a look on coming back costs next to nothing.
+   * `readAt`: it was read then and still shows that. While that is recent it is not read again before its time. */
+  add(id: string, refreshSec: number, load: () => Promise<void>, kept = false, readAt = 0): void {
     this.remove(id);
     const every = refreshSec > 0 ? Math.max(MIN_REFRESH, refreshSec) * 1000 : 0;
     const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false, rerun: false, kept };
     this.entries.set(id, e);
+    if (readAt > 0 && !kept && this.clock.now() - readAt < (every ? Math.max(15_000, every / 2) : Infinity)) {
+      e.lastStart = readAt; e.hasRun = true; e.nextAt = every ? readAt + every : Infinity;
+      this.arm();
+      return;
+    }
     if (!this.paused) this.enqueue(id); else this.arm();
   }
 

@@ -7,6 +7,8 @@ import { recapParts } from "../src/recapOrder";
 import { FIRST_CHOICES, LOOKS, partsIn, PARTS, readChoices, reportOf, suggestedOpening, type ReportSource } from "../src/report";
 import { esc, INK, reportHtml, reportPage } from "../src/reportPaper";
 import { cell, reportCsv } from "../src/reportTable";
+import { recapText } from "../src/recapOrder";
+import { sizeId, sizeLine, sizesOf, type Scale } from "../src/sizes";
 import { contrastRatio as contrast } from "../../../ui/kit/src/contrast";
 
 const ana = { id: "u1", name: "Ana" }, ben = { id: "u2", name: "Ben" };
@@ -27,6 +29,31 @@ const sample = () => [
   card("i1", "Lantern walk", "ideas", { by: ben }), vote("d1"), vote("d1", ben), vote("i1"),
 ];
 const open = { ...FIRST_CHOICES };
+
+describe("sizes in a report", () => {
+  const size = (c: string, scale: Scale, s: string): Entry<Item> => ({ id: sizeId(c), value: { t: "size", card: c, scale, size: s, people: 2, by: ana, at: T0 } });
+  const entries = [...sample(), size("d1", "points", "5"), size("t1", "points", "8"), size("i1", "days", "0.5")];
+  it("adds them up among the numbers and by lane, and says each on its card", () => {
+    const r = reportOf(source(entries, { sizes: sizesOf(entries) }));
+    expect(r.numbers.filter((x) => /point|day/.test(x.words))).toEqual([{ value: "13", words: "points" }, { value: "½", words: "day" }]);
+    expect(r.lanes.map((l) => [l.id, l.size])).toEqual([["ideas", "½ day"], ["shortlist", "8 points"], ["decided", "5 points"]]);
+    expect(r.actions[0]?.size).toBe("8 points");
+    expect(reportHtml(r, "", open)).toContain("<b>5 points</b>");
+  });
+  it("gives a spreadsheet numbers to add up, and no column when nothing has a size", () => {
+    const csv = reportCsv(reportOf(source(entries, { sizes: sizesOf(entries) })), { writers: false }), [head = "", ...rows] = csv.split("\r\n");
+    expect(head).toContain('"Points","Days"');
+    expect(head).not.toContain('"Size"');
+    expect(rows.find((x) => x.includes("Lantern walk"))).toContain('"0.5"');
+    expect(reportCsv(reportOf(source(sample())), { writers: false })).not.toContain("Points");
+  });
+  it("is in the copied summary, in its head and under each card", () => {
+    const s = source(entries), sizes = sizesOf(entries);
+    const text = recapText("Open studio", "brainstorm", s.board, "16 December", { sized: "13 points · ½ day", details: (c) => [sizeLine(sizes.get(c))].filter(Boolean) });
+    expect(text).toContain("4 cards · 3 votes · 13 points · ½ day");
+    expect(text).toContain("Open on the first weekend (2 votes)\n  - Size: 5 points");
+  });
+});
 
 describe("what is in a report", () => {
   it("puts each card where the recap puts it, and every card under its lane", () => {

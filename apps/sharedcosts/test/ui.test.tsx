@@ -537,6 +537,48 @@ describe("settling up", () => {
     await press("Undo");
     expect(document.querySelector(".all")?.textContent).toContain("₹210 over the ₹5,000 budget");
   });
+  it("sets a budget for each person on the days of a trip from the insights, and shows there how it goes", async () => {
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 8000, date: "2026-12-01" });
+    for (const date of ["2026-12-18", "2026-12-19"]) await run("cost.add", { group: id, what: "Dinner", amount: 1000, date });
+    await open();
+    await press("Insights");
+    await press("Set a budget");
+    await type("Budget (₹)", "10000");
+    await act(async () => { (control(/^For each person/, "input") as HTMLInputElement).click(); });
+    expect(page() + document.querySelector(".mini-dialog")?.textContent).toContain("2 people now, ₹20,000 together");
+    await press("First and last day");
+    await type("First day", "2026-12-18");
+    await enter();
+    expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Choose both the first and the last day, or leave both empty.");
+    await type("Last day", "2026-12-23");
+    await enter();
+    expect(told()).toContain("₹10,000 of the ₹20,000 budget spent, ₹10,000 left, about ₹2,500 a day for the 4 days left.");
+    const part = (): string => document.querySelector(".budget-part")?.textContent ?? "";
+    for (const words of ["₹10,000 of the ₹20,000 budget spent, ₹10,000 left.", "Day 3 of 6, 18 to 23 December, the mark on the bar. About ₹2,500 a day for the 4 days left.", "Going on like this, it comes to about ₹14,000, inside the budget. ₹8,000 is counted once", "Your share is ₹5,000 of your ₹10,000. ₹10,000 for each of 2 people."]) expect(part()).toContain(words);
+    expect(document.querySelector<HTMLElement>(".budget-today")?.style.getPropertyValue("--at")).toBe("0.5");
+    expect(all("button").map(nameOf)).not.toContain("Set a budget");
+    await press("Undo");
+    expect(document.querySelector(".budget-part")).toBeNull();
+    expect(all("button").map(nameOf)).toContain("Set a budget");
+  });
+  it("sets a budget for each month, and says after a cost that it is nearly used and then over", async () => {
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Rent", amount: 5000, date: "2026-11-02" });
+    await run("cost.add", { group: id, what: "Rent", amount: 5000, date: "2026-12-02" });
+    await open();
+    await press("More"); await press("Set a budget", "[role=menuitem]");
+    await type("Budget (₹)", "6000"); await press("Each month");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("It counts from December on, and starts again each month.");
+    await enter();
+    expect(document.querySelector(".all")?.textContent).toBe("₹5,000 of the ₹6,000 budget for December spent, ₹1,000 left, about ₹83 a day for the 12 days left. Your share is ₹2,500.");
+    const add = async (amount: string): Promise<void> => { await press("Add cost"); await type("What for", "Food"); await type("Amount (₹)", amount); await press("Add cost"); };
+    await add("500");
+    expect(told()).toContain("Only ₹500 of the ₹6,000 budget for December is left.");
+    await add("600");
+    expect(told()).toContain("That is ₹100 over the ₹6,000 budget for December.");
+    expect(document.querySelector(".budget [data-over]")).not.toBeNull();
+  });
   it("writes a budget the way the person's language writes amounts", async () => {
     vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
     const id = await goa(["Ana"]);

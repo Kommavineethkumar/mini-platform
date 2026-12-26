@@ -83,6 +83,21 @@ describe("a change", () => {
   const now = read();
   const change = (next: Partial<Whole>) => changesFrom(now, { ...now, ...next }, BEN);
   it("is nothing when nothing changed", () => expect(change({})).toEqual([]));
+  it("to the budget goes as one piece, takes the old kind out, and stays when an older Mini changes the name", () => {
+    const head = (budget: Partial<Group>, there: Record<string, unknown> = {}) => change({ group: { ...now.group, ...budget } })[0]?.value?.(there) as Record<string, unknown>;
+    const plan = { amount: 500, each: true as const, month: "2026-12" }, whole = { from: "2026-12-18", to: "2026-12-23" };
+    expect(head({ plan })).toEqual({ v: 1, name: "Flat", currency: "INR", archived: false, plan: [plan] });
+    const reading = (value: Record<string, unknown>): Group => read(rows.map((r) => (r.id === "g" ? { ...r, value } : r))).group;
+    const written = head({ plan }), group = reading(written);
+    expect(group).toMatchObject({ plan });
+    // An older Mini writes what it knows over what is there, and leaves the rest.
+    expect(reading({ ...written, name: "Our flat" })).toMatchObject({ name: "Our flat", plan });
+    expect(reading({ ...written, budget: 900 })).toMatchObject({ budget: 900 });
+    expect(reading({ ...written, budget: 900 }).plan).toBeUndefined();
+    const next = changesFrom({ ...now, group }, { ...now, group: { ...now.group, budget: 700, plan: whole } }, BEN)[0]?.value?.(written);
+    expect(next).toMatchObject({ budget: 700, plan: [whole] });
+    expect(changesFrom({ ...now, group }, now, BEN)[0]?.value?.(written)).toMatchObject({ plan: null });
+  });
   it("names only the entries it touches", () => {
     const [pay, dinner] = now.entries as [Entry, Entry];
     const edited = { ...dinner, amount: 6000, paid: [["p_asha", 6000]] } as Entry, added = { id: `${G}.n`, date: "2026-12-20", at: 30, amount: 100, from: "p_ben", to: "p_asha" };
