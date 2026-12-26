@@ -23,11 +23,11 @@ describe("the table on every platform", () => {
 
 describe("a moved app key", () => {
   it("goes to its app only, and never runs in the shell", () => {
-    const o = assign({}, preview, "key", "Mod+Shift+Y", linux);
-    expect(o).toEqual({ [preview]: { key: "Mod+Shift+Y" } });
+    const o = assign({}, preview, "key", "Mod+Shift+J", linux);
+    expect(o).toEqual({ [preview]: { key: "Mod+Shift+J" } });
     expect(bindings(o, linux).some((b) => b.cmd === preview)).toBe(false);
     const moves = appKeyMoves(o, MINI.notes, "linux");
-    expect(moves).toEqual([{ from: { key: "Mod+E", code: "KeyE", ctrl: true, alt: false, shift: false, meta: false }, to: { key: "Mod+Shift+Y", code: "KeyY", ctrl: true, alt: false, shift: true, meta: false }, was: "Mod+E", now: "Mod+Shift+Y" }]);
+    expect(moves).toEqual([{ from: { key: "Mod+E", code: "KeyE", ctrl: true, alt: false, shift: false, meta: false }, to: { key: "Mod+Shift+J", code: "KeyJ", ctrl: true, alt: false, shift: true, meta: false }, was: "Mod+E", now: "Mod+Shift+J" }]);
     expect(moves.every(isAppKeyMove)).toBe(true);
     expect(appKeyMoves(o, MINI.files, "linux")).toEqual([]);
   });
@@ -51,7 +51,7 @@ describe("recording one", () => {
   const check = (chord: string, cmd = preview, o: Overrides = {}, on: { os: Os; hyper: boolean } = linux) => checkChord(chord, cmd, "key", o, on);
   it("may have a key another app has", () => {
     expect(check("Mod+Shift+D")).toMatchObject({ kind: "taken", kept: true }); // Mini has it
-    expect(check("Mod+Shift+Y")).toEqual({ kind: "ok", chord: "Mod+Shift+Y" }); // the Agent and the Terminal have it
+    expect(check("Mod+Shift+J")).toEqual({ kind: "ok", chord: "Mod+Shift+J" }); // the Agent and the Terminal have it
     expect(check("Mod+T")).toEqual({ kind: "ok", chord: "Mod+T" }); // the Browser's
   });
   it("says who has it in the same app, and that a shared key stays", () => {
@@ -92,10 +92,10 @@ it("lists the keys of the apps that are here", () => {
 });
 
 it("puts the front app's keys on the shortcuts sheet, where they are now", () => {
-  const [group] = appSheetGroup({ id: MINI.notes, name: "Notes" }, { [preview]: { key: "Mod+Shift+Y" }, [newNote]: { key: null } }, "linux");
+  const [group] = appSheetGroup({ id: MINI.notes, name: "Notes" }, { [preview]: { key: "Mod+Shift+J" }, [newNote]: { key: null } }, "linux");
   const [title, rows] = group!;
   expect(title).toBe("In Notes");
-  expect(rows.find((r) => r.cmd === preview)?.chords).toEqual(["Mod+Shift+Y"]);
+  expect(rows.find((r) => r.cmd === preview)?.chords).toEqual(["Mod+Shift+J"]);
   expect(rows.find((r) => r.cmd === newNote)).toMatchObject({ chords: [], noKey: true });
   expect(appSheetGroup({ id: "com.acme.none", name: "Acme" }, {}, "linux")).toEqual([]);
   expect(appSheetGroup(undefined, {}, "linux")).toEqual([]);

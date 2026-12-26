@@ -55,7 +55,7 @@ export function AnswerHere(p: RowProps): ComponentChildren {
     return outcomeNote(n.body, bare(s.me.user.id))?.came === "finished"
       ? <LookOver it={p.it} n={n} mark={p.mark} keep={p.keep} reply={reply}>{p.children}</LookOver> : reply(p.children);
   }
-  if (n.kind === "message" && n.why !== "unsent" && mayWriteMessages(me, n.workspaceId, n.projectId)) return <MessageReply {...p} n={n} s={s} />;
+  if (n.kind === "message" && n.why !== "unsent" && n.why !== "thanks" && mayWriteMessages(me, n.workspaceId, n.projectId)) return <MessageReply {...p} n={n} s={s} />;
   if (n.kind === "task_assigned" && mine && mayWriteTasks(me, n.workspaceId, n.projectId)) return <HandedToMe {...p} n={n} s={s} />;
   // The inbox lists a review only while it waits and this person may decide it; the same rule is checked here for a role that just changed.
   if (n.kind === "review_requested" && mayDecideTask(me, n.workspaceId, n.projectId))

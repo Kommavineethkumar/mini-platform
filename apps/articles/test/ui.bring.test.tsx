@@ -50,7 +50,7 @@ it("follows them quietly, passes over the ones that do not answer, says why, and
   expect(followed()).toHaveLength(9);
   expect(followed().every((c) => c.quiet === true)).toBe(true);
   expect(followed()[0]).toEqual({ feed: "https://fernandink.example/feed.xml", title: "Fern & Ink", home: "https://fernandink.example/", quiet: true });
-  expect(document.querySelector(".bring-end .mini-banner-body")?.textContent).toBe("You follow 7 more sites now. 2 could not be followed.");
+  expect(document.querySelector(".bring-end .mini-banner-body")?.textContent).toBe("You follow 7 more sites now. Their folders are topics now. 2 could not be followed.");
   expect(all('[data-row^="site:"]')).toHaveLength(before + 7);
   await press("See why");
   expect(dialog().textContent).toContain("2 sites could not be followed");

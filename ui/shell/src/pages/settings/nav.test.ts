@@ -16,7 +16,7 @@ describe("the Settings nav model", () => {
   });
 
   it("gives every Section id exactly one nav item and tab", () => {
-    expect(TYPE_IDS).toHaveLength(26);
+    expect(TYPE_IDS).toHaveLength(27);
     expect([...SECTIONS].sort()).toEqual([...TYPE_IDS].sort());
     expect(new Set(SECTIONS).size).toBe(SECTIONS.length);
     for (const id of TYPE_IDS) {
@@ -44,7 +44,7 @@ describe("the Settings nav model", () => {
     expect(at("labs")).toEqual(["Advanced", "Labs"]);
     expect(at("shortcuts")).toEqual(["General", "Shortcuts"]);
     expect(at("tabs")).toEqual(["General", "Tabs"]);
-    expect(navItemById("general")?.tabs.map((t) => t.section)).toEqual(["general", "tabs", "shortcuts"]);
+    expect(navItemById("general")?.tabs.map((t) => t.section)).toEqual(["general", "tabs", "shortcuts", "changes"]);
     expect(navItemById("agent")?.tabs.map((t) => [t.section, !!t.advanced])).toEqual([["agent", false], ["models", false], ["lasso", false], ["agents", true], ["mcp-servers", true]]);
     expect(navItemById("advanced")?.tabs.map((t) => t.section)).toEqual(["engine", "running", "diagnostics", "developer", "labs"]);
     // An item with one section is named as its section; the less-used tabs are always last.

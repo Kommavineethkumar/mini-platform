@@ -1,4 +1,4 @@
-/* "Show your work" (shownWork.ts): cards under a check-in, a picture as wide as a card's side, and the box to add one. */
+/* "Show your work" (workShown.ts): cards under a check-in, a picture as wide as a card's side, and the box to add one. */
 .wk { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin-block-start: var(--sp-2); }
 .wk p { margin: 0; }
 .wk[data-over] { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-md); }
@@ -31,3 +31,5 @@
 
 @media (pointer: coarse) { .wk-item:has(> .wk-off) > .wk-card { padding-inline-end: calc(var(--sp-10) + var(--sp-2)); } }
 @media (forced-colors: active) { .wk-card, .wk-box { border: 1px solid CanvasText; } }
+.wk-failed { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.wk-failed > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); }

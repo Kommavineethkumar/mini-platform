@@ -35,6 +35,7 @@ const CORE: &[&str] = &[
     "intents.defaults",
     "home.arrange",
     "home.widgets",
+    "library.collections",
     "widgets.onScreen",
     "toolbar.addressPalette",
     "toolbar.multipane",

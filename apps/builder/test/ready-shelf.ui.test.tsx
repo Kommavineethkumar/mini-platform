@@ -40,7 +40,7 @@ describe("finding a ready-made app", () => {
     expect(new Set(READY.map((r) => r.id)).size).toBe(READY.length);
     for (const r of READY) expect(r.find.length, r.id).toBeGreaterThan(10);
   });
-  it.each([["stock list", "stock"], ["wedding", "guests"], ["an app for my plants", "plants"], ["volunteers", "rota"], ["okr", "goals"], ["holidays", "leave"], ["invoice", "hours"], ["Inventory", "stock"], ["deliv", "orders"]])("%s finds %s first", (typed, id) => {
+  it.each([["stock list", "stock"], ["wedding", "guests"], ["an app for my plants", "plants"], ["volunteers", "rota"], ["okr", "goals"], ["holidays", "leave"], ["invoice", "invoice"], ["timesheet", "hours"], ["Inventory", "stock"], ["deliv", "orders"]])("%s finds %s first", (typed, id) => {
     expect(findReady(typed)[0]?.id).toBe(id);
   });
   it("finds nothing for words no app has, and all of them for none", () => {

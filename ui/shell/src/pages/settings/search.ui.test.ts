@@ -189,7 +189,7 @@ it("moves through results with the arrow keys", async () => {
 it("lists ten items, each section id still reachable", () => {
   expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
   const ids = [...SECTIONS].sort();
-  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "apps", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces"]);
+  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "apps", "changes", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
   for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
   expect(sectionOf("text-size")).toBe("appearance");
@@ -243,7 +243,7 @@ const open = (section: string) => act(() => render(h(SettingsPage, { params: { s
 it("titles the page with the item's name once, and shows no tabs for an item with one section", () => {
   expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["General"]);
   // General holds Shortcuts as its second tab, which keeps the side list within ten items.
-  expect(tabs().map((t) => t.textContent)).toEqual(["General", "Tabs", "Shortcuts"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["General", "Tabs", "Shortcuts", "Changes"]);
   open("shortcuts");
   expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("General");
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Shortcuts");

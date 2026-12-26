@@ -229,7 +229,7 @@ export function repeatActions({ blank, count, keepClient, around, pick, newId, u
       for (let turn = 0; more; turn++) {
         const step = await change(ctx, now, async (d) => {
           const repeats = await Repeats.of(d), its: DraftOut[] = [];
-          let left = false, said = "", back = "";
+          let left = false, said = "", back = "", changed = false;
           for (const r of id === undefined ? repeats.all : [pickRepeat(repeats.all, { id })]) {
             const dates = dueNow(r, now), name = r.template.client.name;
             if (next) {
@@ -239,12 +239,12 @@ export function repeatActions({ blank, count, keepClient, around, pick, newId, u
             } else if (dates.length && (missed || dates.length <= CATCH_UP)) {
               const last = dates[dates.length - 1] ?? now, room = AT_ONCE - its.length;
               const got = missed === "none" ? { r: repeats.put(from(r, addDays(now, 1))), made: [] } : catchUp(d, repeats, missed === "latest" ? from(r, last) : r, now, room);
-              its.push(...got.made); left ||= dueNow(got.r, now).length > 0;
+              its.push(...got.made); left ||= dueNow(got.r, now).length > 0; changed = true;
               if (missed) { said = `${missed === "all" ? "" : missed === "latest" ? `Left out ${datesWord(dates.length - 1)} before it. ` : ""}${nextText(got.r, now)}`; back = `Put the missed dates of ${name} back`; }
             }
           }
           // Taking back what was made by itself takes the drafts away. Their dates stay done, or they would be there again at once.
-          const own = its.length || missed ? undoing(d.remember(next || missed ? repeats.undoing() : {}), back || `Take back ${its.length === 1 ? its[0]?.number : draftsWord(its.length)}`) : null;
+          const own = its.length || changed ? undoing(d.remember(next || missed ? repeats.undoing() : {}), back || `Take back ${its.length === 1 ? its[0]?.number : draftsWord(its.length)}`) : null;
           return { its, left, said, own, ask: asks(repeats.all) };
         });
         made.push(...step.its);

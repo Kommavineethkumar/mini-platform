@@ -18,7 +18,7 @@ button.kbm-cap:hover { background-image: linear-gradient(var(--hover), var(--hov
 .kbm-cap[data-state="kept"] { color: var(--muted); background: repeating-linear-gradient(-45deg, var(--raised) 0 4px, var(--fill2) 4px 8px); }
 .kbm-cap[data-state="typing"] { color: var(--muted); }
 .kbm-cap[data-picked] { box-shadow: inset 0 0 0 2px var(--sys-accent); } /* style-ok: a ring, like focus */
-.kbm-cap:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; z-index: 1; } /* style-ok: over the caps beside it */
+.kbm-cap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; z-index: 1; } /* style-ok: over the caps beside it */
 .kbm-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-meta); color: var(--muted); }
 .kbm-legend > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .kbm-legend > span::before { content: ""; width: 12px; height: 12px; border-radius: var(--r-2xs); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }

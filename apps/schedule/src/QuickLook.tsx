@@ -4,14 +4,17 @@
 import { Avatar, HoverCard, Icon, useHoverCard } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { LabelTag } from "./LabelViews";
+import type { Label } from "./labels";
 import type { Occurrence, Person } from "./model";
 import { FACES, lookOf, type Look } from "./quickLookWords";
 import type { Turnout } from "./replies";
+import type { Way } from "./travel";
 
 interface Over { id: string; el: HTMLElement; how: "pointer" | "focus"; /** False once the pointer or the focus went: the card stays a moment, and as long as the pointer is on the card itself. */ here: boolean }
 const eventAt = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>("button[data-occ]") : null);
 
-export function QuickLook({ page, on, find, now, hour12, turnout, clash, me }: {
+export function QuickLook({ page, on, find, now, hour12, turnout, clash, me, labelOf, travelOf, remindSaid }: {
   page: RefObject<HTMLElement>;
   /** Nothing else is open over the schedule. */
   on: boolean;
@@ -20,6 +23,10 @@ export function QuickLook({ page, on, find, now, hour12, turnout, clash, me }: {
   me: Person;
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   clash?: ReadonlyMap<string, string> | undefined;
+  /** What is this person's alone: their label, the time it takes them to get there, and the reminder they chose for it. */
+  labelOf?: ((o: Occurrence) => Label | undefined) | undefined;
+  travelOf?: ((o: Occurrence) => Way | null) | undefined;
+  remindSaid?: ((o: Occurrence) => string | null) | undefined;
 }) {
   const [over, setOver] = useState<Over | null>(null);
   useEffect(() => {
@@ -48,10 +55,10 @@ export function QuickLook({ page, on, find, now, hour12, turnout, clash, me }: {
   }, [page, on]);
   const occ = over && find(over.id);
   if (!over || !occ) return null;
-  return <LookAt key={`${over.id}/${over.how}`} over={over} look={lookOf(occ, { now, hour12, who: turnout?.(occ), me })} kind={occ.value.kind} clash={clash?.get(occ.id)} />;
+  return <LookAt key={`${over.id}/${over.how}`} over={over} look={lookOf(occ, { now, hour12, who: turnout?.(occ), me, way: travelOf?.(occ) })} kind={occ.value.kind} clash={clash?.get(occ.id)} label={labelOf?.(occ)} remind={occ.value.start > now ? remindSaid?.(occ) ?? null : null} />;
 }
 
-function LookAt({ over, look, kind, clash }: { over: Over; look: Look; kind: string; clash: string | undefined }) {
+function LookAt({ over, look, kind, clash, label, remind }: { over: Over; look: Look; kind: string; clash: string | undefined; label: Label | undefined; remind: string | null }) {
   const card = useHoverCard({ id: `event-${over.id}`, disabled: false });
   const props = useRef(card.props);
   props.current = card.props;
@@ -69,17 +76,20 @@ function LookAt({ over, look, kind, clash }: { over: Over; look: Look; kind: str
   }, [over]);
   if (!card.open || !card.anchor || !card.describedBy) return null;
   return (
-    <HoverCard anchor={card.anchor} id={card.describedBy} wide beside fits={`${look.title}/${look.notes}/${look.people.length}`}>
+    <HoverCard anchor={card.anchor} id={card.describedBy} wide beside fits={`${look.title}/${look.notes}/${look.people.length}/${look.where}/${look.way}/${label?.name ?? ""}/${remind ?? ""}`}>
       <div class={`look ${kind}`}>
         <div class="look-top"><span class="look-kind">{look.kind}</span>{look.stands && <span class={look.stands.now ? "look-now" : undefined}>{look.stands.said}</span>}</div>
         <span class="mini-hovercard-title look-title">{look.title}</span>
+        {label && <div class="look-line"><LabelTag label={label} /></div>}
         <Line icon="clock">{look.when}</Line>
         {look.repeat && <Line icon="sync">{look.repeat}</Line>}
+        {(look.where || look.way) && <Line icon="map"><bdi>{look.where}</bdi>{look.where && look.way ? " · " : ""}{look.way}</Line>}
         {look.people.length > 0 && <div class="look-line">
           <span class="look-faces" aria-hidden="true">{look.people.slice(0, FACES).map((p) => <Avatar key={p.id} name={p.name} size={20} />)}</span>
           <span>{look.who}{look.coming ? ` · ${look.coming}` : ""}</span>
         </div>}
         {look.site && <Line icon="link">{look.site}</Line>}
+        {remind && <Line icon="bell">{remind}</Line>}
         {look.onlyMe && <Line icon="lock">Only you see this</Line>}
         {clash && <Line icon="warn">{clash}</Line>}
         {look.notes && <p class="look-notes">{look.notes}</p>}
@@ -88,4 +98,4 @@ function LookAt({ over, look, kind, clash }: { over: Over; look: Look; kind: str
   );
 }
 
-const Line = ({ icon, children }: { icon: "clock" | "sync" | "link" | "lock" | "warn"; children: ComponentChildren }) => <div class="look-line"><Icon name={icon} size={14} /><span>{children}</span></div>;
+const Line = ({ icon, children }: { icon: "clock" | "sync" | "link" | "lock" | "warn" | "map" | "bell"; children: ComponentChildren }) => <div class="look-line"><Icon name={icon} size={14} /><span>{children}</span></div>;

@@ -15,6 +15,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .head-do { display: flex; align-items: center; gap: var(--sp-2); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
+.step-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.save-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); }
 /* The text at the left and the result at the right; one under the other where that is too narrow. */
 .pair { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
 /* Comparing: what changed stands in sight under the two texts. */
@@ -49,7 +51,11 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 }
 
 .form { display: flex; flex-direction: column; gap: var(--sp-3); }
-.form p { margin: 0; }
+.form :is(p, ul, ol) { margin: 0; }
+.form .sets { padding: 0; list-style: none; }
+/* Rename and delete are what this list is for, so they show without a pointer over the row. */
+.sets .mini-lr-actions { opacity: 1; }
+.step-list { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: auto; padding-inline-start: var(--sp-5); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 @media (max-width: 599px) {
   .pair { grid-template-columns: 1fr; flex: none; }

@@ -5,6 +5,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, Erro
 import { currencyOf } from "@mini/types/currencies";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf } from "./answers";
+import { keptAt } from "./client";
 import type { Content } from "./content";
 import { dayOf, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
@@ -56,7 +57,9 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   });
 
   // ---------------------------------------------------------------- the client
-  const words = client.trim().toLowerCase(), known = setup.clients.find((c) => c.name.toLowerCase() === words);
+  const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
+  /** A name typed in full brings the details that are kept along, unless some were typed. */
+  const theirs = !of && !address.trim() && !taxNumber.trim() ? known : undefined;
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
   function take(c: ClientOut): void {
     put(setClient)(c.name);
@@ -117,7 +120,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
     if (less && "help" in less) return { at: "discount", text: less.help };
     if (less && off === "amount" && less.value > sums.subtotal) return { at: "discount", text: "That is more than the lines come to." };
     return {
-      client, clientAddress: address, clientTaxNumber: taxNumber, lines: out, discountPercent: less && off === "percent" ? less.value / 1000 : null, discountAmount: less && off === "amount" ? toDecimal(less.value, code) : null,
+      client, clientAddress: theirs?.address ?? address, clientTaxNumber: theirs?.taxNumber ?? taxNumber, lines: out, discountPercent: less && off === "percent" ? less.value / 1000 : null, discountAmount: less && off === "amount" ? toDecimal(less.value, code) : null,
       taxes: rates.map((x) => ({ name: x.name, rate: partsIn(readRate(x.rate)) / 1000 })), pricesIncludeTax: inclusive, note, currency: code,
     };
   }

@@ -83,6 +83,22 @@
   "@media (forced-colors: active){.mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb{background: Highlight;forced-color-adjust: none;}}",
   "@media (forced-colors: active){.mini-color{forced-color-adjust: none;box-shadow: 0 0 0 1px ButtonText;}}"
  ],
+ "dateBox.css": [
+  ".mini-datebox{display: block;min-width: 0;max-width: 100%;--picker-icon: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2'/%3E%3Cpath d='M2 6.5h12M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E\");--picker-w: calc(var(--sp-4) + var(--sp-15));--picker-room: calc(var(--sp-25) + var(--picker-w) + var(--sp-2));}",
+  ".mini-datebox-row{display: block;position: relative;}",
+  ".inp.mini-datebox-in{font-variant-numeric: tabular-nums;padding-right: var(--picker-room);}",
+  ".mini-datebox-row::after{content: \"\";position: absolute;right: var(--sp-25);top: 50%;translate: 0 -50%;width: 16px;height: 16px;box-sizing: content-box;padding: 3px;pointer-events: none;background: var(--muted);transition: background-color var(--dur-fast) var(--ease);-webkit-mask: var(--picker-icon) center / 16px 16px no-repeat;mask: var(--picker-icon) center / 16px 16px no-repeat;}",
+  ".mini-datebox-row:has(> .mini-datebox-cal:hover)::after{background: var(--ink);}",
+  ".mini-datebox[data-disabled] .mini-datebox-row::after{background: var(--faint);}",
+  ".mini-datebox .mini-datebox-cal.mini-datebox-cal{position: absolute;right: 0;top: 0;bottom: 0;width: var(--picker-room);min-width: 0;max-width: none;height: 100%;margin: 0;padding: 0;border: 0;opacity: 0;appearance: none;-webkit-appearance: none;cursor: default;overflow: hidden;}",
+  ".mini-datebox-cal::-webkit-datetime-edit{display: none;}",
+  ".mini-datebox-cal::-webkit-calendar-picker-indicator{position: absolute;inset: 0;width: 100%;height: 100%;margin: 0;padding: 0;cursor: default;}",
+  ".mini-datebox-says{display: block;}",
+  ".mini-daytime{display: flex;flex-wrap: wrap;gap: var(--sp-2);}",
+  ".mini-daytime > :first-child{flex: 1 1 calc(var(--picker-room, var(--sp-10)) + 12ch);}",
+  ".mini-daytime > .inp{flex: 1 1 14ch;}",
+  ".mini-remind-own > .mini-datebox{flex: 1 1 130px;min-width: 0;}"
+ ],
  "doorway.css": [
   ".door-wrap{display: inline-flex;align-items: center;gap: var(--sp-2);min-width: 0;}",
   ".door-stack > li{will-change: translate, scale, opacity;}",
@@ -242,6 +258,17 @@
   ".stepper[data-fit=\"wrap\"] li + li::before{display: none;}",
   "@media (forced-colors: active){.stepper .step-mark, .code-cell{border: 1px solid CanvasText;}}",
   "@media (forced-colors: active){.stepper li[data-state=\"current\"] .step-mark{background: Highlight;color: HighlightText;}}"
+ ],
+ "heatPick.css": [
+  ".mini-heat{display: flex;flex-flow: row-reverse wrap;justify-content: flex-end;overflow: hidden;}",
+  ".mini-heat-week{display: flex;flex-direction: column;height: 100%;}",
+  ".mini-heat-day{position: relative;flex: none;margin: 0;padding: 0;border: 0;border-radius: var(--r-2xs);cursor: default;}",
+  ".mini-heat-day::after{content: \"\";position: absolute;inset: -2px;}",
+  ".mini-heat-day:hover{box-shadow: inset 0 0 0 var(--bw-md) var(--hair3);}",
+  ".mini-heat-day[aria-pressed=\"true\"]{box-shadow: inset 0 0 0 var(--bw-strong) var(--ink);}",
+  ".mini-heat-day:focus-visible{outline-offset: -2px;}",
+  "@media (forced-colors: active){.mini-heat-day{border: 1px solid CanvasText;}}",
+  "@media (forced-colors: active){.mini-heat-day[aria-pressed=\"true\"]{background: Highlight;}}"
  ],
  "hovercard.css": [
   ".mini-hovercard{position: fixed;box-sizing: border-box;width: 224px;max-width: calc(100vw - 16px);display: flex;flex-direction: column;gap: var(--sp-1);padding: var(--sp-2);border-radius: var(--r-sm);background-color: var(--ground-solid);background-image: linear-gradient(var(--raised), var(--raised));color: var(--ink);font-size: var(--fs-sm);line-height: 1.35;box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);-webkit-app-region: no-drag;user-select: none;pointer-events: auto;opacity: 1;transition: opacity var(--dur-fast) var(--ease);}",

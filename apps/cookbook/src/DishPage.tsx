@@ -9,6 +9,7 @@ import { dishText, LIMITS, minutesText } from "./dish";
 import { MeasuresLine, measuresItem, useMeasures } from "./MeasuresLine";
 import { inMeasures } from "./measures";
 import { Dots, More, Top, useEscape, Words } from "./parts";
+import { StartDialog } from "./StartDialog";
 import { SwapsDialog } from "./SwapsDialog";
 import { hasSwaps } from "./swaps";
 import { useCook } from "./unfinished";
@@ -57,7 +58,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
-  const cook = useCook(id, desk.today), [measures, setMeasures] = useMeasures(), [cooked, setCooked] = useState(false), [swapping, setSwapping] = useState(false);
+  const cook = useCook(id, desk.today), [measures, setMeasures] = useMeasures(), [cooked, setCooked] = useState(false), [swapping, setSwapping] = useState(false), [starting, setStarting] = useState(false);
   useEscape(onBack);
 
   useEffect(() => {
@@ -85,6 +86,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
+          { label: "When to start", icon: "clock", onSelect: () => setStarting(true) },
           { label: "I cooked this", icon: "check", onSelect: () => setCooked(true) },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           ...(hasSwaps(dish.ingredients) ? [{ label: "Use something else", icon: "refresh" as const, onSelect: () => setSwapping(true) }] : []),
@@ -116,6 +118,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
           <Made days={made} desk={desk} />
         </section>
       </div>
+      {starting && <StartDialog dish={dish} desk={desk} onClose={() => setStarting(false)} />}
       {swapping && <SwapsDialog dish={shown} onClose={() => setSwapping(false)} />}
       {cooked && <MadeDialog dish={{ id, name: dish.name, serves: dish.servings }} desk={desk} onClose={() => setCooked(false)} />}
     </>

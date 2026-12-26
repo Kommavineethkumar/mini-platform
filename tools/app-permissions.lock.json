@@ -115,6 +115,7 @@
       "shell.views": {},
       "storage.kv": {},
       "vault": {},
+      "web.api": {},
       "web.data": {}
     }
   },
@@ -141,6 +142,7 @@
       },
       "shell.views": {},
       "storage.kv": {},
+      "web.api": {},
       "web.data": {}
     }
   },
@@ -212,6 +214,11 @@
   "dev.mini.countdowns": {
     "version": "0.1.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
