@@ -34,6 +34,9 @@ const ROW_MAX: usize = 200;
 const PROMPT_MAX: usize = 4000;
 /// How many steps a command that does several things has.
 const STEPS: std::ops::RangeInclusive<usize> = 2..=8;
+const ASKS_MAX: usize = 3;
+/// How many choices a question of a command may have.
+const ASK_OPTIONS: std::ops::RangeInclusive<usize> = 2..=20;
 const JSON_MAX_BYTES: usize = 4096;
 const URL_MAX: usize = 2048;
 const QUERY_MAX: usize = 200;
@@ -126,7 +129,44 @@ fn own_problem(v: &Value) -> Option<String> {
     if get("keywords").is_some_and(|k| !k.as_array().is_some_and(|k| k.len() <= 12 && k.iter().all(|w| line_ok(Some(w), 40)))) {
         return bad("keywords must be at most 12 words of at most 40 characters");
     }
-    body_problem(v)
+    asks_problem(get("asks")).or_else(|| body_problem(v))
+}
+
+/// Not a name Mini fills in by itself (`{today}`, `{step1.id}`).
+fn ask_key_ok(v: Option<&Value>) -> bool {
+    id_ok(v, 20, |c| c.is_ascii_lowercase(), lower)
+        && v.and_then(Value::as_str).is_some_and(|k| !matches!(k, "today" | "tomorrow" | "time") && !k.strip_prefix("step").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())))
+}
+
+/// Why these are not the questions of a command, or `None`.
+fn asks_problem(v: Option<&Value>) -> Option<String> {
+    let v = v?;
+    let Some(asks) = v.as_array().filter(|a| (1..=ASKS_MAX).contains(&a.len())) else {
+        return Some(format!("asks must be 1 to {ASKS_MAX} questions"));
+    };
+    let mut keys = HashSet::new();
+    let options_ok = |a: &Value, o: &Value| {
+        let mut seen = HashSet::new();
+        a.get("kind").is_none() && o.as_array().is_some_and(|o| ASK_OPTIONS.contains(&o.len()) && o.iter().all(|x| line_ok(Some(x), 60) && seen.insert(x.as_str())))
+    };
+    asks.iter().enumerate().find_map(|(i, a)| {
+        let why = if !a.is_object() {
+            "must be an object".to_string()
+        } else if !ask_key_ok(a.get("key")) || !keys.insert(a["key"].as_str()) {
+            "needs a key of its own: 1 to 20 characters of a-z and 0-9 that starts with a letter, and not today, tomorrow, time or a step".into()
+        } else if !line_ok(a.get("title"), 40) {
+            "needs a title of 1 to 40 visible characters".into()
+        } else if a.get("kind").is_some_and(|k| !matches!(k.as_str(), Some("day" | "time" | "number"))) {
+            "kind must be day, time or number".into()
+        } else if a.get("options").is_some_and(|o| !options_ok(a, o)) {
+            format!("options must be {} to {} different lines, with no kind", ASK_OPTIONS.start(), ASK_OPTIONS.end())
+        } else if a.get("optional").is_some_and(|o| !o.is_boolean()) {
+            "optional must be true or false".into()
+        } else {
+            return None;
+        };
+        Some(format!("question {} {why}", i + 1))
+    })
 }
 
 /// Why this is not one step: `do` and its own fields.
@@ -192,6 +232,9 @@ fn read_own(v: &Value) -> Option<Value> {
         return None;
     }
     let mut out = keep(v, &["id", "title", "subtitle", "icon", "keywords"]);
+    if let Some(asks) = v["asks"].as_array() {
+        out.insert("asks".into(), asks.iter().map(|a| Value::Object(keep(a, &["key", "title", "kind", "options", "optional"]))).collect());
+    }
     out.extend(body(v));
     let by = &v["madeBy"];
     if matches!(by["kind"].as_str(), Some("agent" | "app")) && name_ok(by.get("name")) {

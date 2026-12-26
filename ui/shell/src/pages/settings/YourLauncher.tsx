@@ -14,7 +14,7 @@ import { readWord, type WordFor, type Words } from "../../frame/palette/ownWords
 import { pinName } from "../../frame/palette/pins";
 import { thingsAppOf } from "../../frame/picker/appThings";
 import { ownSentence, plain } from "../../frame/picker/rows";
-import { appById } from "../../state/store";
+import { appById, openCore } from "../../state/store";
 import { useRowMotion } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { useLauncherTitles } from "./launcherTitles";
@@ -112,6 +112,8 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   return (
     <>
       <SettingGroup id="launcher" title="Your command bar" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
+        <Setting id="launcher-make" title="Commands of your own" sub="Add an event or a note without opening an app, or do several things with one press."
+          control={<Button onClick={() => openCore("commands")}>Open your commands</Button>} />
         <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the command bar shows the last few things you opened from it."
           help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
           control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
@@ -130,7 +132,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
         <span class="sr-only" role="status" aria-live="polite">{said}</span>
       </SettingGroup>
       {s.commands.length > 0 && (
-        <SettingGroup boxRef={own} id="launcher-commands" title="Your commands">
+        <SettingGroup boxRef={own} id="launcher-commands" title="Your commands" sub="Open one to change its steps, its word or its shortcut.">
           {s.commands.map((c) => (
             <div class="set-row" key={c.id} data-own={c.id} data-flip-key={c.id}>
               <div class="tx">
@@ -138,6 +140,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
                 <div class="su" style={{ whiteSpace: "pre-line" }}>{ownSentence(c, shellAppActions.value)}</div>
                 {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
               </div>
+              <Button size="sm" icon="edit" label={`Edit ${c.title}`} onClick={() => openCore("commands", c.id, { at: Date.now() })}>Edit</Button>
               <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
             </div>
           ))}
