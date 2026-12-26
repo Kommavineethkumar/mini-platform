@@ -24,7 +24,7 @@
     }
   ],
   "capabilities": [
-    { "id": "host.service", "commands": ["__COMMAND__"], "confined": true, "reason": "Keep __TITLE__'s data in a database of its own" }
+    { "id": "host.service", "commands": ["__COMMAND__"], "confined": true, "team": { "args": ["${appDir}/server/__SERVER__", "--port", "${port}", "--data", "${dataDir}"] }, "reason": "Keep __TITLE__'s data in a database of its own" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

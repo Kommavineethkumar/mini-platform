@@ -28,7 +28,7 @@ export function StillToBook({ items, people = [], onAdd, onTake, onBooked, onMen
     <AddSection title="Still to book" add="Add something to book" placeholder="Hotel in Pisa" onAdd={onAdd}
       aside={shared && items.length > 0 && <span class="tr-aside num">{free ? `${plural(free, "thing")} without anyone` : "All taken"}</span>}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      {items.length > 0 ? <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
+      {items.length > 0 ? <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
         : <p class="tr-tip">{shared ? "Add what nobody has booked yet, like a hotel. Then somebody says they will book it." : "Add what you have not booked yet, like a hotel, so nothing is forgotten."}</p>}
     </AddSection>
   );

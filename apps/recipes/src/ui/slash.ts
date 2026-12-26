@@ -6,3 +6,10 @@ export function isSlashToFocus(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlK
   if (!t || typeof t.closest !== "function") return true;
   return !t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='textbox'], [role='dialog']");
 }
+
+/** Escape in a search that holds something empties it, and typing goes on in it. In an empty one the key is left for whatever is around it. */
+export const escapeClears = (q: string, clear: () => void) => (e: KeyboardEvent): void => {
+  if (e.key !== "Escape" || !q || e.isComposing || e.defaultPrevented) return;
+  e.preventDefault();
+  clear();
+};

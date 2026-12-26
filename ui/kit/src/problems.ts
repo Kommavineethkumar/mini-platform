@@ -62,7 +62,7 @@ const DIR = String.raw`("[^"$\`]+"|'[^']+'|[^\s;&|$\`"']+)`;
 const CD_FIRST = new RegExp(String.raw`^\(?\s*cd\s+${DIR}\s*(?:&&|;)`);
 const PREFIX_FLAG = new RegExp(String.raw`^npm\b.*?\s--prefix[=\s]${DIR}`);
 /** Runs somewhere else than here, and does not say where on the line. */
-const ELSEWHERE = /^(?:npm|yarn|bun|pnpm)\b.*\s(?:-w|--workspaces?|workspaces?|--filter|-F|-r|--recursive|--cwd|-C|--dir)(?:[=\s]|$)/;
+const ELSEWHERE = /^(?:npm|yarn|bun|pnpm)\b.*\s(?:-ws?|--workspaces?|workspaces?|--filter|-F|-r|--recursive|--cwd|-C|--dir)(?:[=\s]|$)/;
 
 /** The folder a command's relative paths belong to, or null when the line does not tell (then only absolute paths are used). */
 export function workFolder(command: string | null, cwd: string): string | null {
@@ -118,13 +118,15 @@ const PYTEST_AT = re(String.raw`^((?:[^\s:]*\/)?[^\s:\/]+\.py):(\d+): [A-Za-z_][
 const JS_SAYS = /^\s*(?:Uncaught |\[)?([A-Za-z]*Error)(?: \[\w+\])?: (.+)$/;
 const JEST_NAME = /^\s+● (?!Console\b)(.+)$/;
 const VITEST_AT = re(String.raw`^\s*❯ (?:[^\s:]+ )?${Q}:(\d+):(\d+)$`);
-const JS_FRAME = /^\s+at (?:.*\()?(?:file:\/\/)?([^\s():]+\.[A-Za-z]\w{0,9}):(\d+):(\d+)\)?$/;
+const JS_FRAME = /^\s+at (?:async )?(?:.*\()?(?:file:\/\/)?([^\s():]+\.[A-Za-z]\w{0,9}):(\d+):(\d+)\)?$/;
 const JS_ANY_FRAME = /^\s+at \S/;
 /** Node names the place of a syntax error on a line of its own, above the source line, a caret and the error. */
 const NODE_AT = /^(?:file:\/\/)?(\/[^:]+\.[cm]?[jt]sx?):(\d+)$/;
 const CARET = /^(\s*)\^+\s*$/;
 
 export const PNPM_IN = /^> \S+@\S* \S+ (\/.+)$/;
+/** npm's own words before a script ("> @shop/cart@0.1.0 test"), and after one that failed, where it had run it. */
+const NPM_IN = /^> \S+@\S* \S+$/, NPM_AT = /^npm (?:error|ERR!) (?:path|location) (\/.+)$/;
 const PNPM_ROW = /^([\w@.-]+(?:\/[\w@.-]+)*) [\w:.-]+: (.*)$/;
 export const MAKE_IN = /^make(?:\[\d+\])?: (Entering|Leaving) directory [`'"](.+)['"]$/;
 
@@ -132,6 +134,19 @@ export const MAKE_IN = /^make(?:\[\d+\])?: (Entering|Leaving) directory [`'"](.+
 export const NOT_YOURS = /(?:^|\/)(?:node_modules|site-packages|dist-packages)\/|\/\.cargo\/registry\/|^\/rustc\/|^\/(?:usr|System|Library|nix\/store)\/|\/lib\/python\d/;
 /** A message that names a place is only waited for this many lines. */
 const PATIENCE = 60;
+
+/** The folder each of npm's scripts ran in, by the line that starts it: npm says it itself once one failed, also from a folder further down or for a package named on the line. */
+function npmFolders(lines: readonly string[]): ReadonlyMap<number, string> {
+  const out = new Map<number, string>();
+  let from = -1;
+  for (const [n, raw] of lines.entries()) {
+    if (!/^(?:\S*> |\S*npm)/.test(raw)) continue; // both begin a line; a colour may stand before them
+    const l = stripAnsi(raw.slice(0, LINE_LIMIT)).trimEnd();
+    if (NPM_IN.test(l)) from = n;
+    else if (from >= 0) on(NPM_AT, l, ([, dir]) => { if (dir) out.set(from, dir); from = -1; });
+  }
+  return out;
+}
 
 /** Run `use` with the groups of a match ("" for one that is not there); whether it matched. */
 const on = (r: RegExp, line: string, use: (groups: string[]) => void): boolean => {
@@ -141,20 +156,40 @@ const on = (r: RegExp, line: string, use: (groups: string[]) => void): boolean =
 };
 const coded = (message: string, code: string) => (code ? `${message} (${code})` : message);
 
+/** One place as it is read, also one that was there before. `trace`: it is where a running program's error came from (a stack), not what a tool found in the text. */
+export interface Heard { name: string; path: string; problem: Problem; trace: boolean }
+/** For a program that keeps running (serverErrors.ts in Terminal): its lines come a few at a time, and each place is told as it is read. */
+export interface Live {
+  hear(h: Heard): void;
+  /** What servers and bundlers print besides (problemsLive.ts). Whether the line was theirs. */
+  also(add: AddProblem): (line: string, at: string | null) => boolean;
+}
+/** `base`: the folder a relative path belongs to, null when that is not known. */
+export type AddProblem = (base: string | null, name: string, line: string, col: string, kind: ProblemKind, message: string, trace?: boolean) => void;
+
 export function findProblems(lines: readonly string[], ctx: { command: string | null; cwd: string }): Found {
+  const r = problemReader(ctx, ctx.command === null ? new Map<number, string>() : npmFolders(lines));
+  for (const [n, raw] of lines.entries()) r.read(raw, n);
+  return r.found();
+}
+
+/** Reads line after line; what one says may be about the ones before it. */
+export function problemReader(ctx: { command: string | null; cwd: string }, npm: ReadonlyMap<number, string>, live?: Live) {
   const home = workFolder(ctx.command, ctx.cwd);
   const recursive = /\bpnpm\b/.test(ctx.command ?? "") && !!ctx.cwd;
   const files = new Map<string, FileProblems>();
   const seen = new Set<string>();
   let total = 0, more = false;
 
-  /** `base`: the folder a relative path belongs to, null when that is not known. */
-  const add = (base: string | null, name: string, line: string, col: string, kind: ProblemKind, message: string) => {
+  let stack = false;
+  const add: AddProblem = (base, name, line, col, kind, message, trace = stack) => {
     const at = Number(line), column = Number(col);
     if (!Number.isSafeInteger(at) || at < 1 || name.length > 400 || / {2}/.test(name) || NOT_YOURS.test(name)) return;
     if (!name.startsWith("/") && base === null) return;
     const path = resolvePath(name, base ?? "/");
     const text = message.trim().slice(0, MESSAGE_LIMIT);
+    const problem: Problem = { kind, message: text, line: at, ...(Number.isSafeInteger(column) && column > 0 ? { col: column } : {}) };
+    if (live) { live.hear({ name, path, problem, trace }); return; }
     const key = `${path}\n${at}\n${text}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -162,7 +197,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
     total++;
     const f = files.get(path) ?? { name, path, problems: [] };
     files.set(path, f);
-    f.problems.push({ kind, message: text, line: at, ...(Number.isSafeInteger(column) && column > 0 ? { col: column } : {}) });
+    f.problems.push(problem);
   };
 
   // ---- where relative paths belong now
@@ -201,7 +236,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
     const r = rust, b = bundler;
     return on(RUST_SAYS, l, ([, k, says = ""]) => { rust = { kind: kindOf(k), message: says }; })
       || (r !== null && on(RUST_AT, l, ([, f = "", n = "", c = ""]) => { add(inRepo(at, f), f, n, c, r.kind, r.message); rust = null; }))
-      || on(RUST_PANIC, l, ([, f = "", n = "", c = ""]) => { panic = (says) => add(inRepo(at, f), f, n, c, "error", says); })
+      || on(RUST_PANIC, l, ([, f = "", n = "", c = ""]) => { panic = (says) => add(inRepo(at, f), f, n, c, "error", says, true); })
       || on(ESBUILD_SAYS, l, ([, k, says = ""]) => { bundler = { kind: k === "WARNING" ? "warning" : "error", message: says }; })
       || (b !== null && on(ESBUILD_AT, l, ([, f = "", n = "", c = ""]) => { add(at, f, n, c, b.kind, b.message); bundler = null; }));
   };
@@ -236,7 +271,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
       if (/^SyntaxError\b/.test(l) && on(JS_SAYS, l, ([, name = "", says = ""]) => { add(at, place.file, place.line, place.col, "error", `${name}: ${says}`); })) { threw = js = null; return; }
       if (++place.age > 6) threw = null;
     }
-    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
+    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/(?:\. Input)?:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
     if (on(JEST_NAME, l, ([, test = ""]) => { js = { message: test, age: 0, named: true }; })) return;
     const now = js as Js | null;
     if (!now) return;
@@ -249,16 +284,26 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
     else if (++now.age > PATIENCE) js = null;
   };
 
-  for (const raw of lines) {
+  const also = live?.also(add);
+  const read = (raw: string, n: number): void => {
     let l = stripAnsi(raw.slice(0, LINE_LIMIT)).trimEnd();
-    if (moves(l)) continue;
+    if (npm.size && NPM_IN.test(l)) folder = npm.get(n) ?? home;
+    if (moves(l)) return;
     let at = folder;
     // pnpm across packages: each line starts with the package's folder and the script's name.
     if (recursive) on(PNPM_ROW, l, ([, dir = "", rest = ""]) => { if (dir.includes("/")) { at = resolvePath(dir, ctx.cwd); l = rest; } });
-    if (!(placed(l, at) || single(l, at) || under(l, at) || python(l, at))) script(l, at);
-  }
+    stack = false;
+    if (also?.(l, at) || placed(l, at) || single(l, at) || under(l, at)) return;
+    stack = true;
+    if (!python(l, at)) script(l, at);
+  };
 
-  const list = [...files.values()];
+  const found = (): Found => groupFound([...files.values()], total, more);
+  return { read, found };
+}
+
+/** Files with errors first, and what they come to. */
+export function groupFound(list: FileProblems[], total: number, more: boolean): Found {
   for (const f of list) f.problems.sort((a, b) => rank(a) - rank(b) || a.line - b.line || (a.col ?? 0) - (b.col ?? 0));
   const first = (f: FileProblems) => (f.problems.some((p) => p.kind === "error") ? 0 : 1);
   list.sort((a, b) => first(a) - first(b));

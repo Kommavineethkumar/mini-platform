@@ -120,7 +120,7 @@ pub fn prefs(state: &HostState) -> Prefs {
 pub fn refusal(allowed: bool, desktop: bool, tray: Option<&Result<(), String>>, key: &str) -> Option<MiniError> {
     if !allowed {
         return Some(
-            MiniError::new(ErrorCode::DeniedByRule, "Your organization has turned off background Mini, so Mini cannot keep running or start at login.")
+            MiniError::new(ErrorCode::DeniedByRule, "Your organisation has turned off background Mini, so Mini cannot keep running or start at login.")
                 .with_detail(json!({ "reason": REASON_LOCKED, "policy": POLICY_KEY })),
         );
     }

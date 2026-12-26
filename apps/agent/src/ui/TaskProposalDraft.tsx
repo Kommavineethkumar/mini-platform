@@ -15,7 +15,7 @@ function scope(mini: Services, value: unknown): Ref {
   const p = value as Partial<Ref> | undefined;
   if (!p || !c || c.account !== p.account || c.org !== p.org || c.project !== p.project ||
       typeof p.taskId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(p.taskId)) {
-    throw new Error("Open this task from Team Board in its original project.");
+    throw new Error("Open this task from Board in its original project.");
   }
   return { account: c.account, org: c.org, project: c.project, taskId: p.taskId };
 }
@@ -164,7 +164,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
       issue.current++; retryRead.current = undefined; setReadFailed(false);
       setPublicationAttempted(); setStatus("");
       setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
-      setError("The active project changed. Reopen this task from Team Board.");
+      setError("The active project changed. Reopen this task from Board.");
     });
     read();
     return () => { issue.current++; retryRead.current = undefined; off(); };

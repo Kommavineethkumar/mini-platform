@@ -9,6 +9,8 @@ import {
 import { buildTree, type BoxShape, type Doc, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabHost, fakePortal, teamScope as memberOf } from "../../../sdk/js/test/harness";
 
 const at = (d: number, h: number, m = 0) => new Date(2027, 0, d, h, m).getTime();
 const START = at(14, 15), END = at(14, 16), NOW = at(10, 9);
@@ -225,5 +227,25 @@ describe("its time in Schedule", () => {
     expect(whenSaid(one, NOW)).toMatch(/^Thu, Jan 14, 3:00.PM$/);
     expect(whenSaid({ start: at(14, 0), end: at(15, 0) }, NOW)).toBe("Thu, Jan 14");
     expect(whenSaid(one, new Date(2028, 0, 1).getTime())).toMatch(/2027/);
+  });
+});
+
+describe("when the connection goes just as it is pressed", () => {
+  it("makes no frame, and leaves the one a teammate made meanwhile for the meeting", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(memberOf("member"), { request: portal.request }), id = meetingLink("e1");
+    const open = () => createCollabRoom<MeetingValue>(h.host, MEETINGS_ROOM, { validate: meetingProblem, presenceMs: 0 });
+    const mine = await open(), theirs = { kind: "meeting", key: "e1", title: "Weekly planning", start: START, end: END, name: "Ben", state: "made", frame: "ben:1" };
+    const make = vi.fn();
+    portal.up = false;
+    expect(await openMeeting({ room: mine as unknown as MeetingRoom, ask: { key: "e1", title: "Weekly planning", start: START, end: END }, me: "usr_me", name: "Asha", canEdit: true, has: () => false, current: () => true, make, unmake: () => {} })).toEqual({ is: "refused", why: OFFLINE });
+    expect(make).not.toHaveBeenCalled();
+    portal.up = true;
+    portal.set(id, theirs);
+    mine.close();
+    // The next look at the room sends what still waited here.
+    const again = await open();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(portal.entries[id]).toMatchObject({ value: theirs, by: "usr_other" });
+    again.close();
   });
 });

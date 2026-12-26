@@ -12,7 +12,7 @@
 //
 // The one button only does what its label says, and only on a press: Try again runs the same save again, Copy the text puts
 // the text that is open onto the clipboard. Nothing widens what Notes or the Agent may do: a missing storage permission is
-// named and left to the person in Settings › Apps.
+// named and left to the person in Library › Installed.
 
 export type NoteSaveFailureKind = "full" | "readonly" | "tooLong" | "tooBig" | "noStorage" | "gone" | "trashed" | "host" | "other";
 /** The card's one button: run the save again, or copy the open text to the clipboard. */
@@ -44,9 +44,9 @@ const messageOf = (e: unknown): string => {
   return typeof m === "string" ? m : e == null ? "" : String(e);
 };
 
-// SQLite's and the operating system's own words (the store reports "storage error: <SQLite's words>").
-const FULL = /database or disk is full|no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
-const READ_ONLY = /readonly database|read-only file system|media is write protected/i;
+// The store's plain words for a full or read-only disk (`db_err` in crates/mini-store), then SQLite's and the operating system's own.
+const FULL = /(?:the|database or) disk is full|no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
+const READ_ONLY = /data folder is read-only|readonly database|read-only file system|media is write protected/i;
 // The worker's own refusals (worker.ts, core.ts requireText).
 const TOO_LONG = /"text" is too long/;
 const GONE = /^No note with id /;
@@ -97,7 +97,7 @@ export function noteSaveFailureCard({ error, isNew }: NoteSaveFailureInput): Not
         "Make it shorter, for example by moving part of it into another note. Notes saves again as you type.");
     case "noStorage":
       return card("Notes is not allowed to store data, so it could not save.",
-        "To save notes, allow storage for Notes in Settings › Apps.");
+        "To save notes, allow storage for Notes in Library › Installed.");
     case "gone":
       return card("This note was deleted after you opened it, so there was nothing to save into.",
         "Copy the text, then paste it into a new note to keep it.", "copy");

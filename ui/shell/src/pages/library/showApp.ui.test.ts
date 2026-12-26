@@ -51,4 +51,11 @@ describe("the Library opened at one app", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Platform tools"));
     expect(sheet()).toBeNull();
   });
+
+  it("an app's own page asked for with `show` gives its details instead when it is not installed", async () => {
+    vi.spyOn(api, "apps").mockResolvedValue([] as never);
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [entry(ID, "Platform tools")], uncheckedUpdates: [] });
+    await show({ appId: ID, section: "data", show: ID });
+    await vi.waitFor(() => expect(sheet()?.textContent).toContain("Platform tools"));
+  });
 });

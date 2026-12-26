@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import { isCiteStyle, type CiteDetails, type CiteStyle } from "@mini/sdk/cite";
 import { askReader } from "./askReader";
+import type { ListedBook } from "./books";
 import type { ListedSource } from "./list";
 import { worksOf } from "./references";
 
@@ -36,13 +37,14 @@ export interface References {
   /** Remember lines as ours. */
   keep(lines: readonly string[]): void;
   /** The works of `sources` with the Reader's answer in: for writing them down, never before it came or its time ran out. */
-  settled(sources: readonly ListedSource[]): Promise<CiteDetails[]>;
+  settled(sources: readonly ListedSource[], books?: readonly ListedBook[]): Promise<CiteDetails[]>;
 }
 
 const pathsOf = (sources: readonly ListedSource[]): string[] => sources.flatMap((s) => (s.open.kind === "document" ? [s.open.path] : []));
 
+const NO_BOOKS: readonly ListedBook[] = [];
 /** `on`: the list is being looked at. The Reader is asked then, and again when the person comes back from correcting a PDF there. */
-export function useReferences(sources: readonly ListedSource[], on: boolean): References {
+export function useReferences(sources: readonly ListedSource[], on: boolean, books: readonly ListedBook[] = NO_BOOKS): References {
   const [stored, setStored] = useState<Stored>({ style: "apa", wrote: [] });
   const [known, setKnown] = useState<ReadonlyMap<string, CiteDetails>>(new Map());
   const paths = pathsOf(sources).join("\n");
@@ -72,13 +74,13 @@ export function useReferences(sources: readonly ListedSource[], on: boolean): Re
     return () => { visit.current++; window.removeEventListener("focus", now); };
   }, [on, paths, ask]);
 
-  const works = useMemo(() => worksOf(sources, known), [sources, known]);
+  const works = useMemo(() => worksOf(sources, known, books), [sources, known, books]);
   const marks = useMemo(() => new Set(stored.wrote), [stored.wrote]);
   return {
     works, style: stored.style,
     setStyle: (style) => change((s) => ({ ...s, style })),
     wrote: useCallback((line) => marks.has(markOf(line)), [marks]),
     keep: (lines) => change((s) => ({ ...s, wrote: [...new Set([...lines.map(markOf), ...s.wrote])].slice(0, MAX_MARKS) })),
-    settled: async (now) => worksOf(now, await ask(pathsOf(now))),
+    settled: async (now, theirs = []) => worksOf(now, await ask(pathsOf(now)), theirs),
   };
 }

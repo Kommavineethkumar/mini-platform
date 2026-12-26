@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
+import { previewReader, type RealRead } from "../core/app/realPreview";
+import { RECORD_PREFIX } from "../core/app/records";
 import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
+import { drawFrame } from "./repaint";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
 export interface RunResult { ok: boolean; output?: unknown; error?: { code: string; message: string } }
@@ -175,10 +178,13 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
 
 /**
  * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
- * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
+ * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once. What the person
+ * puts in while trying it stays through a rebuild, until `reload`.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer }) {
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
+    /** The person's own data (Labs, core/app/realPreview.ts): only these actions, read by Builder for the page. The page gets none of the other parts but `views`. */
+    real?: { ids: readonly string[]; read: RealRead }; noted?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -194,6 +200,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const swapSaves = useRef<number | null>(null);
   const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   const loaded = useCallback(() => {
+    drawFrame(frame.current);
     if (!swappedAt.current) return;
     const ms = Math.max(1, Math.round(performance.now() - swappedAt.current));
     setReloadMs(ms);
@@ -201,24 +208,41 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     swappedAt.current = 0;
     swapSaves.current = null;
   }, []);
-  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
+  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); setPutIn(tried.current !== null); };
   const lastSaves = useRef(saves);
   // An html app's `mini.ask` is answered by Builder's own model when the stage lends it (`answer`); bounded in previewAsker.
   const answers = Boolean(pointer?.answer);
   const onAnswer = useRef(pointer?.answer);
   onAnswer.current = pointer?.answer;
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}${pointer?.noted ? "|noted" : ""}${pointer?.real ? `|real ${pointer.real.ids.join(" ")}` : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
-  const buildDoc = () => {
+  const onRead = useRef(pointer?.real?.read);
+  onRead.current = pointer?.real?.read;
+  // What the person put into the app while trying it, as it was at its last save: the next version opens with it, as the app itself
+  // does once it is in use. Other data to start with (`base`) or a restart lets it go.
+  // A record is told by its key and when it was made: rows of a spreadsheet are the same ones after the app got another field.
+  const base = kv ? JSON.stringify(Object.entries(kv).map(([k, v]) => (k.startsWith(RECORD_PREFIX) && isRecord(v) ? [k, v.createdAt] : [k, v]))) : "";
+  const tried = useRef<{ base: string; kv: Record<string, unknown> } | null>(null);
+  /** The person put something in: the stage says that it is for trying. */
+  const [putIn, setPutIn] = useState(false);
+  const baseRef = useRef(base);
+  baseRef.current = base;
+  const buildDoc = (): { channel: string; html: string; real?: readonly string[] } => {
     const channel = previewChannel();
+    // With the person's own data in it the page is locked, and has none of the parts that tell Builder what is on it.
+    if (draft.app && pointer?.real) {
+      return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
+    }
+    if (tried.current?.base !== base) tried.current = null;
+    const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
-  const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
+  const [doc, setDoc] = useState((): ReturnType<typeof buildDoc> => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
   const dirty = useRef(!active);
   const liveHot = useRef({ theme, endpointUp, styles: draft.files.styles });
@@ -279,6 +303,18 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     const element = frame.current;
     if (!element || !doc.channel) return;
     const channel = doc.channel;
+    if (doc.real) {
+      // The page holds the person's own data: Builder hears its reads and which screen is open, and nothing else it says.
+      const reader = previewReader(doc.real,
+        (action, input) => onRead.current?.(action, input) ?? Promise.reject(new Error("Mini could not read it.")),
+        (body) => { try { element.contentWindow?.postMessage({ mini_preview_cmd: 1, channel, type: "use-result", ...body }, "*"); } catch { /* the frame is gone */ } });
+      const client = connectPreview(element, channel, (event) => {
+        if (event.type === "use") reader.onEvent(event);
+        else if (event.type === "views") onPointer.current?.(event);
+      });
+      connection.current = client;
+      return () => { connection.current = null; client.dispose(); reader.dispose(); };
+    }
     const asker = previewAsker(
       (prompt, system, signal) => onAnswer.current?.(prompt, system, signal) ?? Promise.reject(new Error("The AI model could not answer.")),
       (body) => { try { element.contentWindow?.postMessage({ mini_preview_cmd: 1, channel, type: "ask-result", ...body }, "*"); } catch { /* the frame is gone */ } },
@@ -291,6 +327,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       } else if (type === "error" && typeof message === "string") {
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
+      else if (type === "tried") { tried.current = isRecord(rest.kv) ? { base: baseRef.current, kv: rest.kv } : null; setPutIn(true); }
       else if (type === "toast" && typeof text === "string") setToast(text);
       else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
@@ -307,5 +344,5 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type, ...body }, "*");
   }, [doc.channel]);
 
-  return { frame, doc: doc.html, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  return { frame, putIn, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => { tried.current = null; setPutIn(false); setNonce((n) => n + 1); } };
 }

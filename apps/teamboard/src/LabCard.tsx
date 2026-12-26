@@ -20,7 +20,7 @@ export function LabCard({ task, columnName, today, finished = false, plain = fal
         {!finished && isBlocked(task) && (plain ? <span>Blocked</span> : blockedByServer(task) ? <BlockedPill task={task} /> : <Pill kind="danger">Blocked</Pill>)}
         {due && <span class={plain ? undefined : `lab-due ${due.tone}`}>{due.label}</span>}
         {task.work && <WorkPill work={task.work} />}
-        {task.commentCount > 0 && <span class="lab-cc"><Icon name="note" size={12} /> {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"}</span>}
+        {task.commentCount > 0 && <span class="lab-cc"><Icon name="chat" size={12} /> {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"}</span>}
       </span>
       {!finished && <HowLine taskId={task.id} />}
     </button>

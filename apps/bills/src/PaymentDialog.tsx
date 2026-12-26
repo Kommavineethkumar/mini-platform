@@ -4,9 +4,9 @@ import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, ErrorNote, Field, SettingRow, Toggle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { fullDate } from "./days";
-import { readMoney, toDecimal } from "./money";
+import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut, PastPayment } from "./outlook";
 import { explain } from "./useBills";
 import type { Spending } from "./useSpending";
@@ -42,7 +42,7 @@ export function PaymentDialog({ bill, payment, paying, today, spending, onSave, 
     try { await onSave({ date: payment.date, ...(came === undefined ? {} : { amount: came }), ...(marked ? { paid } : {}), ...(moved ? { inSpending: into } : {}) }); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title={paying ? `Paid: ${bill.name}` : bill.name} sub={`Payment of ${fullDate(payment.date)}`} width={380} onClose={onClose}
+    <Dialog title={paying ? `Paid: ${bill.name}` : bill.name} sub={`Payment of ${fullDate(payment.date)}`} width={380} typed={[amount, paid, into]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{paying ? "Mark as paid" : "Save"}</BusyButton></>}>
       <div ref={box} class="bi-form">
         <Field label={`What it came to (${currencyOf(m.cash.code).symbol})`} value={amount} error={wrong || undefined} onInput={(v) => { setWrong(""); setAmount(v); }} onEnter={() => void save()}

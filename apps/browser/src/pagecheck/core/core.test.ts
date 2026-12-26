@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanTarget, insteadLine, likeness, nearest, pickMatch, rankLocators } from "./locate";
 import { hasCard, holdsCode, keepUrl, looksSecret, mustNotKeep, safeLine } from "./redact";
-import { addMove, addStep, blankName, blanksUsed, choicesFor, cleanStep, countSteps, fillBlanks, openUrl, stepFrom, stepLine, suggestCheck, withText, type Step } from "./steps";
+import { addMove, addStep, blankName, blanksUsed, callsRule, choicesFor, cleanStep, countSteps, editable, fillBlanks, isCallsRule, openUrl, stepFrom, stepLine, suggestCheck, withText, type Step } from "./steps";
 import { addRun, blanksFor, fileName, fromFile, listedFrom, mayUseChecks, parseCheck, parsePicture, parseRuns, reportText, startHost, suggestName, toFile, valuesFor, type LastRun, type PageCheck } from "./store";
 import type { Facts, Hit, Locator, Target } from "./wire";
 
@@ -241,5 +241,16 @@ describe("what a page may not smuggle into a check", () => {
   });
   it("a value given for a run is named in a sentence, never printed", () => {
     expect(stepLine({ id: "s", do: "check", must: { is: "text", target: { role: "", tag: "h1", name: "", locators: [] }, text: "Welcome, {{first_name}}" } })).toBe("Check that the page shows “Welcome, your first name”");
+  });
+  it("the rule that no call may fail is a step like any other: read back, said, counted as a check, and added once at the end", () => {
+    const rule = callsRule([{ id: "s1", do: "open", url: "https://a.example/" }, { id: "s3", do: "blind", what: "file" }]);
+    expect(rule).toEqual({ id: "s4", do: "check", must: { is: "calls" } });
+    expect(cleanStep({ ...rule, more: 1 }, "s9")).toEqual({ id: "s9", do: "check", must: { is: "calls" } });
+    expect([stepLine(rule), isCallsRule(rule), editable(rule)]).toEqual(["Check that no call to a server failed", true, null]);
+  });
+  it("the report lists the calls that failed during the run, when they are known", () => {
+    const last: LastRun = { ok: false, at: 1, ms: 1, said: "Failed", steps: [], errors: [], errorsKnown: true, hasPicture: false };
+    expect(reportText("x", last, "today", { calls: ["POST /orders, 500"] })).toContain("Calls to a server that failed during the run\n- POST /orders, 500");
+    expect(reportText("x", last, "today")).not.toContain("Calls");
   });
 });

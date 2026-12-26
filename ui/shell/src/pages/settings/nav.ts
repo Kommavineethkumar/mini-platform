@@ -50,7 +50,7 @@ export const SETTINGS_NAV: readonly NavItem[] = [
     { section: "mcp-servers", label: "Tools for the agent", keywords: ["mcp servers", "mcp", "tools", "servers"], advanced: true },
   ] },
   { id: "privacy", label: "Privacy and security", icon: "lock", tabs: [
-    { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "back up", "restore", "import", "export", "history", "clipboard", "retention"] },
+    { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "back up", "automatic backup", "restore", "import", "export", "history", "clipboard", "retention"] },
     { section: "vault", label: "Vault", keywords: ["passwords", "secrets", "keys", "logins"] },
   ] },
   { id: "accounts", label: "Accounts", icon: "org", tabs: [
@@ -100,7 +100,7 @@ export function visibleTabs(item: NavItem, flags: NavFlags, current?: string): N
 
 /** The section an item opens on when picked from the side list: its first tab. */
 export function firstSection(item: NavItem, flags: NavFlags): Section {
-  return (visibleTabs(item, flags)[0] ?? item.tabs[0]!).section;
+  return (visibleTabs(item, flags)[0] ?? item.tabs[0]).section;
 }
 
 /** A section's own name: its tab's name ("Models"); an item with one section has the item's name ("General"). */

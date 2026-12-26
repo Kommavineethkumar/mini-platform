@@ -16,8 +16,8 @@ export type Invoke = (action: string, input: any) => any;
 
 type KvArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 
-/** A host with a map for storage. `invoke` answers the app actions a test cares about; the rest succeed empty. */
-export function stubHost(o: { invoke?: Invoke; kvGet?: (key: string, stored: unknown) => unknown } = {}) {
+/** A host with a map for storage. `reply` is what its model answers. `invoke` answers the app actions a test cares about; the rest succeed empty. */
+export function stubHost(o: { invoke?: Invoke; kvGet?: (key: string, stored: unknown) => unknown; reply?: string } = {}) {
   const data = new Map<string, unknown>();
   const invoked: { action: string; input: unknown }[] = [];
   const mini = {
@@ -37,7 +37,7 @@ export function stubHost(o: { invoke?: Invoke; kvGet?: (key: string, stored: unk
       }
       return { actions: [] };
     },
-    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    capStream: async function* () { yield { type: "text", text: o.reply ?? "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView() {} },

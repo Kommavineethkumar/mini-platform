@@ -104,11 +104,11 @@ function Cell({ cell, s, c }: { cell: ComparedCell; s: ComparedSource; c: Contro
     );
   }
   const at = passageOf(s, cell);
-  const open = () => { if (at) try { c.mini.ui.openView(passageView(at) as never); } catch { toastError(c, "Could not open that source."); } };
+  const open = () => { if (at) try { c.mini.ui.openView(passageView(at, c.mini.context) as never); } catch { toastError(c, "Could not open that source."); } };
   const inner = (
     <>
       <span class="cmp-words">{cell.quote}</span>
-      <span class="cmp-found"><Icon name="check" size={11} />Found in the source{cell.page ? `, p. ${cell.page}` : ""}</span>
+      <span class="cmp-found"><Icon name="check" size={12} />Found in the source{cell.page ? `, p. ${cell.page}` : ""}</span>
     </>
   );
   return (

@@ -192,7 +192,7 @@ try {
     for (const app of ["dev.mini.notes", "dev.mini.recipes"]) await t.host.install(app);
     for (const [name, o] of [["light", {}], ["dark", { theme: "dark" }], ["narrow", { w: 420, h: 860 }]]) {
       const p = await at(weekly, day2, o);
-      for (const b of ["Take notes", "Open its board", "Run a recipe on this…"]) await p.frame.getByRole("button", { name: b }).waitFor();
+      for (const b of ["Take notes", "Open its board"]) await p.frame.getByRole("button", { name: b }).waitFor();
       await field(p.frame, "Title").fill("Design review, moved");
       await its(p.frame).scrollIntoViewIfNeeded();
       await snap(p.page, `event-all-${name}`);

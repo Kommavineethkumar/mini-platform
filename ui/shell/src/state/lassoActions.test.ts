@@ -23,7 +23,7 @@ describe("built-ins", () => {
 
   it("has the eight shortcuts with the real intent and the Browser's default search engine", () => {
     expect(LASSO_KEY).toBe("lasso");
-    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent", "Add to People"]);
+    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarise", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent", "Add to People"]);
     // "Save to Notes" opens Notes' sheet; nothing is saved until the person presses Save there.
     expect(get("save-note").run).toEqual({ kind: "intent", intent: "share.text", handler: "dev.mini.notes/view:capture" });
     // Send to… asks which app, each time.
@@ -59,8 +59,8 @@ describe("parsePrefs", () => {
     const a = parsePrefs(undefined), b = parsePrefs(undefined);
     expect(a).toEqual(DEFAULT_PREFS);
     (a.actions[0] as LassoAction).label = "changed";
-    expect(b.actions[0]?.label).toBe("Summarize");
-    expect(DEFAULT_PREFS.actions[0]?.label).toBe("Summarize");
+    expect(b.actions[0]?.label).toBe("Summarise");
+    expect(DEFAULT_PREFS.actions[0]?.label).toBe("Summarise");
   });
   it("keeps enabled and answer when the list is missing", () => {
     expect(parsePrefs({ enabled: false, answer: "agent" })).toMatchObject({ enabled: false, answer: "agent", actions: DEFAULT_PREFS.actions });
@@ -137,7 +137,7 @@ describe("serializePrefs", () => {
   it("does not share objects with its input", () => {
     const out = serializePrefs(DEFAULT_PREFS) as { actions: LassoAction[] };
     (out.actions[0] as LassoAction).label = "changed";
-    expect(DEFAULT_PREFS.actions[0]?.label).toBe("Summarize");
+    expect(DEFAULT_PREFS.actions[0]?.label).toBe("Summarise");
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type Recipe, type RunOutput, type RunRecord, KEY, dateVars, fillInput, runFailed, templateVars, validateRecipe } from "../src/core";
 import { planSteps } from "../src/barPreview";
 import { practise } from "../src/practice";
-import { FILE_VERSION, makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
+import { makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
 import { canUndo, didOf, undoPlan } from "../src/runDid";
 import { RUN_HINTS_MAX } from "../src/runHints";
 import { extrasLine, findsBefore, listsBefore, whenFits, whenWords } from "../src/stepEach";
@@ -168,17 +168,17 @@ describe("only if there is something to do", () => {
   it("leaves the step out quietly: the run is ok and says there was nothing to do", async () => {
     const { out, invoked, kept } = await run(recipe([LIST, MAKE, { action: "files.write.v1", input: { path: "log.md", content: "{{steps.1.output.id}}" } }]), backup(0));
     expect(invoked).toHaveLength(1);
-    expect(out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
+    expect(out).toMatchObject({ status: "ok", summary: "Nothing to do: “Find notes” found nothing" });
     expect(out.steps.slice(1)).toMatchObject([{ status: "skipped", quiet: true, error: "step 1 found nothing" }, { status: "skipped", quiet: true, error: "step 2 was not needed" }]);
     expect(runFailed(out)).toBe(false);
     const last = await run(recipe([LIST, { ...MAKE, action: "recipes.text.list.v1", input: { items: EACH } }, { action: "notes.create.v1", input: { text: "{{steps.1.output.text}}" } }]), backup(0));
-    expect(last.out.summary).toBe("Nothing to do: step 1 found nothing");
+    expect(last.out.summary).toBe("Nothing to do: “Find notes” found nothing");
     expect(kept().steps[1]?.quiet).toBe(true);
   });
   it("runs it when there is, asks nothing when there is not, and goes on with the steps that stand alone", async () => {
     expect((await run(recipe([LIST, MAKE]), backup(2))).out).toMatchObject({ status: "ok", summary: "2/2 steps done" });
     const ask = await run(recipe([LIST, { ...MAKE, ask: true }]), backup(0));
-    expect(ask.out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
+    expect(ask.out).toMatchObject({ status: "ok", summary: "Nothing to do: “Find notes” found nothing" });
     const other = await run(recipe([LIST, MAKE, { action: "notes.create.v1", input: { text: "always" } }]), backup(0));
     expect(other.invoked.map((i) => i.input?.text)).toEqual([undefined, "always"]);
     expect(other.out).toMatchObject({ status: "ok", summary: "2/2 steps done" });
@@ -188,7 +188,7 @@ describe("only if there is something to do", () => {
     expect(out.steps[1]).toMatchObject({ status: "skipped", quiet: true, error: "step 1 found nothing" });
     expect(invoked.at(-1)?.input).toEqual({ text: "0 files" });
     expect(out.status).toBe("ok");
-    expect((await run(recipe([LIST, WRITE]), backup(0))).out.summary).toBe("Nothing to do: step 1 found nothing");
+    expect((await run(recipe([LIST, WRITE]), backup(0))).out.summary).toBe("Nothing to do: “Find notes” found nothing");
   });
   it("tells the agent there was nothing for a step to do", async () => {
     const { out } = await run(recipe([LIST, MAKE], { prompt: "Say how it went." }), backup(0));
@@ -342,7 +342,7 @@ describe("as a file", () => {
   it("goes along under a new version of the file, is read back the same and is said in the review", () => {
     const r = recipe([LIST, { ...WRITE, when: { value: "{{steps.0.output.count}}", is: "above", than: 1 } }, { action: "mail.send.v1", each: EACH }]);
     const file = makeRecipeFile(r, { defaults: true });
-    expect(JSON.parse(file.text).version).toBe(FILE_VERSION);
+    expect(JSON.parse(file.text).version).toBe(2);
     expect(JSON.parse(makeRecipeFile(recipe([LIST]), { defaults: true }).text).version).toBe(1);
     const back = readRecipeFile(file.text).recipe;
     expect(back.steps).toEqual(r.steps);

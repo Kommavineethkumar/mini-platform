@@ -101,7 +101,7 @@ describe("Chip variants", () => {
 
   it("is a plain action button without aria-pressed when it only has onClick", () => {
     const run = vi.fn();
-    mount(<Chip onClick={run} icon="sparkle" title="Run /summarise">/summarise</Chip>);
+    mount(<Chip onClick={run} icon="agent" title="Run /summarise">/summarise</Chip>);
     expect(chip().tagName).toBe("BUTTON");
     expect(chip().hasAttribute("aria-pressed")).toBe(false);
     expect(chip().getAttribute("title")).toBe("Run /summarise");

@@ -1,8 +1,10 @@
 // Sends the notices of notice.ts. Sending hangs off the room, not the boxes people type in: a person is told once the room
-// confirms the entry that names them, also when it was written offline and reaches the team later, and never for one it refuses.
+// confirms the entry that names them, also when it was written offline and reaches the team later, and never for one it refuses. What is still to be told is kept on
+// this device (due.ts), and sent when Notes is next opened there.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom, type ConversationHandle, type MiniMessages } from "@mini/sdk";
 import { userAddress, type CollabEntry, type CollabScope } from "@mini/types";
+import { dropDue, dueAt, keepDue, readDue } from "./due";
 import { NOTICE_TRIES, missedText, noticeId, type Notice } from "./notice";
 
 /** What is saved while the people in it were not told. */
@@ -43,6 +45,8 @@ export function useNotices<V>(o: {
     // `known` was here before it could have been written now; `fresh` (entry -> seed) was written here and is not confirmed yet.
     const known = new Set<string>(), fresh = new Map<string, string>();
     const channels = new Map<string, Promise<ConversationHandle>>(), handles = new Set<ConversationHandle>(), sent = new Map<string, { notice: Notice; tries: number }>();
+    /** What Notes was closed before telling, from an earlier time here. */
+    const at = dueAt(scope.key, mine), left = new Set<string>();
 
     const fail = (k: Kept) => { if (!gone) setMissed((was) => ({ room, send, kept: new Map(was?.room === room ? was.kept : []).set(k.notice.seed, k) })); };
     const join = (title: string) => {
@@ -81,25 +85,38 @@ export function useNotices<V>(o: {
         // The channel may be gone: a new try joins it again.
         channels.delete(notice.channel);
         fail({ notice, tries: asked ? tries + 1 : tries, again: !isReadOnly(e) });
-      } finally { sending--; close(); }
+      } finally { sending--; dropDue(at, notice.seed); close(); }
     };
     const send = (notice: Notice, tries: number) => { void tell(notice, tries); };
 
-    const look = (entries: readonly CollabEntry<V>[]) => {
+    const look = (entries: readonly CollabEntry<V>[], all = false) => {
       for (const e of entries) {
         const seed = live.current.seedOf(e, mine);
-        if (e.pending) { if (seed && !known.has(seed)) fresh.set(e.id, seed); else fresh.delete(e.id); continue; }
+        if (e.pending) { if (seed && !known.has(seed)) { if (fresh.get(e.id) !== seed) keepDue(at, seed); fresh.set(e.id, seed); } else fresh.delete(e.id); continue; }
         const wrote = fresh.get(e.id);
         fresh.delete(e.id);
-        if (!seed || known.has(seed)) continue;
+        const late = !!seed && left.delete(seed);
+        if (!seed || (known.has(seed) && !late)) continue;
         known.add(seed);
-        const notice = wrote === seed ? live.current.notice(e, seed, scope) : null;
+        const notice = wrote === seed || late ? live.current.notice(e, seed, scope) : null;
         if (notice?.people.length) send(notice, 0);
+        else if (wrote || late) dropDue(at, seed);
       }
+      // The room is here and does not have it: it was deleted, changed or refused.
+      if (all && room.status === "live") for (const seed of left) if (![...fresh.values()].includes(seed)) { left.delete(seed); dropDue(at, seed); }
     };
-    look(room.entries());
-    const off = room.subscribe("change", (c) => { for (const id of c.removed) fresh.delete(id); look(c.entries); });
-    return () => { gone = true; off(); close(); };
+    const lookAll = () => look(room.entries(), true);
+    lookAll();
+    const written = () => new Set([...known, ...fresh.values()]), before = written();
+    void readDue(at).then((seeds) => {
+      // What was written since is told in the usual way.
+      const now = written();
+      for (const s of seeds) if (before.has(s) || !now.has(s)) left.add(s);
+      if (!gone && left.size) lookAll();
+    }, () => { /* this device cannot say: nobody is told twice, and what is written now is told */ });
+    const forget = (id: string) => { const seed = fresh.get(id); if (seed) { fresh.delete(id); dropDue(at, seed); } };
+    const offs = [room.subscribe("change", (c) => { for (const id of c.removed) forget(id); if (left.size) lookAll(); else look(c.entries); }), room.subscribe("status", () => { if (left.size) lookAll(); })];
+    return () => { gone = true; for (const off of offs) off(); close(); };
   }, [room]);
 
   if (!missed || missed.room !== room || !missed.kept.size) return null;

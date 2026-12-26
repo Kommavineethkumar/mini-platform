@@ -5,7 +5,7 @@
 // is in nothing the helper read says so (trace.ts). And a plan the helper wrote is a card: leave steps out, then send the
 // rest to the chat as your own message, so whatever follows asks for the same permissions as anything you type (story.ts).
 // With the lab off the opened sub-agent is as it was (AgentsPanel.tsx `AgentDetail`).
-import { Button, Checkbox, Icon, IconButton, LinkButton, MenuItem, Pill, Popover } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Run } from "../../core/types";
@@ -13,6 +13,7 @@ import { kTokens, openRun, toast } from "../common";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { Markdown, type MarkWords } from "../markdown";
+import { useSwapRoom } from "../motion";
 import { NumbersMasked, agentMasked, shownMasked, stepTitleMasked } from "../numbersShown";
 import { StepRow } from "../parts";
 import { appIconSrc, Glyph, stepAppId, stepGlyph, StepLead } from "../stepIcons";
@@ -176,7 +177,9 @@ function Looked({ beat, ...p }: WorkProps & { beat: Extract<Beat, { kind: "looke
 
 function BeatRow({ beat, i, ...p }: WorkProps & { beat: Beat; i: number }) {
   const at = { "--i": String(Math.min(i, 10)) };
-  if (beat.kind === "looked") return <li class="hs-beat" data-kind="looked" style={at}><span class="hs-mark" aria-hidden="true"><Icon name="search" size={12} /></span><div class="hs-body"><Looked beat={beat} {...p} /></div></li>;
+  const body = useRef<HTMLDivElement>(null);
+  useMakesRoom(body, beat.kind === "looked" && beat.sources.some((x) => hasStep(x, p.openStep)) ? p.openStep ?? "" : "", ":scope > .hs-open");
+  if (beat.kind === "looked") return <li class="hs-beat" data-kind="looked" style={at}><span class="hs-mark" aria-hidden="true"><Icon name="search" size={12} /></span><div ref={body} class="hs-body"><Looked beat={beat} {...p} /></div></li>;
   if (beat.kind === "note") return <li class="hs-beat" data-kind="note" style={at}><span class="hs-mark" aria-hidden="true"><span class="hs-dot" /></span><div class="hs-body"><span class="hs-line">{p.masked ? shownMasked(beat.text) : beat.text}</span></div></li>;
   return <li class="hs-beat" data-kind="did" style={at}><div class="steps ag-agent-steps hs-did"><StepRow step={beat.step} c={p.c} trace runId={p.runId} startOpen={beat.step.id === p.openStep} key={beat.step.id === p.openStep ? "open" : "row"} /></div></li>;
 }
@@ -193,6 +196,8 @@ function HelperPlan({ c, s, plan, node, who, masked, conversationId }: { c: Cont
   const box = useRef<HTMLElement>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const aside = useRef<HTMLDivElement>(null);
+  useSwapRoom(() => aside.current ?? box.current, choice?.to ?? "plan", ":scope > :is(.hs-plan, .hs-plan-aside)");
   const sent = choice?.to === "sent";
   const off = choice?.to === "sent" ? choice.off : picked;
   const show = (t: string) => (masked ? shownMasked(t) : t);
@@ -217,7 +222,7 @@ function HelperPlan({ c, s, plan, node, who, masked, conversationId }: { c: Cont
   const edit = () => c.set({ prefill: { text: planMessage(who, plan, off), n: (c.state.prefill?.n ?? 0) + 1 } });
   if (choice?.to === "aside") {
     return (
-      <div class="hs-plan-aside"><span class="muted">{plan.steps.length} suggested steps, set aside.</span> <LinkButton onClick={() => { decide(undefined); }}>Show them</LinkButton></div>
+      <div ref={aside} class="hs-plan-aside"><span class="muted">{plan.steps.length} suggested steps, set aside.</span> <LinkButton onClick={() => { decide(undefined); }}>Show them</LinkButton></div>
     );
   }
   return (
@@ -252,17 +257,22 @@ function HelperPlan({ c, s, plan, node, who, masked, conversationId }: { c: Cont
 /** The way back and the helpers either side: the same row for every helper, so the keyboard stays on it while they change. */
 function StoryNav({ above, node, order, onOpen, onBack }: { above: readonly AgentNode[]; node: AgentNode; order: readonly AgentNode[]; onOpen: (id: string) => void; onBack: () => void }) {
   const at = order.findIndex((n) => n.id === node.id);
+  // The keyboard stays on the arrow while the helper under it changes: the one that came up is said, not the one opened first.
+  const from = useRef(node.id);
+  const moved = useRef(false);
+  if (from.current !== node.id) moved.current = true;
   const step = (by: number) => { const to = order[(at + by + order.length) % order.length]; if (to) onOpen(to.id); };
   return (
     <nav class="ag-agent-back hs-nav" aria-label="Agents">
       <Button size="sm" kind="ghost" icon="left" label="Back to all agents" onClick={onBack}>Agents</Button>
-      {above.map((a) => <span key={a.id} class="hs-crumb"><Icon name="right" size={10} /><LinkButton onClick={() => onOpen(a.id)}>{a.name}</LinkButton></span>)}
+      {above.map((a) => <span key={a.id} class="hs-crumb"><Icon name="right" size={12} /><LinkButton onClick={() => onOpen(a.id)}>{a.name}</LinkButton></span>)}
       <span class="hs-gap" />
       {order.length > 1 && at >= 0 && (
         <span class="hs-turn" data-keep="">
           <span class="num muted" aria-hidden="true">{at + 1} of {order.length}</span>
-          <IconButton icon="up" size={13} label="Previous agent" onClick={() => step(-1)} />
-          <IconButton icon="down" size={13} label="Next agent" onClick={() => step(1)} />
+          <IconButton icon="up" size={14} label="Previous agent" onClick={() => step(-1)} />
+          <IconButton icon="down" size={14} label="Next agent" onClick={() => step(1)} />
+          <span class="visually-hidden" role="status">{moved.current ? `${node.name}, ${at + 1} of ${order.length}` : ""}</span>
         </span>
       )}
     </nav>
@@ -293,6 +303,9 @@ function Work({ node, story, c, masked, openStep, lit, onOpenStep, onRest, steps
   const going = agentGoing(node);
   const [shut, setShut] = useState(false);
   const [earlier, setEarlier] = useState(false);
+  // Its lines come in one by one by themselves (agents.css); what stands under them makes room.
+  const work = useRef<HTMLElement>(null);
+  useMakesRoom(work, shut ? "" : "open", ":scope > .hs-none");
   const count = storyCount(story);
   const from = earlier || story.beats.length <= BEATS + 1 ? 0 : story.beats.length - BEATS;
   // The step asked for may stand among the folded ones.
@@ -305,15 +318,15 @@ function Work({ node, story, c, masked, openStep, lit, onOpenStep, onRest, steps
   const end = node.state === "done" ? (planned ? "Plan ready" : story.answer ? "Answer ready" : "Done") : node.state === "failed" ? "Failed" : node.state === "stopped" ? "Stopped" : node.state === "interrupted" || node.state === "lost" ? "Did not finish" : undefined;
   const empty = !count && !node.runId ? "Its steps were not recorded." : !count && !loaded ? (stepsUnavailable ? "" : "Loading its steps…") : !count && !going ? "It took no steps." : "";
   return (
-    <section class="hs-work" aria-label="What it did">
+    <section ref={work} class="hs-work" aria-label="What it did">
       <button type="button" class="hs-work-head" aria-expanded={!shut} onClick={() => setShut(!shut)}>
-        <span class="hs-mark" aria-hidden="true"><Icon name={shut ? "right" : "down"} size={10} /></span>
+        <span class="hs-mark" aria-hidden="true"><Icon name={shut ? "right" : "down"} size={12} /></span>
         <span class="num">{head}</span>
         {shut && count > 0 && <span class="muted">· {count} {count === 1 ? "step" : "steps"}</span>}
       </button>
       {!shut && (
         <>
-          {!loaded && stepsUnavailable && <div class="hs-none"><span role="status">Couldn’t read this sub-agent’s steps.</span> <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button></div>}
+          {!loaded && stepsUnavailable && <div class="hs-none"><span role="status">Couldn’t read this helper’s steps.</span> <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button></div>}
           {empty && <div class="hs-none">{empty}</div>}
           <ol class="hs-beats" key={node.id}>
             {first > 0 && <li class="hs-beat" data-kind="fold"><span class="hs-mark" aria-hidden="true" /><LinkButton onClick={() => setEarlier(true)}>Show {first} earlier</LinkButton></li>}
@@ -418,12 +431,12 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
   const quiet = node.state === "done" || node.state === "running";
   return (
     <AgentViewContext.Provider value={viewHere}>
-      <section ref={box} class="ag-agent-detail hs" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
+      <section ref={box} class="ag-agent-detail hs" aria-label={`Helper: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
         <StoryNav above={above} node={node} order={order} onOpen={onOpen} onBack={onBack} />
         <header class="hs-who">
           <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} queued={node.queued} size="md" />
-          <b class="hs-name">{node.name}</b>
+          <h3 class="hs-name" style={{ margin: 0 }}>{node.name}</h3>
           {!quiet && <Pill kind={node.state === "waiting" && !node.queued ? "agent" : node.state === "failed" || node.state === "lost" || node.state === "interrupted" ? "danger" : "neutral"}>{agentStateWord(node)}</Pill>}
           <span class="hs-gap" />
           {goingRun && <Button size="sm" icon="stop" onClick={() => void c.requestStop(goingRun)}>Stop</Button>}

@@ -14,16 +14,16 @@ pub struct ReactionInput {
 }
 
 pub fn add(tx: &mut Tx<'_>, user: &User, task: &str, input: CommentInput) -> MiniResult<Value> {
-    if let Some(parent) = &input.parent_id {
-        let t = find_task(tx, task)?;
-        require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
-        if !tx.task_comments(task)?.iter().any(|c| &c.id == parent) {
-            return Err(MiniError::not_found(
-                "The parent comment is not on this task.",
-            ));
+    let answered = match &input.parent_id {
+        Some(parent) => {
+            let t = find_task(tx, task)?;
+            require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
+            let found = tx.task_comments(task)?.into_iter().find(|c| &c.id == parent);
+            Some(found.ok_or_else(|| MiniError::not_found("The parent comment is not on this task."))?)
         }
-    }
-    let mut answer = add_comment(tx, user, task, input.comment)?;
+        None => None,
+    };
+    let mut answer = add_comment_to(tx, user, task, input.comment, answered.as_ref())?;
     let id = answer["comment"]["id"]
         .as_str()
         .unwrap_or_default()

@@ -63,7 +63,7 @@ export class PageEditRelay {
       this.boot = this.d.evalPage(bootScript(this.nonce, this.d.site, src));
       const r = await this.boot as { key?: unknown; ok?: unknown } | null;
       if (this.state !== "booting") return false;
-      if (!r || r.ok !== true || r.key !== this.d.site || this.d.currentSite() !== this.d.site) { this.end("the page did not start the editor"); return false; }
+      if (r?.ok !== true || r.key !== this.d.site || this.d.currentSite() !== this.d.site) { this.end("the page did not start the editor"); return false; }
     } catch (e) {
       this.end(`the page did not start the editor: ${(e as Error)?.message ?? e}`);
       return false;

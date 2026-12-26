@@ -1,4 +1,5 @@
 // Shared hooks, selectors, dismiss logic, and small chrome controls used across the 9 theme frames.
+import * as MINI from "@mini/types/appIds";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
@@ -9,13 +10,15 @@ import { now } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { focused, layout } from "../../state/store";
 import { hostedBands, wireToolbar } from "../../state/toolbar";
+import { asks } from "../sidebar/appButton";
+import { PHASE_WORDS, RunMark } from "../sidebar/RunMark";
 import { closeEntry, useNewActionOf } from "./actions";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, type ChromeApp, type ChromeList } from "./model";
+import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowRun, type ChromeApp, type ChromeList } from "./model";
 import type { PaneHeadProps } from "./registry";
 import { useOptimisticCurrent } from "./useCurrent";
 
-export const AGENT_APP = "dev.mini.agent";
-export const BROWSER_APP = "dev.mini.browser";
+export const AGENT_APP = MINI.agent;
+export const BROWSER_APP = MINI.browser;
 /** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists. */
 export const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */
@@ -32,12 +35,19 @@ export const paneKind = (appId: string | null | undefined): "browser" | "agent" 
 
 /** A row's second line, with when it takes place kept true by the sidebar's clock (state/rowTime.ts). */
 export const entrySub = (e: SbEntry): string => rowSubtitle(e, now);
-export const entryHint = (e: SbEntry): string => [e.title, entrySub(e)].filter(Boolean).join(", ");
+export const entryHint = (e: SbEntry): string => { const run = rowRun(e); return [e.title, entrySub(e), run && PHASE_WORDS[run]].filter(Boolean).join(", "); };
+
+/** A row's run in every frame: the raised hand or the warning sign of the sidebar's rows, in the row's own ink. The frame's own mark says that one is going. */
+export function RowRun({ e }: { e: SbEntry }) {
+  const run = rowRun(e);
+  if (!run) return null;
+  return <span class="frame-run">{run !== "working" && <RunMark phase={run} />}<span class="sr-only">, {PHASE_WORDS[run]}</span></span>;
+}
 
 export function appStatusLabel(entry: ChromeApp, needs: boolean, openMode: "all" | "other" | "none" = "all"): string {
   const { app, open, current, working } = entry;
   const openText = openMode === "all" ? open : openMode === "other" ? open && !current : false;
-  return `${app.manifest.name}${openText ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  return `${app.manifest.name}${openText ? ", open" : ""}${working ? ", working" : needs ? (asks(app.id) ? ", needs you" : ", needs attention") : ""}`;
 }
 
 /** Shared sidebar lists, optimistic current selection, per-app "+" map, enabled apps, and user/context labels. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { LOCK_TITLE, PHONE_DECISIONS, STAIN_HINT_MAX, agentIdOf, needsPresence, phoneForm, stainHintOf } from "../src/approval";
+import { LOCK_TITLE, PHONE_DECISIONS, STAIN_HINT_MAX, agentIdOf, needsPresence, phoneForm, presenceReason, stainHintOf } from "../src/approval";
 import { presenceCheck } from "../src/presence";
 import type { RemotePendingRequest } from "../src/protocol";
 
@@ -10,6 +10,16 @@ const req = (over: Partial<RemotePendingRequest> = {}): RemotePendingRequest => 
 describe("the phone form (TRUST-SPEC.md 5.11)", () => {
   it("offers Don't allow and Allow once only, the safest first, whatever the risk", () => {
     for (const risk of ["low", "medium", "high"] as const) expect(phoneForm(req({ risk })).offers).toEqual(["deny", "once"]);
+  });
+
+  it("says which app asks, in the host's words, when the card only repeats the action's title", () => {
+    const card = { title: "Add an event", what: { text: "Add an event", source: "mini" as const } };
+    const asked = { summary: "Board wants to add an event (Schedule)", actor: { kind: "app", appId: "dev.mini.teamboard", name: "Board" }, card };
+    expect(phoneForm(req(asked)).title).toBe("Board wants to add an event (Schedule)");
+    expect(presenceReason(req(asked))).toBe("Allow once: Board wants to add an event (Schedule)");
+    // A title the host worded itself says more, and an agent's request keeps its own.
+    expect(phoneForm(req({ ...asked, card: { ...card, title: "Send an email to a@b.example" } })).title).toBe("Send an email to a@b.example");
+    expect(phoneForm(req({ ...asked, actor: { kind: "agent" } })).title).toBe("Add an event");
   });
 
   it("never lets a phone send a task or lasting yes", () => {

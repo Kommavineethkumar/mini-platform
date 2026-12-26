@@ -1,0 +1,34 @@
+/* The screens of the app, beside it (ScreenPanel.tsx). The panel itself is that of Fields (FieldsPanel.css). */
+.bd-screens-top { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bd-screens-top > h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-screens-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0 0 0 calc(-1 * var(--sp-15)); padding: 0; list-style: none; }
+.bd-screens-list > li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bd-screens-row { flex: 1; display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bd-screens-row:hover { background: var(--hover); }
+.bd-screens-row:focus-visible { outline: 2px solid var(--focus-ring); }
+.bd-screens-words { display: grid; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-screens-words > b { font-weight: var(--fw-medium); font-size: var(--fs-body); }
+
+/* A kind of screen: its picture, and its name under it. The radio button itself is out of sight; the frame says which is on. */
+.bd-screens-pic { flex: none; width: 54px; height: auto; border-radius: var(--r-sm); background: var(--pop); box-shadow: inset 0 0 0 1px var(--hair); fill: color-mix(in srgb, var(--ink) 18%, transparent); }
+.bd-screens-pic .a { fill: var(--accent); }
+.bd-screens-part { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; padding: 0; border: 0; }
+.bd-screens-part > legend { padding: 0; }
+.bd-screens-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-1); margin-inline: calc(-1 * var(--sp-1)); }
+/* Over the whole app in a narrow window there is room for all of them beside each other, and for the choices under them. */
+@media (max-width: 720px) { .bd-screens-kinds { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.bd-screens-kinds + span { margin-top: var(--sp-2); }
+.bd-screens-kind { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-in); font-size: var(--fs-sm); line-height: var(--lh); text-align: center; cursor: pointer; }
+.bd-screens-kind > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.bd-screens-kind > .bd-screens-pic { width: 100%; margin-bottom: var(--sp-15); }
+.bd-screens-kind:hover:not([data-off]) { background: var(--hover); }
+.bd-screens-kind:has(:checked) { background: var(--sel); font-weight: var(--fw-medium); }
+.bd-screens-kind:has(:checked) > .bd-screens-pic { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bd-screens-kind:has(:focus-visible) { outline: 2px solid var(--focus-ring); }
+.bd-screens-kind[data-off] { cursor: default; }
+.bd-screens-kind[data-off] > .bd-screens-pic { opacity: .45; }
+.bd-screens-only { gap: var(--sp-2); padding-inline-start: var(--sp-05); }
+.bd-screens-own { display: flex; align-items: center; gap: var(--sp-25); }
+.bd-screens-own > p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-screens-wrong { padding: 0; }
+@media (forced-colors: active) { .bd-screens-pic { fill: GrayText; } .bd-screens-pic .a { fill: CanvasText; } .bd-screens-kind:has(:checked) { outline: 2px solid Highlight; } }

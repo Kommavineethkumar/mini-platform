@@ -333,7 +333,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       {textUnavailable && <p id={textFailureId} class="page-text-unavailable" role="status">Text selection is unavailable on this page.</p>}
       {failed && (
         <div class="page-error">
-          <p>This page could not be shown</p>
+          <p role="status">This page could not be shown</p>
           <Button onClick={(event) => {
             // The retry button disappears during the redraw; keep its focus on this page instead of falling to the document.
             const page = pageRef.current;

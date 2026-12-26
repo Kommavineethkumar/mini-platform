@@ -3,10 +3,13 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useGiven } from "./brought";
 import { BringFiles, type BroughtFile } from "./drop";
 import type { Found } from "./found";
+import "./found.css";
 import "./importWindow.css";
 import { FileRefusal } from "./text";
+import { Told } from "./told";
 
 export type { Found } from "./found";
 
@@ -38,6 +41,8 @@ export interface ImportWindowProps<F, C extends object, P extends Found> {
   onTakeBack?: () => void;
   explain: (e: unknown) => string;
   onClose: () => void;
+  /** Files chosen already, in Mini's "Bring something in" (`useBrought`). */
+  brought?: BroughtFile[] | undefined;
 }
 
 export function ImportWindow<F, C extends object, P extends Found>(p: ImportWindowProps<F, C, P>) {
@@ -77,6 +82,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
       if (mine === asked.current) setError(words(e));
     }
   }
+  useGiven(p.brought, choose);
   async function run(): Promise<void> {
     if (!file) return;
     setBusy(true);
@@ -96,6 +102,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
         <ErrorNote error={error} />
         {found && p.choose?.(found, choices, set)}
         {found && <FoundView found={found} />}
+        <Told text={found ? [found.message, ...found.notes, found.leftOut > 0 ? `${found.leftOut} left out.` : ""].filter(Boolean).join(" ") : ""} />
         {found && p.adjust?.(found, choices, set)}
         {!names.length && p.last && p.onTakeBack && <p class="muted">{`Last import: ${p.last}. `}<LinkButton size="inline" onClick={p.onTakeBack}>Take them back</LinkButton></p>}
       </div>
@@ -106,7 +113,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
 function FoundView({ found }: { found: Found }) {
   const { leftOut, leftRows } = found;
   return (
-    <div class="bring-found" role="status">
+    <div class="bring-found">
       <p><b>{found.message}</b></p>
       {found.sample.length > 0 && (
         <table class="bring-sample">
@@ -117,7 +124,7 @@ function FoundView({ found }: { found: Found }) {
       {found.notes.map((n) => <p key={n}>{n}</p>)}
       {leftOut > 0 && (
         <Disclosure title={`${leftOut} left out`} sub={found.leftReasons.join(" ")}>
-          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`Row ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
+          <ul class="bring-left">{leftRows.map((r, i) => <li key={i}>{r.line !== undefined && <span class="num muted">{`${found.counted ?? "Row"} ${r.line} `}</span>}<span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
           {leftOut > leftRows.length && <p class="muted">{`And ${leftOut - leftRows.length} more.`}</p>}
         </Disclosure>
       )}

@@ -1,6 +1,6 @@
 // `dates.items` v1: the boundary parsers Schedule and every provider share.
-import { describe, expect, it } from "vitest";
-import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, ownActs, parseAct, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
+import { afterEach, describe, expect, it } from "vitest";
+import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, nextOffsetMinutes, ownActs, parseAct, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
 import * as sdk from "../src/index";
 
 const date = (o: Record<string, unknown> = {}) => ({ id: "t1", title: "Tuscany", day: "2027-05-14", open: { view: "main", params: { trip: "t1" } }, ...o });
@@ -62,6 +62,37 @@ describe("ticking a date off", () => {
     const catalog = { actions: [act("chores.done.v1"), act("chores.delete.v1", { sideEffect: "destructive" }), act("chores.send.v1", { sideEffect: "external" }), act("chores.list.v1", { sideEffect: "none" }), act("chores.show.v1", { handler: "ui" }), act("notes.update.v1", { appId: "dev.mini.notes" }), null] };
     expect([...ownActs(catalog, "dev.mini.chores")]).toEqual(["chores.done.v1"]);
     expect([...ownActs("nonsense", "dev.mini.chores")]).toEqual([]);
+  });
+});
+
+describe("a daily entry in Mini's schedule", () => {
+  const was = process.env.TZ;
+  afterEach(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; });
+  /** When the host rings it next, as the clock there shows it. */
+  const rings = (time: string, now: string): string => {
+    const at = Date.parse(now), off = nextOffsetMinutes(time, at) * 60_000, [h = 0, m = 0] = time.split(":").map(Number);
+    const first = Math.floor((at + off) / 86_400_000) * 86_400_000 + (h * 60 + m) * 60_000 - off, d = new Date(first > at ? first : first + 86_400_000);
+    return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+  it("rings at its time on the day the clocks go forward", () => {
+    process.env.TZ = "America/New_York";
+    expect([rings("09:00", "2027-03-12T09:00-05:00"), rings("09:00", "2027-03-13T09:00-05:00"), rings("09:00", "2027-03-14T09:00-04:00")]).toEqual(["3/13 9:00", "3/14 9:00", "3/15 9:00"]);
+    expect(rings("09:00", "2027-03-14T01:00-05:00")).toBe("3/14 9:00");
+  });
+  it("rings early, never twice, around the day they go back", () => {
+    process.env.TZ = "America/New_York";
+    // Set after Saturday's: early on Sunday, which says nothing and sets it again.
+    expect([rings("09:00", "2027-11-06T09:00-04:00"), rings("09:00", "2027-11-07T08:00-05:00"), rings("09:00", "2027-11-07T09:00-05:00")]).toEqual(["11/7 8:00", "11/7 9:00", "11/8 9:00"]);
+    expect(rings("09:00", "2027-11-06T12:00-04:00")).toBe("11/7 9:00");
+  });
+  it("rings after the jump for a time the clocks jump over, and the first time for one that comes twice", () => {
+    process.env.TZ = "America/New_York";
+    expect([rings("02:30", "2027-03-13T12:00-05:00"), rings("02:30", "2027-03-14T03:30-04:00")]).toEqual(["3/14 3:30", "3/15 2:30"]);
+    expect([rings("01:30", "2027-11-06T12:00-04:00"), rings("01:30", "2027-11-07T01:30-04:00"), rings("01:30", "2027-11-08T00:30-05:00")]).toEqual(["11/7 1:30", "11/8 0:30", "11/8 1:30"]);
+  });
+  it("is the same all year where the clocks never change", () => {
+    process.env.TZ = "Asia/Kolkata";
+    expect([nextOffsetMinutes("09:00", Date.parse("2027-03-13T09:00Z")), nextOffsetMinutes("00:10", Date.parse("2026-12-31T18:35Z"))]).toEqual([330, 330]);
   });
 });
 

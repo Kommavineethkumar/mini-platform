@@ -68,11 +68,11 @@
 .pe-dims { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .pe-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); }
 .pe-num { min-width: 0; }
-.pe-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.pe-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 
 .pe-group .mini-disc-body { padding-inline: 0; }
 /* What the person should know about the copy stands last, at the foot of the column where there is room, so it moves nothing. */
-.pe-notes { display: flex; flex-direction: column; gap: var(--sp-15); margin: auto 0 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.pe-notes { display: flex; flex-direction: column; gap: var(--sp-15); margin: auto 0 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
 .pe-notes > li { display: flex; align-items: flex-start; gap: var(--sp-15); }
 .pe-notes svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 
@@ -89,6 +89,8 @@
 .pe-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .pe-buttons { display: flex; flex: none; gap: var(--sp-2); margin-inline-start: auto; }
 .pe-ask { flex: 1; min-width: 0; font-size: var(--fs-body); }
+.pe-ask ~ .btn { flex: none; }
+.pe-ask ~ .btn + .btn { margin-inline-start: calc(var(--sp-2) - var(--sp-4)); }
 /* Narrow: the picture above, what is chosen scrolls under it. */
 @container (max-width: 700px) {
   .pe { flex-direction: column; }
@@ -104,7 +106,7 @@
 }
 @media (max-width: 560px) {
   .pe-end { flex-direction: column; align-items: stretch; }
-  .pe-buttons { margin: 0; }
+  .pe-buttons, .pe-ask ~ .btn + .btn { margin: 0; }
   .pe-buttons > * { flex: 1; justify-content: center; }
 }
 @media (forced-colors: active) {

@@ -7,6 +7,7 @@ import { failed, type CmdEntry } from "./cmdLog";
 import { outputText, took } from "./cmdStatus";
 import { findProblems, flat, shownPath } from "./problems";
 import { coverLines, masked, maskedText, startsInKey } from "./secretCover";
+import type { ServerSaid } from "./serverErrors";
 import { keepableCommand } from "./setups";
 
 /** The same limit as a selection (sessions.ts `explainIntent`). */
@@ -23,6 +24,8 @@ export interface AskLast {
   session?: string;
   /** The errors the same chat was told about before (`errorKeys`): any other is marked as new. */
   known?: ReadonlySet<string> | null;
+  /** It keeps running, and these are the errors it printed. */
+  live?: Pick<ServerSaid, "found" | "server">;
 }
 
 /** The errors in this output, each as it stays the same while lines move: its file and its words. Null when they could not all be read. */
@@ -37,7 +40,7 @@ const errorKey = ({ file, problem }: ReturnType<typeof flat>[number]): string =>
 export const headLines = (e: CmdEntry, command: string | null): string[] => [
   `Command: ${command ?? "not kept, so it is not shown here"}`,
   ...(e.cwd ? [`Folder: ${clean(e.cwd, 200)}`] : []),
-  ...(e.exit !== null ? [`Exit code: ${e.exit}`] : ["It was stopped, or the shell did not say how it ended."]),
+  ...(e.running ? ["It is still running."] : e.exit !== null ? [`Exit code: ${e.exit}`] : ["It was stopped, or the shell did not say how it ended."]),
   ...(e.startedAt !== null && e.endedAt !== null ? [`Took: ${took(e.endedAt - e.startedAt)}`] : []),
 ];
 
@@ -69,7 +72,7 @@ function tail(lines: readonly string[], max: number): { lines: string[]; cut: bo
   return { lines: out.reverse(), cut: false };
 }
 
-export function askLastIntent({ entry: e, output, title, session, known }: AskLast) {
+export function askLastIntent({ entry: e, output, title, session, known, live }: AskLast) {
   // 130 and 143: stopped on purpose, so there is nothing to fix.
   const broke = failed(e) && e.exit !== 130 && e.exit !== 143;
   // Twice the limit is looked at, so the edge where a line was cut (perhaps inside a secret) is never part of what is sent.
@@ -84,8 +87,8 @@ export function askLastIntent({ entry: e, output, title, session, known }: AskLa
   ].join("\n");
 
   let errors = "";
-  if (broke && output) {
-    const all = flat(findProblems(output.lines, { command: e.command, cwd: e.cwd }));
+  if (live || (broke && output)) {
+    const all = flat(live?.found ?? findProblems(output?.lines ?? [], { command: e.command, cwd: e.cwd }));
     const rows = all.slice(0, ERRORS_MAX).map((x) => ({ ...x, fresh: !!known && x.problem.kind === "error" && !known.has(errorKey(x)) })).map(({ file, problem: p, fresh }) => maskedText(`${shownPath(file.path, e.cwd)}:${p.line}${p.col ? `:${p.col}` : ""} ${p.message}`) + (p.kind === "warning" ? " (warning)" : fresh ? " (new)" : ""));
     if (all.length > rows.length) rows.push(`and ${all.length - rows.length} more`);
     if (rows.length) errors = `\n\nErrors it named:\n${rows.join("\n")}`;
@@ -98,11 +101,11 @@ export function askLastIntent({ entry: e, output, title, session, known }: AskLa
     : !shown ? "\n\nIt printed nothing."
     : `${end.cut || near?.cut || output.cut ? lead : "\n\nOutput:\n"}${end.lines.join("\n")}`;
 
-  const ran = broke ? ranHere(e, session) : null;
+  const ran = broke ? ranHere(e, session) : null, one = live?.found.total === 1;
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: broke ? "Find out why this failed and fix it." : "Explain this output.",
+      prompt: live ? `The ${live.server ? "server" : "command"} that is running printed ${one ? "this error" : "these errors"}. Find out why and fix ${one ? "it" : "them"}.` : broke ? "Find out why this failed and fix it." : "Explain this output.",
       attachments: [{ kind: "terminal", title: clean(command ?? title, 80) || "Terminal", text: before + after, ...(ran ? { ran } : {}) }],
     },
   };

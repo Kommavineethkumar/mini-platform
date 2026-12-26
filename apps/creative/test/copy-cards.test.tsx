@@ -36,7 +36,7 @@ let root: HTMLDivElement;
 beforeEach(() => { localStorage.clear(); fx.rooms.clear(); fx.opened = []; fx.viewOnly.clear(); root = document.body.appendChild(document.createElement("div")); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 const until = (check: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); check(); });
-const press = (name: string) => act(async () => { const b = [...document.querySelectorAll<HTMLElement>("button")].find((e) => (e.getAttribute("aria-label") ?? e.querySelector(".t")?.firstChild?.textContent ?? e.textContent ?? "").trim() === name || (e.textContent ?? "").trim() === name); if (!b) throw new Error(`No ${name}`); b.click(); });
+const press = (name: string) => act(async () => { const b = [...document.querySelectorAll<HTMLElement>("button")].find((e) => (e.querySelector(".t")?.firstChild?.textContent ?? e.getAttribute("aria-label") ?? "").trim() === name || (e.textContent ?? "").trim() === name); if (!b) throw new Error(`No ${name}`); b.click(); });
 const pick = (id: string) => act(async () => { const c = root.querySelector<HTMLElement>(`[data-card="${id}"]`); c?.focus(); c?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true })); });
 const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.querySelector(".t")?.firstChild?.textContent ?? "");
 

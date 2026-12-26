@@ -6,19 +6,20 @@
 // organisation follow; one that cannot be reached is kept in a list on this computer and tried again when it can.
 import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import { parseZone, type TeamZone } from "@mini/types/teamZone";
 import { HostError, api, explain } from "../api/client";
 import { scopeFor } from "./collabScope";
 import type { Cover } from "./cover";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { bareId, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
-import { contexts, eventTaps } from "./store";
+import { contexts, eventTaps, toast } from "./store";
 import { reachable } from "./teamShelf";
-import { cleanStatus, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
+import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
 
 const enc = encodeURIComponent;
@@ -26,6 +27,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** The form in "Here now" is open. */
 export const statusForm = signal(false);
+/** "Before you go" (frame/BeforeYouGo.tsx) is offered under the person's own row: for the place in front when they said that they are away. `up`: it has something to show. */
+export const beforeGo = signal<{ scope: CollabScope; up: boolean } | null>(null);
 
 // ---------------------------------------------------------------- where
 
@@ -51,7 +54,7 @@ export const toldWho = computed(() => { const s = statusScope.value; return s ? 
 
 // ---------------------------------------------------------------- the room, live
 
-interface Room { scope: CollabScope; head: number; status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, TeamStatus> }
+interface Room { scope: CollabScope; head: number; status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, TeamStatus>; /** Whose time zone it is (teamZone.ts), by entry. */ zones: ReadonlyMap<string, TeamZone> }
 const room = signal<Room | null>(null);
 const clock = signal(Date.now());
 export const statusClock = computed(() => clock.value);
@@ -63,7 +66,11 @@ const current = computed<ReadonlyMap<string, TeamStatus>>(() => new Map([...(roo
 /** What a teammate in the workspace in front says of themselves now. */
 export const statusOf = (userId: string): TeamStatus | undefined => current.value.get(userId);
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
-const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(id) : undefined; };
+/** The person says that they are away. Undefined while nobody can tell. */
+export const amAway = computed<boolean | undefined>(() => (room.value?.status !== "ready" ? undefined : !!myStatus.value && isAway(myStatus.value)));
+/** `scope` is in the workspace whose statuses these are. None given: it is about who is here. */
+export const sameStatusPlace = (scope: CollabScope | undefined): boolean => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)); };
+const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => (sameStatusPlace(scope) ? statusOf(id) : undefined);
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
   const s = statusIn(scope, person.id);
@@ -71,6 +78,18 @@ export function statusHint(scope: CollabScope | undefined, person: { id: string;
 }
 /** Who looks after their work now, for a choice about them; nobody when that is the person who chooses. */
 export const coverFor = (scope: CollabScope, id: string): Cover | undefined => { const c = statusIn(scope, id)?.cover; return c && c.id !== scope.self?.id ? c : undefined; };
+
+const NO_ZONES: ReadonlyMap<string, TeamZone> = new Map();
+export const statusZones = computed(() => room.value?.zones ?? NO_ZONES);
+/** The workspace whose room was read; "" while it was not. */
+export const statusRoomKey = computed(() => (room.value?.status === "ready" ? room.value.scope.key : ""));
+/** What this computer just wrote about its zone, or took away. Something newer that came meanwhile stays. */
+export function heardZone(scope: CollabScope, id: string, zone: TeamZone | null, seq: number): void {
+  const zones = new Map(room.peek()?.zones);
+  if ((zones.get(id)?.seq ?? 0) >= seq) return;
+  if (zone) zones.set(id, zone); else zones.delete(id);
+  put(scope, { zones });
+}
 
 const parse = (e: Parameters<typeof parseStatus>[0]) => parseStatus(e, Date.now());
 function put(scope: CollabScope, change: Partial<Room>): void {
@@ -84,15 +103,20 @@ function load(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key);
   if (under) return under;
   const read = (async () => {
-    const have = room.peek(), whole = have?.status !== "ready";
+    const have = room.peek(), whole = have?.status !== "ready", since = whole ? 0 : have.head;
+    const lost = () => { const now = room.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
-      const doc = await readCoreRoom(scope, "status", whole ? 0 : have.head), cur = room.peek();
-      if (!doc || cur?.scope.key !== scope.key) return;
-      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse) });
+      const doc = await readCoreRoom(scope, "status", since), cur = room.peek();
+      again = lost();
+      if (again || !doc || cur?.scope.key !== scope.key) return;
+      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse), zones: patchEntries(whole ? new Map() : cur.zones, doc, parseZone) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
-      put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+      put(scope, { status: "failed", ...(closed ? { entries: new Map(), zones: new Map() } : {}) });
+    } finally { reads.delete(scope.key); if (again) await load(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -165,7 +189,7 @@ async function tell(said: Said | null, at: number): Promise<string | null> {
       put(scope, { entries });
     }
   } catch (e) { return whyNot(e); }
-  // Who covers is about the work in this workspace.
+  // Who covers is about the work in this workspace: `tellOthers` looks at who does in each of the others.
   const { cover: _here, ...everywhere } = said ?? { text: "", at };
   keepTodo(todoKey(scope), rest.length ? { at, said: said && everywhere, places: rest, account: scope.account as string } : null);
   freshAt = at;
@@ -223,7 +247,13 @@ function tellOthers(): Promise<void> {
       const scope = untracked(() => workspaceScope(place));
       try {
         // Left over from before: the person may have said something newer from another computer since.
-        if (scope?.capabilities.canWrite && (todo.at === freshAt || !(await saidLater(scope, me, todo.at)))) await writeCoreRoom(scope, "status", session, [opFor(me, todo.said)]);
+        const was = scope?.capabilities.canWrite ? (await readCoreRoom(scope, "status"))?.entries.map(parse).find((s) => s?.who === me) : undefined;
+        if (scope?.capabilities.canWrite && (todo.at === freshAt || !was || was.at <= todo.at)) {
+          // Somebody may look after their work there, until a day of its own. They do so for as long as that end stays the same.
+          const cover = was && !isOver(was, Date.now()) ? was.cover : undefined, stays = !!cover && !!todo.said && was?.until === todo.said.until;
+          await writeCoreRoom(scope, "status", session, [opFor(me, todo.said && { ...todo.said, ...(stays && cover ? { cover } : {}) })]);
+          if (cover && !stays) toast(`${cover.name} no longer covers for you in ${scope.label.workspace ?? "another workspace"}`);
+        }
         told(key, todo.at, place);
       } catch (e) {
         // Refused: asking again changes nothing. Out of reach: it stays in the list.
@@ -232,10 +262,6 @@ function tellOthers(): Promise<void> {
     }
   })().finally(() => { telling = null; });
   return telling;
-}
-async function saidLater(scope: CollabScope, me: string, at: number): Promise<boolean> {
-  const mine = (await readCoreRoom(scope, "status"))?.entries.map(parse).find((s) => s?.who === me);
-  return !!mine && mine.at > at;
 }
 
 // ---------------------------------------------------------------- wiring
@@ -250,7 +276,7 @@ function onEvent(ev: MiniEvent): void {
   if (ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/status` || !eventIn(ev, r.scope)) return;
   const ops = isObj(ev.data) && Array.isArray(ev.data.ops) ? ev.data.ops : null, doc = parseCoreDoc(ev.data);
   if (!ops || r.status !== "ready" || missedOps(r.head, doc, ops.length)) { void readAgain(r.scope); return; }
-  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, parse) });
+  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, parse), zones: patchEntries(r.zones, doc, parseZone) });
 }
 
 let stops: (() => void)[] | null = null;
@@ -270,8 +296,8 @@ export function wireStatus(): void {
         untracked(() => {
           const r = room.peek();
           if (key !== was) {
-            was = key; tidied = 0; asked = new Set(); statusForm.value = false;
-            room.value = scope && { scope, head: 0, status: "loading", entries: new Map() };
+            was = key; tidied = 0; asked = new Set(); statusForm.value = false; beforeGo.value = null;
+            room.value = scope && { scope, head: 0, status: "loading", entries: new Map(), zones: new Map() };
             if (scope) void load(scope);
             if (now) void tellOthers();
           } else if (scope && r) {
@@ -302,5 +328,5 @@ export function wireStatus(): void {
 export function resetStatusForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null; asked = new Set(); freshAt = 0; reads.clear();
-  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; clock.value = Date.now(); });
+  batch(() => { room.value = null; names.value = { key: "", of: new Map() }; statusForm.value = false; beforeGo.value = null; clock.value = Date.now(); });
 }

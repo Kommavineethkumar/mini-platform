@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Skeleton, wgAgo } from "@mini/kit";
 import { mustNotKeep } from "../core/redact";
-import { blankName, blanksUsed, countSteps, type Step } from "../core/steps";
+import { blankName, blanksUsed, callsRule, countSteps, isCallsRule, type Step } from "../core/steps";
 import { blanksFor, reportText, startHost, type CheckRuns, type LastRun, type PageCheck, type Picture, type RunFact } from "../core/store";
 import type { SecretKind } from "../core/steps";
 import { change, checkById, checks, duplicate, loadChecks, loaded, openFile, panel, picture, remove, rename, runs, saveFile, type RunView } from "../checks";
 import { asking, offers, putAway, runAll, runCheck, stopRun, takeRepair, type Asking } from "../run";
-import { beginRecording, Dock } from "./PageCheck";
+import { Dock } from "./Dock";
+import { beginRecording } from "./PageCheck";
 import { PlainSteps, RanSteps } from "./StepList";
 import { canAddAnother, TaskDialog, TaskLine } from "./TaskViews";
 import { askTask, taskAsk, whenSaid } from "../task";
@@ -21,6 +22,10 @@ import { copyAndToast } from "../../tabActions";
 import { anchorBelow, Popup } from "../../ui/common";
 import { LoginOfferPanel } from "../../ui/LoginOffer";
 import { recording, whyNot } from "../record";
+import { duringSaid, runCalls } from "../../pagecalls/forChecks";
+import { pageCallsOn } from "../../pagecalls/live";
+import { showCalls } from "../../pagecalls/ui/PageCalls";
+import { activate } from "../../tabActions";
 import { activeTab } from "../../state";
 
 const sorry = (e: unknown) => mini.ui.toastError((e as Error)?.message || "That didn't work. Try again.");
@@ -90,7 +95,7 @@ export function ListPanel() {
       {menu && (
         <Popup label={m ? `More for ${m.name}` : "More"} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           {m ? <CheckItems check={m} put={put} onName={() => setNaming(m)} onEdit={() => { editing = m.id; panel.value = { view: "check", id: m.id }; }} />
-            : <MenuItem icon="folder" onClick={put(() => file.current?.click())}>Open from a file…</MenuItem>}
+            : <MenuItem icon="upload" onClick={put(() => file.current?.click())}>Open from a file…</MenuItem>}
         </Popup>
       )}
       {naming && <NameDialog check={naming} onClose={() => setNaming(null)} />}
@@ -145,7 +150,7 @@ export function CheckPanel({ id }: { id: string }) {
   return (
     <Dock label={c.name} title={c.name} sub={`${startHost(c)}${startHost(c) ? " · " : ""}${stepsSaid(c)}`} onBack={toList} onClose={close}
       actions={edit ? <Button size="sm" kind="primary" onClick={() => setEdit(false)}>Done</Button> : <>
-        {last && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndToast(reportText(c.name, last, whenSaid(last.at)), "Report copied", "Couldn't copy the report")}>Copy report</Button>}
+        {last && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndToast(reportText(c.name, last, whenSaid(last.at), { calls: callsOf(id, last)?.failed }), "Report copied", "Couldn't copy the report")}>Copy report</Button>}
         <Button size="sm" kind="primary" icon="play" onClick={() => start()}>Run</Button>
         <IconButton icon="more" label="More" haspopup="menu" active={!!menu} onClick={(e) => setMenu(anchorBelow(e.currentTarget as Element, 220))} />
       </>}>
@@ -161,6 +166,7 @@ export function CheckPanel({ id }: { id: string }) {
             change: (steps, blanks) => { if (!steps.length) { mini.ui.toastError("A page check needs at least one step."); return; } const now = checkById(id); if (now) void change({ ...now, steps, blanks: blanksFor(steps, blanks) }); },
             removed: (line, undo) => { if (c.steps.length > 1) quietToast(line, { label: "Undo", run: undo }); },
           } : undefined} />}
+          {edit && pageCallsOn.value && !c.steps.some(isCallsRule) && <div class="pc-add"><Button size="sm" kind="ghost" icon="plus" onClick={() => { const now = checkById(id); if (now) void change({ ...now, steps: [...now.steps, callsRule(now.steps)] }); }}>No call may fail</Button></div>}
         </div>
         {r && last && !edit && <Result id={id} runs={r} last={last} />}
         {edit && c.blanks.length > 0 && <BlankDefaults check={c} />}
@@ -203,6 +209,22 @@ function Offers({ id, steps }: { id: string; steps: readonly Step[] }) {
   );
 }
 
+/** What the page's calls came to in the run shown, while its Labs switch is on and the Browser has not closed since. */
+const callsOf = (id: string, last: LastRun) => { const c = pageCallsOn.value ? runCalls.value[id] : undefined; return c && c.at === last.at && c.failed.length ? c : undefined; };
+/** The failed calls of a run, with the way to them while its tab is open. */
+function RunCallsNote({ id, last }: { id: string; last: LastRun }) {
+  const c = callsOf(id, last), tabId = c?.tabId;
+  if (!c) return null;
+  const there = !!tabId && tabs.value.tabs.some((t) => t.id === tabId);
+  return (
+    <div class="pc-calls">
+      {/* The rule "no call may fail" has said it already. */}
+      {!last.said.includes(c.failed[0] ?? "\n") && <p class="pc-note">{duringSaid(c.failed)}</p>}
+      {there && tabId && <Button size="sm" onClick={() => void activate(tabId).then(() => showCalls(() => { panel.value = { view: "check", id }; })).catch(sorry)}>See the calls</Button>}
+    </div>
+  );
+}
+
 function Result({ id, runs: r, last }: { id: string; runs: CheckRuns; last: LastRun }) {
   const [shot, setShot] = useState<Picture | null>(null);
   const [big, setBig] = useState(false);
@@ -218,6 +240,7 @@ function Result({ id, runs: r, last }: { id: string; runs: CheckRuns; last: Last
         {last.instead && <p class="pc-note">{last.instead}</p>}
         <p class="pc-note">{wgAgo(last.at)}</p>
       </div>
+      <RunCallsNote id={id} last={last} />
       <TaskLine id={id} last={last} />
       {!last.ok && narrower > 0 && <p class="pc-note">The page was {narrower} px wide when this was recorded and {last.width} px in this run. Some pages show other controls at another width.</p>}
       {src && <button type="button" class="pc-shot" aria-label="Show the picture larger" onClick={() => setBig(true)}><img src={src} alt={`The page at step ${failed}, where the check failed`} /></button>}

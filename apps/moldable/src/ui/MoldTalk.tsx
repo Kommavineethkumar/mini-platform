@@ -187,7 +187,7 @@ export function TalkedChanges({ tool, session }: { tool: Tool; session: Session 
           {changes.map((c) => (
             <li class="sf-talked-row">
               <span><span class="sf-hunk-part">{c.part}</span> {c.says}</span>
-              <Button size="sm" icon="history" label={`Undo: ${c.says}`} onClick={() => void undo(c)}>Undo</Button>
+              <Button size="sm" icon="undo" label={`Undo: ${c.says}`} onClick={() => void undo(c)}>Undo</Button>
             </li>
           ))}
         </ul>

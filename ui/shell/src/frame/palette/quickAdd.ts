@@ -1,8 +1,10 @@
 // The launcher's "Add" rows: what `state/quickAdd.ts` read in the typed sentence, as rows that make it on Return. Each row says
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
-import { daysSaid } from "@mini/types/reminderDays";
+import { daysSaid, repeatSaid as saidOfRepeat } from "@mini/types/reminderDays";
 import { readByTime, readingAt } from "../../state/byTime";
 import type { PaletteItem } from "../../state/rank";
 import { titleMatch } from "../../state/rank";
@@ -71,12 +73,18 @@ export function lengthSaid(minutes: number): string {
   return [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
 }
 const low = (s: string): string => s.replace(/^(Today|Tomorrow|Every)\b/, (w) => w.toLowerCase());
-const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+/** A day and a time inside a sentence: "today at 5:00 PM", "tomorrow, Fri 25 Dec, at 1:00 PM", "Thu 14 Jan at 9:00 AM". */
+function whenSaid(t: number, now: number): string {
+  const day = daySaid(t, now);
+  return `${low(day)}${day.includes(",") ? "," : ""} at ${timeSaid(t)}`;
+}
+const clip = (s: string, max: number): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 
 const UNIT: Record<string, string> = { m: "minute", h: "hour", d: "day" };
 function repeatSaid(r: QuickReminder, now: number): string {
   if (!r.repeat) return "";
   if ("daily" in r.repeat) { const [h, m] = r.repeat.daily.split(":").map(Number); const d = new Date(now); return `Every ${daysSaid(r.repeat.days)} at ${timeSaid(new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime())}`; }
+  if ("repeats" in r.repeat) return saidOfRepeat(r.repeat, r.at, timeSaid) ?? "";
   const [, n = "1", u = "m"] = /^(\d+)([mhd])$/.exec(r.repeat.every) ?? [];
   return Number(n) === 1 ? `Every ${UNIT[u]}` : `Every ${n} ${UNIT[u]}s`;
 }
@@ -98,7 +106,7 @@ function eventRow(q: QuickEvent, a: ActionInfo, now: number): PaletteItem {
     action: a, quick: q, ask: q.needsTime, label: "Add it", lines: q.notes,
     input: { title: q.title.slice(0, 120), date: dateValue(q.start), time: timeValue(q.start), minutes, ...(q.place ? { notes: `Where: ${q.place}` } : {}), ...(q.link ? { link: q.link } : {}) },
     parts: [{ label: "What", value: q.title }, { label: "When", value: when }, { label: "How long", value: lengthSaid(minutes) }, ...(q.place ? [{ label: "Where", value: q.place }] : []), ...(q.link ? [{ label: "Link", value: q.link }] : [])],
-    made: `Added “${clip(q.title, 60)}” to your calendar: ${low(day)}, ${timeSaid(q.start)}.`,
+    made: `Added “${clip(q.title, 60)}” to your calendar for ${whenSaid(q.start, now)}.`,
   }, q.notes);
 }
 
@@ -111,16 +119,18 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
     // Unnamed, its words are for the end ("5-minute timer is up"), so the row says only how long it is.
     const named = !TIMER_UP.test(q.title);
     return row("reminder", `Start a timer: ${named ? `${clip(q.title, 48)} · ` : ""}${long}`, "clock", {
-      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString() }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
+      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString(), ...(takes(own, "timer") ? { timer: q.minutes } : {}) }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
       parts: [...(named ? [{ label: "What", value: q.title }] : []), { label: "How long", value: long }, { label: "Until", value: when }],
       lines: [...q.notes, "Counts down in the top bar. Mini tells you when it is up, while it is open."],
     }, [q.notes[0] ?? "Counts down in the top bar"]);
   }
   if (own) {
     const input = !q.repeat ? { text: q.title, at: new Date(q.at).toISOString() }
-      : "every" in q.repeat ? { text: q.title, every: q.repeat.every } : { text: q.title, daily: q.repeat.daily, ...(q.repeat.days ? { days: q.repeat.days } : {}), tzOffsetMinutes: -new Date(now).getTimezoneOffset() };
+      : "every" in q.repeat ? { text: q.title, every: q.repeat.every }
+      : "repeats" in q.repeat ? { text: q.title, at: new Date(q.at).toISOString(), ...q.repeat, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
+      : { text: q.title, daily: q.repeat.daily, ...(q.repeat.days ? { days: q.repeat.days } : {}), tzOffsetMinutes: -new Date(now).getTimezoneOffset() };
     return row("reminder", `Remind me: ${clip(q.title, 48)} · ${when}`, "bell", {
-      ...base, action: own, input, made: `Mini will remind you ${low(when)}: ${clip(q.title, 60)}`,
+      ...base, action: own, input, made: `Mini will remind you ${q.repeat ? low(when) : `${/^To/.test(when) ? "" : "on "}${whenSaid(q.at, now)}`}: “${clip(q.title, 60)}”.`,
       lines: [...q.notes, "Mini shows the reminder while it is open."],
     }, [q.notes[0] ?? "Mini shows it while it is open"]);
   }
@@ -130,7 +140,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
   if (!event) return null;
   return row("reminder", `Add a reminder to your calendar: ${clip(q.title, 40)} · ${when}`, "bell", {
     ...base, action: event, input: { title: q.title.slice(0, 120), date: dateValue(q.at), time: timeValue(q.at), minutes: REMINDER_EVENT_MINUTES },
-    made: `Added “${clip(q.title, 60)}” to your calendar: ${low(when)}.`,
+    made: `Added “${clip(q.title, 60)}” to your calendar for ${whenSaid(q.at, now)}.`,
     lines: [...q.notes, `Adds a ${REMINDER_EVENT_MINUTES} minute event. ${event.appName || "Schedule"} tells you just before it starts, if its reminders are on.`],
   }, q.notes);
 }
@@ -151,7 +161,7 @@ export function quickRow(q: QuickAdd, find: Find, now: number): PaletteItem | nu
       made: `Added “${clip(q.title, 60)}” to the board${who ? ` for ${who.name}` : ""}${due ? `, due ${low(due)}` : ""}.`,
     }, q.notes);
   }
-  const long = `${q.minutes} minutes`;
+  const long = lengthSaid(q.minutes);
   return row("focus", `Start a focus block: ${q.title ? `${clip(q.title, 48)} · ` : ""}${long}`, "clock", {
     action: a, quick: q, ask: false, label: "Start it", lines: [...q.notes, "Starts now."],
     input: { ...(q.title ? { title: q.title } : {}), minutes: q.minutes },
@@ -189,7 +199,7 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== `typed:launch:${MINI.teamboard}/add`) })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;
@@ -216,8 +226,8 @@ export function quickForm(q: QuickAdd): { fields: Field[]; values: FormValues } 
     case "reminder": {
       if (q.minutes) return { fields: [what, field("minutes", "Minutes", { type: "integer", min: 1, max: 1440 })], values: { what: q.title, minutes: String(q.minutes) } };
       if (q.repeat && "every" in q.repeat) return { fields: [what, field("every", "How often", { description: "A number and m, h or d: 30m, 2h or 1d." })], values: { what: q.title, every: q.repeat.every } };
-      if (q.repeat) return { fields: [what, field("time", `Every ${daysSaid(q.repeat.days)} at`, TIME)], values: { what: q.title, time: q.repeat.daily } };
-      return { fields: [what, field("day", "Day", DAY), field("time", "Time", TIME)], values: { what: q.title, ...at(q.at, q.needsTime) } };
+      if (q.repeat && "daily" in q.repeat) return { fields: [what, field("time", `Every ${daysSaid(q.repeat.days)} at`, TIME)], values: { what: q.title, time: q.repeat.daily } };
+      return { fields: [what, field("day", q.repeat ? `Every ${q.repeat.repeats} from` : "Day", DAY), field("time", "Time", TIME)], values: { what: q.title, ...at(q.at, q.needsTime) } };
     }
     case "task": return { fields: [what, field("due", "Due", { ...DAY, required: false })], values: { what: q.title, due: q.due === null ? "" : dateValue(q.due) } };
     case "focus": return { fields: [field("what", "What", { required: false }), field("minutes", "Minutes", { type: "integer", min: FOCUS_LIMITS.min, max: FOCUS_LIMITS.max })], values: { what: q.title, minutes: String(q.minutes) } };
@@ -237,9 +247,12 @@ export function quickFromForm(q: QuickAdd, v: Record<string, unknown>, now: numb
     case "reminder": {
       if (q.minutes) { const minutes = Number(v.minutes); return { ...q, title, notes, minutes, at: now + minutes * MINUTE }; }
       if (q.repeat && "every" in q.repeat) { const every = String(v.every).trim().toLowerCase(); return /^[1-9]\d{0,3}[mhd]$/.test(every) ? { ...q, title, notes, repeat: { every } } : "Say how often as a number and m, h or d, such as 30m or 2h."; }
-      if (q.repeat) return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v.time)) ? { ...q, title, notes, repeat: { ...q.repeat, daily: String(v.time) } } : "Choose a time.";
+      if (q.repeat && "daily" in q.repeat) return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v.time)) ? { ...q, title, notes, repeat: { ...q.repeat, daily: String(v.time) } } : "Choose a time.";
       const t = moment();
-      return typeof t === "string" ? t : { ...q, title, notes, at: t, needsTime: false };
+      if (typeof t === "string") return t;
+      // Another day picked is another day of the month; left alone, the 31st stays the last day.
+      const repeat = q.repeat && new Date(t).getDate() !== new Date(q.at).getDate() ? { ...q.repeat, day: new Date(t).getDate() } : q.repeat;
+      return { ...q, title, notes, at: t, needsTime: false, repeat };
     }
     case "task": { const due = v.due ? parsePick(String(v.due), "00:00") : null; return v.due && due === null ? "Choose a day, or leave it empty." : { ...q, title, notes, due }; }
     case "focus": return { ...q, title, notes, minutes: Number(v.minutes) };

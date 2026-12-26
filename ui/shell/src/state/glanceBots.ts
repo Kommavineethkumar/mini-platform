@@ -12,9 +12,9 @@ export function botsFrom(output: unknown): GlanceBot[] {
     const b = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
     if (typeof b.id !== "string" || !b.id || b.enabled === false || b.paused === true || b.circuitState === "open") return [];
     const words = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-    const { seed, hue, glyph } = botLookOf(b.look, b.id);
+    const { seed, hue, glyph, icon } = botLookOf(b.look, b.id);
     const line = words(b.tagline, 80) || words(b.role, 80);
-    return [{ id: b.id, title: words(b.title, 60) || "Untitled bot", ...(line ? { line } : {}), look: { seed, ...(hue === undefined ? {} : { hue }), ...(glyph ? { glyph } : {}) } }];
+    return [{ id: b.id, title: words(b.title, 60) || "Untitled bot", ...(line ? { line } : {}), look: { seed, ...(hue === undefined ? {} : { hue }), ...(glyph ? { glyph } : {}), ...(icon ? { icon } : {}) } }];
   }).slice(0, GLANCE_BOTS_MAX);
 }
 

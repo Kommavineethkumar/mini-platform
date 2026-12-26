@@ -308,7 +308,7 @@ describe("a handoff someone shared", () => {
     await press("All handoffs");
     expect(handoffs().querySelector("[data-finished]")?.textContent).toBe("Friday notes");
     expect(handoffs().querySelector("li")?.textContent).toMatch(/Finished$/);
-    expect(stillOpen()?.textContent).toBe("Still openEvery question has an answer and every task is done.");
+    expect(stillOpen()).toBeNull();
     await press("Friday notes"); await press("Not done yet");
     expect(value()).toEqual({ v: 1, by: "Sam" }); expect(said()).toContain("You took this");
     await press("All handoffs");
@@ -343,12 +343,17 @@ describe("a handoff someone shared", () => {
     expect(net.rows.size).toBe(before + 2); // Kim's take and Sam's: looking wrote nothing
   });
 
-  it("says honestly when nothing waits for this person, and nothing at all when nothing was asked", async () => {
+  it("is not there while nothing waits for this person", async () => {
     const kim = await teammate(); const h = await kim.share("k1", { title: "Only news", summary: ["All fine."], questions: [], tasks: [] });
     await show(scopeOf("Sam"));
     expect(stillOpen()).toBeNull(); expect(root.querySelector("[data-finished]")).toBeNull();
     await act(async () => { await kim.stop(h); await kim.share("k2", { ...CONTENT, questions: [] }); }); await settled();
-    expect(stillOpen()?.textContent).toBe("Still openNothing is waiting for you. 1 task for someone else is not done yet.");
+    expect(stillOpen()).toBeNull(); expect(handoffs().textContent).toContain("1 open task");
+    // The last line goes with a teammate's press, and the keyboard that was on it is not lost.
+    await act(async () => { await kim.share("k3", { ...CONTENT, title: "One more", questions: [], tasks: [{ id: "t9", text: "Call the vendor" }] }); }); await settled();
+    must(button("Call the vendor")).focus();
+    await act(async () => { await kim.take(must(kim.list().find((x) => x.title === "One more")).key, "t9"); }); await settled();
+    expect(stillOpen()).toBeNull(); expect(document.activeElement?.id).toBe("ho-home-title");
   });
 
   it("shows a few open lines at a time", async () => {

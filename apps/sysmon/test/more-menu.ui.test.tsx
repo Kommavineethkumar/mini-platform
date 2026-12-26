@@ -47,7 +47,7 @@ it("keeps the page's places while the first numbers are read, and shows nothing 
     expect(q(".tile")).toBeNull();
     await act(() => { vi.advanceTimersByTime(1000); });
     expect(qa(".sm-wait .tile-l").map((e) => e.textContent)).toEqual(["Processor", "Memory", "Disk", "Health"]);
-    expect(qa(".sm-wait h2").map((e) => e.textContent)).toEqual(["Processor", "Memory"]);
+    expect(qa(".sm-wait h2").map((e) => e.textContent)).toEqual(["Memory right now", "Disk"]);
   } finally { vi.useRealTimers(); }
 });
 
@@ -64,11 +64,16 @@ async function mount(addOns: AddOnFocus | null = null) {
 }
 
 describe("Diagnostics header and More", () => {
-  it("has Copy diagnostics as the one primary, then More", async () => {
-    await mount();
+  it("leads with whether Mini is fine, in words, and keeps its actions in More", async () => {
+    const { actions } = await mount();
     const head = q("header[data-mini-region=page-head]") as HTMLElement;
-    expect([...head.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Copy diagnostics", "More"]);
-    expect(qa("main .btn.primary").map((b) => b.textContent)).toEqual(["Copy diagnostics"]);
+    expect(head.querySelector(".sm-answer")?.textContent?.trim()).toBe("Mini is running smoothly.");
+    expect([...head.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["More"]);
+    // Then the numbers, what takes memory and disk, and the charts after it.
+    expect(qa("main > .tiles, main > section").map((e) => e.getAttribute("aria-label") ?? "tiles")).toEqual(["tiles", "Memory right now", "Disk", "Processor", "Memory"]);
+    await more();
+    await act(async () => { pick("Copy diagnostics").click(); await settle(); });
+    expect(actions.copy).toHaveBeenCalledOnce();
   });
 
   it("opens a menu with Refresh, the charts switch, Measure disk again and Open cache folder", async () => {
@@ -77,7 +82,7 @@ describe("Diagnostics header and More", () => {
     await more();
     expect(moreButton().getAttribute("aria-expanded")).toBe("true");
     expect(menu()).not.toBeNull();
-    expect(rows().map((r) => r.textContent)).toEqual(["Refresh", "Pause updates", "Show charts as tables", "Measure disk again", "Open cache folder"]);
+    expect(rows().map((r) => r.textContent)).toEqual(["Refresh", "Pause updates", "Show charts as tables", "Measure disk again", "Open cache folder", "Copy diagnostics"]);
     await more();
     expect(menu()).toBeNull();
   });

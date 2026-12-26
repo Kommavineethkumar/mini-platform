@@ -16,9 +16,9 @@ const saved = { id: "u1", health: "on_track", body: "## Completed\nShipped the s
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 
 it.each([
-  ["Board is not installed", () => Promise.reject(new Error("No installed app provides teamboard.tasks.list.v1 here."))],
-  ["the Board load fails", () => Promise.reject(new Error("Board is unavailable."))],
-])("saved check-ins show when %s, and the board problem is reported", async (_case, fail) => {
+  ["Board is not installed", () => Promise.reject(new Error("No installed app provides teamboard.tasks.list.v1 here.")), "You can add it from the Library."],
+  ["the Board load fails", () => Promise.reject(new Error("Board is unavailable.")), "Board is unavailable."],
+])("saved check-ins show when %s, and the board problem is reported", async (_case, fail, said) => {
   mocks.store.set(key({ workspace: "local:one" } as never, "updates"), [saved]);
   mocks.call.mockImplementation(fail);
   await act(async () => { render(<App />, host); });
@@ -26,12 +26,13 @@ it.each([
   const text = host.textContent ?? "";
   expect(text).toContain("Shipped the saved check-in");
   expect(text).not.toContain("No check-ins yet");
-  // Board data is lazy-loaded only when switching to Release gates; the board problem is reported there, not swallowed.
+  // Board data is lazy-loaded only when switching to Milestones; the board problem is reported there, not swallowed.
   expect(mocks.call).not.toHaveBeenCalled();
-  const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "[...host.querySelectorAll<HTMLElement>('.viewbar b");
+  const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "[...host.querySelectorAll<HTMLElement>('.viewbar b");
   await act(async () => { gates.click(); });
   await settle();
-  expect(host.querySelector('[role="alert"]')?.textContent ?? host.textContent ?? "").toMatch(/teamboard\.tasks\.list\.v1|Board is unavailable/);
+  expect(host.querySelector('[role="alert"]')?.textContent ?? host.textContent ?? "").toContain(said);
+  expect(host.textContent).not.toContain("teamboard.");
 });
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -39,7 +40,7 @@ function need<T>(v: T | null | undefined, what: string): T {
   return v;
 }
 
-it("retries unreadable Release gates without treating missing data as an empty milestone list", async () => {
+it("retries unreadable Milestones without treating missing data as an empty milestone list", async () => {
   const milestoneRead = vi.fn().mockRejectedValueOnce(new Error("Milestones temporarily unavailable")).mockResolvedValue(null);
   const storage = vi.mocked((await import("@mini/sdk")).mini.cap);
   const original = storage;
@@ -52,11 +53,11 @@ it("retries unreadable Release gates without treating missing data as an empty m
   mocks.call.mockResolvedValue({ board: { columns: [{ id: "done" }] }, tasks: [] });
   try {
     await act(() => render(<App />, host));
-    const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+    const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "Milestones");
     await act(() => gates.click());
     await vi.waitFor(() => expect(host.textContent).toContain("Milestones temporarily unavailable"));
     expect(host.textContent).not.toContain("No active milestones");
-    const retry = need([...host.querySelectorAll("button")].find(button => button.textContent === "Retry release gates"), "Retry release gates");
+    const retry = need([...host.querySelectorAll("button")].find(button => button.textContent === "Retry milestones"), "Retry milestones");
     patched.mockClear();
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(host.textContent).toContain("No active milestones"));

@@ -24,8 +24,10 @@ const sized = <T extends HTMLElement>(node: T): T => {
 
 let api: DrawLoopApi, host: DrawLoopHost, el: HTMLElement, frames: Map<number, () => void>, clock = 0;
 let drawn: ReturnType<typeof recorder>[];
+const must = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("nothing there"); return v; };
 const flush = () => { const due = [...frames.values()]; frames.clear(); for (const cb of due) cb(); };
-const later = (ms: number) => { clock += ms; flush(); };
+/** `ms` go by with a paint every sixtieth of a second, as on a screen. */
+const later = (ms: number) => { for (let left = ms; left > 0; left -= 16) { clock += Math.min(16, left); flush(); } };
 function Probe() { api = useDrawLoop(host); return null; }
 
 /** A and B joined by a line from A's right side to B's left; B lower down, as before an Align top. */
@@ -38,8 +40,8 @@ let pin: HTMLElement;
 const pinY = () => Number(/translate\([^,]+, ([-\d.]+)px\)/.exec(pin.style.transform)?.[1]);
 /** The y of the line's end near B's left side, in the last paint. */
 const lineEndY = () => {
-  const ends = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
-  return ends.length ? (ends[ends.length - 1]!.args[1] as number) : NaN;
+  const ends = drawn[drawn.length - 1].calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
+  return ends.length ? (ends[ends.length - 1].args[1] as number) : NaN;
 };
 
 beforeEach(() => {
@@ -106,6 +108,40 @@ describe("useDrawLoop glide", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("on a board slow to paint, the change itself takes nothing off the start and every part of the way still shows", () => {
+    alignTop();
+    // The change took longer than a glide is.
+    clock += GLIDE_MS * 1.5;
+    flush();
+    expect(pinY()).toBeGreaterThan(130);
+    const seen = [pinY()];
+    while (frames.size) { clock += 70; flush(); seen.push(pinY()); }
+    expect(seen.length).toBeGreaterThanOrEqual(6);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThan(must(seen[i - 1]));
+    expect(seen.at(-1)).toBe(20);
+  });
+
+  it("counts only the shapes that come by what is on screen: a few of a great many glide, and a great many in sight do not", () => {
+    const many = (at: (i: number) => { x: number; y: number }, down: number): Doc => new Map<ShapeId, Shape>([
+      [B, rect({ x: 300, y: 200 - down })], ...Array.from({ length: 300 }, (_, i): [ShapeId, Shape] => { const p = at(i); return [`b:${i}` as ShapeId, rect({ x: p.x, y: p.y + down })]; }),
+    ]) as Doc;
+    const goes = (at: (i: number) => { x: number; y: number }) => {
+      host.store.current.update(many(at, 0));
+      api.invalidate();
+      later(16);
+      act(() => api.glide([...host.store.current.doc.keys()]));
+      host.store.current.update(many(at, 100));
+      api.invalidate();
+      later(16);
+      const y = pinY();
+      later(GLIDE_MS * 2);
+      expect(pinY()).toBe(100);
+      return y;
+    };
+    expect(goes((i) => ({ x: 5000 + i * 120, y: 9000 }))).toBeGreaterThan(150);
+    expect(goes((i) => ({ x: (i % 20) * 30, y: Math.floor(i / 20) * 30 }))).toBe(100);
+  });
+
   it("tells what sits over the board (the colour bar) how long the glide takes; nothing with reduced motion", () => {
     const heard: number[] = [];
     const off = onGlide((ms) => heard.push(ms));
@@ -155,8 +191,8 @@ describe("useDrawLoop glide", () => {
 describe("useDrawLoop grow", () => {
   const free = new Map<ShapeId, Shape>([[L, connector({ from: { x: 0, y: 555 }, to: { x: 100, y: 555 }, toHead: "none" })]]) as Doc;
   const tipX = () => {
-    const tips = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
-    return tips.length ? (tips[tips.length - 1]!.args[0] as number) : NaN;
+    const tips = drawn[drawn.length - 1].calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
+    return tips.length ? (tips[tips.length - 1].args[0] as number) : NaN;
   };
 
   it("a connector just drawn grows from its start to its end, then frames stop", () => {
@@ -179,18 +215,18 @@ describe("useDrawLoop grow", () => {
     later(1);
     const dashedTo = (r: ReturnType<typeof recorder>) => r.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)
       && r.calls.some((c) => c.op === "lineTo" && c.args[1] === 555 && Math.abs((c.args[0] as number) - 100) < 12);
-    expect(dashedTo(drawn[drawn.length - 1]!)).toBe(true);
+    expect(dashedTo(drawn[drawn.length - 1])).toBe(true);
     // Let go: the connector is in the doc and grows; the dashed line is still drawn under it, fainter.
     host.mode.current = { kind: "idle" } as Mode;
     host.store.current.update(free);
     act(() => api.grow(L));
     later(GROW_MS / 2);
-    const mid = drawn[drawn.length - 1]!;
+    const mid = drawn[drawn.length - 1];
     expect(dashedTo(mid), "the whole line still shows, dashed").toBe(true);
     const alphas = mid.calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number);
     expect(alphas.some((a) => a > 0 && a < 1)).toBe(true);
     later(GROW_MS);
-    expect(dashedTo(drawn[drawn.length - 1]!), "gone once the connector is whole").toBe(false);
+    expect(dashedTo(drawn[drawn.length - 1]), "gone once the connector is whole").toBe(false);
     expect(tipX()).toBe(100);
     expect(frames.size).toBe(0);
   });
@@ -202,7 +238,7 @@ describe("useDrawLoop grow", () => {
     later(1);
     act(() => api.grow(L));
     later(GROW_MS / 2);
-    expect(drawn[drawn.length - 1]!.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)).toBe(false);
+    expect(drawn[drawn.length - 1].calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)).toBe(false);
   });
 
   it("with reduced motion it is drawn whole at once", () => {
@@ -213,5 +249,72 @@ describe("useDrawLoop grow", () => {
     later(1);
     expect(tipX()).toBe(100);
     expect(frames.size).toBe(0);
+  });
+});
+
+describe("useDrawLoop glide while words are typed", () => {
+  /** Tab in a mind map: a new branch opens its words while the ones beside it make room. */
+  const nameBranch = (id: ShapeId) => { host.mode.current = { kind: "editingText", id } as Mode; };
+
+  it("the others keep making room while a new branch is being named", () => {
+    act(() => api.glide([B]));
+    host.store.current.update(board(20));
+    nameBranch(A);
+    api.invalidate();
+    later(GLIDE_MS / 4);
+    expect(pinY()).toBeGreaterThan(20);
+    expect(pinY()).toBeLessThan(200);
+    later(GLIDE_MS);
+    expect(pinY()).toBe(20);
+  });
+
+  it("the shape being typed in stands where its field is, at once", () => {
+    nameBranch(B);
+    act(() => api.glide([B]));
+    host.store.current.update(board(20));
+    api.invalidate();
+    later(GLIDE_MS / 4);
+    expect(pinY()).toBe(20);
+  });
+});
+
+describe("useDrawLoop sight", () => {
+  const words = (hide: boolean): Doc => new Map<ShapeId, Shape>([
+    [A, rect({ x: 10, y: 20, text: "stays" })], [B, rect({ x: 300, y: 20, text: "folds", ...(hide ? { hidden: true } : {}) })],
+  ]) as Doc;
+  const said = () => drawn.at(-1)?.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  const show = (hide: boolean) => () => { host.store.current.update(words(hide)); return true; };
+  beforeEach(() => { host.store.current.update(words(false)); api.invalidate(); flush(); });
+
+  it("a shape that is hidden is drawn a moment longer, then is gone and no frame is asked for", () => {
+    act(() => { expect(api.sight(show(true))).toBe(true); });
+    expect(host.store.current.hidden.has(B)).toBe(true);
+    later(16);
+    expect(said()).toContain("folds");
+    later(1000);
+    later(16);
+    expect(said()).toEqual(["stays"]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("shown again, it settles in and then rests", () => {
+    host.store.current.update(words(true));
+    act(() => { api.sight(show(false)); });
+    later(16);
+    expect(frames.size).toBe(1);
+    later(1000);
+    later(16);
+    expect(said()).toEqual(["stays", "folds"]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("goes at once with reduced motion, and does nothing when the board refused the change", () => {
+    act(() => { expect(api.sight(() => false)).toBe(false); });
+    expect(frames.size).toBe(0);
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => { api.sight(show(true)); });
+    api.invalidate();
+    later(16);
+    expect(said()).toEqual(["stays"]);
   });
 });

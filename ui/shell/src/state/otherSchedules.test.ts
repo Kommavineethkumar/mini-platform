@@ -23,7 +23,7 @@ describe("the other places", () => {
     expect(otherPlaces(null, atlas)).toEqual([]);
     expect(otherPlaces(TREE, undefined)).toEqual([]);
   });
-  it("have a colour as hex, the organization's when it chose one, and a key that says nothing of the address", () => {
+  it("have a colour as hex, the organisation's when it chose one, and a key that says nothing of the address", () => {
     const [website, , , personal, rowing] = otherPlaces(TREE, atlas);
     expect(website).toMatchObject({ color: "#2c9f6b", kind: "team" });
     expect(personal).toMatchObject({ kind: "personal", color: expect.stringMatching(/^#[0-9a-f]{6}$/) });
@@ -39,7 +39,7 @@ describe("the other places", () => {
     expect(mine(atlas)).toEqual(["Studio", "Personal", "Rowing"]);
     expect(mine({ ...atlas, project: "Launch" })).toEqual(["Studio", "Personal", "Rowing"]);
   });
-  it("stop at the cap, and two of the same name say their organization", () => {
+  it("stop at the cap, and two of the same name say their organisation", () => {
     expect(otherPlaces(tree([org("o1", "Acme", Array.from({ length: 40 }, (_, i) => ws(`w${i}`, `Team ${i}`)))]), { workspace: "local:me" })).toHaveLength(PLACES_MAX);
     expect(names({ workspace: "local:me" }, tree([org("o1", "Acme", [ws("a", "General")]), org("o2", "Club", [ws("b", "General")])]))).toEqual(["General (Acme)", "General (Club)"]);
   });

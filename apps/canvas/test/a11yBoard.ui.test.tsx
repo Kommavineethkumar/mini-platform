@@ -89,7 +89,7 @@ const one = () => ({ "me1:1": rect({ text: "First step" }) });
 describe("the board says what is selected on it", () => {
   it("names the shape, on selecting it and in the board's own description", async () => {
     await open(one());
-    expect(hint()).toBe("Layers, in the More menu, lists every shape.");
+    expect(hint()).toBe("Page Down and Page Up go from shape to shape. Layers, in the More menu, lists them all.");
     canvas().focus();
     await key("a", { ctrlKey: true });
     expect(said()).toBe("Rectangle: First step selected.");

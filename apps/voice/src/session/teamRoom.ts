@@ -11,8 +11,8 @@ export interface TeamPlace {
   key: string;
   name: string;
   noun: "workspace" | "project";
-  /** What this person is called there. */
-  me: string;
+  /** What this person is called there, and their id at the portal. */
+  me: string; myId: string;
   canWrite(): boolean;
   status(): TeamStatus;
   onChange(f: () => void): () => void;
@@ -28,7 +28,7 @@ export async function openTeamRoom(collab: Pick<MiniCollab, "scope" | "room">, n
   if (room.scope.key !== scope.key) { room.close(); throw new Error("Voice is in another workspace now."); }
   const noun = scope.kind === "project" ? "project" as const : "workspace" as const;
   const place: TeamPlace = {
-    key: scope.key, name: plain(scope.label.project || scope.label.workspace, 80) || "your team", noun, me: plain(scope.self?.name, 80) || "A teammate",
+    key: scope.key, name: plain(scope.label.project || scope.label.workspace, 80) || "your team", noun, me: plain(scope.self?.name, 80) || "A teammate", myId: id,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     status: () => room.status,
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },

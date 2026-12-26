@@ -37,7 +37,7 @@ export function OutlineColumn({ outline: { shown, headings, current, go } }: { o
         {headings.map((h, i) => (
           <li key={`${i}:${h.title}`}>
             <button type="button" class="outline-row" style={{ "--depth": h.depth }} title={h.title} tabIndex={i === stop ? 0 : -1} aria-current={i === current ? "location" : undefined} onClick={() => go(i)}>
-              <span class="outline-title">{h.title}</span>
+              <span class="outline-title" dir="auto">{h.title}</span>
               {h.total > 0 && <span class="outline-count" data-done={h.done === h.total ? "" : undefined}><span aria-hidden="true">{h.done}/{h.total}</span><span class="sr-only">{doneWords(h)}</span></span>}
             </button>
           </li>

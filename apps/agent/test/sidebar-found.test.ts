@@ -105,10 +105,10 @@ describe("found and made rows (Kin `found`, `made`)", () => {
     let pinned = false;
     const c = { state: { convs: [conv], runs: { r1: run() } }, runningConversations: () => new Set(), subscribe: () => () => {}, open: async (id: string) => { opened.push(id); }, pin: async () => { pinned = true; } };
     const stop = publishSidebar(mini as never, c as never);
-    expect(sets[0]!.map((x) => x.id)).toEqual(["c1", "found:r1:f0", "found:r1:p0", "found:r1:p1"]);
-    expect(await handlers.activate!({ id: "found:r1:p0" })).toEqual({ opened: true });
+    expect(sets[0].map((x) => x.id)).toEqual(["c1", "found:r1:f0", "found:r1:p0", "found:r1:p1"]);
+    expect(await handlers.activate({ id: "found:r1:p0" })).toEqual({ opened: true });
     expect(opened).toEqual(["c1"]);
-    expect(await handlers.action!({ id: "found:r1:p0", action: "pin" })).toEqual({ done: false });
+    expect(await handlers.action({ id: "found:r1:p0", action: "pin" })).toEqual({ done: false });
     expect(pinned).toBe(false);
     stop();
   });

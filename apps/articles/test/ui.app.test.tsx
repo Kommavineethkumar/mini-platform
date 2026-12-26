@@ -2,7 +2,7 @@
 // The lists and what the keyboard, the menus and links into the app do.
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => (await import("./ui.setup")).sdk);
-import { all, calls, host, key, must, press, row, settle, start, stop, type } from "./ui.setup";
+import { all, button, calls, host, key, must, press, row, settle, start, stop, type } from "./ui.setup";
 afterEach(stop);
 
 const LIMPET = "post:tidepoolnotes:limpet", KUDAI = "post:mazhai:kudai";
@@ -161,7 +161,7 @@ it("shows a site's own page: every post, the offline switch, rename and unfollow
 it("welcomes a first visit with one next step", async () => {
   await start({ width: 1000, change: (s) => { s.sites = []; s.posts = []; s.saved = []; } });
   expect(document.querySelector("main h1")?.textContent).toBe("A quiet place to read");
-  expect(all("main button").map((b) => b.textContent)).toEqual(["Add your first site", "Bring sites from another reader"]);
+  expect(all("main button").map((b) => b.textContent)).toEqual(["Add a site or a page", "Bring sites from another reader"]);
   expect(all("main button.primary")).toHaveLength(1);
 });
 
@@ -232,4 +232,53 @@ it("keeps copies for a site that is ready offline out of Saved, until Save is pr
   expect(calls("articles.saved.progress.v1")).toMatchObject([{ keep: true }]);
   expect(must(document.querySelector(".pane [aria-pressed]")).getAttribute("aria-pressed")).toBe("true");
   expect(puts()).toEqual([]);
+});
+
+it("offers nothing to look for or to mark while only pages are saved, and all of it once a site is followed", async () => {
+  const rows = () => all('[role="menuitem"]').map((r) => r.querySelector(".t")?.firstChild?.textContent);
+  await start({ change: (s) => { s.sites = []; s.posts = []; } });
+  await press("More");
+  expect(rows()).toEqual(["Bring sites from another reader", "Keyboard shortcuts"]);
+  await stop();
+  await start();
+  await press("More");
+  expect(rows()).toEqual(["Look for new posts", "Mark all as read", "Words to watch or leave out", "Bring sites from another reader", "Take your sites with you", "Keyboard shortcuts"]);
+});
+
+it("Look again keeps the keyboard while Mini looks, and asks once for two presses", async () => {
+  await start();
+  const again = button("Look again"), before = calls("articles.refresh.v1").length, call = host.now.mini.call;
+  let done = () => {};
+  const held = new Promise<void>((r) => { done = r; });
+  host.now.mini.call = async (action, input) => { if (action === "articles.refresh.v1") await held; return call(action, input); };
+  await press(again);
+  expect([again.getAttribute("aria-busy"), (again as HTMLButtonElement).disabled]).toEqual(["true", false]);
+  await press(again);
+  done();
+  await settle(30);
+  expect(calls("articles.refresh.v1")).toHaveLength(before + 1);
+  expect(document.activeElement).toBe(button("Look again"));
+});
+
+it("Try again leaves the keyboard on the page once the sites are here", async () => {
+  await start({ host: (f) => { f.fail.set("articles.sites.list.v1", new Error("Mini was busy.")); } });
+  expect(text()).toContain("Mini was busy.");
+  host.now.fail.clear();
+  await press("Try again");
+  await settle(30);
+  expect(text()).not.toContain("Mini was busy.");
+  expect(document.activeElement?.closest(".scroll")).not.toBeNull();
+});
+
+it("asks nobody to pick from an empty list", async () => {
+  await start({ width: 1400, change: (s) => { s.saved = []; } });
+  const cover = () => document.querySelector(".front .cover-sub")?.textContent;
+  await press("Saved");
+  expect(cover()).toBe("What you save opens here, with or without a connection.");
+  await press("Sites");
+  expect(cover()).toBe("Pick one to see all of its posts.");
+  stop();
+  await start({ width: 1400, change: (s) => { s.sites = []; s.posts = []; } });
+  await press("Sites");
+  expect(cover()).toBe("The posts of each site you follow open here.");
 });

@@ -84,6 +84,16 @@ describe("hover, short windows, notices and placeholders", () => {
     expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--cover\); \}/);
   });
 
+  it("lays a session's Undo over the foot of the board without room of its own, in sight where the page scrolls as one", () => {
+    const place = css.match(/\.creative-undo-float \{[^}]*\}/)?.[0] ?? "";
+    for (const rule of ["position: sticky", "bottom: var(--safe-bottom, 0px)", "height: 0;", "flex: none", "pointer-events: none"]) expect(place).toContain(rule);
+    expect(css).toContain(".creative-undo-float > .creative-undo-slot { pointer-events: auto; }");
+  });
+
+  it("leaves the session's name to the header, and not to the live bar under it as well", () => {
+    expect(css).toContain(".creative-app.session > .live-bar .live-bar-title { display: none; }");
+  });
+
   it("keeps a lane's hint on the field's one line", () => {
     expect(css).toContain(".creative-app .card-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }");
   });
@@ -101,7 +111,7 @@ describe("the field's form comes into sight with the keyboard", () => {
 
   it("scrolls the whole edit form (its Save and Cancel too), not only the field, on touch", async () => {
     fx.coarse = true;
-    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button>Save</button></form>, root); });
+    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button type="submit">Save</button></form>, root); });
     const form = root.querySelector("form") as HTMLFormElement;
     const el = root.querySelector("textarea") as HTMLTextAreaElement;
     const onForm = vi.fn(), onField = vi.fn();

@@ -7,6 +7,7 @@ import { readSpendToday } from "../core/background-spend";
 import { lookAskUsd, lookRunUsd, lookStateKey, lookStateOf } from "../core/bot-look-run";
 import { type BotLooks, LOOK_DEFAULTS, LOOK_LIMITS, LOOK_TRIGGER_ID, looksOf, oneLine } from "../core/bot-looks";
 import { lookTeller } from "../core/bot-look-tell";
+import { readBotJobs, stopJob } from "../core/bot-jobs";
 import { type BotUpdate, isWaiting, readBotUpdates, setBotUpdate } from "../core/bot-updates";
 import { readSettings } from "../core/settings";
 import type { AgentStore } from "../core/store";
@@ -44,9 +45,9 @@ export class LookActions {
       const s = readSettings(this.h.mini.settings as Record<string, unknown> | undefined);
       const bots = this.h.state.convs.filter((x) => x.bot && !x.mailOf && !x.workOf);
       const rows = await Promise.all(bots.map(async (b) => {
-        const [updates, state] = await Promise.all([readBotUpdates(this.h.kv, b.id), this.h.kv.get<unknown>(lookStateKey(b.id))]);
+        const [updates, state, jobs] = await Promise.all([readBotUpdates(this.h.kv, b.id), this.h.kv.get<unknown>(lookStateKey(b.id)), readBotJobs(this.h.kv, b.id)]);
         const st = lookStateOf(state);
-        return updates.length || st ? ([b.id, { updates, ...(st ? { state: { day: st.day, looks: st.looks, usd: st.micros / 1e6, lastAt: st.lastAt, last: st.last, ...(st.why ? { why: st.why } : {}) } } : {}) }] as const) : undefined;
+        return updates.length || st || jobs.length ? ([b.id, { updates, ...(jobs.length ? { jobs } : {}), ...(st ? { state: { day: st.day, looks: st.looks, usd: st.micros / 1e6, lastAt: st.lastAt, last: st.last, ...(st.why ? { why: st.why } : {}) } } : {}) }] as const) : undefined;
       }));
       const spend = await readSpendToday(this.h.kv, this.now()).catch(() => undefined);
       const st = this.h.state;
@@ -110,6 +111,12 @@ export class LookActions {
   }
   untell(id: string, text: string): Promise<void> {
     return this.change(id, (l) => ({ ...l, told: (l.told ?? []).filter((t) => t.text !== text) }));
+  }
+
+  /** Stop one longer job. What it already got ready stays in its chat. */
+  async stopJob(id: string, jobId: string): Promise<void> {
+    await stopJob(this.h.kv, id, jobId, this.now());
+    await this.load();
   }
 
   /** Look now, as the person: hours and quiet do not hold it. Resolves with how it ended. */

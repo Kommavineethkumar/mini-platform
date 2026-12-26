@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { platformCapabilitiesBlock, systemPrompt } from "../src/core/prompt";
-import { PLATFORM_NAMESPACE_HINT, buildTools, filterActions, initialActiveTools, progressiveCatalog } from "../src/core/tools";
+import { PLATFORM_HINT, buildTools, filterActions, initialActiveTools, namespacesOf, progressiveCatalog } from "../src/core/tools";
 import type { ActionInfo } from "../src/core/types";
 import { action, opts } from "./fake";
 
@@ -75,7 +75,7 @@ describe("platform capabilities in the system prompt", () => {
   it("teaches the launcher when it may change it, and that a new command asks first", () => {
     const text = platformCapabilitiesBlock(PLATFORM, "ask").join("\n");
     expect(text).toMatch(/^- Launcher: .*add a command.* Tools: platform__launcher__get__v1, platform__launcher__update__v1, platform__launcher__open__v1, platform__launcher__show__v1\.$/m);
-    expect(text).toMatch(/^- The launcher is the box Mod\+K opens\..*\{input\}.*asks them the first time.*runs nothing\.$/m);
+    expect(text).toMatch(/^- The command bar is the box Mod\+K opens\..*\{input\}.*asks them the first time.*runs nothing\.$/m);
     expect(text).toMatch(/^- When the person asks for options to act on .*platform__launcher__show__v1 .*Nothing runs until they press a row/m);
     const reads = platformCapabilitiesBlock(PLATFORM, "read").join("\n");
     expect(reads).toContain("platform__launcher__open__v1");
@@ -105,14 +105,18 @@ describe("platform tools under progressive discovery", () => {
     expect(activeActionIds.size).toBe(0);
   });
 
-  it("says what the platform namespace holds while it is not loaded", () => {
-    const { activeActionIds } = initialActiveTools(offered, all, [], true);
-    const catalog = progressiveCatalog(offered, activeActionIds, new Set());
-    expect(catalog).toContain(`platform (${PLATFORM.length - 1})`);
-    expect(catalog).toMatch(/Call find_tools.*activate_tools/);
-    expect(catalog.endsWith(PLATFORM_NAMESPACE_HINT)).toBe(true);
-    expect(progressiveCatalog(offered, activeActionIds, new Set(["platform"]))).not.toContain(PLATFORM_NAMESPACE_HINT);
-    expect(progressiveCatalog(APPS, new Set(), new Set())).not.toContain(PLATFORM_NAMESPACE_HINT);
+  it("says what Platform tools holds, where more than its guide is offered", () => {
+    expect(progressiveCatalog(offered)).toMatch(/Call find_tools.*activate_tools/);
+    expect(progressiveCatalog(offered).endsWith(PLATFORM_HINT)).toBe(true);
+    // The guide alone is there from the start: nothing more to load.
+    for (const none of [APPS, PLATFORM.filter((a) => a.id === PLATFORM_GUIDE_ACTION)]) expect(progressiveCatalog(none)).not.toContain(PLATFORM_HINT);
+  });
+
+  it("takes an app by the name the person sees or by the start of its tools' ids", () => {
+    const named = [{ ...APPS[0]!, id: "teamboard.task.list.v1", appName: "Board" }, { ...APPS[0]!, id: "mcp.tickets.search", appId: "mcp", appName: "MCP · tickets" }];
+    for (const asked of [["Board"], ["teamboard"], [" board "]]) expect([...namespacesOf(named, asked)]).toEqual(["teamboard"]);
+    for (const asked of [["MCP · tickets"], ["mcp.tickets"]]) expect([...namespacesOf(named, asked)]).toEqual(["mcp.tickets"]);
+    expect(namespacesOf(named, ["mcp", "", "Boards"]).size).toBe(0);
   });
 });
 

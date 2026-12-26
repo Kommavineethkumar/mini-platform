@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 
@@ -84,7 +84,6 @@ const need = <T,>(value: T | null | undefined, what: string): T => {
   return value;
 };
 const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
-const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -126,8 +125,8 @@ describe("1 · Run timeline: reads fold into one line, everything else stays a r
     expect(groups.map((g) => (g.kind === "explore" ? `explore:${g.steps.length}` : g.step.id))).toEqual(["explore:2", "st1", "c1", "w1", "f1", "r3"]);
     expect(exploreCounts(steps.slice(0, 2))).toBe("1 file, 1 search");
     // A read that failed or was only simulated is never folded away.
-    expect(groupSteps([steps[0]!, { ...steps[1]!, status: "error", error: "no" }]).map((g) => g.kind)).toEqual(["step", "step"]);
-    expect(groupSteps([steps[0]!, { ...steps[1]!, simulated: true }]).map((g) => g.kind)).toEqual(["step", "step"]);
+    expect(groupSteps([steps[0], { ...steps[1], status: "error", error: "no" }]).map((g) => g.kind)).toEqual(["step", "step"]);
+    expect(groupSteps([steps[0], { ...steps[1], simulated: true }]).map((g) => g.kind)).toEqual(["step", "step"]);
   });
 
   it("groupSegments orders reasoning, steps and text, with the reads of a turn batched", () => {
@@ -149,7 +148,7 @@ describe("1 · Run timeline: reads fold into one line, everything else stays a r
     expect(rows().slice(0, 2)).toEqual(["Step r1", "Step r2"]);
     expect(rows().length).toBe(7);
 
-    await act(() => render(<ExploreBatch steps={[steps[0]!, { ...steps[1]!, status: "running", endedAt: undefined }]} />, root));
+    await act(() => render(<ExploreBatch steps={[steps[0], { ...steps[1], status: "running", endedAt: undefined }]} />, root));
     expect(root.querySelector(".explore")!.getAttribute("aria-label")).toBe("Exploring 1 file, 1 search");
   });
 });
@@ -164,20 +163,20 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     ] });
     await act(() => render(<StepRow step={step} c={c} />, root));
     // No parent run is linked here, so the running child is not confirmed as working.
-    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 1 done · 1 failed · 1 unconfirmed");
+    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Helpers: 1 done · 1 failed · 1 unconfirmed");
     const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
     expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
-    expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");
-    expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
-    expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5k tokens/);
-    expect(kids[0]!.querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
+    expect(kids[0].getAttribute("aria-label")).toBe("Researcher: Look up A");
+    expect(kids[0].querySelector(".fan-status")!.textContent).toBeTruthy();
+    expect(kids[0].querySelector(".fan-meta")!.textContent).toMatch(/1\.5k tokens/);
+    expect(kids[0].querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
     // Its time in the Agents list's words (2.5 s): "2s", not a clock.
-    expect(kids[0]!.querySelector(".fan-meta .run-clock")?.textContent).toBe("2s");
-    expect(kids[0]!.querySelector(".fan-report")!.textContent).toBe("A is fine.");
-    expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The sub-agent failed.");
-    expect(kids[2]!.getAttribute("aria-label")).toBe("Sub-agent: Look up C");
-    expect(kids[2]!.querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
-    await click(byLabel("See steps of sub-agent k1", root));
+    expect(kids[0].querySelector(".fan-meta .run-clock")?.textContent).toBe("2s");
+    expect(kids[0].querySelector(".fan-report")!.textContent).toBe("A is fine.");
+    expect(kids[1].querySelector(".fan-report.error")!.textContent).toBe("The helper failed.");
+    expect(kids[2].getAttribute("aria-label")).toBe("Helper: Look up C");
+    expect(kids[2].querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
+    await click(byLabel("See steps of helper k1", root));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "sub1" } });
   });
 
@@ -228,7 +227,7 @@ describe("3 · Full output viewer", () => {
     await click(open);
     const sheet = await until(viewer);
     await until(() => sheet.querySelector(".out-text"));
-    expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
+    expect(sheet.querySelector(".out-text")!.textContent.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
     expect(sheet.querySelector(".mini-banner[role='note']")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
     // The needle is beyond the first page: search still finds it.
@@ -237,8 +236,8 @@ describe("3 · Full output viewer", () => {
     await settle(250);
     const hits = [...sheet.querySelectorAll<HTMLElement>(".out-match")];
     expect(hits.length).toBe(1);
-    expect(hits[0]!.querySelector(".n")!.textContent).toBe("2500");
-    expect(hits[0]!.querySelector("mark.out-hit")!.textContent).toBe("needle");
+    expect(hits[0].querySelector(".n")!.textContent).toBe("2500");
+    expect(hits[0].querySelector("mark.out-hit")!.textContent).toBe("needle");
     await click(hits[0]);
     await settle(30);
     expect(sheet.querySelector(".out-focus")!.textContent).toBe("the needle here");
@@ -393,23 +392,27 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.dryRun
       ? { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }],
           reviewedFiles: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }],
-          steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed after the run." }] }
+          steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed later." }] }
       : { restored: opts?.reviewed?.length ? 2 : 1, errors: [] }));
     await show(c);
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
+    tall.mockRestore();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenCalledWith("cp_1", { dryRun: true });
-    const rows = [...byLabel("What rewinding would do", panel)!.querySelectorAll("li")].map((li) => li.textContent);
-    expect(rows).toEqual(["Restoresrc/a.ts", "Skipsrc/b.tsIt was changed after the run."]);
-    expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed after this run and is left alone");
-    await click(btn("Restore files", panel));
+    const rows = [...byLabel("What undoing would do", panel)!.querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual(["Goes backsrc/a.ts", "Stayssrc/b.tsIt was changed later."]);
+    // Longer than its box, the list takes the keyboard so that it can be scrolled.
+    expect(byLabel("What undoing would do", panel)!.tabIndex).toBe(0);
+    expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed later and is left alone");
+    await click(btn("Undo", panel));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
     expect(panel.textContent).toContain("Put back 1 file.");
     await click(panel.querySelector('input[type="checkbox"]'));
-    await click(btn("Restore files", panel));
+    await click(btn("Undo", panel));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", {
       targets: [{ path: "src/a.ts", action: "editor.write.v1" }, { path: "src/b.ts", action: "editor.write.v1" }],
@@ -418,7 +421,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(panel.textContent).toContain("Put back 2 files.");
     await act(async () => {
       need(panel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "overwrite checkbox").click();
-      need(btn("Restore files", panel), "restore button").click();
+      need(btn("Undo", panel), "restore button").click();
     });
     expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
   });
@@ -433,7 +436,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await show(c);
     const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
     expect(row.querySelector(".ag-receipt")?.textContent).toBe("1 file +1 −1");
-    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await click(byLabel("Undo this reply's changes to 1 file: Before the edit", row));
     await settle();
     // Arming only checks: nothing is written, and the question names what edited-since files do to the count.
     expect(restore).toHaveBeenCalledTimes(1);
@@ -444,7 +447,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     // Commit the button swap before the queued focus return runs.
     await act(() => keep.click());
     expect(restore).toHaveBeenCalledTimes(1);
-    const undo = need(byLabel("Undo this turn's changes to 1 file: Before the edit", row), "Undo");
+    const undo = need(byLabel("Undo this reply's changes to 1 file: Before the edit", row), "Undo");
     expect(document.activeElement).toBe(undo);
     await click(undo);
     await settle();
@@ -452,8 +455,9 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
     expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
-    // Done: the receipt no longer offers a second Undo.
-    expect(byLabel("Undo this turn's changes to 1 file: Before the edit", row)).toBeFalsy();
+    // One file stays as the person changed it, so the row still offers the rest: Review can put that one back too.
+    expect(row.textContent).not.toContain("Undone");
+    expect(byLabel("Review what undoing would do: Before the edit", row)).toBeTruthy();
   });
 
   it("rewindFiles through the controller: a file changed since the run is a conflict without a matching review", async () => {
@@ -509,7 +513,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await seed(c, chat({ checkpoints: [{ ...checkpoint, files: [snapshot, second] }] as never }), [editRun()]);
     await show(c);
     const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
-    await click(byLabel("Undo this turn's changes to 2 files: Before the edit", row));
+    await click(byLabel("Undo this reply's changes to 2 files: Before the edit", row));
     await vi.waitFor(() => expect(row.textContent).toContain("Put back 1 of 2 files? 1 edited since is left alone."));
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
     if (becomesEligible) current["src/b.ts"] = "b after";
@@ -580,7 +584,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await click(byLabel("Revert src/a.ts", pane()));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"] });
-    expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed after the run");
+    expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed later");
     await click(byLabel("Revert src/a.ts anyway", pane()));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], reviewed: [seen] });
@@ -622,32 +626,34 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     ]);
   });
 
-  it("Inspector: an in-flight bulk restore blocks a file revert on another tab", async () => {
-    const { c } = await setup();
-    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+  it("Inspector: an undo still writing holds back a file revert on another tab", async () => {
+    const { c, mini } = await setup();
+    const cap = mini.cap;
+    mini.cap = (async (name: string, op: string, arg: unknown) => (name === "actions.invoke" && op === "list"
+      ? { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] }
+      : (cap as (...a: unknown[]) => unknown)(name, op, arg))) as never;
     let finish!: () => void;
-    const pending = new Promise<{ restored:number; errors:string[] }>(resolve => {
-      finish = () => resolve({ restored:1, errors:[] });
-    });
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
-      .mockResolvedValue({ restored:1, errors:[] });
-    await show(c);
-    await click(await headerAction("Details"));
-    const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
-    const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    let now = checkpoint.files[0].afterContent;
+    const writes: string[] = [];
+    mini.invoke = (async (action: string, input: { content?: string }) => {
+      if (action === "editor.read.v1") return { status: "ok", output: { content: now } };
+      writes.push(input.content ?? "");
+      await held;
+      now = input.content ?? "";
+      return { status: "ok", output: {} };
+    }) as never;
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const first = c.restoreCheckpointFiles("cp_1");
     try {
-      await click(byLabel("Restore files of checkpoint Before the edit", pane()));
-      await click(tab("Changes"));
-      const revert = need(byLabel<HTMLButtonElement>("Revert src/a.ts", pane()), "file revert");
-      expect(revert.disabled).toBe(true);
-      await act(() => { revert.dispatchEvent(new MouseEvent("click", { bubbles:true })); });
-      expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
-    } finally {
-      await act(async () => { finish(); await pending; });
-    }
-    await vi.waitFor(() => expect(byLabel<HTMLButtonElement>("Revert src/a.ts", pane())?.disabled).toBe(false));
-    await click(byLabel("Revert src/a.ts", pane()));
-    expect(restore.mock.calls).toEqual([["cp_1"], ["cp_1", { paths:["src/a.ts"] }]]);
+      await vi.waitFor(() => expect(writes).toHaveLength(1));
+      expect(await c.restoreCheckpointFiles("cp_1", { paths: ["src/a.ts"] })).toMatchObject({ restored: 0, errors: ["Wait for the last undo to finish first."] });
+      expect(await c.redoCheckpointFiles("cp_1")).toMatchObject({ changed: [], errors: ["Wait for the last undo to finish first."] });
+      expect(writes).toHaveLength(1);
+    } finally { finish(); }
+    expect(await first).toMatchObject({ restored: 1, errors: [] });
+    // Then the next one goes ahead.
+    expect((await c.redoCheckpointFiles("cp_1")).changed).toEqual(["src/a.ts"]);
   });
 
   it("Context says so when no project instructions are loaded", async () => {
@@ -662,6 +668,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
 describe("6 · Composer: unknown commands, the queue, and export", () => {
   it("says at once when a /word is no command, template or skill", async () => {
     expect(unknownSlash("/zzz")).toBe("zzz");
+    expect(unknownSlash("/skill")).toBeUndefined();
     expect(unknownSlash("/comp")).toBeUndefined();
     expect(unknownSlash("/compact")).toBeUndefined();
     expect(unknownSlash("/etc/hosts")).toBeUndefined();

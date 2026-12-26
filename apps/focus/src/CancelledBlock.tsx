@@ -30,6 +30,6 @@ export function CancelledBlock(props: { session: CancelledSession | undefined; d
   if (!back) return null;
   return <div class="cancelled-row">
     <p class="cancelled-say">{back.title ? <>Cancelled <strong class="cancelled-t">{back.title}</strong></> : "Focus block cancelled"}</p>
-    <button type="button" class="sec-btn" aria-label={`Bring back ${back.title || "the focus block"}`} title="Go on with this block as it was" disabled={props.disabled} onClick={() => props.onBringBack(back.was)}><Icon name="history" size={13} />Bring it back</button>
+    <button type="button" class="sec-btn" aria-label={`Bring back ${back.title || "the focus block"}`} title="Go on with this block as it was" disabled={props.disabled} onClick={() => props.onBringBack(back.was)}><Icon name="undo" size={14} />Bring it back</button>
   </div>;
 }

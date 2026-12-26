@@ -319,7 +319,7 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
       <Pill kind={dl.kind}>{dl.label}</Pill>
       <Pill kind={st.kind}>{st.label}</Pill>
       {canRead && <Button size="sm" expanded={showReplies} describedBy={replyContext} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
-      {r.state !== "revoked" && <Button kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
+      {r.state !== "revoked" && <Button size="sm" kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
     </div>
     {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} describedBy={replyContext} />}
     </li>

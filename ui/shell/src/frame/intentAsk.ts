@@ -5,12 +5,16 @@ import type { Offered } from "../state/intents";
 
 /** The app picked, or the two or three ("Pick several"), in the order they were picked. */
 export interface Choice { handlers: IntentHandler[]; always: boolean }
+/** Several picked things sent at once (palette/groupSend.ts): their names, those that stay and why, and how an app would get them. */
+export interface Several { names: readonly string[]; left: readonly string[]; how: (h: IntentHandler) => string }
 export interface Ask {
   sequence: number;
   intent: string;
   data: Record<string, unknown>;
   /** Where it comes from, as the chooser says it ("From Notes"). */
   from: string;
+  /** More than one thing goes. */
+  several?: Several;
   /** In the order they are offered (`ranked`). */
   handlers: Offered[];
   /** How many of them lead for having been used here before. */
@@ -23,6 +27,12 @@ export interface Ask {
   doing: string;
   /** Mini asks every time for this one, so there is no "Always use this" to turn on. */
   everyTime?: boolean;
+  /** "Another project…" (frame/sendElsewhere.ts): asks for a place, then this window comes back with the apps of that one. */
+  elsewhere?: () => void;
+  /** The place whose apps these are, when it is not the one the person is in. */
+  there?: string;
+  /** The place is being chosen: this send keeps its turn, and its window is away meanwhile. */
+  aside?: boolean;
   done: (choice: Choice | null) => void;
 }
 

@@ -74,17 +74,25 @@ export function screenBounds(rects: readonly ScreenRect[], vp: Viewport): Screen
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/** Whether any of the selection shows on the stage: with all of it scrolled away, a bar would float over shapes it is not about. */
+export const inSight = (sel: ScreenRect, stage: { w: number; h: number }): boolean =>
+  !stage.w || !stage.h || (sel.x + sel.w > 0 && sel.x < stage.w && sel.y + sel.h > 0 && sel.y < stage.h);
+
+/** The room at the foot of the stage that the agent's pill takes (boardDock.css --dock-h): the bar stays above it. */
+export const dockRoom = (stage: Element): number => (stage.querySelector(".board-dock") ? 60 : 0);
+
 /** Space between the bar and the selection, and between the bar and the stage's edge. */
 export const BAR_GAP = 10, BAR_MARGIN = 8;
 
 /**
  * Where the bar goes: centred above the selection, below it when there is no room above, beside it when it reaches past
  * both the top and the foot of the stage, and always inside the stage (a selection reaching past every edge has the bar
- * at its foot, in sight). `clear` says whether a place leaves the shapes next to the selection in sight: of the places
- * with room, above, below, right and left, the first one that is clear is taken; with none clear it goes above or below as
- * if none had been asked about (on a crowded board something is covered either way, and above is where the eye looks first).
+ * at its foot, in sight). Of the places with room, above, below, right and left, the first one that hides no shape next to the
+ * selection is taken; with none clear, the
+ * one that covers least by `covers` (how much of the shapes there a place hides), and of equals the first, as above is where
+ * the eye looks first.
  */
-export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: { w: number; h: number }, clear?: (r: ScreenRect) => boolean): { x: number; y: number; below: boolean } {
+export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: { w: number; h: number }, covers?: (r: ScreenRect) => number): { x: number; y: number; below: boolean } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
   const x = clamp(sel.x + sel.w / 2 - bar.w / 2, BAR_MARGIN, stage.w - bar.w - BAR_MARGIN);
   // Beside the selection it is level with the middle of the part that shows.
@@ -96,9 +104,15 @@ export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: 
   const over = [...(fits(above) ? [{ x, y: above, below: false }] : []), ...(fits(under) ? [{ x, y: under, below: true }] : [])];
   const beside = [...(right >= BAR_MARGIN && right + bar.w <= stage.w - BAR_MARGIN ? [right] : []), ...(left >= BAR_MARGIN && left + bar.w <= stage.w - BAR_MARGIN ? [left] : [])]
     .map((at) => ({ x: at, y: level, below: false }));
-  const spots = clear || !over.length ? [...over, ...beside] : over;
+  const spots = covers || !over.length ? [...over, ...beside] : over;
   const roomAbove = above >= BAR_MARGIN;
-  const at = spots.find((p) => !clear || clear({ x: p.x, y: p.y, w: bar.w, h: bar.h })) ?? over[0] ?? beside[0]
+  let least = Infinity, best: (typeof spots)[number] | undefined;
+  for (const p of spots) {
+    const n = covers?.({ x: p.x, y: p.y, w: bar.w, h: bar.h }) ?? 0;
+    if (n < least) { least = n; best = p; }
+    if (!n) break;
+  }
+  const at = best
     ?? { x, y: clamp(roomAbove ? above : under, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN), below: !roomAbove };
   return { x: Math.round(at.x), y: Math.round(at.y), below: at.below };
 }
@@ -107,6 +121,8 @@ export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: 
 export const BAR_SIZE = { w: BAR_FILLS.length * 28 + (BAR_FILLS.length - 1) * 2 + 8, h: 36 } as const;
 /** The same under a finger (pointer: coarse in styles.css): each swatch is a 44px target (--hit there). */
 export const BAR_TOUCH_SIZE = { w: BAR_FILLS.length * 44 + (BAR_FILLS.length - 1) * 2 + 8, h: 52 } as const;
+/** The size of a bar of `n` buttons, each as large as a swatch: the colours, the text size, or both. */
+export const barSize = (n: number, touch: boolean): { w: number; h: number } => ({ w: n * (touch ? 44 : 28) + (n - 1) * 2 + 8, h: (touch ? BAR_TOUCH_SIZE : BAR_SIZE).h });
 
 /** Whether a bar placed here covers the Add pill (Labs, pour), which rests at the top middle of the board: about 80 by 40 pixels there. */
 export const overAdd = (x: number, y: number, w: number, stageW: number): boolean => y < 40 && x < stageW / 2 + 40 && x + w > stageW / 2 - 40;

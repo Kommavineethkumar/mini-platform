@@ -45,10 +45,10 @@ describe("snapshots", () => {
   });
 
   it("a pane showing a private row makes the whole snapshot private, with nothing about the panes", () => {
-    const priv = [rows[0]!, e("mail", "secret", { title: "Secret", private: true, state: { active: true } })];
+    const priv = [rows[0], e("mail", "secret", { title: "Secret", private: true, state: { active: true } })];
     const s = snapshotOf(split, priv, env({ room }));
     expect(s).toEqual({ at: T0, panes: [], sig: "", private: true });
-    const redacted = snapshotOf(split, [e("docs", "x", { redacted: true, state: { active: true } }), rows[1]!], env());
+    const redacted = snapshotOf(split, [e("docs", "x", { redacted: true, state: { active: true } }), rows[1]], env());
     expect(redacted.private).toBe(true);
   });
 
@@ -91,12 +91,12 @@ describe("drafting", () => {
     let s = draft(emptyJournal(), snap({ roomId: room.id, roomName: room.name }), prefs, ids);
     expect(s.entries).toHaveLength(1);
     expect(s.entries[0]).toMatchObject({ kind: "room", state: "draft", at: T0, roomId: room.id });
-    const later = [rows[0]!, e("mail", "in2", { title: "Re: plan", state: { active: true } })];
+    const later = [rows[0], e("mail", "in2", { title: "Re: plan", state: { active: true } })];
     s = draft(s, snap({ roomId: room.id, roomName: room.name, at: T0 + 60_000 }, split, later, T0 + 60_000), prefs, ids);
     expect(s.entries).toHaveLength(1);
-    expect(s.entries[0]!.at).toBe(T0);
-    expect(s.entries[0]!.until).toBe(T0 + 60_000);
-    expect(s.entries[0]!.panes[1]!.title).toBe("Re: plan");
+    expect(s.entries[0].at).toBe(T0);
+    expect(s.entries[0].until).toBe(T0 + 60_000);
+    expect(s.entries[0].panes[1].title).toBe("Re: plan");
     // Another arrangement is another entry, newest first.
     const one: ShellLayout = { mode: 1, items: [v("d", "docs")] };
     s = draft(s, snap({}, one, rows, T0 + 5 * 60_000), prefs, ids);
@@ -105,11 +105,11 @@ describe("drafting", () => {
 
   it("a kept entry stays as it was kept when the same moment goes on", () => {
     let s = draft(emptyJournal(), snap(), prefs, ids);
-    s = keepEntry(s, s.entries[0]!.id, prefs, T0 + 1);
-    s = draft(s, snap({}, split, [rows[0]!, e("mail", "z", { title: "Other", state: { active: true } })], T0 + 30_000), prefs, ids);
+    s = keepEntry(s, s.entries[0].id, prefs, T0 + 1);
+    s = draft(s, snap({}, split, [rows[0], e("mail", "z", { title: "Other", state: { active: true } })], T0 + 30_000), prefs, ids);
     expect(s.entries).toHaveLength(1);
-    expect(s.entries[0]!.panes[1]!.title).toBe("Inbox");
-    expect(s.entries[0]!.until).toBe(T0 + 30_000);
+    expect(s.entries[0].panes[1].title).toBe("Inbox");
+    expect(s.entries[0].until).toBe(T0 + 30_000);
   });
 
   it("a room passed through briefly does not stay as a line", () => {
@@ -117,7 +117,7 @@ describe("drafting", () => {
     let s = draft(emptyJournal(), snap(), prefs, ids);
     s = draft(s, snap({}, one, rows, T0 + SHORT_MS - 1), prefs, ids);
     expect(s.entries).toHaveLength(1);
-    expect(s.entries[0]!.kind).toBe("open");
+    expect(s.entries[0].kind).toBe("open");
     s = draft(s, snap({}, split, rows, T0 + 3 * SHORT_MS), prefs, ids);
     expect(s.entries).toHaveLength(2);
   });
@@ -160,34 +160,34 @@ describe("dissolving and the keep ladder", () => {
 
   it("drafts and gaps are deleted at midnight; kept lines stay their time", () => {
     let s = base();
-    s = keepEntry(s, s.entries[0]!.id, { keepAll: false, keepFor: 1 }, T0 + 130_000);
+    s = keepEntry(s, s.entries[0].id, { keepAll: false, keepFor: 1 }, T0 + 130_000);
     expect(dissolve(s, T0 + 3_600_000)).toBe(s);
     const tomorrow = startOfDay(T0) + DAY_MS + 60_000;
     const next = dissolve(s, tomorrow);
     expect(next.entries.map((x) => x.state)).toEqual(["kept"]);
-    expect(keptUntil(next.entries[0]!)).toBe(T0 + 130_000 + DAY_MS);
+    expect(keptUntil(next.entries[0])).toBe(T0 + 130_000 + DAY_MS);
     expect(dissolve(next, T0 + 130_000 + DAY_MS).entries).toEqual([]);
   });
 
   it("Keep, its Undo, and a new time on the ladder for every kept line", () => {
     let s = base();
-    const id = s.entries[2]!.id;
+    const id = s.entries[2].id;
     s = keepEntry(s, id, prefs, T0);
     expect(s.entries[2]).toMatchObject({ state: "kept", keepFor: 7, keptBy: "you" });
     s = setKeepFor(s, 30);
-    expect(s.entries[2]!.keepFor).toBe(30);
+    expect(s.entries[2].keepFor).toBe(30);
     expect(setKeepFor(s, 30)).toBe(s);
     s = unkeepEntry(s, id);
     expect(s.entries[2]).toMatchObject({ state: "draft" });
-    expect(s.entries[2]!.keepFor).toBeUndefined();
+    expect(s.entries[2].keepFor).toBeUndefined();
     // A gap cannot be kept.
-    const gap = s.entries[1]!.id;
-    expect(keepEntry(s, gap, prefs, T0).entries[1]!.state).toBe("draft");
+    const gap = s.entries[1].id;
+    expect(keepEntry(s, gap, prefs, T0).entries[1].state).toBe("draft");
   });
 
   it("turning Keep my entries off takes back only the automatic ones", () => {
     let s = base();
-    s = keepEntry(s, s.entries[2]!.id, prefs, T0);
+    s = keepEntry(s, s.entries[2].id, prefs, T0);
     s = setKeepAll(s, true, prefs, T0 + 1);
     expect(s.entries.map((x) => `${x.kind}:${x.state}:${x.keptBy ?? ""}`)).toEqual(["open:kept:auto", "gap:draft:", "split:kept:you"]);
     s = setKeepAll(s, false, prefs, T0 + 2);
@@ -199,7 +199,7 @@ describe("dissolving and the keep ladder", () => {
 describe("Not this", () => {
   it("removes the entry and stops drafting about the room until Draft again; Undo puts both back", () => {
     let s = draft(emptyJournal(), snap({ roomId: room.id, roomName: room.name }), prefs, ids);
-    const id = s.entries[0]!.id;
+    const id = s.entries[0].id;
     const r = notThis(s, id, T0 + 1);
     expect(r.removed?.id).toBe(id);
     expect(r.state.entries).toEqual([]);
@@ -220,7 +220,7 @@ describe("Not this", () => {
 
   it("on a loose arrangement it silences that arrangement", () => {
     const s = draft(emptyJournal(), snap(), prefs, ids);
-    const r = notThis(s, s.entries[0]!.id, T0);
+    const r = notThis(s, s.entries[0].id, T0);
     expect(r.state.quiet[0]).toMatchObject({ key: "sig:2|docs:main,mail:main|", name: "Docs and Mail" });
     expect(draft(r.state, snap({}, split, rows, T0 + 3_600_000), prefs, ids).entries).toEqual([]);
   });
@@ -229,19 +229,19 @@ describe("Not this", () => {
 describe("actions", () => {
   it("Redo picks the focused pane with an address", () => {
     const s = draft(emptyJournal(), snap(), prefs, ids);
-    expect(redoPane(s.entries[0]!)).toMatchObject({ app: "docs", address: "https://docs.example/plan" });
+    expect(redoPane(s.entries[0])).toMatchObject({ app: "docs", address: "https://docs.example/plan" });
     expect(redoPane({ panes: [{ app: "mail", view: "main", appName: "Mail", title: "" }] })?.app).toBe("mail");
     expect(redoPane({ panes: [] })).toBeNull();
   });
 
   it("Into a note quotes the entry with its links", () => {
     const s = draft(emptyJournal(), snap({ roomId: room.id, roomName: room.name }), prefs, ids);
-    expect(noteText(s.entries[0]!, clock)).toBe("> 11:25 · Weekly plan with Docs and Mail side by side\n\n- Weekly plan: https://docs.example/plan");
+    expect(noteText(s.entries[0], clock)).toBe("> 11:25 · Weekly plan with Docs and Mail side by side\n\n- Weekly plan: https://docs.example/plan");
   });
 
   it("splits today from earlier kept lines", () => {
     let s = draft(emptyJournal(), snap(), prefs, ids);
-    s = keepEntry(s, s.entries[0]!.id, prefs, T0);
+    s = keepEntry(s, s.entries[0].id, prefs, T0);
     const tomorrow = T0 + DAY_MS;
     s = draft(s, snap({}, { mode: 1, items: [v("d", "docs")] }, rows, tomorrow), prefs, ids);
     const d = splitByDay(s.entries, tomorrow);
@@ -254,7 +254,7 @@ describe("parsing", () => {
   it("round-trips and drops what is not valid", () => {
     let s = draft(emptyJournal(), snap({ roomId: room.id, roomName: room.name }), prefs, ids);
     s = draft(s, { at: T0 + 60_000, panes: [], sig: "", private: true }, prefs, ids);
-    s = keepEntry(s, s.entries[1]!.id, prefs, T0);
+    s = keepEntry(s, s.entries[1].id, prefs, T0);
     s = notThis(draft(s, snap({}, { mode: 1, items: [v("d", "docs")] }, rows, T0 + 120_000), prefs, ids), "nope", T0).state;
     const back = parseJournal(serializeJournal(s));
     expect(back).toEqual(s);
@@ -267,8 +267,8 @@ describe("parsing", () => {
 
   it("drops a query or fragment that slipped into a stored address", () => {
     const back = parseJournal({ v: 1, entries: [{ id: "a", at: 1, kind: "open", panes: [{ app: "b", view: "main", title: "T", address: "https://x.example/p?token=1#f" }] }], quiet: [] });
-    expect(back.entries[0]!.panes[0]!.address).toBe("https://x.example/p");
-    expect(back.entries[0]!.sentence).toBe("T in b");
+    expect(back.entries[0].panes[0].address).toBe("https://x.example/p");
+    expect(back.entries[0].sentence).toBe("T in b");
   });
 
   it("serializes under a size cap by dropping the oldest", () => {
@@ -276,7 +276,7 @@ describe("parsing", () => {
     for (let k = 0; k < 20; k++) s = draft(s, snap({}, k % 2 ? split : { mode: 1, items: [v("d", "docs")] }, rows, T0 + k * SHORT_MS * 2), prefs, ids);
     const out = serializeJournal(s, 4000);
     expect(out.length).toBeLessThanOrEqual(4000);
-    expect(parseJournal(out).entries[0]!.id).toBe(s.entries[0]!.id);
+    expect(parseJournal(out).entries[0].id).toBe(s.entries[0].id);
   });
 
   it("reads preferences with Keep my entries off by default", () => {

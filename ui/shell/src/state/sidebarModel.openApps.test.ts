@@ -32,7 +32,7 @@ describe("an open app's documents", () => {
   it("only fold under an open app", () => {
     const many = Array.from({ length: 12 }, (_, i) => e("canvas", `b${i}`, { lastActiveAt: i + 1 }));
     expect(buildArc(many, 100).sections[0]?.earlier).toHaveLength(0);
-    const s = buildArc(many, 100, undefined, true).sections[0]!;
+    const s = buildArc(many, 100, undefined, true).sections[0];
     expect(s.earlier.length).toBeGreaterThan(0);
     expect(s.nodes.length + s.earlier.length).toBe(12);
     expect(s.earlierLabel).toBe("More");
@@ -92,7 +92,7 @@ describe("the way to the rest of an app's list", () => {
     expect(splitItems([pinned("a", 1), { ...ALL, state: { active: true } }]).all).toBeNull();
   });
   it("is not counted in the app's section or group", () => {
-    const s = buildArc(list, 200, undefined, true).sections[0]!;
+    const s = buildArc(list, 200, undefined, true).sections[0];
     expect(s.count).toBe(10);
     expect(s.all?.id).toBe("all-notes");
     const p = buildStacks(list, 200).active!;

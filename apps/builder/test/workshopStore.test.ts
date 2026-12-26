@@ -18,7 +18,7 @@ import {
 } from "../src/core/workshopStore";
 import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../src/core/workshopTemplates";
 
-const T = WORKSHOP_TEMPLATES[0]!;
+const T = WORKSHOP_TEMPLATES[0];
 const ASHA: WorkshopMe = { id: "u-asha", name: "Asha", role: "member" };
 const BEN: WorkshopMe = { id: "u-ben", name: "Ben", role: "maintainer" };
 const DEE: WorkshopMe = { id: "u-dee", name: "Dee", role: "viewer" };
@@ -69,11 +69,11 @@ describe("LocalWorkshopStore", () => {
     expect((await again.catalog()).map((c) => [c.appId, c.version])).toEqual([[T.appId, "1.0.0"]]);
     const mine = await again.mine();
     expect(mine.map((r) => [r.version, r.status])).toEqual([["1.0.0", "approved"], ["2.0.0", "rejected"]]);
-    expect(mine[1]!.reason).toBe("Name the hosts it may reach");
-    expect(mine[0]!.decidedBy).toBe("Ben");
+    expect(mine[1].reason).toBe("Name the hosts it may reach");
+    expect(mine[0].decidedBy).toBe("Ben");
     const installed = await again.install(T.appId);
     expect(installed.message.type).toBe("mini.builder.install");
-    expect(await sha256Hex(Uint8Array.from(atob(installed.message.base64), (c) => c.charCodeAt(0)))).toBe((await again.catalog())[0]!.sha256);
+    expect(await sha256Hex(Uint8Array.from(atob(installed.message.base64), (c) => c.charCodeAt(0)))).toBe((await again.catalog())[0].sha256);
   });
 
   it("still forbids approving your own work in a one-person team, and a pending draft survives reload", async () => {
@@ -86,7 +86,7 @@ describe("LocalWorkshopStore", () => {
     const b = await LocalWorkshopStore.open({ kv, me: solo });
     expect((await b.pending()).map((r) => r.id)).toEqual([row.id]);
     await b.withdraw(row.id);
-    expect((await b.mine())[0]!.status).toBe("withdrawn");
+    expect((await b.mine())[0].status).toBe("withdrawn");
   });
 
   it("starts empty when the saved catalog is unreadable", async () => {
@@ -115,13 +115,13 @@ function fakePortal() {
   const err = (status: number, message: string) => Object.assign(new Error(message), { status });
 
   const request = (userId: string): HostRequest => async (method, path, body) => {
-    const me = people[userId]!;
+    const me = people[userId];
     const maintainer = me.role === "maintainer";
     if (method === "POST" && path === "/api/v1/packages/publish") {
       const b = body as { pkg: string; scope: { kind: string; id: string } };
       if (me.role === "viewer") throw err(403, "Not allowed");
       const bytes = Uint8Array.from(atob(b.pkg), (c) => c.charCodeAt(0));
-      const manifest = JSON.parse(unzipStored(bytes)["manifest.json"]!) as { id: string; version: string; name: string; capabilities: unknown };
+      const manifest = JSON.parse(unzipStored(bytes)["manifest.json"]) as { id: string; version: string; name: string; capabilities: unknown };
       const key = `${manifest.id}@${manifest.version}`;
       const sha256 = await sha256Hex(bytes);
       const have = versions.get(key);
@@ -137,7 +137,7 @@ function fakePortal() {
     }
     const m = path.match(/^\/api\/v1\/portal\/acct_1\/(.*)$/);
     if (!m) throw err(404, "no route");
-    const rest = m[1]!;
+    const rest = m[1];
     if (method === "GET" && rest.startsWith("listings/pending")) {
       return { listings: maintainer ? listings.filter((l) => l.status === "pending") : [] };
     }
@@ -159,7 +159,7 @@ function fakePortal() {
     }
     const dl = rest.match(/^packages\/([^/]+)\/versions\/([^/]+)\/download$/);
     if (method === "GET" && dl) {
-      const v = versions.get(`${decodeURIComponent(dl[1]!)}@${dl[2]}`);
+      const v = versions.get(`${decodeURIComponent(dl[1])}@${dl[2]}`);
       if (!v) throw err(404, "no such version");
       if (!hooks.tamper) return v.bytes;
       const bad = v.bytes.slice();
@@ -271,7 +271,7 @@ describe("PortalWorkshopStore", () => {
     expect(view.contents.map((f) => f.path)).toContain("manifest.json");
     expect(view.fixtureRun.passed).toBe(true);
     expect(await code(ben.decide(v1.id, { decision: "approve", acknowledged: ["storage.kv"] }))).toBe("acknowledge_required");
-    expect(portal.listings[0]!.status).toBe("pending");
+    expect(portal.listings[0].status).toBe("pending");
     await ben.decide(v1.id, { decision: "approve", acknowledged: view.mustAcknowledge });
 
     expect((await asha.catalog()).map((c) => [c.appId, c.version])).toEqual([[T.appId, "1.0.0"]]);
@@ -290,8 +290,8 @@ describe("PortalWorkshopStore", () => {
     // The author sees why; the catalog is still v1.
     const mine = await asha.mine();
     expect(mine.map((r) => [r.version, r.status])).toEqual([["1.0.0", "approved"], ["2.0.0", "rejected"]]);
-    expect(mine[1]!.reason).toBe("Name the hosts it may reach");
-    expect((await asha.catalog())[0]!.version).toBe("1.0.0");
+    expect(mine[1].reason).toBe("Name the hosts it may reach");
+    expect((await asha.catalog())[0].version).toBe("1.0.0");
 
     // Reload = brand new store instances over the same portal.
     const asha2 = profile(portal, ASHA);
@@ -315,7 +315,7 @@ describe("PortalWorkshopStore", () => {
     const view = await ben.reviewView(row.id);
     expect(await code(ben.decide(row.id, { decision: "approve", acknowledged: view.mustAcknowledge }))).toBe("self_review");
     expect(await code(ben.decide(row.id, { decision: "reject", reason: "no" }))).toBe("self_review");
-    expect(portal.listings[0]!.status).toBe("pending");
+    expect(portal.listings[0].status).toBe("pending");
   });
 
   it("refuses bytes that do not match the hash the portal lists", async () => {
@@ -328,7 +328,7 @@ describe("PortalWorkshopStore", () => {
     expect(await code(view)).toBe("tampered");
     expect(await code(ben.reviewView(row.id))).toBe("tampered");
     expect(await code(asha.tryOut(row.id))).toBe("tampered");
-    expect(portal.listings[0]!.status).toBe("pending");
+    expect(portal.listings[0].status).toBe("pending");
 
     portal.hooks.tamper = false;
     await ben.decide(row.id, { decision: "approve", acknowledged: ["storage.kv", "host.fs"] });
@@ -369,7 +369,7 @@ describe("PortalWorkshopStore", () => {
     const row = await asha.submit(await freeze(ASHA.id));
     expect(await code(ben.withdraw(row.id))).toBe("forbidden");
     await asha.withdraw(row.id);
-    expect((await asha.mine())[0]!.status).toBe("withdrawn");
+    expect((await asha.mine())[0].status).toBe("withdrawn");
     expect(await code(asha.withdraw(row.id))).toBe("not_pending");
 
     const down = new PortalWorkshopStore(async () => { throw new TypeError("fetch failed"); }, CTX, ASHA);

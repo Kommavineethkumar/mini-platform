@@ -101,6 +101,10 @@ export class Engine {
   constructor(private readonly port: Port, private readonly screen: Screen, private readonly clock: Clock, readonly me: string, seen: Record<string, number> = {}, private readonly told: () => void = () => {}) { this.seen = { ...seen }; }
 
   stop(): void { this.stopped = true; this.timer?.stop(); this.timer = null; }
+  /** How many steps this person began: the last of them may still be on its way. */
+  get steps(): number { return this.count; }
+  /** The last try went unanswered or was refused. */
+  get failing(): boolean { return this.wait.tries + this.wait.refused > 0; }
   /** Two tries in a row went unanswered. */
   get stalled(): boolean { return this.wait.tries > 1; }
 

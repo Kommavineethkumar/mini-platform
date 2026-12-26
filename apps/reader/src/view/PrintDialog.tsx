@@ -37,7 +37,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   const choice: PrintChoice = kind === "range" ? { kind, text } : { kind };
   const picked = pagesFor(choice, page, pages);
   const rangeError = kind === "range" && text.trim() !== "" && picked === null
-    ? `Enter a page or a range like 3-7, from 1 to ${pages}.` : undefined;
+    ? `Enter pages like 1, 3-7, from 1 to ${pages}.` : undefined;
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
   const print = () => {
@@ -112,20 +112,26 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     </>;
   } else {
     content = <>
-      <div role="radiogroup" aria-label="Pages" class="print-choices">
+      {/* The dialog opens with the keyboard on the choice: Enter prints it, as in the field beside it. */}
+      <div role="radiogroup" aria-label="Pages" class="print-choices" onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.repeat || e.isComposing || !(e.target instanceof HTMLInputElement) || e.target.type !== "radio") return;
+        e.preventDefault();
+        print();
+      }}>
         <Radio name={RADIO_NAME} checked={kind === "all"} onChange={() => setKind("all")} label="All pages" sub={pages === 1 ? "1 page" : `${pages} pages`} />
         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
         <div class="print-range">
           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
-          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
+          <Field ariaLabel="Page range" placeholder="e.g. 1, 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
             onCompositionStart={() => markComposition(true)}
             onCompositionEnd={(v) => { markComposition(false); setText(v); setKind("range"); }}
             onInput={(v) => { if (!composingNow.current) { setText(v); setKind("range"); } }} />
         </div>
       </div>
-      {picked !== null && picked.length > PRINT_WARN_PAGES && (
+      {/* There before it has words, so a range typed longer is warned about aloud too. */}
+      <div role="status" style={{ display: "contents" }}>{picked !== null && picked.length > PRINT_WARN_PAGES && (
         <div class="print-warn"><Icon name="warn" size={14} /><span>Printing {picked.length} pages can take a while and use a lot of memory.</span></div>
-      )}
+      )}</div>
     </>;
     footer = <>
       <Button kind="ghost" onClick={close}>Cancel</Button>

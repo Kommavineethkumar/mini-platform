@@ -15,12 +15,13 @@ import { contexts } from "../state/store";
 
 /** The row whose choices are open: one at a time, and forgotten when the inbox closes. */
 const choosing = signal<string | null>(null);
+export const moreOpenAt = (): string | null => choosing.value;
 export const closeMore = (): void => { choosing.value = null; };
 export const toggleMore = (key: string): void => { choosing.value = choosing.peek() === key ? null : key; };
 
 interface Choice { m: Mute; on: boolean; words: string }
 /** What can be muted from a row, and what of it is muted already. */
-function mutesOf(it: InboxItem): Choice[] {
+export function mutesOf(it: InboxItem): Choice[] {
   const thing = thingOf(it, noteWords, Date.now()), place = placeOf(contexts.value, it, Date.now());
   return [...(thing ? [{ m: thing, on: isMuted(thing), words: thingWords(it.note) }] : []), ...(place ? [{ m: place, on: isMuted(place), words: `all in ${place.title}` }] : [])];
 }

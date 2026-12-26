@@ -150,7 +150,7 @@ describe("surfaces and code", () => {
   });
   it("warns when the view calls an action the manifest does not have", () => {
     const d = draftOf("focus");
-    expect(find(setFile(d, "view", d.files.view + '\nmini.call("focus.nope.v1", {});'), "view.unknown-action").severity).toBe("warn");
+    expect(find(setFile(d, "view", `${d.files.view}\nmini.call("focus.nope.v1", {});`), "view.unknown-action").severity).toBe("warn");
   });
   it("a UI command with no handler in the view is flagged", () => {
     const d = draftOf("quick");
@@ -160,7 +160,7 @@ describe("surfaces and code", () => {
     const d = toggleSurface(draftOf("focus"), "skill", true);
     expect(codes(d)).not.toContain("skill.frontmatter");
     expect(codes(setFile(d, "skill", "just text"))).toContain("skill.frontmatter");
-    expect(codes(setFile(d, "skill", "---\nname: a\ndescription: b\n---\n" + "x".repeat(70_000)))).toContain("skill.size");
+    expect(codes(setFile(d, "skill", `---\nname: a\ndescription: b\n---\n${"x".repeat(70_000)}`))).toContain("skill.size");
   });
 });
 
@@ -185,7 +185,7 @@ describe("summary helpers", () => {
   it("counts, sorts errors first, and gates export on errors only", () => {
     const d = { ...draftOf("watch"), id: "dev.mini.w", version: "x", description: "" };
     const issues = validateDraft(d);
-    expect(issues[0]!.severity).toBe("error");
+    expect(issues[0].severity).toBe("error");
     const c = counts(issues);
     expect(c.error).toBeGreaterThan(0);
     expect(c.warn).toBeGreaterThanOrEqual(2);

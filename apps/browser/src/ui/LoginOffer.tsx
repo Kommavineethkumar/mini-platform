@@ -58,7 +58,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       if (!active.current) return;
       const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "";
       setLogins([]);
-      setMsg(code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Settings, Apps, Browser."
+      setMsg(code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Library › Installed › Browser."
         : vaultRefusal(e, "list") ?? (e instanceof Error && e.message ? e.message : "Couldn't load saved logins from Vault."));
       setRetryList(!listAccessErrors.has(code));
     } finally { reading.current = false; }

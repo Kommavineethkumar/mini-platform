@@ -75,8 +75,10 @@ it("starts at the next open hour, says what is in the way of a taken one, and pl
 it("moves to the open hour with one press, and reads another day when the date changes", async () => {
   await open();
   await type(field(".plan-form input[type=time]"), "10:00");
-  await act(() => button("Use 11:00 AM").click());
+  await act(() => { button("Use 11:00 AM").focus(); button("Use 11:00 AM").click(); });
   expect(time()).toBe("11:00");
+  // The button went with its press: the keyboard is on the time it set.
+  expect(document.activeElement).toBe(field(".plan-form input[type=time]"));
   m.answers[SCHEDULE] = { events: [{ title: "A private event", busy: true, start: `${later}T09:00`, end: `${later}T10:00` }] };
   await type(field("input[type=date]"), later);
   await settle();
@@ -200,7 +202,7 @@ it("moves an hour past what Schedule holds, today and tomorrow", async () => {
   m.answers[SCHEDULE] = { events: [{ title: "Design review", start: `${DAY}T10:00`, end: `${DAY}T10:45` }, { title: "Stand-up", start: `${tomorrow}T09:15`, end: `${tomorrow}T09:30` }] };
   await open();
   const items = async () => { await act(async () => button("More for Launch plan").click()); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
-  const [today, next] = await items();
+  const [, today, next] = await items();
   expect([plain(today.textContent), next.textContent]).toEqual(["Move to 11:00 AM", "Move to tomorrow"]);
   await act(async () => next.click());
   expect(sent("capital.hour.restore.v1")).toMatchObject([{ hour: { id: "h1", date: tomorrow, startTime: "10:00" }, expectedUpdatedAt: "x" }]);

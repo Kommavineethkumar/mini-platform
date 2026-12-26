@@ -26,7 +26,7 @@ export function SuggestBox({ compose: { about, wording, draft }, there, busy, bl
       <div class="nc-field">
         <textarea id={id} class="inp" rows={3} value={wording} maxLength={MAX_SUGGEST} spellcheck aria-describedby={says ? `${id}-note` : undefined} onInput={(e) => onWording(e.currentTarget.value)} onKeyDown={onKeyDown} />
       </div>
-      <p id={`${id}-note`} class="nc-note" role="status">{says ?? ""}</p>
+      <p id={`${id}-note`} class="nc-note nc-says" role="status">{says ?? ""}</p>
       <label class="nc-label" for={`${id}-why`}>Why (optional)</label>
       <input id={`${id}-why`} class="inp nc-why" type="text" value={draft.text} maxLength={MAX_WHY} spellcheck onInput={(e) => onWhy(e.currentTarget.value)} onKeyDown={onKeyDown} />
       <div class="nc-acts">

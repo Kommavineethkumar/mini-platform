@@ -1,7 +1,7 @@
 // The words and choices of a backup, a restore and its undo (backupModel.ts).
 import { describe, expect, it } from "vitest";
 import type { RestorePreview, RestorePreviewApp } from "../../api/client";
-import { differWords, lastBackupLine, olderLeftOutLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine, workspaceLine } from "./backupModel";
+import { differWords, lastBackupLine, missingLines, olderLeftOutLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine, workspaceLine } from "./backupModel";
 
 const app = (id: string, name: string, o: Partial<RestorePreviewApp> = {}): RestorePreviewApp => ({ id, name, installed: true, add: 0, same: 0, differ: 0, backupNewer: 0, hereNewer: 0, ...o });
 const preview = (o: Partial<RestorePreview> = {}): RestorePreview => ({
@@ -17,11 +17,11 @@ describe("the backup row", () => {
   const now = new Date(2026, 11, 24, 9, 0).getTime();
   it("says when the last backup was, by the calendar, and when it is time for a new one", () => {
     expect(lastBackupLine(null, now)).toBe("No backup yet.");
-    expect(lastBackupLine(now - 60_000, now)).toBe("Last backup: today.");
-    expect(lastBackupLine(new Date(2026, 11, 23, 23, 50).getTime(), now)).toBe("Last backup: yesterday.");
-    expect(lastBackupLine(new Date(2026, 11, 21, 12, 0).getTime(), now)).toBe("Last backup: 3 days ago.");
-    expect(lastBackupLine(new Date(2026, 9, 1).getTime(), now)).toBe("Last backup: 84 days ago. It may be time for a new one.");
-    expect(lastBackupLine(now + 5_000, now), "a clock that moved back").toBe("Last backup: today.");
+    expect(lastBackupLine(now - 60_000, now)).toBe("Last backup made today.");
+    expect(lastBackupLine(new Date(2026, 11, 23, 23, 50).getTime(), now)).toBe("Last backup made yesterday.");
+    expect(lastBackupLine(new Date(2026, 11, 21, 12, 0).getTime(), now)).toBe("Last backup made 3 days ago.");
+    expect(lastBackupLine(new Date(2026, 9, 1).getTime(), now)).toBe("Last backup made 84 days ago. It may be time for a new one.");
+    expect(lastBackupLine(now + 5_000, now), "a clock that moved back").toBe("Last backup made today.");
   });
   it("says when the oldest records did not fit", () => {
     expect(olderLeftOutLine(undefined)).toBeUndefined();
@@ -99,5 +99,27 @@ describe("after a restore and after its undo", () => {
     expect(line).toBe("Restored 24 Dec, 14:10. Added 12 entries and replaced 2. You can undo this until 23 Jan.");
     expect(undoneLine({ removed: 12, putBack: 1, changed: 1, workspacesKept: 1 })).toBe("The restore was undone. 12 entries were removed. 1 earlier one is back. 2 changed since and stay as they are.");
     expect(undoneLine({ removed: 0, putBack: 0, changed: 0, workspacesKept: 0 })).toBe("The restore was undone.");
+  });
+});
+
+describe("what comes beside the data of apps", () => {
+  const lines = (o: Partial<RestorePreview>) => restoreLines(preview(o));
+  it("comes first in the list, and says what stays", () => {
+    const { lines: l, sameHere } = lines({ apps: [app("a", "Notes", { add: 1 })], settings: { add: 2, same: 0, differ: 1, replace: false }, skills: { add: 1, here: 0, differ: 2 }, pictures: { add: 0, here: 4, renamed: 0, bytes: 0, noFolder: 0, skipped: 0 } });
+    expect(l.map((x) => [x.id, x.note])).toEqual([["settings", "2 to add, 1 you set here stays"], ["skills", "1 to add, 2 with the same name stay as here"], ["app:a", "1 to add"]]);
+    expect(sameHere, "the pictures").toBe(1);
+  });
+  it("pictures whose folder is away cannot be ticked", () => {
+    expect(lines({ pictures: { add: 0, here: 0, renamed: 0, bytes: 0, noFolder: 3, skipped: 0 } }).lines).toEqual([expect.objectContaining({ id: "pictures", disabled: true })]);
+  });
+  it("is named when only part is chosen, and the workspace only when it was asked for", () => {
+    const l = lines({ apps: [app("a", "Notes", { add: 1 })], settings: { add: 2, same: 0, differ: 0, replace: false }, pictures: { add: 1, here: 0, renamed: 0, bytes: 9, noFolder: 0, skipped: 0 } }).lines;
+    expect(restoreChoice(l, new Set(["app:a", "pictures"]), "keep", false, "here")).toEqual({ sections: ["workspaces", "kv", "files"], into: "here" });
+    expect(restoreChoice(l, new Set(l.map((x) => x.id)), "keep", false, "own")).toEqual({});
+  });
+  it("names the apps that are not here by where they can come from", () => {
+    expect(missingLines([])).toEqual({});
+    expect(missingLines([{ id: "1", name: "Bills", from: "mini", add: true }, { id: "2", name: "Trips", from: "mini", add: true }, { id: "3", name: "Chess", from: "folder", add: false }]))
+      .toEqual({ add: "These apps were in the backup and are not here: Bills and Trips.", other: "Not in Mini's own Library, so add it again yourself: Chess (from a folder on the other computer)." });
   });
 });

@@ -163,7 +163,9 @@ function Card({ desk, card, view, live, source }: { desk: NightCrewDesk; card: C
       {wrote && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `Hide ${what}` : `Show ${what}`}</button>
-          {open && <div class="nc-result">{wrote}</div>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+          {open && <div class="nc-result" role="group" aria-label={card.kind === "review" ? "The draft" : "What it wrote"} tabIndex={0}>{wrote}</div>}
         </>
       )}
       <div class="nc-cact">
@@ -277,7 +279,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
   const canRun = desk.loaded && !desk.running && !desk.elsewhere && crew.length > 0 && queued > 0;
   const runWhy = !crew.length ? "Put someone on duty first." : !queued ? "Add a task to the queue first." : desk.elsewhere ? "The night is running in another Agent window." : undefined;
   // Turned off while this view is open: the night has been stopped (desk.follow) and nothing here can start or change one.
-  if (desk.off) return <Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />;
+  if (desk.off) return <Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers." />;
   if (!desk.loaded) return <div class="nc-page"><Spinner size={16} /></div>;
   return (
     <div class="nc-page">

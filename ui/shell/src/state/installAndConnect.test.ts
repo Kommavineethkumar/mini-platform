@@ -29,7 +29,7 @@ describe("install review from the host", () => {
   it("feeds the review dialog: every permission on, automatic ones always confirmed", () => {
     const lines = reviewLines(normalizeReview(hostReview));
     expect(acceptedIds(lines)).toEqual(["storage.kv", "host.pty"]);
-    lines[1]!.accepted = false;
+    lines[1].accepted = false;
     expect(acceptedIds(lines)).toEqual(["storage.kv"]);
   });
 });

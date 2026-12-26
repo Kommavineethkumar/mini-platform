@@ -22,9 +22,10 @@ describe("what is still to book", () => {
     const { open: _open, ...booked } = hotel;
     expect(() => withTaker(booked, ASHA, "u1")).toThrow("“Hotel in Pisa” is booked already.");
   });
-  it("is on a person's mind when they took it or nobody did, and never when it is for others", () => {
-    const all: Booking[] = [hotel, { ...hotel, id: "a", taker: ASHA }, { ...hotel, id: "b", taker: BEN }, { ...hotel, id: "c", for: [BEN] }, { id: "d", type: "stay", title: "Booked" }];
-    expect(leftToBook(all, "u1").map((b) => b.id)).toEqual(["book000001", "a"]);
+  it("is on a person's mind when they took it, also for others, or when nobody did and it is for them", () => {
+    const all: Booking[] = [hotel, { ...hotel, id: "a", taker: ASHA }, { ...hotel, id: "b", taker: BEN }, { ...hotel, id: "c", for: [BEN] }, { ...hotel, id: "e", for: [BEN], taker: ASHA }, { id: "d", type: "stay", title: "Booked" }];
+    expect(leftToBook(all, "u1").map((b) => b.id)).toEqual(["book000001", "a", "e"]);
+    expect(leftToBook(all, "u2").map((b) => b.id)).toEqual(["book000001", "b", "c"]);
     expect(leftToBook([hotel, { id: "d", type: "stay", title: "Booked" }])).toEqual([hotel]);
     expect([toBookText(1), toBookText(2)]).toEqual(["1 thing to book", "2 things to book"]);
     expect(whatOf({ open: true, what: "Check in" })).toBe("Not booked yet");
@@ -47,6 +48,10 @@ describe("what is still to book", () => {
   it("goes with whoever took it when the trip is not shared any more", () => {
     const was: Whole = { trip: { ...trip, team: { ...TEAM, self: BEN, going: [] } }, contents: { ...emptyContents(), bookings: [{ ...hotel, by: ASHA, taker: BEN }, { ...hotel, id: "book000002", by: BEN, taker: ASHA }] } };
     expect(leftWith(was, "trip000002")?.contents.bookings).toEqual([hotel]);
+    // Once it is booked too, with the code that nobody else has. So does a code of one's own on what somebody else booked.
+    const { open: _open, ...booked } = hotel, by = (x: Partial<Booking>): Booking => ({ ...booked, by: ASHA, ...x });
+    const later: Whole = { ...was, contents: { ...emptyContents(), bookings: [by({ who: BEN }), by({ id: "book000002", code: "MINE1", mine: true, keeper: BEN }), by({ id: "book000003" })] } };
+    expect(leftWith(later, "trip000002")?.contents.bookings).toEqual([booked, { ...booked, id: "book000002", code: "MINE1" }]);
   });
   it("is told to the team as what was done, one person at a time", () => {
     const { open: _open, ...booked } = hotel, taken = { ...hotel, taker: BEN };

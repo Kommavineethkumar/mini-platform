@@ -64,8 +64,11 @@ export interface ZipCap {
   used: { n: number };
 }
 
+/** Unpacks deflated bytes at once, and throws `ZipError` past `most`. For a worker, which has no `DecompressionStream`. */
+export type Inflate = (data: Uint8Array, most: number) => Uint8Array;
+
 /** The bytes of one entry, never more than the cap allows. */
-export async function unzipEntry(bytes: Uint8Array, e: ZipEntry, cap: ZipCap): Promise<Uint8Array> {
+export async function unzipEntry(bytes: Uint8Array, e: ZipEntry, cap: ZipCap, inflate?: Inflate): Promise<Uint8Array> {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (e.local + 30 > bytes.length || v.getUint32(e.local, true) !== 0x04034b50) throw new ZipError("damaged");
   const start = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
@@ -77,6 +80,11 @@ export async function unzipEntry(bytes: Uint8Array, e: ZipEntry, cap: ZipCap): P
     return data;
   }
   if (e.method !== 8) throw new ZipError("packing");
+  if (inflate) {
+    const out = inflate(data, Math.min(cap.entry, cap.total - cap.used.n));
+    cap.used.n += out.length;
+    return out;
+  }
   return inflateCapped(data, cap);
 }
 

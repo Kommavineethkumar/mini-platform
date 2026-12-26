@@ -9,16 +9,18 @@ import { explain, isConflict } from "../client";
 import { type Contact, type Detail, type Draft, LIMITS } from "../types";
 import { IsThisYou } from "./CardCode";
 import { type At, Connected, type ConnectedProps } from "./Connected";
-import { copyText, dialled, mailLink, safeLink } from "./device";
+import { copyText } from "@mini/kit/src/copyText";
+import { dialled, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
-import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
+import { dayProblem, type Form, formOf, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
+import { hasNamesake } from "../core/beside";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
 import { StarMark } from "./PeopleList";
 import { TheirTime } from "./TheirTime";
 import { TogetherSection } from "./TogetherSection";
 import { type AtCompany, WorkLine } from "./WorkLine";
-import { firstWord, shownName } from "./words";
+import { cardText, firstWord, knownTags, shownName } from "./words";
 
 export interface PersonPageProps {
   contact: Contact;
@@ -78,6 +80,11 @@ export function PersonPage(p: PersonPageProps) {
     try { await onSave(next, said); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
   };
   const name = shownName(c);
+  /** In one press what is otherwise a press for each line, to pass on to somebody. */
+  const copyAll = async () => {
+    if (await copyText(cardText(c))) p.onSay(`Copied the details of ${name}`, { sub: "Your tags, and what you wrote about them, are left out." });
+    else p.onSay("Mini could not copy that from here.", { kind: "danger" });
+  };
 
   if (form) return <div class="pp-page" ref={page}><EditPerson {...p} form={form} /></div>;
   return (
@@ -104,13 +111,14 @@ export function PersonPage(p: PersonPageProps) {
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
       <Connected {...p.connected} contact={c} mine={p.mine} picking={picking} onPick={setPicking} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
-      {!p.mine && <KeepInTouchSection contact={c} today={today} onSay={p.onSay} />}
+      {!p.mine && <KeepInTouchSection contact={c} namesake={hasNamesake(c, p.connected.people)} today={today} onSay={p.onSay} />}
       <TogetherSection contact={c} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
           {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
           <PhotoRows has={!!c.photo} choose={() => { setMenu(null); picture.current?.click(); }} onRemove={() => { setMenu(null); p.photo.onRemove(); }} />
-          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
+          <MenuItem icon="copy" onClick={() => { setMenu(null); void copyAll(); }}>Copy all details</MenuItem>
+          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a QR code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
           <MenuSep />
@@ -176,9 +184,9 @@ function CopyRow({ label, sub, value, links = [], num }: { label: string; sub?: 
       <button type="button" class="pp-fact" onClick={() => void copy()} aria-label={`Copy ${label.toLowerCase()}${sub ? `, ${sub}` : ""}: ${value}`}>
         <span class="pp-label">{label}{sub && <> <span class="pp-label-sub"><bdi>{sub}</bdi></span></>}</span>
         <bdi class={`pp-value${num ? " num" : ""}`}>{value}</bdi>
-        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={13} />}{said}</> : <Icon name="copy" size={13} />}</span>
+        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={14} />}{said}</> : <Icon name="copy" size={14} />}</span>
       </button>
-      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={15} /></a>)}
+      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={16} /></a>)}
       <span class="sr-only" role="status">{said}</span>
     </li>
   );
@@ -235,9 +243,11 @@ function TagRow({ tags, all, onTags }: { tags: string[]; all: string[]; onTags: 
   const done = (focus: boolean) => { open.current = false; setAdding(false); if (focus) requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("[data-add] button")?.focus()); };
   const add = (raw: string, focus: boolean) => {
     if (!open.current) return;
-    const tag = raw.trim().replace(/^#/, "").slice(0, LIMITS.tag);
     done(focus);
-    if (tag && !tags.some((t) => t.toLocaleLowerCase() === tag.toLocaleLowerCase())) void onTags([...tags, tag], `Tagged “${tag}”`);
+    // Commas between them, as in the form. One that is in use elsewhere is taken as it is written there.
+    const typed = raw.split(/[,;\n]/).map((t) => t.trim().replace(/^#+/, "").trim().slice(0, LIMITS.tag)).filter(Boolean);
+    const next = knownTags([...tags, ...typed], [...tags, ...all]).filter((t, i, list) => list.findIndex((x) => x.toLocaleLowerCase() === t.toLocaleLowerCase()) === i).slice(0, LIMITS.tags), more = next.slice(tags.length);
+    if (more.length) void onTags(next, `Tagged ${more.map((t) => `“${t}”`).join(", ").replace(/, ([^,]*)$/, " and $1")}`);
   };
   const rest = all.filter((t) => !tags.includes(t));
   return (
@@ -245,7 +255,7 @@ function TagRow({ tags, all, onTags }: { tags: string[]; all: string[]; onTags: 
       <ChipGroup label="Tags">
         {tags.map((t) => <Chip key={t} size="sm" removeLabel={`Take off the tag ${t}`} onRemove={() => void onTags(tags.filter((x) => x !== t), `Took off “${t}”`)}><bdi>{t}</bdi></Chip>)}
         {adding ? <>
-          <input ref={box} class="inp pp-tag-in" list="pp-tags-known" aria-label="New tag" placeholder="family" maxLength={LIMITS.tag}
+          <input ref={box} class="inp pp-tag-in" list="pp-tags-known" aria-label="New tag" placeholder="family, choir" maxLength={LIMITS.tag * 4}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(e.currentTarget.value, true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(true); } }}
             onBlur={(e) => add(e.currentTarget.value, false)} />
           <datalist id="pp-tags-known">{rest.map((t) => <option key={t} value={t} />)}</datalist>
@@ -276,14 +286,17 @@ function EditPerson({ contact: c, form, onForm, onSave, onReload, tags, back }: 
     catch (e) { if (isConflict(e)) setConflict(true); else setError(explain(e)); }
     finally { setBusy(false); }
   };
+  // "Save what you changed?" goes with its own Save: when that is refused, the keyboard goes to the Save that stays.
+  const foot = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error && !busy && document.activeElement === document.body) foot.current?.querySelector<HTMLElement>("button")?.focus(); }, [error, busy, asking]);
   const leave = () => { if (dirty) { setAsking(true); requestAnimationFrame(() => keep.current?.querySelector("button")?.focus()); } else onForm(null); };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the fields, from any of them
     <div class="pp-edit" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); if (asking) onFormFocus(e.currentTarget, () => setAsking(false)); else leave(); } }}>
       <header class="pp-page-head">{back}<Face name={shownName(c)} size={28} photo={c.photo} /><h1 class="pp-edit-title"><bdi>{shownName(c)}</bdi></h1></header>
-      <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} />
-      <div class="pp-edit-foot">
-        {error && <ErrorNote error={error} />}
+      <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} refused={!!error} />
+      <div class="pp-edit-foot" ref={foot}>
+        {error && <ErrorNote id={WRONG_ID} error={error} />}
         {conflict ? (
           <div class="pp-ask" role="alert">
             <p>This card changed somewhere else after you opened it. What you typed is still here.</p>

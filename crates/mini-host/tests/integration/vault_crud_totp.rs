@@ -114,6 +114,8 @@ async fn app_vault_crud_totp_approvals_are_clear_and_secrets_stay_private() {
     let t = start().await;
     let token = t.install_app().await;
     let mut events = tokio_tungstenite::connect_async(format!("ws://{}/api/v1/events?token={}", t.host.addr, t.shell)).await.unwrap().0;
+    // The host says hello once it has subscribed this stream: what happens after it is not missed.
+    assert!(events.next().await.unwrap().unwrap().to_string().contains("hello"));
 
     let login = json!({ "kind": "login", "name": "Work", "site": "https://example.com", "username": "ava", "password": "NEVER-RETURN-THIS", "totpSecret": "JBSWY3DP", "notes": "PRIVATE-NOTE" });
     let call = tokio::spawn(request("POST", t.url("/api/v1/cap/vault/create"), token.clone(), Some(login.clone())));

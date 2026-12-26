@@ -102,7 +102,7 @@ it("keeps the exact project scope and query when that confirmed chat list drops 
   await act(() => show());
   await act(() => { chooseProject(selected); type("  review  "); });
   const query = field();
-  expect(root.querySelector("button.hit")?.textContent).toBe(left.title);
+  expect(root.querySelector("button.hit .t")?.textContent).toBe(left.title);
   await advance();
   runSearch.mockClear();
 
@@ -124,7 +124,7 @@ it("keeps the exact project scope and query when that confirmed chat list drops 
   await advance();
   expect(runSearch).toHaveBeenCalledExactlyOnceWith("  review  ", [right.id]);
   await act(() => update({ search: read("right", right) }));
-  expect(root.querySelector("button.hit")?.textContent).toBe(right.title);
+  expect(root.querySelector("button.hit .t")?.textContent).toBe(right.title);
   expect(root.textContent).not.toContain(projectNotListed);
   expect(projectPicker().value).toBe("");
   expect(query.value).toBe("  review  ");
@@ -161,7 +161,7 @@ it("distinguishes pending and failed chat-list reads from a confirmed absent pro
   await act(() => update({ convs: [right, left], search: read("left", left) }));
   expect(root.textContent).not.toContain(projectNotListed);
   expect(projectPicker().value).toBe(selected);
-  expect(root.querySelector("button.hit")?.textContent).toBe(left.title);
+  expect(root.querySelector("button.hit .t")?.textContent).toBe(left.title);
   expect(root.textContent).not.toContain(right.title);
   expect(field()).toBe(query);
   expect(query.value).toBe("review");

@@ -111,7 +111,7 @@ export function healthOf(o: {
     const status = usable ? "set up" : provider?.reason ?? (!provider && o.modelsError ? "couldn’t check" : "not usable");
     rows.push({ label: "Provider", value: `${PROVIDER_WORDS[providerName] ?? providerName} · ${status}`, bad: !usable });
   }
-  rows.push({ label: "Fallback", value: o.fallbackModel ? parseModelKey(o.fallbackModel).model ?? o.fallbackModel : "None" });
+  rows.push({ label: "Backup", value: o.fallbackModel ? parseModelKey(o.fallbackModel).model ?? o.fallbackModel : "None" });
   const lastAttempt = o.run?.attempts?.slice().reverse().find((a) => a.error);
   const lastError = o.run?.error ?? lastAttempt?.error;
   rows.push({ label: "Last error", value: lastError ?? "None", bad: !!lastError && o.run?.status === "error" });

@@ -9,7 +9,7 @@ export function createTeam() {
   const places = new Map<string, Map<string, Entry>>();
   const rooms = new Set<{ key: string; emit: (type: string, e?: unknown) => void }>();
   const heard = new Set<(s: CollabScope) => void>();
-  const start = { scope: undefined as CollabScope | undefined, opened: 0, writes: [] as Op[], refuse: undefined as Error | undefined, status: "live", unreachable: false };
+  const start = { scope: undefined as CollabScope | undefined, opened: 0, writes: [] as Op[], refuse: undefined as Error | undefined, first: undefined as (() => void) | undefined, status: "live", unreachable: false };
   const state = { ...start };
   let seq = 0;
   const at = (key: string) => { const m = places.get(key) ?? new Map<string, Entry>(); places.set(key, m); return m; };
@@ -37,6 +37,9 @@ export function createTeam() {
         batch: async (ops: Op[]) => {
           if (closed) throw new Error("closed");
           if (state.refuse) throw state.refuse;
+          // A teammate's write that reaches the Portal first.
+          const { first } = state; state.first = undefined; first?.();
+          if (ops.some((op) => { const { ifSeq } = op as { ifSeq?: number }; return ifSeq !== undefined && ifSeq !== (at(key).get(op.id)?.seq ?? 0); })) throw new Error("conflict");
           for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
         },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },

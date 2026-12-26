@@ -1,6 +1,7 @@
 // Asking teammates to look: who, by which day, and, before anything is sent, who will see it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, LinkButton } from "@mini/kit";
+import { didReview } from "../live/useSharedReview";
 import type { ReviewClient, ReviewView } from "../review";
 import { askOp, type Choice, choicesOf, factsOf, LIMITS, type Members, type Round } from "./model";
 import { loadMembers, type LooksRoom, why } from "./useLooks";
@@ -54,7 +55,9 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
     setError("");
     try {
       await room.send(() => askOp(room.me, review.id, all.filter((c) => picked.has(c.id)), day || undefined));
-      if (live.current) p.onClose();
+      if (!live.current) return;
+      didReview(changing ? "changed who is asked to look" : "asked teammates to look");
+      p.onClose();
     } catch (e) { if (live.current) { setError(why(e)); setBusy(false); } }
   };
   return (
@@ -74,11 +77,12 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
             {members === "loading" && <p class="note-status" role="status">Checking who is in {room.where}…</p>}
             {q && !shown.length && <p class="note-status" role="status">Nobody here has that name.</p>}
             {!q && loaded && !failed && !all.length && <p class="note-status">Reader knows nobody else in {room.where} yet. People show here once they are members, or have commented on this review.</p>}
-            {failed && <p class="note-status">Reader could not load who is in {room.where}.{all.length ? " These people are in this review." : ""} <LinkButton size="inline" onClick={() => setTurn((x) => x + 1)}>Try again</LinkButton></p>}
-            {n >= LIMITS.people && <p class="note-status">{LIMITS.people} people is the most for one round.</p>}
+            {failed && <p class="note-status"><span role="status">Reader could not load who is in {room.where}.{all.length ? " These people are in this review." : ""}</span> <LinkButton size="inline" onClick={() => setTurn((x) => x + 1)}>Try again</LinkButton></p>}
+            {/* There before it has words, so it is said when the last tick turns the other boxes off. */}
+            <div role="status" style={{ display: "contents" }}>{n >= LIMITS.people && <p class="note-status">{LIMITS.people} people is the most for one round.</p>}</div>
           </fieldset>
           <Field label="By (optional)" type="date" value={day} onInput={(d) => { setHalf(false); setDay(d); }} error={half ? "That day is not finished. Type all of it, or clear it." : past ? "That day has passed. Choose another, or leave it empty." : undefined} />
-          <p class="note-status">Everyone in {room.where} can see who is asked, the day and each answer. Nobody gets a message: it shows in Reader, in this review and on the start screen, for teammates with Review notes on the page turned on in Settings › Labs.</p>
+          <p class="note-status">Everyone in {room.where} can see who is asked, the day and each answer. Nobody gets a message: it shows in Reader, in this review and on the start screen, for teammates with Review notes on the page turned on in Settings › Advanced › Labs.</p>
           {error && <p class="err-line" role="alert">{error}</p>}
         </div>
       </Dialog>

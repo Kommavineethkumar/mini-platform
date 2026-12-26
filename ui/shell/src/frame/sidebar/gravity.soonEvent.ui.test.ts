@@ -76,7 +76,7 @@ describe("an event on now or soon makes a sunk tab relevant (lab on, Most used)"
     act(() => scheduleSoon("schedule-view", [review]));
     act(() => render(h(Both, {}), root));
     const g = offer();
-    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to Audit design review");
+    expect(g?.getAttribute("aria-label")).toBe("Tabs in Later related to Audit design review");
     expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to Audit design review, which starts in 5 min.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Elasticsearch bulk APIlinked in Audit design review"]);
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
@@ -113,7 +113,7 @@ describe("an event on now or soon makes a sunk tab relevant (lab on, Most used)"
     expect(offer()).toBeNull();
     act(() => { focusedId.value = "notes-view"; layout.value = { ...layout.value, items: layout.value.items.map((i) => (i.id === "notes-view" ? { ...i, slot: "pane" } : i)) }; });
     act(() => noteFront("notes-view", { id: "n_1", title: "ADMP audit design", pages: ["https://elastic.co/guide/bulk"], tabs: [] }));
-    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
+    expect(offer()?.getAttribute("aria-label")).toBe("Tabs in Later related to ADMP audit design");
   });
 
   it("offers nothing once Schedule is gone, or with the lab off", () => {

@@ -58,7 +58,8 @@ export const wordsPrompt = (question: string): string => [
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
-const unthought = (reply: string): string => reply.slice(0, REPLY_MAX).replace(/<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, "");
+/** A reply without what a model wrote while thinking. */
+export const unthought = (reply: string): string => reply.slice(0, REPLY_MAX).replace(/<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, "");
 
 /** The first object with one of `keys` in what a model wrote: in a fence, after a few words, or with a comma too many. */
 function objectIn(reply: string, keys: readonly string[]): Obj | null {

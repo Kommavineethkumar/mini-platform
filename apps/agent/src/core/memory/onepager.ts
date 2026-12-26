@@ -4,6 +4,7 @@
 // plain page is put together from the notes themselves. Pure and deterministic: nothing here reads the clock, so the
 // text stays the same between turns and the prompt stays cacheable.
 import type { MemoryConfig } from "./config";
+import { dayLabel as day } from "./digest";
 import { line, NONE, type Injected } from "./inject";
 import { screen } from "./safety";
 import { contentSet, tokenEstimate } from "./text";
@@ -30,7 +31,6 @@ const WRAP_COST = tokenEstimate(`<memory kind="profile" as-of="0000-00-00">\n${N
 const SCOPE_TITLE: Record<PageScope, string> = { person: "About the person", workspace: "This workspace", project: "This project" };
 
 const fence = (s: string) => s.replace(/<\/?\s*memory/gi, "<\\memory");
-const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Whether a stored page may still be shown: every note behind it is in `items`, active, and as it was when the page was written. */
 export function pageValid(page: Page, items: readonly MemoryItem[]): boolean {
@@ -113,6 +113,8 @@ export function pageBlock(
   skip: ReadonlySet<string> = new Set(),
   /** Replaces the validity check, for a caller that already made it against a fuller set of notes than `items`. */
   ok: (p: Page) => boolean = (p) => pageValid(p, items),
+  /** Minutes east of UTC where the person is. */
+  tz = 0,
 ): Injected & { pages: ScopedPage[] } {
   const budget = cfg.onePagerTokens;
   if (budget <= 0) return { ...NONE, pages: [] };
@@ -127,7 +129,7 @@ export function pageBlock(
   for (const scope of PAGE_ORDER) {
     const p = pages.find((x) => x.scope === scope);
     if (!p || !ok(p.page)) continue;
-    const text = `${SCOPE_TITLE[scope]} (summary written ${day(p.page.at)}):\n${fence(p.page.text)}`;
+    const text = `${SCOPE_TITLE[scope]} (summary written ${day(p.page.at, tz)}):\n${fence(p.page.text)}`;
     const cost = tokenEstimate(text);
     if (spent + cost > budget) { omitted++; continue; }
     lines.push(text);
@@ -145,7 +147,7 @@ export function pageBlock(
   const add = (title: string, list: MemoryItem[]) => {
     let titled = false;
     for (const i of list) {
-      const text = line(i);
+      const text = line(i, tz);
       const cost = tokenEstimate(text) + (titled ? 0 : tokenEstimate(title));
       if (spent + cost > budget) { omitted++; continue; }
       if (!titled) { lines.push(title); titled = true; }
@@ -159,6 +161,6 @@ export function pageBlock(
   add("Finished lately:", tasks);
 
   if (!lines.length) return { ...NONE, omitted, pages: [] };
-  const text = [`<memory kind="profile" as-of="${day(asOf)}">`, NOTE, ...lines, "</memory>"].join("\n");
+  const text = [`<memory kind="profile" as-of="${day(asOf, tz)}">`, NOTE, ...lines, "</memory>"].join("\n");
   return { text, ids, tokens: tokenEstimate(text), omitted, pages: used };
 }

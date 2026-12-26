@@ -42,7 +42,7 @@ describe("the models saved with a key", () => {
 });
 
 describe("the ask", () => {
-  it("is only for Settings › Models with a known way", () => {
+  it("is only for Settings › Agent › Models with a known way", () => {
     connectModelAsk.value = null;
     expect(openConnectModel({ section: "models" })).toBe(false);
     expect(openConnectModel({ section: "vault", connect: "key" })).toBe(false);

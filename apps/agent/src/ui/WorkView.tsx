@@ -1,6 +1,7 @@
 // Bot work in the Agent view: Bot Studio's "Can take work", "May assign work" and its work rules (BotWorkSettings,
 // WorkRulesEditor), and the Work page listing each bot's tasks on the team's boards with where their work is, and Start, Post
 // or Turn down for what waits for the owner.
+import { agoInline } from "./agoInline";
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { firstControl, useKeepFocusRef } from "./keyFocus";
@@ -14,17 +15,17 @@ import type { Controller, UiState } from "./controller";
 const ACCEPTS_TEXT: Record<AcceptsFrom, string> = {
   owner: "Only me",
   team: "My teams (people in my workspaces)",
-  org: "Anyone in the organization",
+  org: "Anyone in the organisation",
 };
 
 /** The rows of the rules table, in words (core/work.ts `WORK_SOURCES`). */
 export const ROW_TEXT: Record<WorkSourceId, { label: string; hint?: string }> = {
   own: { label: "My own tasks and mail, my other bots, my personal board" },
   teammate: { label: "Tasks I gave it that a teammate wrote or edited" },
-  colleague: { label: "Tasks from colleagues", hint: "Only while your organization shares bots." },
+  colleague: { label: "Tasks from colleagues", hint: "Only while your organisation shares bots." },
   app: { label: "Tasks and mail written by apps or agents", hint: "An app below follows its own row instead." },
-  org_mail: { label: "Mail from people in my organization" },
-  federated: { label: "Mail from other organizations or portals" },
+  org_mail: { label: "Mail from people in my organisation" },
+  federated: { label: "Mail from other organisations or portals" },
   schedule: { label: "Schedules and triggers" },
 };
 const START_TEXT: Record<StartRule, string> = { start: "Starts on its own", ask: "Waits for my Start", never: "Never" };
@@ -222,8 +223,8 @@ function ScopedBotWorkSettings({ c, conv }: BotWorkSettingsProps) {
             <input type="checkbox" checked={on} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = on; void register(next, accepts); }} />
             <span>Can take work</span>
           </label>
-          <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
-          <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
+          <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organisation shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
+          <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organisation shares bots)</label>
           <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={({ currentTarget }) => { const next = ACCEPTS_FROM.find(value => value === currentTarget.value); currentTarget.value = accepts; if (next && next !== accepts) void register(true, next); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
@@ -451,7 +452,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
-            <span class="muted">due {ago(r.scheduledAt)}</span>
+            <span class="muted">due {agoInline(r.scheduledAt)}</span>
             <span class="ag-mail-acts">
               <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
               <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>

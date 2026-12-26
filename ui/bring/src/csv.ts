@@ -12,7 +12,7 @@ export interface CsvResult {
   unclosedAt?: number;
 }
 
-const QUOTE = 34, LF = 10, CR = 13, COMMA = 44, SEMICOLON = 59, TAB = 9;
+const SPACE = 32, QUOTE = 34, LF = 10, CR = 13, COMMA = 44, SEMICOLON = 59, TAB = 9;
 
 /** Most exports use commas; some locales write semicolons or tabs. The first line decides. */
 function pickSeparator(text: string, from: number): number {
@@ -50,8 +50,18 @@ export function parseCsv(text: string): CsvResult {
     }
     return k;
   };
+  /** Where the quote of a cell written as `, "cell"` is: spaces, a quote that closes, and nothing else after it. Else where the cell starts. */
+  const quoteAfterSpaces = (from: number): number => {
+    let k = from;
+    while (text.charCodeAt(k) === SPACE) k++;
+    if (k === from || text.charCodeAt(k) !== QUOTE) return from;
+    let end = text.indexOf('"', k + 1);
+    while (end >= 0 && text.charCodeAt(end + 1) === QUOTE) end = text.indexOf('"', end + 2);
+    return end >= 0 && !text.slice(end + 1, plainEnd(end + 1)).trim() ? k : from;
+  };
   while (i < n) {
     let field: string;
+    i = quoteAfterSpaces(i);
     if (text.charCodeAt(i) === QUOTE) {
       const quoteLine = line;
       let j = i + 1, from = j, value = "", closed = false;

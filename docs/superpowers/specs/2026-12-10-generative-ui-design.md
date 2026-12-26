@@ -1,5 +1,7 @@
 # Generative UI in Mini: design
 
+> Since Dec 25, 2026 a surface can also be drawn while the model writes it, behind a switch of its own: [agent-live-drawing](../../design/agent-live-drawing.md). The check before anything can be pressed is the one described here.
+
 Date: 2026-12-10. Status: approved to build unattended (the owner opted out of review gates).
 
 ## Intent

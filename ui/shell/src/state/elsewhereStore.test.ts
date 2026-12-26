@@ -32,7 +32,7 @@ vi.mock("../frame/bridge", async (o) => ({
   post: (_ctx: unknown, m: { type: string }) => { h.sent.push(m); },
 }));
 const { HostError } = await import("../api/client");
-const { ALL_MS, LANES, ONE_MS, countElsewhere, readElsewhere } = await import("./elsewhereStore");
+const { ALL_MS, LANES, ONE_MS, countElsewhere, lookElsewhere, readElsewhere } = await import("./elsewhereStore");
 const { visibleFrames } = await import("./frames");
 const { presenting } = await import("./audience");
 const { contexts } = await import("./store");
@@ -173,5 +173,65 @@ describe("while it reads", () => {
     presenting.value = false;
     presenting.value = true;
     expect(h.sent).toHaveLength(1);
+  });
+});
+
+describe("looking into one room of one place", () => {
+  const P0: Context = { ...SPACE, project: "p0" }, ROOM = "s.abc";
+  it("reads that room there with one GET, for a place of the same organisation", async () => {
+    expect(await lookElsewhere(frame(SPACE), P0, ROOM)).toEqual({ ok: true, entries: [{ id: "a", value: { title: "A" } }] });
+    expect(h.calls).toEqual([expect.stringMatching(/^GET \/api\/v1\/collab\/project\/p0\/s\.abc\?/)]);
+  });
+  it("reads a personal workspace from anywhere, with a token of that workspace", async () => {
+    h.cap = async (_t, op) => (op === "list" ? { keys: ["collab/v1/p/s.abc/e/x"] } : { values: { "collab/v1/p/s.abc/e/x": { value: 7, at: 1 } } });
+    expect(await lookElsewhere(frame(SPACE), HOME, ROOM)).toEqual({ ok: true, entries: [{ id: "x", value: 7 }] });
+    expect(h.calls).toEqual([`token ${CREATIVE} local:home`, "storage.kv list", "storage.kv getMany"]);
+  });
+  it("refuses, without a request, another app or room, and a place that is not one of the person's others", async () => {
+    const no = { ok: false, reason: "refused" };
+    expect(await lookElsewhere(frame(SPACE, "dev.mini.notes"), P0, ROOM)).toEqual(no);
+    expect(await lookElsewhere(frame(SPACE), P0, "sessions")).toEqual(no);
+    for (const c of [SPACE, { ...SPACE, project: "nope" }, { ...P0, account: "x" }, { ...P0, org: "x" }, { workspace: "acc/w" }, { workspace: "local:nope" }, { ...HOME, account: "acc" }]) expect(await lookElsewhere(frame(SPACE), c, ROOM)).toEqual(no);
+    expect(h.calls).toEqual([]);
+  });
+  it("refuses a team's room to a place outside its organisation", async () => {
+    contexts.value = { ...team(1), accounts: [...team(1).accounts, ...team(1).accounts.map((a) => ({ ...a, orgs: a.orgs.map((o) => ({ ...o, id: "beta", workspaces: o.workspaces.map((w) => ({ ...w, id: "acc/b" })) })) }))] };
+    for (const here of [HOME, { account: "acc", org: "beta", workspace: "acc/b" }]) expect(await lookElsewhere(frame(here), P0, ROOM)).toEqual({ ok: false, reason: "refused" });
+    expect(h.calls).toEqual([]);
+  });
+  it("says hidden while someone else may be looking, also when that began meanwhile, and failed off screen", async () => {
+    expect(await lookElsewhere(frame(SPACE, CREATIVE, "off"), P0, ROOM)).toEqual({ ok: false, reason: "failed" });
+    let done = (_: unknown) => {};
+    h.team = () => new Promise((r) => { done = r; });
+    const p = lookElsewhere(frame(SPACE), P0, ROOM);
+    presenting.value = true;
+    done(room({ a: { value: 1, at: 1 } }));
+    expect(await p).toEqual({ ok: false, reason: "hidden" });
+    h.calls = [];
+    expect(await lookElsewhere(frame(SPACE), P0, ROOM)).toEqual({ ok: false, reason: "hidden" });
+    expect(h.calls).toEqual([]);
+  });
+  it("says gone where the person may not or cannot open it, and failed when there is no answer in time", async () => {
+    for (const [status, reason] of [[403, "gone"], [404, "gone"], [502, "failed"]] as const) { h.team = () => refuse(status, "x"); expect(await lookElsewhere(frame(SPACE), P0, ROOM)).toEqual({ ok: false, reason }); }
+    vi.useFakeTimers();
+    h.team = () => new Promise(() => {});
+    const p = lookElsewhere(frame(SPACE), P0, ROOM);
+    await vi.advanceTimersByTimeAsync(ONE_MS);
+    expect(await p).toEqual({ ok: false, reason: "failed" });
+  });
+  it("ends the look before when the frame asks again", async () => {
+    const f = frame(SPACE), real = h.team;
+    h.team = () => new Promise(() => {});
+    const one = lookElsewhere(f, P0, ROOM);
+    h.team = real;
+    expect(await lookElsewhere(f, P0, "s.b")).toMatchObject({ ok: true });
+    expect(await one).toEqual({ ok: false, reason: "failed" });
+  });
+  it("answers over the bridge, and tells the frame when to take it off the screen", async () => {
+    h.central.get("places.look")?.(frame(SPACE), { type: "places.look", id: "q1", context: P0, room: ROOM });
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatchObject({ type: "places.look.result", re: "q1", answer: { ok: true } });
+    presenting.value = true;
+    expect(h.sent[1]).toEqual({ type: "command", name: "places.hide" });
   });
 });

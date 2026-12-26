@@ -165,7 +165,7 @@ try {
     const actions = (Array.isArray(r.json) ? r.json : r.json.actions).filter((a) => a.appId === APP);
     const effect = Object.fromEntries(actions.map((a) => [a.id, a.sideEffect]));
     assert.equal(effect["platform.guide.v1"], "none");
-    assert.equal(effect["platform.command.run.v1"], "destructive");
+    for (const id of ["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1"]) assert.equal(effect[id], "destructive", id);
     assert.equal(effect["platform.web.fetch.v1"], "external");
     assert.equal(effect["platform.text.shorten.v1"], "external");
     assert.ok(actions.length >= 20, `only ${actions.length} actions`);
@@ -246,6 +246,24 @@ try {
     assert.match(text, new RegExp(AGENT_NAME));
   });
 
+  await check("command run is held to the workspace folder, or refused; only the outside command reaches past it", async () => {
+    const profile = join(dirname(host.workspace), "profile"), secret = join(profile, "runtime.json");
+    const peek = { command: "cat", args: [secret] };
+    if (process.platform !== "linux" && process.platform !== "darwin") {
+      const e = await t.refusal("platform.command.run.v1", peek);
+      assert.match(e.message, /cannot limit what a command reaches/);
+      return;
+    }
+    const held = await t.out("platform.command.run.v1", peek);
+    assert.notEqual(held.code, 0, "a held-in command read Mini's own files");
+    assert.equal(held.stdout, "");
+    const call = `fetch(${JSON.stringify(host.url)}).then(() => console.log("reached"), () => console.log("held"))`;
+    assert.equal((await t.out("platform.command.run.v1", { command: "node", args: ["-e", call] })).stdout.trim(), "held");
+    assert.equal((await t.out("platform.command.outside.v1", { command: "node", args: ["-e", call] })).stdout.trim(), "reached");
+    assert.equal((await t.out("platform.command.outside.v1", peek)).code, 0);
+    assert.ok(t.approved.includes("platform.command.outside.v1"), "reaching further was not asked about");
+  });
+
   await check("reminders: set, list (a real schedule entry), fire by hand, remove", async () => {
     const made = await t.out("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" });
     assert.equal(made.id, "water");
@@ -266,7 +284,8 @@ try {
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "water" }), { shown: true });
     // Fired for a reminder that does not exist, it shows nothing: calling it directly gives an agent nothing new.
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "nobody" }), { shown: false });
-    assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: true });
+    const gone = await t.out("platform.reminder.remove.v1", { id: "water" });
+    assert.deepEqual([gone.removed, gone.undo?.action], [true, "platform.reminder.restore.v1"]);
     assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: false });
     assert.deepEqual((await t.out("platform.reminder.list.v1", {})).reminders.map((r) => r.id), ["standup"]);
     await t.out("platform.reminder.remove.v1", { id: "standup" });
@@ -287,6 +306,17 @@ try {
     assert.deepEqual(await t.out("platform.launcher.open.v1", { row: "own:plan" }), { shown: true });
     assert.deepEqual(await t.out("platform.launcher.show.v1", { title: "Two ways", items: [{ title: "Plan", command: { do: "ask", prompt: "Plan" } }, { title: "Copy", command: { do: "copy", text: "x" } }] }), { shown: true });
     assert.deepEqual((await t.out("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }] })).settings, { aliases: {}, hidden: [], shown: [], pins: [], commands: [] });
+  });
+
+  await check("settings: dark mode and Do Not Disturb change for the person when asked, each names its way back, and nothing else can be reached", async () => {
+    const was = (await t.out("platform.settings.get.v1", {})).settings;
+    const r = await t.out("platform.settings.set.v1", { theme: "dark", doNotDisturb: { on: true, minutes: 60 } });
+    assert.deepEqual([r.changed, r.settings.theme, r.settings.doNotDisturb.on], [["Theme", "Do Not Disturb"], "dark", true]);
+    const kept = (await t.person("GET", "/api/v1/settings")).json;
+    assert.deepEqual([kept.appearance, kept["dnd.enabled"], kept["dnd.until"] > Date.now()], ["dark", false, true]);
+    assert.equal((await t.refusal("platform.settings.set.v1", { doNotDisturb: { on: true } })).code, "invalid_input");
+    assert.equal((await t.refusal("platform.settings.set.v1", { "agent.mode": "full" })).code, "invalid_input");
+    assert.deepEqual((await t.out(r.undo.action, r.undo.input)).settings, was);
   });
 
   await check("models: with none set up the list is empty and asking says so in plain words (skipped where this machine has its own)", async () => {
@@ -347,10 +377,10 @@ try {
 
   await check("approvals: the person was asked for what changes or leaves the device, never for a read", async () => {
     console.log(`       asked: ${JSON.stringify([...new Set(t.approved)].sort())}`);
-    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1"]) {
+    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1", "platform.settings.get.v1"]) {
       assert.ok(!t.approved.includes(read), `${read} is a read and asked for approval`);
     }
-    for (const asked of ["platform.command.run.v1", "platform.web.fetch.v1", "platform.git.commit.v1"]) assert.ok(t.approved.includes(asked), `${asked} ran without asking`);
+    for (const asked of ["platform.settings.set.v1", "platform.command.run.v1", "platform.web.fetch.v1", "platform.git.commit.v1"]) assert.ok(t.approved.includes(asked), `${asked} ran without asking`);
   });
 
   await check("MCP: the tool list has mini_capabilities and platform__guide__v1, and mini_capabilities returns the guide", async () => {

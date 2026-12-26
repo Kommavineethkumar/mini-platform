@@ -3,15 +3,16 @@
 // (insert/fromHtml.ts). Pictures leave their name. Needs DOMParser, so it runs in the window.
 import { safeUrl } from "../core";
 import { HTML_MAX, markdownOf } from "../insert/fromHtml";
-import { fileWords, pictureWords, type Mentions } from "./links";
+import { fileWords, pictureHere, pictureWords, type Mentions } from "./links";
 
 export const PAGE_MOST = HTML_MAX;
 
 const styleOf = (el: Element): string => (el.getAttribute("style") ?? "").toLowerCase();
-const nameIn = (address: string): string => {
-  const last = address.split(/[?#]/)[0]?.split("/").pop() ?? "";
-  try { return decodeURIComponent(last); } catch { return last; }
+const pathIn = (address: string): string => {
+  const path = address.split(/[?#]/)[0] ?? "";
+  try { return decodeURIComponent(path); } catch { return path; }
 };
+const nameIn = (address: string): string => pathIn(address.split(/[?#]/)[0]?.split("/").pop() ?? "");
 
 function box(doc: Document, ticked: boolean): Element {
   const input = doc.createElement("input");
@@ -25,20 +26,24 @@ function prepare(doc: Document, seen: Mentions & { locked?: number }): void {
   for (const img of doc.body.querySelectorAll("img,picture,svg")) {
     if (img.parentElement?.closest("picture,svg")) continue;
     const pic = img.matches("img") ? img : img.querySelector("img") ?? img, src = pic.getAttribute("src") ?? "";
-    seen.pictures++;
     // One on the web is not fetched. Its address stays, as a link.
     const url = safeUrl(src), alt = pic.getAttribute("alt")?.trim() ?? "";
     if (url && /^https?:/i.test(url)) {
+      seen.pictures++;
+      seen.web = (seen.web ?? 0) + 1;
       const a = doc.createElement("a");
       a.setAttribute("href", url);
       a.textContent = alt || "Picture";
       img.replaceWith(a);
-    } else img.replaceWith(doc.createTextNode(` ${pictureWords(alt || (/^data:/i.test(src) ? "" : nameIn(src)))} `));
+    } else {
+      const data = /^data:/i.test(src);
+      img.replaceWith(doc.createTextNode(` ${pictureHere(seen, data ? src : pathIn(src), alt, pictureWords(alt || (data ? "" : nameIn(src))))} `));
+    }
   }
   for (const media of doc.body.querySelectorAll("en-media,video,audio,object,embed,iframe")) {
     const picture = /^image\//i.test(media.getAttribute("type") ?? "");
-    if (picture) seen.pictures++; else seen.files++;
-    media.replaceWith(doc.createTextNode(picture ? " (Picture) " : ` ${fileWords(nameIn(media.getAttribute("src") ?? media.getAttribute("data") ?? ""))} `));
+    if (!picture) seen.files++;
+    media.replaceWith(doc.createTextNode(picture ? ` ${pictureHere(seen, media.getAttribute("hash") ?? "", media.getAttribute("alt") ?? "", "(Picture)")} ` : ` ${fileWords(nameIn(media.getAttribute("src") ?? media.getAttribute("data") ?? ""))} `));
   }
   for (const locked of doc.body.querySelectorAll("en-crypt")) {
     if (seen.locked !== undefined) seen.locked++;
@@ -72,7 +77,7 @@ export function pageNote(html: string, seen: Mentions): { title: string; text: s
 export function enmlText(enml: string, seen: Mentions & { locked: number }): string {
   const page = enml.replace(/^\s*<\?xml[^>]*>/, "").replace(/^\s*<!DOCTYPE[^>[]*(\[[^\]]*\])?[^>]*>/i, "")
     // A page has no elements that close themselves but its own few: `<en-todo/>` would swallow all that follows.
-    .replace(/<([a-z][\w-]*)((?:[^<>"']|"[^"<]*"|'[^'<]*')*)\/>/gi, (all: string, tag: string, rest: string) => (/^(br|hr|img|input|col)$/i.test(tag) ? all : `<${tag}${rest}></${tag}>`));
+    .replace(/<([a-z][\w-]*)(?![\w-])((?:[^<>"']|"[^"<]*"|'[^'<]*')*)\/>/gi, (all: string, tag: string, rest: string) => (/^(br|hr|img|input|col)$/i.test(tag) ? all : `<${tag}${rest}></${tag}>`));
   const doc = new DOMParser().parseFromString(page, "text/html");
   if (!doc.body) return "";
   prepare(doc, seen);

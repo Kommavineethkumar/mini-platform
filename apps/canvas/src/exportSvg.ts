@@ -10,17 +10,21 @@
 //
 // ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
+import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
+import { codeMarkup, codeOf } from "./codemap/look";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
-import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
+import { capOf, LINE_DASH, lineWeight, nameWithin, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
-import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
+import { checkLeft, checkText } from "./checklist";
+import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
+import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -146,11 +150,11 @@ const cylinder: ShapeWriter = (s, r, cx) => {
   return out;
 };
 
-/** Lines of text centred on a point, as the canvas centres them (`label` in render.ts). */
-function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string): string {
-  const step = TEXT_SIZE * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * TEXT_SIZE;
+/** Lines of text centred on a point, as the canvas centres them (`label` in render.ts); a checklist's lines start at `x`. */
+function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string, px = TEXT_SIZE, anchor: "middle" | "start" = "middle"): string {
+  const step = px * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * px;
   const spans = lines.map((line, i) => (line ? `<tspan x="${num(x)}" y="${num(first + i * step)}">${xmlText(line)}</tspan>` : "")).join("");
-  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="middle" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
+  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="${anchor}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
@@ -158,33 +162,68 @@ function labelled(body: ShapeWriter): ShapeWriter {
   return (s, box, cx, id) => {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
-    const pad = labelPad(box.w), clip = cx.uid("clip");
-    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE), box.w);
-    out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip));
+    const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
+    const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
+    const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
+    out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, list === null ? middle : checkLeft(lines, middle, width), box.y + box.h / 2, cx, clip, px, list === null ? "middle" : "start"));
     return out;
   };
 }
+
+/** A picture (pictures.ts): its box, the small copy itself, which no address has to be fetched for, and the caption under it. */
+const withPicture = (write: ShapeWriter): ShapeWriter => (s, box, cx, id) => {
+  const picture = pictureOf(s);
+  if (!picture) return write(s, box, cx, id);
+  const r = pictureRect(picture, box, !!s.text);
+  const out = [...rect(s, box, cx, id), `<image ${boxAttrs({ x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h })} href="${xmlAttr(picture.src)}"/>`];
+  if (s.text && box.h > CAPTION_H * 2) {
+    const words = nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cx.text.width(t, CAPTION_SIZE));
+    out.push(`<text text-anchor="middle" x="${num(box.x + box.w / 2)}" y="${num(box.y + box.h - CAPTION_H / 2 + (cx.text.ascent - 0.5) * CAPTION_SIZE)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${CAPTION_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${xmlText(words)}</text>`);
+  }
+  return out;
+};
+
+/** A shape with an outline: a picture stays one whatever shape an older build made of it, and any other has its words. */
+const outlined = (write: ShapeWriter): ShapeWriter => withPicture(labelled(write));
 
 /** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   if (!s.text) return out;
-  const base = cx.text.ascent * TEXT_SIZE;
-  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE), s.w)
-    .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * TEXT_SIZE * LINE + base)}">${xmlText(line)}</tspan>` : ""))
+  const px = textPx(s), base = cx.text.ascent * px;
+  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, px), s.w)
+    .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * px * LINE + base)}">${xmlText(line)}</tspan>` : ""))
     .join("");
   if (!spans) return out;
   const clip = cx.uid("clip");
   out.push(
     `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
-    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
   );
   return out;
 };
 
+/** What a timeline (timelineDraw.ts) has on its frame: the ruler, the columns and today, clipped by nothing as they never leave the box. */
+function timeline(s: BoxShape, box: Rect, cx: SvgContext): string[] {
+  const marks = exportMarks(s, cx.text.width);
+  if (!marks) return [];
+  const { palette: pal } = cx, hair = shown(pal.hair) ?? pal.muted, bottom = num(box.y + s.h), at = (x: number) => num(box.x + x);
+  const out = marks.washes.map((w) => `<rect ${boxAttrs({ ...w, x: box.x + w.x, y: box.y + w.y })} ${paint("fill", pal.muted)} opacity="${WASH_ALPHA}"/>`);
+  const down = (strong: boolean) => marks.lines.filter((l) => l.strong === strong).map((l) => `M ${at(l.x)} ${num(box.y + l.y)} V ${bottom} `).join("");
+  for (const strong of [false, true]) {
+    const d = `${down(strong)}${strong ? `M ${num(box.x)} ${num(box.y + marks.rule)} H ${at(s.w)}` : ""}`.trim(), part = (pal.hair ? 1 : HAIR_ALPHA) * (strong ? 1 : QUIET);
+    if (d) out.push(`<path d="${d}" fill="none" ${paint("stroke", hair)} stroke-width="1" opacity="${num(part)}"/>`);
+  }
+  if (marks.today !== null) out.push(`<path d="M ${at(marks.today)} ${num(box.y + marks.rule * 0.15)} V ${bottom}" fill="none" ${paint("stroke", pal.accent)} stroke-width="1.5"/>`);
+  for (const w of marks.words) {
+    out.push(`<text x="${at(w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.size)}" font-family="${xmlAttr(fontStack(pal.font))}" font-size="${num(w.size)}" ${paint("fill", w.tone === "accent" ? pal.accent : pal.muted)}>${xmlText(w.text)}</text>`);
+  }
+  return out;
+}
+
 /** A frame: its box, and its name above the top-left corner. What it holds is written after it, as shapes of their own. */
 const frame: ShapeWriter = (s, box, cx, id) => {
-  const out = rect(s, box, cx, id);
+  const out = [...rect(s, box, cx, id), ...timeline(s, box, cx)];
   const y = box.y - FRAME_LABEL.gap - cx.text.descent * FRAME_LABEL.size;
   out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
   return out;
@@ -195,8 +234,8 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
-  rect: labelled(rect), ellipse: labelled(ellipse), text, frame,
-  diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
+  text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
+  cylinder: outlined(cylinder), sticky: outlined(rect),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);
@@ -218,9 +257,9 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
     if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
   }
   if (c.text) {
-    const w = cx.text.width(c.text, TEXT_SIZE) + 8, h = TEXT_SIZE * LINE, ground = shown(cx.palette.ground);
+    const px = textPx(c), w = cx.text.width(c.text, px) + 8, h = px * LINE, ground = shown(cx.palette.ground);
     if (ground) out.push(`<rect ${boxAttrs({ x: line.mid.x - w / 2, y: line.mid.y - h / 2, w, h })} ${paint("fill", ground)}/>`);
-    out.push(centred([c.text], line.mid.x, line.mid.y, cx));
+    out.push(centred([c.text], line.mid.x, line.mid.y, cx, undefined, px));
   }
   return out.join("\n");
 }
@@ -234,7 +273,9 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   const m = cx.layout.transform(id), write = s && writerOf(s.kind);
   if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
   const plain = isTranslation(m), card = cardOf(s), thing = card ? null : thingOf(s, cx.things?.shared === true);
-  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered) : "";
+  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered, cx.things?.inside?.get(thingKey(thing))) : "";
+  const code = drawn ? undefined : codeOf(s);
+  if (code) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${codeMarkup(s, code, cx.palette, (t, px) => cx.text.width(t, px))}\n</g>`;
   if (drawn) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${drawn}\n</g>`;
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";

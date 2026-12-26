@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Field, Kbd, Pill } from "@mini/kit";
 import { useAction, useLoad } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { plainReason } from "./assistantWords";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -67,6 +68,7 @@ export function AcpRegistry({ list, register, added = [] }: AcpRegistryProps) {
     more.map((r) => r.querySelector<HTMLElement>("button:not(:disabled)")).find(Boolean)?.focus();
   });
   const clear = () => { search(""); findInput()?.focus(); };
+  useRowStops(() => findBox.current?.parentElement, ".set-row", shown.length > STOPS_FROM);
 
   async function confirm(row: AcpRegistryRow) {
     const result = await action.run(() => register(row.id));

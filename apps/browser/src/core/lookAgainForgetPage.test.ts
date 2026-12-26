@@ -1,4 +1,4 @@
-// Look again (Labs), forget one page: what the site panel says about a kept page, the question before forgetting it (unseen
+// Look again, forget one page: what the site panel says about a kept page, the question before forgetting it (unseen
 // changes named) and nothing for a page with no copy.
 import { describe, expect, it } from "vitest";
 import { KEEP_MS, type Snapshot } from "./lookAgain";

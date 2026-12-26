@@ -9,10 +9,15 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /** Actions that write a file at a path the caller names: the path must be checked before they run. */
 export const PATH_WRITERS = new Set(["editor.write.v1"]);
+/** Every action that writes one text file at a path the caller names: what was there is read first, so it can be put back. */
+const TEXT_WRITERS = new Set([...PATH_WRITERS, "files.write.v1", "files.create.v1"]);
+
+/** Whether a run keeps a copy of what this action replaces (core/snapshots.ts), so that going back can put it back. */
+export const keepsCopy = (action: string): boolean => TEXT_WRITERS.has(action) || /^notes\.update\./.test(action) || action === "notes.create.v1";
 
 /** The path a path-writing action will write, from its input. */
 export function writePath(action: string, input: unknown): string | undefined {
-  return PATH_WRITERS.has(action) && isRecord(input) ? str(input.path) : undefined;
+  return TEXT_WRITERS.has(action) && isRecord(input) ? str(input.path) : undefined;
 }
 
 /**
@@ -22,11 +27,16 @@ export function writePath(action: string, input: unknown): string | undefined {
  */
 export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, input: unknown, output: unknown, actions: Pick<ActionInfo, "id" | "input">[], at: number, existed?: boolean): FileRecord | undefined {
   const out = isRecord(output) ? output : {};
-  if (PATH_WRITERS.has(action.id)) {
+  if (TEXT_WRITERS.has(action.id)) {
     const path = str(out.path) ?? writePath(action.id, input);
     if (!path) return undefined;
     const bytes = typeof out.bytes === "number" && Number.isSafeInteger(out.bytes) && out.bytes >= 0 ? out.bytes : undefined;
     return { action: action.id, app: action.appId, path, title: pathName(path) || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
+  }
+  // Always a new file: a taken name got a number.
+  if (action.id === "tables.make.v1") {
+    const path = str(out.path);
+    return path ? { action: action.id, app: action.appId, path, title: pathName(path) || path, existed: false, at } : undefined;
   }
   const m = /^(.+)\.create\.v1$/.exec(action.id);
   if (!m) return undefined;
@@ -35,7 +45,7 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
   if (!id) return undefined;
   const del = `${m[1]}.delete.v1`;
   const delAction = actions.find((a) => a.id === del);
-  const props = isRecord(delAction?.input) && isRecord((delAction!.input as Record<string, unknown>).properties) ? (delAction!.input as { properties: Record<string, unknown> }).properties : {};
+  const props = isRecord(delAction?.input) && isRecord((delAction.input as Record<string, unknown>).properties) ? (delAction.input as { properties: Record<string, unknown> }).properties : {};
   const title = isRecord(input) ? str(input.text)?.split("\n")[0].slice(0, 60) ?? str(input.title) : undefined;
   return { action: action.id, app: action.appId, id, ...(title ? { title } : {}), existed: false, ...(delAction && "id" in props ? { deleteAction: del } : {}), at };
 }

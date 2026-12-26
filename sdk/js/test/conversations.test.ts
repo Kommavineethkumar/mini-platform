@@ -68,7 +68,7 @@ describe("conversations", () => {
     expect(previewText("hi @{user:bea}\n\nlook", names)).toBe("hi @Bea Lund look");
     expect(lastLine(msg(1, { body: "ok @{user:amy}" }), names, me)).toBe("Bea Lund: ok @Amy");
     const notice = { ...msg(2), from: "system:federation", notice: { code: "not_delivered", message: "m1", to: ["user:zed@other.example"], reasons: [{ to: "user:zed@other.example", code: "federation_denied" }] } } as unknown as ChatMessage;
-    expect(lastLine(notice, names, me)).toBe("Portal: Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+    expect(lastLine(notice, names, me)).toBe("Portal: Not delivered to user:zed@other.example (their organisation does not accept mail from yours).");
   });
 });
 

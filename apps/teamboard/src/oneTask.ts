@@ -1,8 +1,8 @@
 // One task in full (`teamboard.task.get.v1`): what a recipe or an agent needs to do something with a task the person picked, as
-// plain values and as a text to paste. It is read from the board that is open here, so it never says more than the list does.
+// plain values and as a text to paste. It is read from the board that is open here, or the one named, so it never says more than the list does.
 // Pure.
 import { assigneeKind, assigneeName, slimTask } from "./core";
-import type { BoardData, SlimTask, Task } from "./core";
+import type { BoardData, Comment, SlimTask, Task } from "./core";
 import { addDays } from "./plan";
 import { openSteps, stepsOf } from "./steps";
 
@@ -25,6 +25,27 @@ export interface OneTask extends Omit<SlimTask, "notes"> {
   /** The task in words: where it stands, then its notes. */
   text: string;
   count: number;
+  /** Only when they were asked for: the newest comments, the newest last. `comments` stays how many there are. */
+  commentList?: SaidOnTask[];
+  /** With `commentList`: how many older comments are not in it. */
+  commentsLeftOut?: number;
+}
+
+/** One comment. `bot`: written as one of the author's bots, by its name; `via`: the app or agent that wrote it for them. */
+export interface SaidOnTask { id: string; author: string; bot?: string; via?: string; at: number; text: string; cut?: true }
+/** The most comments one answer holds, and the longest text of each. */
+export const COMMENTS_MOST = 50, COMMENT_MOST = 2000;
+
+/** The newest comments of a task, the newest last, as they were written. */
+export function commentsOf(all: readonly Comment[]): { commentList: SaidOnTask[]; commentsLeftOut: number } {
+  const some = [...all].sort((a, b) => a.createdAt - b.createdAt).slice(-COMMENTS_MOST);
+  return {
+    commentList: some.map((c) => ({
+      id: c.id, author: c.author.name, ...(c.fromName ? { bot: c.fromName } : {}), ...(c.via ? { via: c.via } : {}), at: c.createdAt,
+      ...(c.body.length > COMMENT_MOST ? { text: `${c.body.slice(0, COMMENT_MOST)}…`, cut: true as const } : { text: c.body }),
+    })),
+    commentsLeftOut: all.length - some.length,
+  };
 }
 
 /** `day` a week later, and as many weeks more as it takes to be after today. */
@@ -51,7 +72,7 @@ const checklistOf = (t: Task): string => {
 
 export function oneTask(id: string, d: BoardData | null, today: string, doneColumn: string | undefined): OneTask {
   const t = d?.tasks.find((x) => x.id === id);
-  if (!d || !t) throw new Error(NO_TASK);
+  if (!d || !t) throw Object.assign(new Error(NO_TASK), { code: "not_found" });
   const notes = t.notes ?? "";
   const slim = slimTask(t, d.board.columns, Number.POSITIVE_INFINITY, d.board.fields ?? [], d.people);
   const person = assigneeKind(t) === "user" ? assigneeName(t) : "";

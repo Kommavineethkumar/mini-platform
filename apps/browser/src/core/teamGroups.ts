@@ -12,6 +12,7 @@
 import type { CollabEntry } from "@mini/types";
 import { laterKey, laterTitle } from "./readLater";
 import { TITLE_MAX, isObj, isPerson, isText, isTime, teamOffer, teamUrl, type Offer, type Person } from "./teamPages";
+import { isQuote } from "./teamPassages";
 import type { Group, Tab } from "./types";
 
 export const TEAM_GROUPS_MAX = 30;
@@ -19,7 +20,8 @@ export const TEAM_GROUP_PAGES_MAX = 40;
 export const GROUP_NAME_MAX = 60;
 
 export interface TeamGroup { v: 1; name: string; at: number; by: Person }
-export interface TeamGroupPage { v: 1; url: string; title: string; at: number; by: Person }
+/** `quote`: the words shown on it, for a page kept from a live walkthrough. */
+export interface TeamGroupPage { v: 1; url: string; title: string; quote?: string; at: number; by: Person }
 
 const ID = "[A-Za-z0-9_-]{4,64}";
 const GROUP_ID = new RegExp(`^g:(${ID})$`), GROUP_PAGE_ID = new RegExp(`^t:(${ID}):(${ID})$`), LOCAL_ID = new RegExp(`^${ID}$`);
@@ -30,7 +32,7 @@ export const cleanGroupName = (s: string): string => laterTitle(s, "").slice(0, 
 
 const isGroup = (v: unknown): v is TeamGroup => isObj(v) && v.v === 1 && isText(v.name, GROUP_NAME_MAX) && v.name !== "" && cleanGroupName(v.name) === v.name && isTime(v.at) && isPerson(v.by);
 const isGroupPage = (v: unknown): v is TeamGroupPage => isObj(v) && v.v === 1 && typeof v.url === "string" && teamUrl(v.url) === v.url
-  && isText(v.title, TITLE_MAX) && laterTitle(v.title, "") === v.title && v.why === undefined && isTime(v.at) && isPerson(v.by);
+  && isText(v.title, TITLE_MAX) && laterTitle(v.title, "") === v.title && v.why === undefined && (v.quote === undefined || isQuote(v.quote)) && isTime(v.at) && isPerson(v.by);
 
 /** What is wrong with an entry of a shared group, null when nothing is, or undefined when the id is not one of theirs. */
 export function teamGroupProblem(id: string, value: unknown): string | null | undefined {
@@ -62,6 +64,12 @@ export function teamGroupRows(entries: readonly CollabEntry<unknown>[], me: stri
       .filter((p) => { const k = laterKey(p.url); return !seen.has(k) && !!seen.add(k); }).slice(0, TEAM_GROUP_PAGES_MAX);
     return [{ ...e.value, id, mine: e.by === me, pending: !!e.pending, pages: own }];
   }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, TEAM_GROUPS_MAX);
+}
+
+/** The shared groups a page can still go to, and the names of those that have it. A full group is in neither. */
+export function groupsFor(rows: readonly TeamGroupRow[], url: string): { open: TeamGroupRow[]; has: string[] } {
+  const key = laterKey(url), holds = (g: TeamGroupRow) => g.pages.some((p) => laterKey(p.url) === key);
+  return { open: rows.filter((g) => !holds(g) && g.pages.length < TEAM_GROUP_PAGES_MAX), has: rows.filter(holds).map((g) => g.name) };
 }
 
 /** The pages as one short line of sites, "example.com, example.org and 2 more". */

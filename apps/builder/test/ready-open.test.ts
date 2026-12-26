@@ -1,0 +1,36 @@
+// @vitest-environment happy-dom
+// A ready-made app opened at one of its records from Mini's search or its widget (mini.onOpen, core/ready/app.txt), as it ships.
+import { expect, it, vi } from "vitest";
+import { withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
+import { composeApp } from "../src/core/ready/compose";
+import { SPECS } from "../src/core/ready/specs";
+import { office } from "./office";
+
+const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 10 });
+
+it("shows the page of the record, or of the one it belongs to where it has none of its own", async () => {
+  const spec = SPECS.find((s) => s.id === "desk") as (typeof SPECS)[number];
+  const { html } = composeApp(spec);
+  const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
+  const d = { ...withApp(draftOf("focus"), { html, header: { name: "Desk", description: "Desk.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} }), name: "Desk" };
+  const p = office(d).person("Me", "member", { team: false, kv: [["tb:requests:r1", rec("r1", { request: "Door lock sticks", status: "New" })], ["tb:notes:n1", rec("n1", { text: "Rang them", request: "r1" })], ["tb:notes:n2", rec("n2", { text: "Lost", request: "gone" })]] });
+  const at = (table: string, record: string) => p.send({ type: "command", name: "view.params", args: { table, record } });
+  const page = () => (p.el("#record").hidden ? "" : p.el("#record-name").textContent), form = () => p.el("#editor").hasAttribute("open");
+  await wait(() => expect(p.el("#open-list").textContent).toContain("Door lock sticks"));
+  expect(page()).toBe("");
+  at("requests", "r1");
+  await wait(() => expect(page()).toBe("Door lock sticks"));
+  p.el("#back").click();
+  await wait(() => expect(page()).toBe(""));
+  // A note is read on the page of its request, not in the form that changes or removes it.
+  at("notes", "n1");
+  await wait(() => expect(page()).toBe("Door lock sticks"));
+  expect(p.el("#notes-list").textContent).toContain("Rang them");
+  expect(form()).toBe(false);
+  p.el("#back").click();
+  await wait(() => expect(page()).toBe(""));
+  // What it belonged to is gone: the note itself is all there is to show.
+  at("notes", "n2");
+  await wait(() => expect(form()).toBe(true));
+});

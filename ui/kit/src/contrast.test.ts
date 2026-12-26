@@ -75,7 +75,7 @@ describe("peer hues and guides", () => {
   const value = (theme: keyof typeof themes, name: string) => {
     const m = new RegExp(`${name}:\\s*([^;]+);`).exec(themes[theme]);
     if (!m) throw new Error(`${name} is not set in the ${theme} theme`);
-    return m[1]!.trim();
+    return m[1].trim();
   };
   const marks = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `--peer-${i}`).concat("--guide");
 

@@ -34,7 +34,7 @@ export const CREW_COLORS: readonly string[] = [
   "var(--crew-3, #f08a24)",
   "var(--crew-4, #22b07d)",
 ];
-export const crewColor = (i: number): string => CREW_COLORS[((i % CREW_COLORS.length) + CREW_COLORS.length) % CREW_COLORS.length]!;
+export const crewColor = (i: number): string => CREW_COLORS[((i % CREW_COLORS.length) + CREW_COLORS.length) % CREW_COLORS.length];
 
 export type CrewPhase = "queued" | "working" | "retrying" | "returned" | "failed" | "stopped";
 
@@ -181,5 +181,5 @@ export function crewTitle(task: string, max = 42): string {
 /** What "Copy summary" puts on the clipboard: the summary, then each sub-agent's own one-line result. */
 export function copyText(summary: string, children: readonly Pick<FanoutChild, "task" | "status" | "summary">[]): string {
   const lines = children.map((c) => `- ${crewTitle(c.task, 80)}: ${c.summary?.trim() || PHASE_LABEL[crewPhase({ status: c.status })]}`);
-  return [summary.trim(), lines.length ? `Sub-agents:\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n");
+  return [summary.trim(), lines.length ? `Helpers:\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }

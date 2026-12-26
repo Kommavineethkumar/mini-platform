@@ -1,7 +1,7 @@
 // Looking for something to bring to a meeting (bring.ts): each app is asked through its own read-only action, only while the person
 // has the search open, and only when it is installed and switched on. An app that is missing, slow or refuses is simply not in the
 // list. Nothing is kept but what the person picks. Pure apart from the client it is given.
-import { appWords, fileName, isPdf, sameKey, titleOf, type Thing } from "./bring";
+import { appWords, fileName, sameKey, titleOf, type Thing } from "./bring";
 import { openable } from "./meetingLinks";
 
 export interface Found { title: string; what: Thing; /** A few words that tell it from others: the folder, the site. */ sub?: string }
@@ -53,10 +53,7 @@ export const SOURCES: readonly Source[] = [
     read: (out, words) => rows(out, "bookmarks").filter((b) => says(words, b.title, b.url, b.folder)).flatMap(page),
   },
   {
-    action: () => ({ id: "reader.library.list.v1", input: { limit: 30 } }),
-    read: (out, words) => rows(out, "documents").filter((d) => isPdf(str(d.path)) && says(words, d.title, d.path)).map((d) => ({ ...file(str(d.path)), title: titleOf(d.title, fileName(str(d.path))) })),
-  },
-  {
+    // PDFs come from here as well: what someone reads is private, so Reader tells no other app what is in its library.
     action: (q) => (q ? { id: "files.search.v1", input: { query: q } } : { id: "editor.files.recent.v1", input: {} }),
     read: (out) => {
       const r = rec(out), list = rows(r, Array.isArray(r?.results) ? "results" : Array.isArray(r?.matches) ? "matches" : "files");

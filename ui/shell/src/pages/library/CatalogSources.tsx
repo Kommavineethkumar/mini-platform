@@ -11,9 +11,7 @@ function SourceList({ rows, busy, onRetry, keepRetryFocus }: { rows: readonly So
     <ul>
       {rows.map((r) => (
         <li key={r.source} data-source={r.source} data-state={r.state} tabIndex={keepRetryFocus ? -1 : undefined}>
-          <b>{r.label}</b>
-          <span class="muted">{r.line}</span>
-          <span style={{ flex: 1 }} />
+          <span class="lib-src-t"><b>{r.label}</b> <span class="muted">{r.line}</span></span>
           {offline(r)
             ? <Button size="sm" kind="ghost" disabled={busy} label={`Try again: ${r.label}`} onClick={event => {
               const from = event.currentTarget;

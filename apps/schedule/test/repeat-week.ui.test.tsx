@@ -128,7 +128,7 @@ it("goes back to the last week with single events, and other weeks can be chosen
   await press("Next week");
   await openPanel();
   const from = field("Copy from") as unknown as HTMLSelectElement;
-  expect(from.selectedOptions[0]?.textContent).toContain("(this week)");
+  expect(from.selectedOptions[0]?.textContent).toContain("This week");
   const into = field("Copy into") as unknown as HTMLSelectElement;
   const third = need(into.options[2], "a third week").value;
   await act(async () => { into.value = third; into.dispatchEvent(new Event("change", { bubbles: true })); });

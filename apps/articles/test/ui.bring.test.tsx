@@ -157,3 +157,11 @@ it("takes the sites along in a file that comes back in", async () => {
   await press("More");
   expect(all('[role="menuitem"]').some((m) => m.textContent === "Take your sites with you")).toBe(false);
 });
+
+it("puts the keyboard in the box when its text is to be pasted", async () => {
+  await start();
+  await open();
+  await press("Paste its text instead");
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("The text of the file");
+});

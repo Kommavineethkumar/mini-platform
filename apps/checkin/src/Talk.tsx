@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
+import { Avatar, Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion, useTeamWords } from "@mini/kit";
 import { explain, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { timeAgo } from "./recent";
@@ -20,6 +20,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
   const [problem, setProblem] = useState<string | null>(null), [undo, setUndo] = useState<{ id: string; value: ReplyValue } | null>(null);
   const [making, setMaking] = useState<string | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [heard, setHeard] = useState("");
+  const mark = useTeamWords(mini.words);
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null), busy = useRef(false), id = useId();
   useListMotion(list, replies.map(r => r.id));
 
@@ -66,6 +67,8 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
     const failed = await talk.send(u.id, draft);
     busy.current = false;
     setProblem(failed);
+    // With Ctrl+Enter the keyboard stays in the box, and only the empty box said that it went.
+    if (!failed) setHeard(talk.offline ? "Your reply goes out when you are back online" : "Reply sent");
   };
   const remove = async (reply: string) => {
     setProblem(null);
@@ -122,15 +125,15 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
     <ErrorNote error={problem} />
     {open && <div class="talk-thread">
       {replies.length > 0 && <ol class="talk-list" ref={list} aria-label={`Replies to ${who || "this check-in"}`}>{replies.map(r => <li key={r.id} data-flip-key={r.id}>
-        <div class="talk-by"><strong class="talk-name">{r.name}</strong> <time class="muted" dateTime={new Date(r.at).toISOString()} title={new Date(r.at).toLocaleString()}>{timeAgo(r.at)}</time>
+        <div class="talk-by"><Avatar name={r.name} size={22} /><strong class="talk-name">{r.name}</strong> <time class="muted" dateTime={new Date(r.at).toISOString()} title={new Date(r.at).toLocaleString()}>{timeAgo(r.at)}</time>
           {isNew(r, from) && <span class="talk-new">New</span>}
           {r.waiting && talk.offline && <span class="muted">Not sent yet</span>}
           {r.mine && talk.canWrite && <span class="talk-delete"><IconButton icon="trash" label="Delete your reply" size={14} onClick={() => void remove(r.id)} /></span>}
         </div>
-        <p dir="auto">{r.text}</p>
+        <p dir="auto">{mark(r.text)}</p>
       </li>)}</ol>}
       {undo && talk.canWrite && <p class="talk-undo muted" role="status">Reply deleted. <LinkButton onClick={() => void putBack()}>Undo</LinkButton></p>}
-      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one.</p>}
+      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
       {box && (talk.full && !draft.trim() ? <p class="muted">{FULL}</p>
         // biome-ignore lint/a11y/noStaticElementInteractions: watches Escape and Ctrl/Cmd+Enter from the box and button inside, which stay the keyboard path
         : <div class="talk-box" onKeyDown={e => {

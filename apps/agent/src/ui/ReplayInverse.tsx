@@ -118,7 +118,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
     return (
       <div ref={opener} class="ag-replay-takeback ag-replay-inverse" style={REPLAY_STYLES.opener}>
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "checking"} onClick={() => void check()}
+          <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "checking"} onClick={() => void check()}
             title={`See how ${name} would take back only this step. Nothing changes until you confirm.`}>
             {phase.at === "checking" ? "Checking…" : "Take back this step…"}
           </Button>
@@ -145,7 +145,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
               {phase.at === "doing" ? "Taking back…" : "Take it back"}
             </Button>
             {c.replayNoteLook && noteLookOf(phase.scope) && (
-              <Button size="sm" kind="ghost" icon="popout" disabled={phase.at === "doing"}
+              <Button size="sm" kind="ghost" icon="eye" disabled={phase.at === "doing"}
                 title="Open Notes beside the chat and draw what taking this step back would do to the note. Nothing changes there."
                 onClick={() => { const s = phase.scope; setLookSaid(c.replayNoteLook?.(conv, s)); }}>
                 Show over the note
@@ -172,7 +172,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           </span>
           <div style={row}>
             {phase.again && (
-              <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
+              <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "undoing"} onClick={() => void undo()}
                 title={phase.again.line ? shownMasked(phase.again.line) : `Put it back as the step left it, through ${phase.scope.appName}`}>
                 {phase.at === "undoing" ? "Undoing…" : "Undo"}
               </Button>

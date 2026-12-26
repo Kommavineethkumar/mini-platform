@@ -2,7 +2,7 @@
 // on the page"). The parts are split into the pieces the page draws, the agent is told the person's words and what each piece says,
 // and answers with numbers of that list, short names for them and how the card looks. So a card can only ever show what is inside
 // the parts the person picked, whatever the page or the answer says. Pure.
-import { PATH_FN, validSelector } from "../elementView";
+import { PATH_FN, validSelector } from "./elementPath";
 import { COMMON } from "./siteCardScript";
 import { MAX_LABEL, MAX_NAME, MAX_PARTS, line } from "./siteCards";
 

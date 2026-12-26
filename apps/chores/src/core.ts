@@ -4,7 +4,7 @@
 // day, so it never drifts. History is a list of days (one entry a day, oldest first) with the notes kept beside it by day. Every date
 // is kept, up to LOG_MAX (over ten years of a daily chore) and the newest NOTES_MAX notes; past that the oldest go. A full record
 // stays well under the 1 MB a stored value may hold.
-import { addDays, addMonths, addRhythm, agoText, aheadText, dateText, daysBetween, gapText, isDay, monthOf, monthsText, rhythmText, type Unit } from "./days";
+import { addDays, addMonths, addRhythm, agoText, aheadText, beginsWithDate, dateText, daysBetween, gapText, isDay, monthOf, monthsText, rhythmText, type Unit } from "./days";
 
 export const CHORES_MAX = 300;
 export const LOG_MAX = 4000;
@@ -211,11 +211,12 @@ export function compareRows(a: ChoreRow, b: ChoreRow): number {
   return an < bn ? -1 : an > bn ? 1 : a.id < b.id ? -1 : 1;
 }
 
-/** The whole list in one line: "2 due, 1 soon", or what comes next when nothing is. */
-export function summaryText(rows: readonly ChoreRow[], today: string): string {
+/** The whole list in one line: "2 due, 1 soon", or what comes next when nothing is. `turns`: how many of the due ones wait for this
+ *  person. With a single one due, its row says so. */
+export function summaryText(rows: readonly ChoreRow[], today: string, turns = 0): string {
   const n = (s: Status) => rows.filter((r) => r.status === s).length;
   const due = n("due"), soon = n("soon");
-  if (due) return `${due} due${soon ? `, ${soon} soon` : ""}`;
+  if (due) return `${due} due${due < 2 || !turns ? "" : turns === due ? ", all your turn" : turns === 1 ? ", 1 is your turn" : `, ${turns} are your turn`}${soon ? `, ${soon} soon` : ""}`;
   const next = nextRow(rows);
   return next?.due ? `Nothing due. Next: ${next.name}, ${onOr(aheadText(next.due, today))}` : "Nothing due.";
 }
@@ -227,7 +228,7 @@ export function reminderText(rows: readonly ChoreRow[], turns = 0): string | nul
   return !turns ? own || null : own ? `${own}, and it is your turn on ${shared}` : `It is your turn on ${shared} due today`;
 }
 /** "in 9 days" and "tomorrow" stand by themselves; a date takes "on". */
-const onOr = (when: string): string => (/^\d/.test(when) ? `on ${when}` : when);
+const onOr = (when: string): string => (beginsWithDate(when) ? `on ${when}` : when);
 
 export const nextRow = (rows: readonly ChoreRow[]): ChoreRow | undefined => rows.filter((r) => r.status === "soon" || r.status === "later").sort(compareRows)[0];
 

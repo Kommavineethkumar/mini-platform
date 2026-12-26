@@ -7,6 +7,7 @@
 // read a private chat. When any of that cannot be checked, nothing is sent.
 import type { ActionInfo, Context, IntentBack, InvokeRequest, InvokeResponse } from "@mini/types";
 import { hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { TEAM_PAGES, stillShared } from "../../state/teamPageHits";
 import { EVENTS_LIST } from "../../state/crossSources";
 import { dateWords } from "../../state/dateWords";
 import type { PaletteItem } from "../../state/rank";
@@ -15,6 +16,9 @@ import { selectionUrl, type BarSelection } from "./barRows";
 import { shortAddress } from "./plainWords";
 import { textToSend } from "./textToolRows";
 
+/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
+export const SEND_TO_KEY = "Mod+Shift+S";
+
 /** What "Send to…" sends for a row: something an app holds, or words the person typed, copied or selected. */
 export type SendSource =
   | { kind: "hit"; hit: CrossHit }
@@ -22,7 +26,7 @@ export type SendSource =
 
 /** The read-only action each kind of row is read with. */
 const READS: Partial<Record<CrossKind, string>> = {
-  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", history: "browser.history.search.v1",
+  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", teampage: TEAM_PAGES, history: "browser.history.search.v1",
   note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1", event: EVENTS_LIST,
 };
 
@@ -50,7 +54,7 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();
-  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
+  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the command bar" } : null;
 }
 
 // ---------------------------------------------------------------- reading it
@@ -107,7 +111,7 @@ function previewText(preview: unknown): string | null {
   const p = preview as { kind?: unknown; content?: unknown; source?: unknown } | null;
   switch (p?.kind) {
     case "text": case "code": case "markdown": return typeof p.content === "string" ? p.content : null;
-    case "json": case "html": return typeof p.source === "string" ? p.source : null;
+    case "json": case "html": case "csv": return typeof p.source === "string" ? p.source : null;
     default: return null;
   }
 }
@@ -166,6 +170,8 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       const mine = h.id.slice(`bookmark:${h.appId}:`.length);
       return list(page?.items).some((x) => x.id === mine) ? pageData(h.url ?? "", h.title) : no("The Browser does not share that bookmark with other apps. It may be from a private tab.");
     }
+    // Read again: whoever shared it may have taken it back.
+    case "teampage": return stillShared(await ask(id, {}), h.url ?? "") ? pageData(h.url ?? "", h.title) : no(`“${titled(h.title)}” is no longer on the team’s list, so it was not sent.`);
     // Private tabs are never recorded in the history.
     case "history": return pageData(h.url ?? "", h.title);
     case "note": {
@@ -174,7 +180,7 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       return textData(str(n.text), str(n.title));
     }
     case "file": {
-      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false }) as { preview?: unknown } | null;
+      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false, source: true }) as { preview?: unknown } | null;
       const text = previewText(r?.preview);
       return textData(text?.trim() ? text : ref, h.title);
     }

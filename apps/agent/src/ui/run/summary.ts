@@ -92,7 +92,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
         else out.unsure = true;
       }
       if (s.kind === "model") continue;
-      if (s.simulated || s.blocked) continue;
+      if (s.simulated || s.blocked || s.takenBack) continue;
       // A local agent works with its own access; stopped also covers calls that never reported their outcome.
       if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
       if (s.virtual || !s.action) continue;
@@ -103,6 +103,8 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       const opensTab = TAB_OPEN.test(action);
       // The action started, but its effect is not known. Do not add it to any confirmed count.
       if (s.unsettled) { if (writes || opensTab) out.unsure = true; continue; }
+      // Its app says that nothing changed.
+      if (s.check?.state === "nothing") continue;
       if (opensTab) { out.tabs++; continue; }
       if (!writes) continue;
       if (s.risk === "send_publish") { out.messages++; continue; }
@@ -116,6 +118,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
   return out;
 }
 
+const NOTHING = "Nothing changed on your computer";
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "a", "a and b", "a, b and c". */
 const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
@@ -135,7 +138,7 @@ export function changesLine(c: RunChanges): string {
     c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
     c.other ? count(c.other, "other change") : "",
   ].filter(Boolean);
-  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your computer";
+  if (!parts.length) return c.unsure ? "Some changes may not be listed" : NOTHING;
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 
@@ -190,12 +193,17 @@ export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt"
 /**
  * The footer's words for a finished run: "3s · Nothing changed on your computer". The time is left out for a run with no known
  * end. The count of steps is not on the line (`stepCount` puts it in the footer's tooltip), so "step" is not a word the line
- * uses for two things. `dur` formats a length of time.
+ * uses for two things. `dur` formats a length of time. `named`: the footer names the apps the run read or changed beside it
+ * (AppsUsed.tsx), so what it wrote in them is not counted a second time, and "Read Notes" needs no "Nothing changed".
  */
-export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
+export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string, named?: "read" | "changed"): string {
   const end = runEnd(run);
+  const all = runChanges(run, runs);
+  const said = changesLine(named === "changed" ? { ...all, files: 0, notes: 0, items: 0, other: 0 } : all);
+  // An answer that took no step has nothing to say about changes.
+  const plain = !run.steps.some((s) => s.kind !== "model");
   return [
     end !== undefined ? dur(Math.max(0, end - run.startedAt)) : "",
-    changesLine(runChanges(run, runs)),
+    said === NOTHING && (named || (plain && end !== undefined)) ? "" : said,
   ].filter(Boolean).join(" · ");
 }

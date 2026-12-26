@@ -222,7 +222,7 @@ export function InkPad({ store, target, strokes }: { store: InkStore; target: Pa
 
   return (
     <Dialog title={title} sub={sub} width={720} onClose={close} class="ink-dialog"
-      canEscape={() => drawing.current !== null}
+      canEscape={() => drawing.current === null} typed={card ? undefined : [caption, drawn]}
       footer={card
         ? <Button kind="primary" onClick={close}>Done</Button>
         : <>
@@ -254,7 +254,7 @@ export function InkPad({ store, target, strokes }: { store: InkStore; target: Pa
               </button>
             ))}
           </fieldset>
-          <Button size="sm" icon="rotate-left" disabled={!steps.length} onClick={undo} title="Undo (Ctrl or Cmd+Z)">Undo</Button>
+          <Button size="sm" icon="undo" disabled={!steps.length} onClick={undo} title="Undo (Ctrl or Cmd+Z)">Undo</Button>
         </div>
         <div class="ink-paper" data-tool={tool} data-full={full ? "" : undefined}>
           <svg ref={svg} class="ink-surface" viewBox={`0 0 ${INK_W} ${INK_H}`} role="img"

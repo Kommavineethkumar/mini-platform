@@ -116,6 +116,30 @@ describe("asking", () => {
     expect($(".ask-sent summary")?.textContent).toMatch(/^\d lines? from 1 note (was|were) sent to your model$/);
     expect($<HTMLInputElement>(".list-head input")?.value).toBe("");
   });
+  it("Enter asks where the search has nothing, only once it says what is sent; typing alone, a match or a filter sends nothing", async () => {
+    const enter = async (sel = ".list-head input") => { await act(async () => { $(sel)?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await tick(); };
+    mocks.api.search.mockImplementation(async (q: string) => mocks.db.filter((n) => n.text.toLowerCase().includes(q.toLowerCase())));
+    await start({ labsAsk: true, labsKeptLists: true });
+    // Words that a note has: the list is the answer, and Enter leaves it so.
+    await type(".list-head input", "tomatoes"); await enter(); await tick(260);
+    expect(all(".item")).toHaveLength(1); await enter();
+    expect(button("Keep this list")).toBeTruthy();
+    // None has them: one button, which says what it sends, in place of the row over the list; and no empty list to keep.
+    await type(".list-head input", Q); await tick(260);
+    expect($(".ask-way")).toBeNull();
+    expect(all(".no-match button").map((b) => b.textContent)).toEqual(["Ask your notes"]);
+    expect($(".no-match .ask-sends")?.textContent).toContain("to the model you chose");
+    expect(button("Keep this list")).toBeUndefined();
+    // The button that clears the search is in the box too, and Enter on it is its own.
+    await enter('.list-head [aria-label="Clear search"]');
+    expect(mocks.prompts).toEqual([]);
+    await enter(); await tick(40);
+    expect(mocks.prompts).toHaveLength(1);
+    expect($(".ask-say")?.textContent).toBe("The code is 4411.");
+    // Pressed before the search has answered, nobody has seen what would be sent: nothing goes.
+    await type(".list-head input", "Where is the gate?"); await enter(); await tick(300);
+    expect(mocks.prompts).toHaveLength(1);
+  });
   it("opens the line in its note; the row in the list is the way back, without asking again", async () => {
     await start(); await askIt(Q);
     // Outside `act`, which would hold the drawing of the note back until after the line is looked for.
@@ -197,7 +221,7 @@ describe("asking", () => {
   it.each([
     [coded("not_found", "no model provider is set up yet"), "No model is set up yet, so nothing was sent.", false],
     [coded("capability_not_granted"), "Notes is not allowed to use your model, so nothing was sent.", false],
-    [coded("denied_by_rule", "Your organization doesn't allow openai models here."), "Your organization doesn't allow openai models here. Nothing was sent.", false],
+    [coded("denied_by_rule", "Your organisation doesn't allow openai models here."), "Your organisation doesn't allow openai models here. Nothing was sent.", false],
     [coded("upstream_error", "could not reach the openai provider `x`"), "Your model could not be reached.", false],
     [coded("upstream_error", "HTTP 500: {\"trace\":\"abc\"}"), "Your model could not answer.", true],
     [[{ type: "text", text: '{"found":"yes","parts":[{"te' }, { type: "done", stopReason: "max_tokens" }], "cut off before it was finished", true],

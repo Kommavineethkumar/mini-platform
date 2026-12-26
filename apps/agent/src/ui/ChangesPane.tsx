@@ -9,13 +9,14 @@ import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
 import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, isNotRepo, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
 import { firstChangedLine, leavesNothing } from "./firstChange";
-import { openFileAt } from "./openPlace";
+import { openFileHere } from "./openPlace";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
+import { PathName } from "./PathName";
 import { ReviewNotes } from "./ReviewNotesList";
 import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, restoreNotes, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
@@ -71,14 +72,14 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
         <button ref={fileToggle} type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
-          <Icon name={open ? "down" : "right"} size={10} />
+          <Icon name={open ? "down" : "right"} size={12} />
           <span class={`ag-change-letter k-${LETTER_KIND[f.letter] ?? "neutral"}`} role="img" aria-label={LETTER_WORD[f.letter] ?? f.state}>{f.letter}</span>
-          <span class="p">{path}</span>
+          <PathName class="p" path={path} />
         </button>
         {!f.binary && (f.additions > 0 || f.deletions > 0) && <span class="ag-change-stat"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>}
         {f.binary && <span class="muted ag-change-stat">binary</span>}
         <span class="ag-change-acts">
-          <IconButton icon="doc" size={12} label={`Open ${path} in Editor`} onClick={() => void openAtChange()} />
+          <IconButton icon="code" size={12} label={`Open ${path} in Editor`} onClick={() => void openAtChange()} />
           {scope === "unstaged" && <IconButton icon="trash" size={12} label={`Discard changes to ${path}`} disabled={busy} onClick={onDiscard} />}
           {scope === "unstaged" && <IconButton icon="plus" size={12} label={`Stage ${path}`} disabled={busy} onClick={() => onStage(true)} />}
           {scope === "staged" && <IconButton icon="minus" size={12} label={`Unstage ${path}`} disabled={busy} onClick={() => onStage(false)} />}
@@ -266,7 +267,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       for (let i = 0; i < fit; i++) {
         // Pins go to the open chat: stop if the person moved to another one part-way.
         if (c.state.conv?.id !== conv?.id) return;
-        const pin = pins[i]!;
+        const pin = pins[i];
         const delivered = snapshotOf(pin.notes);
         // Editing and deleting stay on during a send. A chunk whose notes changed since it was built would pin text
         // the queue no longer holds (and pin it again on the next send), so it waits for that next send instead.
@@ -347,15 +348,15 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   return (
     <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
-        <Icon name="branch" size={13} />
+        <Icon name="branch" size={14} />
         <span class="ag-changes-where" title={tidyPath(wt?.path ?? st?.repo ?? "") || undefined}>
           <b>{st?.branch ?? wt?.branch ?? "—"}</b>
           <span class="muted">{wt ? ` · worktree ${shortPath(wt.path)}` : st?.repo ? ` · ${shortPath(st.repo)}` : ""}</span>
         </span>
         {st && (st.ahead > 0 || st.behind > 0) && <span class="muted" title={`Compared with ${st.upstream}`}>{st.ahead ? `↑${st.ahead}` : ""}{st.behind ? ` ↓${st.behind}` : ""}</span>}
         <span style={{ flex: 1 }} />
-        <IconButton icon="term" size={13} label="Open a terminal here" onClick={() => c.openTerminalHere()} />
-        <IconButton icon="refresh" size={13} label="Refresh changes" disabled={busy} onClick={refresh} />
+        <IconButton icon="term" size={14} label="Open a terminal here" onClick={() => c.openTerminalHere()} />
+        <IconButton icon="refresh" size={14} label="Refresh changes" disabled={busy} onClick={refresh} />
       </div>
       <div class="ag-filter-bar ag-changes-scope" role="group" aria-label="What to compare">
         <button type="button" aria-pressed={scope === "unstaged"} onClick={() => setScope("unstaged")}>Unstaged{counts.unstaged ? ` ${counts.unstaged}` : ""}</button>
@@ -399,7 +400,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
                   }
                 }}
-                onOpen={(line) => openFileAt(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), line, undefined, chatKinFrom(s.conv, s.runs))} />
+                onOpen={(line) => openFileHere(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), line, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}

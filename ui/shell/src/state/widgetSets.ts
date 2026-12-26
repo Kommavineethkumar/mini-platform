@@ -1,5 +1,6 @@
 // Ready-made sets of widgets for the Widget Gallery: a few groups named after what a person does, each a handful of widgets that are
 // useful together in the sidebar. No signals, no DOM (widgetSets.test.ts). A set only ever adds: what the person has stays.
+import * as MINI from "@mini/types/appIds";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget, type SidebarWidget } from "./widgetsModel";
 import { searchWords, wordHit } from "./widgetsFind";
 
@@ -10,19 +11,19 @@ export const SETS_FIRST = 3;
 
 export const WIDGET_SETS: readonly WidgetSet[] = [
   { id: "day", title: "Plan my day", sub: "What is next, what is left to do, and a timer to do it with.",
-    widgets: ["dev.mini.schedule/next", "dev.mini.teamboard/my-open", "dev.mini.notes/todos", "dev.mini.focus/active"] },
+    widgets: [`${MINI.schedule}/next`, `${MINI.teamboard}/my-open`, `${MINI.notes}/todos`, `${MINI.focus}/active`] },
   { id: "team", title: "Work with a team", sub: "What is due, how it is going, what waits for a yes.",
-    widgets: ["dev.mini.teamboard/due-soon", "dev.mini.checkin/latest", "dev.mini.portal/approvals", "dev.mini.schedule/next"] },
+    widgets: [`${MINI.teamboard}/due-soon`, `${MINI.checkin}/latest`, `${MINI.portal}/approvals`, `${MINI.schedule}/next`] },
   { id: "home", title: "Home and habits", sub: "Tonight's dinner, chores, bills and the habits you keep.",
-    widgets: ["dev.mini.habits/today", "dev.mini.chores/due", "dev.mini.cookbook/tonight", "dev.mini.bills/upcoming"] },
+    widgets: [`${MINI.habits}/today`, `${MINI.chores}/due`, `${MINI.cookbook}/tonight`, `${MINI.bills}/upcoming`] },
   { id: "reading", title: "Reading and research", sub: "Pick up where you stopped, and keep what you find.",
-    widgets: ["dev.mini.reader/continue", "dev.mini.browser/recent", "dev.mini.notes/recent", "dev.mini.flashcards/due"] },
+    widgets: [`${MINI.reader}/continue`, `${MINI.browser}/recent`, `${MINI.notes}/recent`, `${MINI.flashcards}/due`] },
   { id: "coding", title: "Coding", sub: "Your project, your terminals and the agent's work.",
-    widgets: ["dev.mini.editor/project", "dev.mini.terminal/sessions", "dev.mini.agent/runs", "dev.mini.files/checkpoints"] },
-  { id: "people", title: "Friends and family", sub: "Who it is a good time to call, and the days to look forward to.",
-    widgets: ["dev.mini.people/yours", "dev.mini.keepintouch/coming", "dev.mini.schedule/days"] },
+    widgets: [`${MINI.editor}/project`, `${MINI.terminal}/sessions`, `${MINI.agent}/runs`, `${MINI.files}/checkpoints`] },
+  { id: "people", title: "Friends and family", sub: "Who it is a good time to call, a reminder to do it, and the days to look forward to.",
+    widgets: [`${MINI.people}/yours`, `${MINI.keepintouch}/coming`, `${MINI.platform}/reminders`, `${MINI.schedule}/days`] },
   { id: "money", title: "Money", sub: "This month's spending, the next bills and shared costs.",
-    widgets: ["dev.mini.spending/month", "dev.mini.bills/upcoming", "dev.mini.sharedcosts/balances"] },
+    widgets: [`${MINI.spending}/month`, `${MINI.bills}/upcoming`, `${MINI.sharedcosts}/balances`] },
 ];
 
 /** One set as it stands for this person now. */
@@ -64,6 +65,22 @@ export function setState(set: WidgetSet, all: readonly GalleryWidget[], side: re
 export function setOrder(all: readonly GalleryWidget[], side: readonly SidebarWidget[]): string[] {
   const rank = (s: SetState) => (s.done ? 2 : s.add.length + s.noRoom.length + s.there.length === 0 ? 1 : 0);
   return WIDGET_SETS.flatMap((x) => { const s = setState(x, all, side); return s ? [s] : []; }).sort((a, b) => rank(a) - rank(b)).map((s) => s.set.id);
+}
+
+/** A set as one press adds it to an empty sidebar. */
+export interface OfferedSet { id: string; title: string; widgets: { app: string; widget: string; title: string; size: "s" | "m" }[] }
+/**
+ * The set for somebody who has no widgets yet: the one with the most apps they open, then the most opens, then the order above. `has`
+ * holds the sidebar widgets of the apps that are on, `opens` how often each app was opened. A set of fewer than two is not offered.
+ */
+export function setForApps(has: ReadonlyMap<string, { id: string; title: string; defaultSize?: string }>, opens: ReadonlyMap<string, number>): OfferedSet | null {
+  const all = WIDGET_SETS.flatMap((set) => {
+    const widgets = set.widgets.flatMap((key) => { const w = has.get(key), app = key.split("/")[0]; return w && app ? [{ app, widget: w.id, title: w.title, size: w.defaultSize === "s" ? "s" as const : "m" as const }] : []; });
+    if (widgets.length < 2) return [];
+    const used = [...new Set(widgets.map((w) => w.app))].map((a) => opens.get(a) ?? 0).filter((n) => n > 0);
+    return [{ offer: { id: set.id, title: set.title, widgets }, apps: used.length, opens: used.reduce((a, b) => a + b, 0) }];
+  });
+  return all.sort((a, b) => b.apps - a.apps || b.opens - a.opens)[0]?.offer ?? null;
 }
 
 /** Whether a search names this set ("coding", "my day"). Its widgets are found by their own words, so only the name counts here. */

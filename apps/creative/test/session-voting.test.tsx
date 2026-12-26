@@ -7,9 +7,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  boardOf, itemProblem, LABELS, nextLabel, recapOf, recapText, RULES_ID, rulesOf, validItem, veil, voteId, votesLeft, votesLeftText,
+  boardOf, itemProblem, LABELS, nextLabel, recapOf, RULES_ID, rulesOf, validItem, veil, voteId, votesLeft, votesLeftText,
   type Card, type Entry, type Item,
 } from "../src/model";
+import { recapGroups, recapParts, recapText } from "../src/recapOrder";
 import { recapFileName } from "../src/saveFile";
 import { KEYS, keyLabel, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
 
@@ -99,10 +100,11 @@ describe("card labels in the model", () => {
   it("names labels in the summary and the recap", () => {
     const entries = [card("a", { text: "Ship it", label: "action" }), card("b", { text: "Too slow?", label: "question", at: T0 + 1 }), vote("a")];
     const board = boardOf(entries, "brainstorm", "u1");
-    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- [ ] Ship it (1 vote)\n- Question: Too slow?");
+    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Actions\n\n- [ ] Ship it (Ideas, 1 vote)\n\n## Ideas\n\n- Question: Too slow?");
     const r = recapOf(board);
     expect(r.top).toEqual([{ id: "a", text: "Ship it", lane: "Ideas", votes: 1, label: "action" }]);
-    expect(must(r.groups[0], "group").cards.map((c) => [c.text, c.label, c.votes])).toEqual([["Ship it", "action", 1], ["Too slow?", "question", 0]]);
+    // On screen a label is left out where the heading over the card says it.
+    expect(recapGroups(recapParts("brainstorm", board)).map((g) => [g.title, ...g.cards.map((c) => [c.text, c.lane, c.label, c.votes])])).toEqual([["Actions", ["Ship it", "Ideas", undefined, 1]], ["Ideas", ["Too slow?", "", "question", 0]]]);
   });
 
   it("names a recap file after the session, without characters a file system refuses", () => {
@@ -183,7 +185,7 @@ describe("a vote limit", () => {
     const room = await open([card("a")]);
     await click(more());
     await click(item("Voting"));
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes until I show them"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes for now"]);
     expect(item("No vote limit")?.getAttribute("aria-current")).toBe("true");
     await click(item("3 votes each"));
     expect(room.update).toHaveBeenCalledWith(RULES_ID, expect.objectContaining({ t: "rules", votes: 3, hidden: false }));
@@ -315,9 +317,9 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Copy summary", "What next"]);
+      expect(buttons).toEqual(["Copy summary", "Send or save", "What next"]);
       expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("What next");
-      await click(root.querySelector(".recap-foot .btn.primary"));
+      await click([...root.querySelectorAll(".recap-foot button")].find((b) => b.textContent?.trim() === "Send or save"));
       await click([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);
       expect(must(created[0], "blob").type).toContain("text/markdown");
@@ -353,7 +355,7 @@ it.each([false, true])("returns Voting Back to its exact row when votes are hidd
   const returned = must(item("Voting"), "current Voting row");
   expect(document.activeElement).toBe(returned);
   await click(returned);
-  expect(item("Hide votes until I show them")).toBeTruthy();
+  expect(item("Hide votes for now")).toBeTruthy();
   await key(document.activeElement ?? document.body, "Escape");
   expect(items()).toHaveLength(0);
   expect(document.activeElement).toBe(trigger);

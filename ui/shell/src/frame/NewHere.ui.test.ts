@@ -5,22 +5,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, contexts, layout, status } from "../state/store";
+import { apps, contexts, handleEvent, layout, status } from "../state/store";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
-import { resetShelfForTests } from "../state/teamShelf";
+import { activeTeamScope } from "../state/itemDiscussions";
+import { loadShelf, resetShelfForTests } from "../state/teamShelf";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
+import { canDoSheet, closeCanDo } from "../state/canDoStore";
+import { lookWrap, resetWrapForTests } from "../state/wrapUpStore";
+import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
+import { resetActivityForTests } from "../state/teamActivity";
+import { activityId } from "../state/teamActivityLogic";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, started: null as unknown, down: false }));
+const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, activity: {} as Record<string, unknown>, events: {} as Record<string, unknown>, started: null as unknown, down: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (_method: string, path: string) => {
     await Promise.resolve();
     if (path.includes("/shelf?")) return { head: 1, entries: portal.shelf };
+    if (path.includes("/activity?")) return { head: 9, entries: portal.activity };
+    if (path.includes("/schedule?")) return { head: 9, entries: portal.events };
     if (path.includes("/starters?")) return { head: 1, entries: portal.started ? { place: portal.started } : {} };
     return {};
   };
@@ -52,7 +61,8 @@ const kept = { [discussionEntryId(NOTES, "n1")]: { value: shelfValue({ id: "", a
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetNewHereForTests(); resetShelfForTests();
-  Object.assign(portal, { calls: [], shelf: {}, started: null, down: false });
+  resetActivityForTests();
+  Object.assign(portal, { calls: [], shelf: {}, activity: {}, events: {}, started: null, down: false });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "", leadUserId: "u_asha" } },
     "workspaces/ws/members": { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_ben", name: "Ben", role: "admin" }, { userId: "u_asha", name: "Asha", role: "admin" }] },
@@ -70,15 +80,28 @@ describe("who sees it", () => {
     joined(1);
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", due: "2027-01-04", assignee: "user:u_me" }, { id: "t2", title: "Spare", column: "todo", assignee: null }]);
     portal.shelf = kept;
-    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() - DAY }, seq: 1, by: "u_asha", at: 1 };
+    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() }, seq: 1, by: "u_asha", at: 1 };
     await show();
     expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Design");
-    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch”/);
+    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch” just now\.$/);
     expect(texts(".new-here-who")).toEqual(["AshaLeads it", "BenLooks after it"]);
     expect(texts(".home-row-title")).toEqual(["Write the plan", "Atlas brief"]);
     expect(texts(".new-here-first")).toEqual(["Start here"]);
     expect(must(card()).querySelectorAll(".mini-btn.primary, .btn.primary, [data-kind=primary]").length).toBeLessThanOrEqual(1);
     expect(texts(".new-here-acts button")).toEqual(["Open the first task", "Got it"]);
+  });
+  it("names who is here now when somebody joins or leaves while it is up", async () => {
+    joined(1);
+    await show();
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_cara", name: "Cara", role: "member" }, { userId: "u_asha", name: "Asha", role: "admin" }] };
+    await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
+    await flush(5);
+    expect(texts(".new-here-who")).toEqual(["AshaLeads it", "Cara"]);
+    // Nobody is left to welcome them.
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }] };
+    await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
+    await flush(5);
+    expect(card()).toBeNull();
   });
   it("is nobody who has been here for long, until they are added to a project", async () => {
     joined(100);
@@ -94,10 +117,35 @@ describe("who sees it", () => {
     // Nobody is named in the project itself: it is open to the workspace, whose people are named.
     expect(texts(".new-here-who").length).toBe(2);
     // It has been going for a while, so there is a past to read, for them alone.
-    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Introduce yourself", "Got it"]);
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+    // A finished project's own card, under this one, has that button.
+    portal.answers["projects/p1/summary"] = { summary: { project: { status: "completed", createdAt: 1 } } };
+    await act(async () => { await lookWrap(true); });
+    expect(texts(".new-here-acts button")).toEqual(["Introduce yourself", "Got it"]);
+    resetWrapForTests();
+  });
+  it("tells a guest and a viewer what they can do here and how to ask for more, and offers them nothing they cannot do", async () => {
+    joined(1);
+    portal.shelf = kept;
+    const role = (org: string, ws: string) => { const t = structuredClone(tree()) as { accounts: { orgs: { role: string; workspaces: { role: string }[] }[] }[] }; t.accounts[0].orgs[0].role = org; t.accounts[0].orgs[0].workspaces[0].role = ws; contexts.value = t as never; };
+    role("guest", "member");
+    portal.answers["workspaces/ws/board"] = board([{ id: "t2", title: "Spare", column: "todo", assignee: null }]);
+    await show();
+    expect(texts(".look-only p")).toEqual(["You are a guest of Acme. You can open and read everything that is shared here, but not change it or write messages."]);
+    expect(texts(".home-row-title")).toEqual(["Atlas brief"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    await press("Ask for access");
+    expect(seeSheet.value).toMatchObject({ ask: true, scope: { label: { workspace: "Design" } } });
+    closeWhoSees();
+    role("member", "viewer");
+    await again();
+    expect(texts(".look-only p")).toEqual(["You can open and read everything that is shared here, but not change it."]);
+    role("member", "member");
+    await again();
+    expect(texts(".look-only p")).toEqual([]);
   });
   it("is not whoever made the place, nor someone alone in it, and neither is asked about again", async () => {
     joined(1);
@@ -134,12 +182,27 @@ describe("how it goes", () => {
     portal.shelf = kept;
     await show();
     await press("Open the first task");
-    expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
-    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    // The Board app knows a task by this key and by no other (taskOfKey).
+    expect(layout.value.items.find((p) => p.appId === BOARD)?.params).toEqual({ sharedItem: "task:t1" });
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Introduce yourself", "Got it"]);
     await press("Atlas brief");
     expect(card()).toBeNull();
     await again();
     expect(card()).toBeNull();
+  });
+  it("has today's meeting and what the team worked on last, and brings the app that is missing", async () => {
+    const at = Date.now(), did = (app: string, key: string, title: string, what: string) => ({ [activityId(app, key, "u_asha")]: { value: { v: 1, app, key, title, by: "u_asha", byName: "Asha", did: [what] }, seq: 3, by: "u_asha", at } });
+    joined(1);
+    portal.activity = { ...did(NOTES, "n7", "How we water the garden", "started the note"), ...did(BOARD, "task:t9", "A finished task", "moved it"), ...did("dev.other.app", "x", "From an app nobody can have", "changed it") };
+    portal.events = { ev: { value: { title: "Garden catch-up", start: at - 600_000, end: at + 600_000, kind: "meeting", color: "blue", host: { id: "u_asha", name: "Asha" }, attendees: [], notes: "" }, seq: 1, by: "u_asha", at } };
+    bundledApps.value = new Map([["dev.mini.schedule", { packageId: "dev.mini.schedule", name: "Schedule" }]]) as never;
+    await show(); await flush(30);
+    expect(texts(".new-here-things .home-row-title")).toEqual(["Garden catch-up", "How we water the garden"]);
+    expect(texts(".new-here-things .home-row-sub")).toEqual(["The team meets now", "Asha started the note"]);
+    expect(texts(".new-here-first")).toEqual(["Start here"]);
+    expect(must(card()).textContent).toContain("Your own workspace stays on this computer.");
+    await press("Open what the team made last");
+    expect(layout.value.items.find((p) => p.appId === NOTES)?.params).toEqual({ sharedItem: "n7" });
   });
   it("goes with Got it, and by itself after three days", async () => {
     joined(1);
@@ -158,11 +221,29 @@ describe("how it goes", () => {
     await again();
     expect(card()).toBeNull();
   });
+  it("offers the apps the team works in that are not here", async () => {
+    joined(1);
+    portal.shelf = kept;
+    apps.value = apps.value.filter((a) => a.id !== NOTES);
+    bundledApps.value = new Map([[NOTES, { packageId: NOTES, version: "1.0.0", source: "local", name: "Notes" }]]) as never;
+    await show(); await act(async () => { await loadShelf(must(activeTeamScope.value)); });
+    expect(texts(".new-here-acts button")).toEqual(["Add Notes, which your team uses", "Introduce yourself", "Got it"]);
+    resetBundledAppsForTest();
+  });
   it("a thing whose app is turned off is not offered", async () => {
     joined(1);
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
     apps.value = [];
     await show();
-    expect(texts(".new-here-acts button")).toEqual(["Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+  });
+  it("a place with nothing in it yet points to what a team can do, and that is all it adds", async () => {
+    joined(1);
+    await show();
+    expect(texts(".home-row-title")).toEqual([]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+    await press("See what your team can do");
+    expect(canDoSheet.value?.label.workspace).toBe("Design");
+    closeCanDo();
   });
 });

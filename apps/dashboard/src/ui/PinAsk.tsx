@@ -17,12 +17,12 @@ export function PinAsk() {
   const { pin } = a, app = store.pins.appName(pin.from), title = pinTitle(pin);
   const what = (
     <div class="pin-what">
-      <Icon name={pin.kind === "page" ? "globe" : "note"} size={15} />
+      <Icon name={pin.kind === "page" ? "globe" : "note"} size={14} />
       <span class="pin-what-t"><b>{title}</b><span class="muted">{pin.kind === "page" ? siteOf(pin.url) : noteBody(pin).replace(/\s+/g, " ").slice(0, 140)}</span></span>
     </div>
   );
   if (a.why === "fixed") return (
-    <Dialog title="Your organization sets this dashboard" width={440} onClose={close}
+    <Dialog title="Your organisation sets this dashboard" width={440} onClose={close}
       footer={<>
         {store.host.sendIntent && <Button icon="send" onClick={() => { close(); void sendOn(store, again(pin)); }}>Send to…</Button>}
         <span class="c-spacer" />

@@ -55,7 +55,7 @@ export function splitSections(text: string): { heading: string; body: string }[]
   for (const { text: line, code } of scanLines(text.replace(/\r\n?/g, "\n"))) {
     const m = code ? null : HEADING.exec(line);
     if (m) out.push({ heading: (m[1] ?? "").trim(), lines: [] });
-    else if (out.length) out[out.length - 1]!.lines.push(line);
+    else if (out.length) out[out.length - 1].lines.push(line);
     else out.push({ heading: "", lines: [line] });
   }
   return out
@@ -83,16 +83,16 @@ export function diffLines(mine: string, theirs: string): DiffLine[] {
   if (a.length * b.length > 4_000_000) return [...a.map((text) => ({ kind: "mine" as const, text })), ...b.map((text) => ({ kind: "theirs" as const, text }))];
   const n = a.length, m = b.length, w = m + 1;
   const len = new Uint32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) len[i * w + j] = a[i] === b[j] ? len[(i + 1) * w + j + 1]! + 1 : Math.max(len[(i + 1) * w + j]!, len[i * w + j + 1]!);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) len[i * w + j] = a[i] === b[j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
   const out: DiffLine[] = [];
   let i = 0, j = 0;
   while (i < n && j < m) {
-    if (a[i] === b[j]) { out.push({ kind: "same", text: a[i]! }); i++; j++; }
-    else if (len[(i + 1) * w + j]! >= len[i * w + j + 1]!) out.push({ kind: "mine", text: a[i++]! });
-    else out.push({ kind: "theirs", text: b[j++]! });
+    if (a[i] === b[j]) { out.push({ kind: "same", text: a[i] }); i++; j++; }
+    else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) out.push({ kind: "mine", text: a[i++] });
+    else out.push({ kind: "theirs", text: b[j++] });
   }
-  while (i < n) out.push({ kind: "mine", text: a[i++]! });
-  while (j < m) out.push({ kind: "theirs", text: b[j++]! });
+  while (i < n) out.push({ kind: "mine", text: a[i++] });
+  while (j < m) out.push({ kind: "theirs", text: b[j++] });
   return out;
 }
 
@@ -252,7 +252,7 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
       const i = order.indexOf(id), j = i + by;
       if (i < 0) return "missing";
       if (j < 0 || j >= order.length) return "boundary";
-      [order[i], order[j]] = [order[j]!, order[i]!];
+      [order[i], order[j]] = [order[j], order[i]];
       await room.arrange({ order });
       return "moved";
     },
@@ -324,13 +324,13 @@ export async function shareAsBrief(room: BriefRoom, text: string, now = () => Da
   let t = now();
   const ids = parts.map(() => sectionId(t++));
   await room.batch([
-    ...parts.map((p, i) => ({ op: "set" as const, id: ids[i]!, value: { id: ids[i]!, heading: p.heading, body: p.body }, ifSeq: 0 })),
+    ...parts.map((p, i) => ({ op: "set" as const, id: ids[i], value: { id: ids[i], heading: p.heading, body: p.body }, ifSeq: 0 })),
     ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: ids }] : []),
   ]);
   // The collaboration room can resolve a batch after queuing it locally, before the project can see it.
   const confirmed = ids.every((id, i) => {
     const entry = room.get(id);
-    return entry && !entry.pending && sameText(entry.value, parts[i]!);
+    return entry && !entry.pending && sameText(entry.value, parts[i]);
   });
   return { count: parts.length, confirmed };
 }

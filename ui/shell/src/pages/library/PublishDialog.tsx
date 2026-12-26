@@ -47,7 +47,7 @@ export function PublishDialog(props: {
   const acct = accounts.find((a) => a.id === account);
   const scopes = publishScopes(acct);
   const [scopeKey, setScopeKey] = useState("user");
-  const scope = scopes.find((s) => s.value === scopeKey) ?? scopes[0]!;
+  const scope = scopes.find((s) => s.value === scopeKey) ?? scopes[0];
   const [outcome, setOutcome] = useState<PublishOutcome | undefined>();
   const act = useAction();
   const [inspected, setInspected] = useState<Inspected | undefined>();
@@ -63,7 +63,7 @@ export function PublishDialog(props: {
   if (!accounts.length) {
     return (
       <Dialog title="Publish" width={460} onClose={close} footer={<Button onClick={close}>Close</Button>}>
-        <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings under Accounts and organisations."
+        <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings › Accounts."
           action={{ label: "Open Accounts", onClick: () => { props.onClose(); props.goAccounts(); } }} />
       </Dialog>
     );
@@ -80,7 +80,7 @@ export function PublishDialog(props: {
       if (e) return setPathErr(e);
     }
     if (step === "package") inspect(path.trim());
-    goStep(STEPS[STEPS.indexOf(step) + 1]!);
+    goStep(STEPS[STEPS.indexOf(step) + 1]);
   };
   // Read the package once per path. A host that cannot read it (older, or the file moved) does not stop the flow: step 3 says so.
   const inspect = (p: string) => {
@@ -93,7 +93,7 @@ export function PublishDialog(props: {
     );
   };
   const info = inspected?.path === path.trim() && inspected.state === "ok" ? inspected.info : undefined;
-  const back = () => { if (!submitting.current) goStep(STEPS[STEPS.indexOf(step) - 1]!); };
+  const back = () => { if (!submitting.current) goStep(STEPS[STEPS.indexOf(step) - 1]); };
   // "What it can touch": the package's asks as a map, compared with an older copy of the same app installed here.
   const lab = labTouch.value && Boolean(info?.capabilities.length);
   const mine = info && lab ? appsSignal.value.find((a) => a.id === info.appId) : undefined;
@@ -121,7 +121,7 @@ export function PublishDialog(props: {
     return (
       <Dialog title="Publish" width={480} onClose={close} footer={<Button kind="primary" onClick={close}>Done</Button>}>
         <div class="pub-stack">
-          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Publication not confirmed" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
+          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Publication not confirmed" : outcome.status[0].toUpperCase() + outcome.status.slice(1)}</Chip></div>
           <div class="pub-text">{outcome.text}</div>
           <div class="muted pub-small">Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
           <div class="muted pub-small" data-testid="publish-listings-pointer">Follow it in Library › My listings.</div>
@@ -181,7 +181,7 @@ export function PublishDialog(props: {
             && <Banner tone="warn" role="alert" title="Same version as the one sent back">Build it again with a newer version number before you resubmit.</Banner>}
           {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use…</div>}
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions. Publishing will check the file again.</div>}
-          {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">
+          {info && lab && <section aria-label="What it can touch" class="pub-stack lib-touch" data-testid="publish-touch">
             {touchDiff && <div class="muted pub-small" data-testid="publish-touch-diff">{touchDiff}</div>}
             <CapabilityMap lines={touchLines} appName={info.name} compact title={`What ${info.name} ${info.version} can touch`} />
             <div class="muted pub-small" data-testid="publish-touch-note">{publishNote({ needsApproval: approver.needsApproval, self })}</div>
@@ -197,13 +197,13 @@ export function PublishDialog(props: {
 
   return (
     <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={close}
-      footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
+      footer={<>{backBtn}<Button kind="primary" icon="send" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
       <div class="pub-stack">
-        <ListRow title="Package" sub={path.trim()} />
-        <ListRow title="Account" sub={acctLabel} />
-        <ListRow title="Scope" sub={scope.label} />
-        <ListRow title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
-        {touchReach && <ListRow title="What it can touch" sub={touchReach} />}
+        <ListRow wrap title="Package" sub={path.trim()} />
+        <ListRow wrap title="Account" sub={acctLabel} />
+        <ListRow wrap title="Scope" sub={scope.label} />
+        <ListRow wrap title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
+        {touchReach && <ListRow wrap title="What it can touch" sub={touchReach} />}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

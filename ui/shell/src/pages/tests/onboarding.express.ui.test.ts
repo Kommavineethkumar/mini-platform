@@ -88,7 +88,7 @@ describe("Welcome and the opening steps", () => {
     auditAria();
   });
 
-  it("moves between the cards with the arrow keys, and Enter or a click opens the chosen one in place", async () => {
+  it("moves between the cards with the arrow keys, and the chosen one is open in place, so Tab reaches its button", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     const radio = (v: string) => need<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`);
@@ -98,12 +98,11 @@ describe("Welcome and the opening steps", () => {
     expect(radio("me").getAttribute("aria-checked")).toBe("false");
     expect([radio("me"), radio("org"), radio("portal")].map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
     expect(document.activeElement).toBe(radio("org"));
-    // Moving does not open: For me's buttons are gone, and Join has none yet.
+    // For me's buttons are gone and Join has its own: a choice with nothing to press after it is a dead end for the keyboard.
     expect(button("Quick start")).toBeUndefined();
-    expect(document.querySelector("[data-onb-path-open]")).toBeNull();
-    await key(radio("org"), "Enter");
+    expect(document.querySelector('[data-path="org"] [data-onb-continue="org"]')).not.toBeNull();
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
-    expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
+    expect(need('[data-path="org"]').textContent).toContain("You see who invited you");
     expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
     expect(text()).toContain("Welcome to Mini");
     await key(radio("org"), "End");
@@ -112,13 +111,11 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("portal");
     await key(radio("portal"), "Home");
     expect(radio("me").getAttribute("aria-checked")).toBe("true");
-    expect(button("Quick start")).toBeUndefined(); // one card is open at a time: Team portal was the last one opened
-    await key(radio("me"), " ");
     expect(button("Quick start")).toBeTruthy();
     auditAria();
   });
 
-  it("Continue on Join my organisation walks that path: the name first, then the team step with Join chosen", async () => {
+  it("Continue on Join my organisation walks that path: the name first, then joining, and nobody is asked twice who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(document.querySelector('[data-path="org"] [role="radio"]'));
@@ -127,8 +124,9 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
     await click(button(/^Continue/));
     await settle();
-    expect(text()).toContain("Working with a team?");
-    expect(need('[data-mode="org"] [role="radio"]').getAttribute("aria-checked")).toBe("true");
+    expect(text()).toContain("Join your organisation");
+    expect(document.querySelector("[data-mode]")).toBeNull();
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "account" });
   });
 
   it("Enter on an open card runs its button: Set up a team portal continues", async () => {
@@ -165,20 +163,14 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
   });
 
-  it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
+  it("on your own, the name leads straight to the choices about Mini: Welcome already asked who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
-    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
-    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("Just me for now"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
-    expect(must(radios[0]).getAttribute("aria-checked")).toBe("true");
-    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    await act(() => { must(radios[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-    expect(must(document.querySelector('[data-mode="org"] [role="radio"]')).getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "team" });
-    auditAria();
+    expect(text()).not.toContain("Working with a team?");
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "engine" });
   });
 
   it("shows the typed name and the picked apps to the locked sidebar before applying them", async () => {
@@ -270,7 +262,7 @@ describe("Welcome and the opening steps", () => {
     expect(m.auto).not.toHaveBeenCalled();
   });
 
-  it("seeds the customized personal workspace when continuing", async () => {
+  it("seeds the customised personal workspace when continuing", async () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));
@@ -292,7 +284,7 @@ describe("Welcome and the opening steps", () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));
     expect(text()).toContain("Name your workspace");
-    expect(text()).toContain("Step 1 of 5");
+    expect(text()).toContain("Step 1 of 4");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "workspace" });
   });
 });
@@ -387,7 +379,7 @@ describe("Model step: zero-config", () => {
     expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
     expect(must(document.querySelector('[data-detect="rt:ollama"]')).textContent).toContain("Connected");
     expect(text()).not.toContain("The key is in the vault");
-    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
+    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Board work right away/);
     auditAria();
   });
 
@@ -396,7 +388,7 @@ describe("Model step: zero-config", () => {
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(text()).toContain("Nothing found on this computer");
-    expect(button("Skip for now")).toBeTruthy();
+    expect(button("Do it later")).toBeTruthy();
   });
 });
 
@@ -416,10 +408,8 @@ describe("Team portal: 1-click launcher", () => {
   };
   const openPortalSetup = async () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-    await click(button(/^Choose each step/));
-    await click(button("Continue"));
-    await settle();
-    await click(root.querySelector('[data-mode="portal"] button'));
+    await click(root.querySelector('[data-path="portal"] [role="radio"]'));
+    await click(root.querySelector('[data-onb-continue="portal"]'));
     await click(button("Continue"));
     await settle();
   };
@@ -575,7 +565,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(text()).toContain("Use your portal’s HTTPS address");
     expect(register).not.toHaveBeenCalled();
     await click(button("Back"));
-    expect(button("Team server")?.getAttribute("aria-selected")).toBe("true");
+    expect(button("Team server")?.getAttribute("aria-checked")).toBe("true");
     expect(start).not.toHaveBeenCalled();
   });
 

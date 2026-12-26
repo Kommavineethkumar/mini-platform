@@ -1,6 +1,7 @@
 // What runs a bot by itself, apart from the loop: starter templates and personas, which trigger a firing selects and
 // what prompt it renders, the idempotency and runs-per-hour ledgers, health and the circuit breaker, the dead-letter
 // queue of runs that failed for good, and handoffs to other bots after a run. Pure apart from the KvStore it is given.
+import { botIconFor } from "@mini/types";
 import { BOT_BOUNDS, DEFAULT_CIRCUIT_THRESHOLD, MAX_HANDOFF_HOPS, clampBotBound, clampBotIdentity } from "./bot-limits";
 import { AgentStore, K, updateKvAtomic } from "./store";
 import type { BotHandoffRule, BotHealth, BotPersonaPreset, BotTestOutput, BotTrigger, BotTriggerInput, BotTriggerOutput, Conversation, DeadLetterEntry, KvStore, Mode, Run, RunStatus, Thinking } from "./types";
@@ -162,7 +163,7 @@ function valueAt(payload: unknown, path: string): unknown {
   let cur: unknown = payload;
   for (const part of path.split(".")) {
     if (Array.isArray(cur) && /^\d+$/.test(part)) cur = cur[Number(part)];
-    else if (isObj(cur) && Object.prototype.hasOwnProperty.call(cur, part)) cur = cur[part];
+    else if (isObj(cur) && Object.hasOwn(cur, part)) cur = cur[part];
     else return undefined;
   }
   return cur;
@@ -373,7 +374,7 @@ export async function admitTriggerIdempotency(store: KvStore, convId: string, ke
     const i = live.findIndex((e) => e.key === key);
     const e = live[i];
     ok = !!e && !e.result && !e.heldAs && e.fireId === fireId && (!e.runId || e.runId === runId);
-    if (!ok || e!.runId === runId) return undefined;
+    if (!ok || e.runId === runId) return undefined;
     return live.map((x, j) => (j === i ? { ...x, runId } : x));
   });
   if (!ok) throw revoked("This firing's idempotency key was recovered before its run started; nothing ran.", { conversation: convId, idempotencyKey: key });
@@ -392,7 +393,7 @@ export async function queueTriggerIdempotency(store: KvStore, convId: string, ke
     const i = live.findIndex((e) => e.key === key);
     const e = live[i];
     ok = !!e && !e.result && !e.runId && e.fireId === fireId && (!e.heldAs || e.heldAs === deadLetterId);
-    if (!ok || e!.heldAs === deadLetterId) return undefined;
+    if (!ok || e.heldAs === deadLetterId) return undefined;
     return live.map((x, j) => (j === i ? { ...x, heldAs: deadLetterId } : x));
   });
   if (!ok) throw revoked("This firing's idempotency key was recovered before it was held; nothing was held or run.", { conversation: convId, idempotencyKey: key });
@@ -526,7 +527,7 @@ export async function recoverTriggerIdempotency(store: KvStore, convId: string, 
       const i = live.findIndex((e) => e.key === key);
       changed = i < 0 || JSON.stringify(live[i]) !== JSON.stringify(seen);
       if (changed) return undefined;
-      const next = verdict.next!(live[i]!);
+      const next = verdict.next!(live[i]);
       // Settled keys go first (newest first); a key still pending keeps its place.
       if (!next) return live.filter((_, j) => j !== i);
       return next.result ? [next, ...live.filter((_, j) => j !== i)] : live.map((x, j) => (j === i ? next : x));
@@ -594,7 +595,7 @@ export async function checkBotRateLimit(store: KvStore, conv: Conversation, now:
   const decide = (cur: number[] | undefined): number[] | undefined => {
     const live = liveRate(cur, now).sort((a, b) => a - b);
     if (live.length >= limit) {
-      verdict = { allowed: false, retryAfterMs: Math.max(1, live[live.length - limit]! + HOUR_MS - now) };
+      verdict = { allowed: false, retryAfterMs: Math.max(1, live[live.length - limit] + HOUR_MS - now) };
       return undefined;
     }
     verdict = { allowed: true };
@@ -1327,7 +1328,7 @@ export function handoffResultJson(run: Pick<Run, "result">, finalText: string): 
   const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/gi)];
   for (let i = blocks.length - 1; i >= 0; i--) {
     try {
-      const v: unknown = JSON.parse(blocks[i]![1]!.trim());
+      const v: unknown = JSON.parse(blocks[i][1].trim());
       if (isObj(v)) return v;
     } catch {
       // not JSON: try the block before it
@@ -1463,7 +1464,7 @@ export function renderHandoffTemplate(template: string, ctx: { conv: Conversatio
     "run.id": () => plain(ctx.run.id),
     "run.status": () => ctx.run.status,
   };
-  return cap(template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, name: string) => (values[name] ? values[name]!() : m)), MAX_HANDOFF_PROMPT);
+  return cap(template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, name: string) => (values[name] ? values[name]() : m)), MAX_HANDOFF_PROMPT);
 }
 
 function handoffPrompt(conv: Conversation, run: Run, text: string, rule: BotHandoffRule, payloadText?: string): string {
@@ -1514,7 +1515,7 @@ function zoneFormatter(timeZone: string | undefined): Intl.DateTimeFormat {
 function zonedParts(t: number, timeZone: string | undefined): { y: number; mo: number; d: number; h: number; mi: number } {
   const parts: Record<string, number> = {};
   for (const p of zoneFormatter(timeZone).formatToParts(new Date(t))) if (p.type !== "literal") parts[p.type] = Number(p.value);
-  return { y: parts.year!, mo: parts.month!, d: parts.day!, h: (parts.hour ?? 0) % 24, mi: parts.minute ?? 0 };
+  return { y: parts.year, mo: parts.month, d: parts.day, h: (parts.hour ?? 0) % 24, mi: parts.minute ?? 0 };
 }
 
 /** The instant a wall-clock time in a time zone names (a time a DST change skips moves forward with the clock). */
@@ -1567,12 +1568,12 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
   const text = hint.trim().toLowerCase();
   if (!text) return undefined;
   const cron = /^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$/.exec(text);
-  if (cron && /^[\d*,\/?-]+$/.test(cron.slice(1).join(""))) {
-    const minutes = cronField(cron[1]!, 0, 59);
-    const hours = cronField(cron[2]!, 0, 23);
-    const doms = cronField(cron[3]!, 1, 31);
-    const months = cronField(cron[4]!, 1, 12);
-    const dowsRaw = cronField(cron[5]!, 0, 7);
+  if (cron && /^[\d*,/?-]+$/.test(cron.slice(1).join(""))) {
+    const minutes = cronField(cron[1], 0, 59);
+    const hours = cronField(cron[2], 0, 23);
+    const doms = cronField(cron[3], 1, 31);
+    const months = cronField(cron[4], 1, 12);
+    const dowsRaw = cronField(cron[5], 0, 7);
     if (minutes === undefined || hours === undefined || doms === undefined || months === undefined || dowsRaw === undefined) return undefined;
     return {
       minutes: minutes ?? range(0, 59),
@@ -1586,7 +1587,7 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
   const workHours = /work(ing)?\s*hours|business\s*hours/.test(text);
   if (every && every[2] !== "day") {
     const n = Math.max(1, Number(every[1] ?? 1));
-    const unitMs = every[2]!.startsWith("h") ? 3_600_000 : 60_000;
+    const unitMs = every[2].startsWith("h") ? 3_600_000 : 60_000;
     if (unitMs === 60_000 && n < 60 && 60 % n === 0) return { minutes: range(0, 59, n), hours: workHours ? range(9, 17) : range(0, 23), dows: workHours ? new Set([1, 2, 3, 4, 5]) : null };
     if (unitMs === 3_600_000 && n < 24 && 24 % n === 0) return { minutes: [0], hours: workHours ? range(9, 17).filter((h) => h % n === 0) : range(0, 23, n), dows: workHours ? new Set([1, 2, 3, 4, 5]) : null };
     return { everyMs: n * unitMs, alignMs: unitMs };
@@ -1682,7 +1683,7 @@ export interface BotRuntimeState {
   /** The one line under its name, when it has one. */
   tagline?: string;
   /** What to draw its avatar from, for every app that lists bots: its own look, or its id as the seed. `picture` only says one exists; its bytes stay in the Agent. */
-  look?: { seed: string; hue?: number; glyph?: string; picture?: true };
+  look?: { seed: string; hue?: number; glyph?: string; icon?: string; picture?: true; drawn?: true };
   /** The mode its turns run in (a bot without one reads only). */
   mode: Mode;
   /** Not archived. */
@@ -1721,11 +1722,13 @@ export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRunti
   const identity = clampBotIdentity(c.botIdentity);
   const tagline = identity?.tagline;
   const own = identity?.look;
+  const icon = own?.icon ?? botIconFor({ seed: own?.seed, title: c.title, role: c.botRole, tagline });
   const look: NonNullable<BotRuntimeState["look"]> = {
     seed: own?.seed ?? c.id,
     ...(own?.hue !== undefined ? { hue: own.hue } : {}),
     ...(own?.glyph ? { glyph: own.glyph } : {}),
-    ...(own?.picture ? { picture: true as const } : {}),
+    ...(icon ? { icon } : {}),
+    ...(own?.picture ? { picture: true as const, ...(own.drawn ? { drawn: true as const } : {}) } : {}),
   };
   return {
     id: c.id,

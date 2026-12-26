@@ -127,7 +127,12 @@ it("from More: words, the question before the first time, the answer, and the co
   expect(f.kvSet).toHaveBeenCalledWith("say-it/v1", { say: true, explain: false });
   expect(last().req).toMatchObject({ provider: "p", model: "bee", textOnly: true, tools: [] });
   expect(say()?.textContent).toContain("Asking bee…");
+  // The keyboard stays in the field, so a screen reader is told by one line that was there before the question was asked.
+  const line = say()?.querySelector('.sr-only[role="status"]');
+  expect(line?.textContent).toBe("Asking bee…");
   await answer();
+  expect(say()?.querySelector('.sr-only[role="status"]')).toBe(line);
+  expect(line?.textContent).toBe("The command is “du -sh .”. Shows how much room this folder takes.");
   expect(say()?.querySelector(".say-cmd code")?.textContent).toBe("du -sh .");
   // Enter on the empty field types nothing unread.
   await key(field(), "Enter");
@@ -148,8 +153,8 @@ it("what the person ran before is found with no model, and typed on Enter", asyn
   await openSay();
   await words("compose");
   expect(say()?.querySelector('[aria-selected="true"]')?.textContent).toContain("docker compose up -d");
-  expect(say()?.textContent).toContain("Choose a model in Settings › Models");
-  await press(button("Open Settings › Models"));
+  expect(say()?.textContent).toContain("Choose a model in Settings › Agent › Models");
+  await press(button("Open Models"));
   expect(f.opened).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
   await key(field(), "Enter");
   expect(socket("one").typed()).toBe("docker compose up -d");

@@ -1,5 +1,5 @@
 // History list helpers: search, category counts, day grouping and the week summary for "History & backup".
-import type { Row } from "./core";
+import { categoryName, type Row } from "./core";
 
 
 /** The local calendar date of `now` as YYYY-MM-DD. */
@@ -56,7 +56,7 @@ export function filterHours(hours: Row[], query: string, category: string | null
     const at = dayOf(text(h.date)), onDay = at !== null && words.some((w) => named(w, at));
     // "dec 14" is that day, not an hour in December with "14" somewhere in its notes.
     if (onDay && words.some((w) => NUMBER.test(w)) && words.every((w) => NUMBER.test(w) || named(w, at) || w === at.date.slice(0, 4))) return words.every((w) => !NUMBER.test(w) || String(Number.parseInt(w, 10)) === at.day);
-    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, h.followUp, h.category].map(text).join(" ").toLowerCase();
+    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, h.followUp, h.category, categoryName(h.category)].map(text).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w) || (at !== null && (named(w, at) || (/^\d{4}(-\d{1,2}){0,2}$/.test(w) && at.date.startsWith(w)) || (onDay && NUMBER.test(w) && String(Number.parseInt(w, 10)) === at.day))));
   });
 }
@@ -90,13 +90,13 @@ export function groupByDay(hours: Row[], today: string): { day: string; label: s
   return groups;
 }
 
-/** Completed hours from Monday of this week to today, and the category used most among them. */
-export function weekSummary(hours: Row[], today: string): { logged: number; topCategory: string | null } {
+/** Completed hours from the first day of this week to today, and the category used most among them. `first`: 1 for Monday to 7 for Sunday. */
+export function weekSummary(hours: Row[], today: string, first = 1): { logged: number; topCategory: string | null } {
   const t = parseDay(today);
   if (!t) return { logged: 0, topCategory: null };
-  const monday = new Date(t);
-  monday.setDate(t.getDate() - ((t.getDay() + 6) % 7));
-  const from = isoDay(monday);
+  const start = new Date(t);
+  start.setDate(t.getDate() - ((t.getDay() + 7 - first) % 7));
+  const from = isoDay(start);
   const week = hours.filter((h) => h.status === "completed" && text(h.date) >= from && text(h.date) <= today);
   return { logged: week.length, topCategory: categoryCounts(week)[0]?.category ?? null };
 }

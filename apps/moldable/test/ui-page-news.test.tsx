@@ -8,6 +8,7 @@ import { Session } from "../src/core/session";
 import { BACK_MS } from "../src/seenPages";
 import { openTeamBook, type TeamBook } from "../src/teamBook";
 import { openTeamPins } from "../src/teamPins";
+import { openTeamValue } from "../src/teamValue";
 import { openTeamViews } from "../src/teamViews";
 import { Notebook } from "../src/ui/Notebook";
 import { makeProps } from "./surface-fixtures";
@@ -38,7 +39,7 @@ async function back(change: (id: string, parts: string[]) => void, role: CollabR
   const show = async () => {
     const t = makeProps({ team: {
       where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f), items,
-      open: () => openTeamBook(dev, { kv, did: items.did }), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session({ show: ran, readFile: ran }),
+      open: () => openTeamBook(dev, { kv, did: items.did }), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), openValue: (key) => openTeamValue(dev, key), session: () => new Session({ show: ran, readFile: ran }),
     } });
     current = mount(<Notebook {...t.props} />);
     await settle();
@@ -113,6 +114,19 @@ describe("a shared page that teammates changed", () => {
     await saved();
     expect(kimSays()).toHaveLength(3);
     expect(line()).toContain("1 was removed.");
+  });
+
+  it("keeps a snippet that was put back when a teammate has written in it since", async () => {
+    const t = await back(all);
+    await click(button("Show changes"));
+    await click(button("Put this back", must(ui().q(".sf-news-gone"))));
+    await saved();
+    kim.write(t.id, must(kim.page(t.id)).snippets[2].id, "Old idea, now better");
+    await saved();
+    await click(button("Undo"));
+    await saved();
+    expect(kimSays()[2]).toBe("Old idea, now better");
+    expect(notes()).toContain("This snippet was changed since, so it is still here.");
   });
 
   it("says that a teammate changed it again, and overwrites nothing that was not shown", async () => {

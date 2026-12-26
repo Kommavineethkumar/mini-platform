@@ -131,9 +131,12 @@ describe("in the write view", () => {
 });
 
 describe("Sources in this note", () => {
-  it("is in More only from two sources on", async () => {
-    await start("write", `Reading\n\n> one\n\n${CITE}`);
+  it("is in More from two sources on, and for one web page, which can have a copy kept; not for one PDF", async () => {
+    await start("write", `Reading\n\n> the passage\n\n${PDF}`);
     expect(await menuRow()).toBeUndefined();
+    render(null, host);
+    await start("write", `Reading\n\n> one\n\n${CITE}`);
+    expect(await menuRow()).toBeTruthy();
     render(null, host);
     await start();
     expect(await menuRow()).toBeTruthy();

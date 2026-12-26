@@ -30,6 +30,10 @@
     "actions": {
       "items": {
         "properties": {
+          "asks": {
+            "const": "every-time",
+            "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker."
+          },
           "description": {
             "type": "string"
           },
@@ -226,7 +230,7 @@
               "pattern": "^(\\*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.v[0-9]+|[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\.v[0-9]+)$",
               "type": "string"
             },
-            "maxItems": 24,
+            "maxItems": 32,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
@@ -276,7 +280,10 @@
               "host.desktop",
               "skills.write",
               "shell.launcher",
-              "web.pdf"
+              "shell.settings",
+              "web.pdf",
+              "net.listen",
+              "web.data"
             ]
           },
           "reason": {
@@ -637,7 +644,7 @@
       ]
     },
     "launcher": {
-      "description": "What this package adds to Mini's launcher (developer/launcher.md).",
+      "description": "What this package adds to Mini's command bar (developer/launcher.md).",
       "properties": {
         "commands": {
           "items": {
@@ -758,7 +765,7 @@
           "type": "array"
         },
         "search": {
-          "description": "The package's own things among the launcher's results.",
+          "description": "The package's own things among the command bar's results.",
           "properties": {
             "action": {
               "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen.",
@@ -947,7 +954,10 @@
           "host.desktop",
           "skills.write",
           "shell.launcher",
-          "web.pdf"
+          "shell.settings",
+          "web.pdf",
+          "net.listen",
+          "web.data"
         ]
       },
       "type": "array",
@@ -1404,7 +1414,7 @@
             "type": "string"
           },
           "unlisted": {
-            "description": "Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent.",
+            "description": "Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent.",
             "type": "boolean"
           }
         },
@@ -1538,6 +1548,10 @@
                 },
                 "min": {
                   "type": "number"
+                },
+                "title": {
+                  "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own.",
+                  "type": "boolean"
                 }
               },
               "required": [

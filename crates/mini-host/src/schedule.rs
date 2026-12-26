@@ -39,6 +39,11 @@
 //! Folders (`when` on `set`, docs/design/recipes-when.md): an entry that runs when a file arrives instead of at a time. It has no
 //! `nextAt`, so the minute loop never sees it; `schedule/watching.rs` follows its folder and fires it through the same path.
 //!
+//! On hold: an entry belongs to the app, not to one version of it. While the version installed here does not have the entry's
+//! action (the person rolled back to an earlier one), while the app may not use `schedule` or while it is turned off, a run that
+//! comes due is passed over ([`on_hold`]): nothing runs and nothing is logged, because nothing went wrong. It is worked out each
+//! time and never stored, so an update, the permission or turning the app on makes it run again; `list` says why it waits.
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -784,9 +789,42 @@ fn next_due(state: &HostState) -> MiniResult<(Option<i64>, bool)> {
     Ok((v.as_ref().and_then(|v| v["at"].as_i64()), v.as_ref().is_some_and(|v| v["queued"] == true)))
 }
 
-/// How many routines are switched on (the icon menu of background Mini shows only this count).
+/// How many routines are switched on and can run (the icon menu of background Mini shows only this count).
 pub fn enabled_count(state: &HostState) -> usize {
-    load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled).count()).unwrap_or(0)
+    load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled && on_hold(state, e).is_none()).count()).unwrap_or(0)
+}
+
+/// Why an entry of an app that is installed here cannot run now, for programs and for people.
+struct Hold {
+    reason: &'static str,
+    text: String,
+}
+
+/// See "On hold" in the module's notes. `None` too for an app or a workspace that is gone: [`fire`] removes those entries.
+fn on_hold(state: &HostState, e: &Entry) -> Option<Hold> {
+    let ctx = dispatch::known_context(state, &e.context).ok()??;
+    let app = apps::visible_app_arc(state, &ctx, &e.app_id).ok()??;
+    let name = &app.manifest.name;
+    if !app.enabled {
+        return Some(Hold { reason: "app_off", text: format!("{name} is turned off. It starts again when {name} is turned on.") });
+    }
+    if !app.manifest.action(&e.action).is_some_and(|a| a.handler == Handler::Worker) {
+        return Some(Hold { reason: "not_in_this_version", text: format!("This version of {name} does not have it. It starts again when {name} is updated.") });
+    }
+    if dispatch::grant_constraints(state, &app, CAPABILITY).is_err() {
+        return Some(Hold { reason: "not_allowed", text: format!("{name} is not allowed to do things on a schedule. It starts again when you allow that.") });
+    }
+    None
+}
+
+/// [`Entry::view`] as `list` answers it: an entry on hold has no next time and says why.
+fn listed(state: &HostState, e: &Entry) -> Value {
+    let mut v = e.view();
+    if let Some(hold) = e.enabled.then(|| on_hold(state, e)).flatten() {
+        v["nextAt"] = Value::Null;
+        v["onHold"] = json!({ "reason": hold.reason, "text": hold.text });
+    }
+    v
 }
 
 /// Entries were set, removed or switched on or off: the counts, and the folders to watch, may differ.
@@ -840,7 +878,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
         "list" => {
             let mut list: Vec<Entry> = load_all(state, &scope_prefix(app_id, &ctx.workspace))?.into_iter().map(|(_, e)| e).collect();
             list.sort_by_key(|e| (e.next_at.unwrap_or(i64::MAX), e.created_at));
-            Ok((json!({ "schedules": list.iter().map(Entry::view).collect::<Vec<_>>() }), None))
+            Ok((json!({ "schedules": list.iter().map(|e| listed(state, e)).collect::<Vec<_>>() }), None))
         }
         "remove" => {
             let id = str_arg(args, "id").filter(|i| valid_id(i)).ok_or_else(|| MiniError::invalid("id is required"))?;
@@ -858,6 +896,9 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 return Err(MiniError::invalid("run is available through the schedule capability only."));
             };
             let e = load(state, &entry_key(app_id, &ctx.workspace, id))?.ok_or_else(|| MiniError::not_found(format!("There is no schedule {id}.")))?;
+            if let Some(hold) = on_hold(state, &e) {
+                return Err(MiniError::new(ErrorCode::Conflict, hold.text).with_detail(json!({ "reason": hold.reason })));
+            }
             let key = e.key();
             let Some(busy) = Busy::claim(&running_for(me), key) else {
                 state.log(actor, Some(app_id), "schedule.run", Some(&e.action), format!("Skipped running {} now: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "manual": true }), None, Some(ctx));
@@ -1171,7 +1212,8 @@ impl Scheduler {
             let mut seen = now_ms();
             me.realign_all(seen);
             let changes = changes_for(&me.state);
-            let first = me.tick_for_loop(&changes, seen);
+            let freed = Mutex::new(crate::give_back::GiveBack::default());
+            let first = me.tick_for_loop(&changes, seen, &freed);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
             // durable schedules kept for it runs then, not at the next minute. With nothing scheduled, sleep until a `set`.
@@ -1183,7 +1225,7 @@ impl Scheduler {
                     me.realign_all(now);
                 }
                 seen = now;
-                me.tick_for_loop(&changes, now)
+                me.tick_for_loop(&changes, now, &freed)
             })
             .await;
         });
@@ -1223,10 +1265,13 @@ impl Scheduler {
 
     /// The minute loop's tick: `Some(n)` when nothing is scheduled any more, `n` being the [`Changes`] count seen before
     /// looking (the loop parks only if it has not moved since). An error never parks: the next minute tries again.
-    fn tick_for_loop(&self, changes: &Changes, now: i64) -> Option<u64> {
+    fn tick_for_loop(&self, changes: &Changes, now: i64, freed: &Mutex<crate::give_back::GiveBack>) -> Option<u64> {
         let seen = changes.n.load(Ordering::SeqCst);
         match self.tick_inner(now) {
-            Ok((_, idle)) => idle.then_some(seen),
+            Ok((runs, idle)) => {
+                crate::give_back::after_a_minute(freed, !runs.is_empty());
+                idle.then_some(seen)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "scheduler tick failed");
                 None
@@ -1629,6 +1674,9 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
         remove_gone(state, &e, why);
         return None;
     }
+    if on_hold(state, &e).is_some() {
+        return None;
+    }
     let started = now_ms();
     let mut input = e.input.clone();
     if refresh && !apps::visible_app(state, &e.context, &e.app_id).ok().flatten()
@@ -1655,7 +1703,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
             args.extend(event.map(|ev| ("event".to_string(), ev)));
         }
     }
-    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None, idempotency_key: None };
+    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
         Ok(InvokeResponse::Ok { invocation, .. }) => ("ok", Some(invocation.clone()), None, None),
@@ -1671,23 +1719,34 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
         "denied" => format!("{what} {} was blocked", title_of(&e)),
         _ => format!("{what} {} failed", title_of(&e)),
     };
-    state.log(
-        &actor,
-        Some(&e.app_id),
-        "schedule.run",
-        Some(&e.action),
-        summary,
-        status,
-        {
-            let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
-            if let Some(n) = files {
-                detail["files"] = json!(n); // how many, never which
-            }
-            detail
-        },
-        None,
-        Some(&e.context),
-    );
+    // A round that found nothing to do is logged once an hour: one a minute would grow the log by megabytes a day.
+    let idle_again = match &res {
+        Ok(InvokeResponse::Ok { output, .. }) if !manual && output["nothingToDo"] == true => apps::visible_app(state, &e.context, &e.app_id)
+            .ok()
+            .flatten()
+            .and_then(|app| app.manifest.action(&e.action).map(|def| dispatch::idle_round_again(state, &format!("schedule {}", e.id), &e.app_id, def, &e.context, output)))
+            .unwrap_or(false),
+        _ => false,
+    };
+    if !idle_again {
+        state.log(
+            &actor,
+            Some(&e.app_id),
+            "schedule.run",
+            Some(&e.action),
+            summary,
+            status,
+            {
+                let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
+                if let Some(n) = files {
+                    detail["files"] = json!(n); // how many, never which
+                }
+                detail
+            },
+            None,
+            Some(&e.context),
+        );
+    }
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
     let answer = match res {
         Ok(InvokeResponse::Ok { output, .. }) => Some(output),
@@ -2349,7 +2408,7 @@ mod tests {
             .app_upsert(&mini_contract::InstalledApp {
                 id: "com.test.s".into(),
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

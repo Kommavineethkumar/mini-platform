@@ -8,6 +8,7 @@
 
 use crate::window_state::Ground;
 use gtk::glib;
+use gtk::glib::translate::IntoGlib as _;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use tao::platform::unix::WindowExtUnix as _;
@@ -257,11 +258,41 @@ fn page_menu_label(action: webkit2gtk::ContextMenuAction) -> Option<&'static str
     }
 }
 
-/// Make the right-click menu of a page say what Mini does with it.
-pub fn name_page_menu(view: &wry::WebView) {
-    use webkit2gtk::{ContextMenuExt as _, ContextMenuItem, ContextMenuItemExt as _, WebViewExt as _};
+/// What the app is told of a right-click in its page (CONTRACT § 3.1, `contextMenu`), for the app to draw the menu itself. `at`: where
+/// the pointer was, in the page's CSS pixels; none when a key asked for the menu. `size`: the page's own width and height in the same.
+fn page_menu_asked(at: Option<(f64, f64)>, size: (f64, f64), link: Option<String>, media: Option<(&str, String)>, selected: bool) -> serde_json::Value {
+    let mut out = serde_json::json!({ "byKey": at.is_none(), "selected": selected, "vw": size.0.round(), "vh": size.1.round() });
+    if let Some((x, y)) = at {
+        out["x"] = x.max(0.0).round().into();
+        out["y"] = y.max(0.0).round().into();
+    }
+    if let Some(link) = link {
+        out["linkUrl"] = link.into();
+    }
+    if let Some((kind, src)) = media {
+        out["mediaType"] = kind.into();
+        out["srcUrl"] = src.into();
+    }
+    out
+}
+
+/// The right-click menu of a page. With `ask` the app draws its own (`create {pageMenu: true}`), except in a text field, whose menu
+/// is the system's: it corrects spelling and pastes. Without, the system's menu says what Mini does with a page. WebKit asks only when
+/// the page did not take the right-click for a menu of its own.
+pub fn page_menu(view: &wry::WebView, ask: Option<Box<dyn Fn(serde_json::Value)>>) {
+    use webkit2gtk::{ContextMenuExt as _, ContextMenuItem, ContextMenuItemExt as _, HitTestResultExt as _, WebViewExt as _};
     use wry::WebViewExtUnix as _;
-    view.webview().connect_context_menu(|_, menu, _, _| {
+    view.webview().connect_context_menu(move |page, menu, event, hit| {
+        if let Some(ask) = ask.as_ref().filter(|_| !hit.context_is_editable()) {
+            let pressed = matches!(event.event_type(), gtk::gdk::EventType::ButtonPress | gtk::gdk::EventType::ButtonRelease);
+            let zoom = page.zoom_level().max(0.1);
+            let at = event.coords().filter(|_| pressed).map(|(x, y)| (x / zoom, y / zoom));
+            let media = if hit.context_is_image() { hit.image_uri().map(|u| ("image", u.to_string())) } else { None };
+            let media = media.or_else(|| hit.context_is_media().then(|| hit.media_uri()).flatten().map(|u| ("video", u.to_string())));
+            let size = (f64::from(page.allocated_width()) / zoom, f64::from(page.allocated_height()) / zoom);
+            ask(page_menu_asked(at, size, hit.link_uri().map(|u| u.to_string()), media, hit.context_is_selection()));
+            return true;
+        }
         for (at, item) in menu.items().into_iter().enumerate() {
             let action = item.stock_action();
             if let (Some(label), Ok(at)) = (page_menu_label(action), i32::try_from(at)) {
@@ -340,6 +371,26 @@ pub fn enable_spell_checking(view: &wry::WebView) {
     }
 }
 
+/// Let the engine free `view` once it is closed. wry's message handler sits on the view's content manager and holds the view, which
+/// holds the manager, so without this a closed page stayed in memory for as long as Mini ran, and a private one with a thread and
+/// a whole session of its own. Call it on every new web view that has an IPC handler.
+pub fn free_when_closed(view: &wry::WebView) {
+    use webkit2gtk::{UserContentManagerExt as _, WebViewExt as _};
+    use wry::WebViewExtUnix as _;
+    // wry destroys the widget when the view is dropped.
+    view.webview().connect_destroy(|view| {
+        let Some(manager) = view.user_content_manager() else { return };
+        manager.unregister_script_message_handler("ipc");
+        let object: *mut glib::gobject_ffi::GObject = manager.upcast_ref::<glib::Object>().as_ptr();
+        // SAFETY: `object` is alive for the whole block (`manager` holds it), its class knows the signal, and this runs on the GTK main
+        // thread, as every use of a web view does. The view is going away, so no message is left to be heard.
+        unsafe {
+            let signal = glib::gobject_ffi::g_signal_lookup(c"script-message-received".as_ptr(), manager.type_().into_glib());
+            glib::gobject_ffi::g_signal_handlers_disconnect_matched(object, glib::gobject_ffi::G_SIGNAL_MATCH_ID, signal, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +429,16 @@ mod tests {
         assert_eq!(page_menu_label(A::OpenLinkInNewWindow), Some("Open Link in New Tab"));
         assert_eq!(page_menu_label(A::Reload), None);
         assert_eq!(page_menu_label(A::CopyLinkToClipboard), None);
+    }
+
+    #[test]
+    fn the_app_hears_what_is_under_a_right_click() {
+        let link = Some("https://harbour.example/tides".to_string());
+        let asked = page_menu_asked(Some((10.4, -0.2)), (800.0, 600.4), link, Some(("image", "https://harbour.example/map.png".into())), false);
+        let want = serde_json::json!({ "byKey": false, "selected": false, "vw": 800.0, "vh": 600.0, "x": 10.0, "y": 0.0,
+            "linkUrl": "https://harbour.example/tides", "mediaType": "image", "srcUrl": "https://harbour.example/map.png" });
+        assert_eq!(asked, want);
+        assert_eq!(page_menu_asked(None, (800.0, 600.0), None, None, true), serde_json::json!({ "byKey": true, "selected": true, "vw": 800.0, "vh": 600.0 }));
     }
 
     #[test]

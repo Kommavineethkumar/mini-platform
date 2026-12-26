@@ -4,30 +4,47 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
-import { mini, plainError } from "../host";
+import { appsAt, mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
+import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
+import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, targetAway, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { StartProject } from "./StartLike";
 import { NewMark, useProjectNews } from "./SinceLooked";
+import { WorkspaceUnavailable } from "./WorkspaceUnavailable";
+import { WriteUpProjects } from "./WriteUp";
+import { toWrite } from "../portfolioDigest";
+import { placesToStart } from "../projectLike";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
 /**
  * Open the Team board for a project (or a workspace's own board), or for one task. The board opens in the project's
  * own workspace (owner decision 2): the shell switches there first when the person is somewhere else.
+ * A new team often does not have the board yet: it says so by name, with the way to get it.
  */
-export function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
+export async function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
   try {
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
+    // Not known (an older Mini, a host that does not answer): opened as before, and Mini says what it says.
+    const apps = await appsAt(context).then(appsIn, () => null), board = apps?.get(TEAMBOARD_APP);
+    if (apps && !board?.on) {
+      // Its settings page is only for an app that is here; one that is not shows among those to get.
+      const params = board ? { appId: TEAMBOARD_APP } : { tab: "apps", show: TEAMBOARD_APP };
+      toast(board ? "The Board app is turned off here." : "The Board app is not installed yet.", "error",
+        { label: board ? "Show it in the Library" : "Get Board", run: () => mini.ui.openView({ app: "core", view: "library", params }) });
+      return;
+    }
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
     toast("Board could not be opened. Check that it is installed for this workspace.", "error");
@@ -41,14 +58,17 @@ const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
-  const { project, workspace, view, at } = s.nav.params;
-  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view, at])} session={s} />;
+  const { project, openWorkspace, workspace, view, at } = s.nav.params;
+  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, openWorkspace, workspace, view, at])} session={s} />;
 }
 
 function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const headEnd = useRef<HTMLDivElement>(null);
+  const [writeFrom, setWriteFrom] = useState<Element | null>(null);
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
   const detailsRoster = useRef(wsKey);
   const summariesRoster = useRef(wsKey);
@@ -62,16 +82,17 @@ function ScopedProjects({ session: s }: { session: Session }) {
     const read = () => Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
     const lists = await (changed ? api.withFreshPortalReads(read) : read());
     const available = lists.filter((list): list is Project[] => list !== null);
-    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), partial: available.length !== lists.length };
+    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), unread: s.org.workspaces.filter((_, i) => lists[i] === null).map(w => bare(w.id)) };
   }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
     const changed = summariesRoster.current !== wsKey;
     summariesRoster.current = wsKey;
-    const read = () => Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));
+    // A failed read is told apart from a portal without the route, which has nothing to be missing.
+    const read = () => Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => undefined)));
     const lists = await (changed ? api.withFreshPortalReads(read) : read());
-    const got = lists.filter((l): l is ProjectSummary[] => l !== null);
-    return got.length ? summaryMap(got.flat()) : undefined;
+    const got = lists.filter((l): l is ProjectSummary[] => !!l);
+    return { rows: got.length ? summaryMap(got.flat()) : undefined, unread: s.org.workspaces.filter((_, i) => lists[i] === undefined).map((w) => bare(w.id)) };
   }, [org, wsKey], false, ["tasks", "tree"]);
 
   const [q, setQ] = useState("");
@@ -81,9 +102,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // The page comes back the way it was left: cards or roadmap, and the order of the cards.
   const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
   const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
-  const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
+  const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : s.nav.params.openWorkspace ? { key: `ws:${s.nav.params.openWorkspace}` } : null);
 
-  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
+  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data?.rows }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const counts = useMemo(() => scopeCounts(all, { q: typed, workspace: ws }), [all, typed, ws]);
@@ -94,14 +115,32 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const filterSet = !!ws || (ordered && sort !== "attention");
   const sum = totals(all);
   const news = useProjectNews(all, tasks.data);
-  const open = all.find((r) => r.key === openKey?.key) ?? null;
+  // A workspace a link opens may have an empty board, so no card: only its sheet gets a row then.
+  const linked = openKey && openKey.key === `ws:${s.nav.params.openWorkspace}` ? s.nav.params.openWorkspace : undefined;
+  const emptyBoard = useMemo(() => (linked ? emptyBoardRow({ workspaces: s.org.workspaces, meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role }, linked) : undefined),
+    [linked, s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
+  const open = all.find((r) => r.key === openKey?.key) ?? emptyBoard ?? null;
   const missingTaskList = tasks.data === undefined;
-  const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
+  const loadingCounts = missingTaskList && !tasks.error && summaries.data?.rows === undefined;
   const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
   // Projects (and workspaces) this person lost sit in the list as "Removed" rows until they dismiss them (PTL-23).
   const notices = useAccessNotices();
   const lost = scope === "all" && !ws ? lostMatching(notices.list, typed) : [];
+  // Offered once every read has answered or failed: a note made before that would miss projects' dates without saying so.
+  const settled = [tasks, extra, summaries].every((r) => r.data !== undefined || !!r.error);
+  const writable = settled ? toWrite(rows, typed).length : 0;
+  const more = [
+    // The "More" menu has gone, and has given focus back to its button, before the next one opens in its place.
+    ...(writable ? [{ label: writable === 1 ? "Write up this project…" : "Write up these projects…", icon: "edit", onClick: () => { setTimeout(() => setWriteFrom(headEnd.current)); } }] : []),
+    ...(s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : []),
+  ];
+  // Where they may create a project, the workspace the list is narrowed to first.
+  const places = placesToStart(s.role, s.org.workspaces, ws);
+  const newProject = <Button kind="primary" icon="plus" onClick={() => setStarting(true)}>New project</Button>;
+  // With no project yet, the empty page has the button.
+  const startsHere = places.length > 0 && all.length > 0;
+  const bareYet = all.length === 0 && !loadingCounts && !tasks.error && !lost.length;
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -112,26 +151,36 @@ function ScopedProjects({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
-        right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
-        more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
+        right={(startsHere || more.length > 0) && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          {startsHere && newProject}
+          {more.length > 0 && <MoreMenu items={more} />}
+        </div>} />
+      <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
+        rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
+        tasks: tasks.data ?? null, stale: !!tasks.error || s.offline, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
+      }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
+      {/* The tasks can still name a board the tree leaves out. */}
+      {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
-      <div class="portal-stats" aria-live="polite">
+      {/* Nothing to count, order or search before there is a project: the page is its one next step. */}
+      {!bareYet && <div class="portal-stats" aria-live="polite" aria-atomic="true">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
         {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
-      </div>
+      </div>}
 
-      {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
-      {extra.data?.partial && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
-        <Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>
+      {/* "You are offline" over the page says both already. */}
+      {tasks.error && !s.offline && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
+      {!!extra.data?.unread.length && !s.offline && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
+        Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 
-      <div class="portal-toolbar" role="search">
+      {!bareYet && <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
         <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
-      </div>
+      </div>}
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
       </ChipGroup>}
@@ -141,15 +190,16 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
         {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
       </fieldset>}
-      {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
+      <SaysFound text={all.length > 0 && (typed.trim() || ws || scope !== "all") ? foundWords(rows) : ""} />
+      {typed.trim() !== "" && all.length > 0 && <p class="muted" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
-        <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
+        <List class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></List>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
-        <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
-          action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
+        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one. Everyone in its workspace can open it." : s.isAdmin ? "A project lives in a workspace, so make that first." : s.org.workspaces.length ? "A workspace admin can start one, and it shows up here." : "You are not in a workspace yet. An admin can add you to one."}
+          action={places.length ? newProject : s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Make a workspace</Button> : undefined} />
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
       ) : view === "roadmap" ? (
@@ -161,17 +211,25 @@ function ScopedProjects({ session: s }: { session: Session }) {
             {live.map(card)}
           </Rows>}
           {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
-            <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
+            <List class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</List>
           </Fold>}
         </>
       )}
       </Panel>
 
+      {starting && <StartProject projects={all} places={places} onClose={() => setStarting(false)} onChanged={reloadAll} />}
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} ready={settled} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }
+
+/** What a search or a filter left, for the ear: a board of a workspace is not a project. */
+const foundWords = (rows: readonly ProjectRow[]): string => {
+  const boards = rows.filter((r) => r.kind !== "project").length, projects = rows.length - boards;
+  const words = [projects && plural(projects, "project"), boards && plural(boards, "workspace board")].filter(Boolean).join(" and ");
+  return words ? `${words} found` : "No projects match";
+};
 
 /** What the page holds, with the number in words rather than a bare count beside the line. */
 export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;
@@ -195,15 +253,21 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   const words = row.total ? `${row.done} of ${row.total} done${row.overdue ? `, ${row.overdue} overdue` : ""}` : "No tasks yet";
   return (
     <div class="portal-meter">
-      <div role="img" aria-label={words}>
-        {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
-      </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
+      {row.total > 0 && <div role="img" aria-label={words}>
+        <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} />
+      </div>}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden={row.total > 0 ? "true" : undefined}>
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>
         {row.total > 0 && <span class="num" style={{ marginLeft: "auto" }}>{row.pct}%</span>}
       </div>
     </div>
   );
+}
+
+/** A project's target date, and how far off it is once that matters: a date that went by read like any other. */
+export function TargetDate({ date, today, closed }: { date: string; today: string; closed: boolean }) {
+  const away = targetAway(date, today, closed);
+  return <>Target {fmtDate(Date.parse(`${date}T00:00:00`))}{away && <span style={{ color: away.past ? "var(--danger-ink)" : undefined }}>, {away.words}</span>}</>;
 }
 
 function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
@@ -216,11 +280,12 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
-          <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
+          {/* Two lines before it is cut: projects that start with the same words are told apart by the rest. */}
+          <span class="portal-cardname" title={row.name}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
-            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]
-              .filter(Boolean).map((part, i, all) => <span key={part}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
+            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} />, row.leadName && `Lead ${row.leadName}`]
+              .filter(Boolean).map((part, i, all) => <span key={i}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
           </span>
         </button>
         {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}

@@ -34,7 +34,7 @@ describe("publishing a note as a page", () => {
     expect(await publish({ title: " Time off ", content: "Ask your lead." }, f.ctx)).toEqual({ pageId: "snap_1", revision: 1, organisation: "org_9" });
     expect(f.calls).toEqual([{ account: "acct_1", method: "POST", path: "orgs/org_9/snapshots", body: { kind: "page", title: "Time off", content: "Ask your lead." } }]);
   });
-  it("publishes the next revision over the one the person last published", async () => {
+  it("publishes the next version over the one the person last published", async () => {
     const f = ctxOf(() => saved(3));
     expect((await publish({ title: "Time off", content: "New", pageId: "snap_1", revision: 2 }, f.ctx)).revision).toBe(3);
     expect(f.calls[0]).toMatchObject({ method: "PUT", path: "orgs/org_9/snapshots/snap_1", body: { title: "Time off", content: "New", revision: 2 } });

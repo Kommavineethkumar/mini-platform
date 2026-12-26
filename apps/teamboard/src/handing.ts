@@ -1,7 +1,7 @@
 // Where a task that one person gave to another stands, read from the task and its comments. The comments themselves are written
 // and read in @mini/briefs/handover, as Portal does. Pure.
 import { addressParts } from "@mini/types";
-import { giveBackBody, handoverOf, handoverState, takeBody, wantsBack, type Handover } from "@mini/briefs/handover";
+import { giveBackBody, handoverOf, handoverState, progressNote, takeBody, wantsBack, type Handover } from "@mini/briefs/handover";
 import { assignedUserId, type Comment, type Task } from "./core";
 
 export interface Standing {
@@ -44,8 +44,8 @@ export function standing(task: Pick<Task, "id" | "assignee" | "assigneeLabel" | 
   const wentBack = (c: Comment) => !c.from && c.author.id === h?.to && c.createdAt >= h.at && c.body.startsWith(BACK);
   if (h && answer !== "returned" && (!task.assignedBy || assigner === h.by.id) && !comments.some(wentBack)) return { answer, giver: h.by.id, to: holder, handover: h, ...talk(comments, h.by.id, holder, h.at) };
   if (!assigner || assigner === holder) return undefined;
-  // Only assigned. "I have this" answers this assigner, and only since the task last changed hands with a note.
+  // Only assigned. "I have this", or how it is going, answers this assigner, and only since the task last changed hands with a note.
   const since = Math.max(-1, ...comments.filter((c) => !c.from && (handoverOf(c) || c.body.startsWith(BACK))).map((c) => c.createdAt));
-  const taken = comments.some((c) => !c.from && c.author.id === holder && c.createdAt >= since && (c.body.startsWith(takeBody(assigner)) || c.body === takeBody()));
+  const taken = comments.some((c) => !c.from && c.author.id === holder && c.createdAt >= since && (c.body.startsWith(takeBody(assigner)) || c.body === takeBody() || !!progressNote(c)));
   return { answer: taken ? "taken" : "waiting", giver: assigner, to: holder, ...talk(comments, assigner, holder, since) };
 }

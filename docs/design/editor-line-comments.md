@@ -46,6 +46,80 @@ While a file is open its marks move with the text (CodeMirror maps them). A line
 - **Applied by** is information, not a lock: everyone has their own copy and may apply it too. Undoing it, with the toast or in the text, takes the name off again while the Editor stays open. When its writer changes the suggestion, those who applied it show as "before it was changed".
 - Limits: only when all the commented lines were kept (400 characters), at most 200 lines and 8 KB. The whole entry is measured before it is sent (31 KB of the 32 KB allowed).
 
+## Mentions, tasks, agents and what changed
+
+All of it is part of the same switch. Nothing here adds a permission to the Editor.
+
+### Mention a teammate
+
+Typing @ in a comment, a reply or an edit lists the people of this workspace or project (`mentions.ts`, `Mentioning.tsx`). Arrow keys and Enter or Tab choose, Escape closes the list, and a press works too. The names come from the Portal's own list, which the Board app reads for other apps (`teamboard.project.people.v1`), together with the people who are in the comments already. Without the Board, or offline, only those are offered.
+
+The words keep "@Ben Ito", and the entry keeps `people`: the id and name of each person, eight at most. The id decides who is meant, so two people of one name are not mixed up. An older Editor shows the same words without the chip.
+
+**What reaches the other person.** An app can put something in somebody's inbox in two ways: a message with a mention, which needs the `collab.messages` permission the Editor does not have, and a task on the Board that is given to them. So a mention sends no notice. It marks the comment "For you" in that person's own Editor: on the comment, as a count on Comments in More, and in "In other files", where those files come first. The form says exactly that: "Ben Ito sees it when they open Comments." It stops being for them when they answer, or when the comment is resolved.
+
+### A comment becomes a task
+
+**Make a task** in the menu of an open comment (`task.ts`, `TaskForm.tsx`). A small form has the title, which starts as the first line of the comment, who it is for ("No one yet" at first), and "Include the lines". It says what the Board will show. The task's description names the file and the line, has the lines only when that is ticked, and ends with a link that opens the file at the comment.
+
+Never two: the entry `k.<thread>` is taken first, only if it is free (`ifSeq`), then the task is made with `teamboard.task.create.v1`, then the entry names it. When the answer is lost, the Board is read again and a task that was not there before is the one. A place that was taken and never finished is free after two minutes. The same steps as Creative's cards (`apps/creative/src/cardTasks.ts`).
+
+Everyone then sees "Task made" on the comment. The row is offered only to people who can write, when the Board app is installed here.
+
+**Opening the task.** The Editor may open another app (`shell.views`, since "Work on a task"), so the comment has "Open", which shows the task on the Board. Without the permission it has "Copy link to task", which leads there from Mini's search.
+
+### A link to a comment
+
+**Copy link** in the same menu, and the end of a task's description: a shared item whose key is `comment:<thread>`. It holds no path and no words. Opening it opens the file at the comment, or shows the comment in the panel when the file is not in this copy.
+
+### For agents
+
+`editor.comments.list.v1` lists the open comments of one file, or of all files: file, line, words, who wrote them, whether a change is suggested, and whether it is for this person. It reads what this device has already received, so it answers only for a place whose comments were opened here in the last 30 days. It gives nothing with the switch off or in a personal workspace. It says that teammates wrote the words, and it never reads more of a file than its lines' numbers.
+
+### What changed
+
+`mini.shared.did`, once the change is saved and while that file is the item on show: "added a comment", "suggested a change", "resolved a comment", and in Edit together "opened it for typing together". Never a word of what was written. Something written offline is not reported later.
+
+## Ask teammates to look at a change
+
+`src/looks/`. Part of the same switch, only in a team workspace or project. The words are Reader's ("Who has looked", "Looks good", "Needs changes…"; [review-looks.md](review-looks.md)).
+
+### What a person sees
+
+- **Asking.** In Diff, or in More: **Ask teammates to look…**. From More the Editor goes to Diff first, so what is shared is on screen behind the dialog. The dialog says that teammates get the file's name and path, how many changed lines, and up to three lines around each. With more than one changed part, each can be left out, and teammates are told how many were. When the file is read again behind the dialog, a part that was left out stays out, and one that was not there before starts left out, with a line that says so. A part with a line that looks like a password or a key says so. Then "What to look at" (optional) and who should look; nobody chosen means everyone there. Nothing is sent before **Share**.
+- **Getting it.** Comments has **Changes to look at** at its top, those that wait for this person first, with "For you" when they were named. The count is also on Comments in More. Nobody gets a message.
+- **Looking.** A change opens over the editor's column, in the Diff view's look: the old and the new lines side by side when there is room, one column when not. Long lines break. A press on a line's number, or the arrow keys and Enter, writes a comment on that line. **Looks good** and **Needs changes…** (with a line of words) are at the bottom.
+- **The one who asked** sees who said what as it arrives, can share the next version from the same file, and can close it. A next version replaces the lines. Answers to an earlier one stay, marked "for version 1", and count as not given yet. Comments on earlier lines stay with the line they quote. A next version is compared with the last commit or the last checkpoint once the edits of the one before are saved; edits that the comparison misses are named in the dialog. One person has one open change for each file, so asking again about it is the next version.
+- **Words that were not sent** when a next version came, or when the change was closed, stand at the top under "Not sent" with the version they were about, to copy or put away. They are kept for the session, on this device.
+- **Closing** takes the lines away for everyone, after a question. The answers and comments stay for 30 days, and with a comment the line it quotes (up to 200 characters); the question and the note say so. The person can delete all of it at once, open or closed.
+- **Only looking** (viewers, guests): all of it is shown, with no way to answer or comment, and one sentence says so. **Offline**: what was last seen stays, and nothing can be sent. A link to a change that is not among it opens when the connection is back. A change sent in the moment the connection went says "Not sent yet".
+- **A teammate with an older Mini** sees nothing of this: their Editor does not open this shared space. A link to a change tells them that the file is not in their copy.
+
+Nobody's file is ever changed by any of this.
+
+### Data
+
+A shared space of its own, `change-looks`, so that changes never use up the room for comments, and an older Editor never meets an entry it does not know.
+
+| Entry | Holds |
+|---|---|
+| `c.<id>` | the change: path, version, the changed parts (where each begins on both sides, and its lines with their signs), what to look at, who is asked, what it was compared with, how many parts were left out, by whom and when; `closed` once it is, and then no parts |
+| `a.<id>.<person>` | what one person said, about which version and which lines (a hash of them) |
+| `m.<id>.<one>` | one comment on a line: version, side, line, its words, who and when |
+
+- An entry counts only when its last writer, as the portal recorded it, is the author it names; an answer also only when its id names that person. An answer whose hash is not that of the lines on show counts as one for an earlier version, so nobody can change the lines under an answer.
+- A change is at most 60 KB (the limit for one entry is 64). It is measured as the parts are chosen, and refused with words that say what to do before anything is sent.
+- Letters that hide or turn the text around are shown by their number ("⟨U+202E⟩"), since they matter in code that is being looked at.
+- When a person shares, what was closed over 30 days ago is taken out.
+
+As a shared item a change is `change:<id>`, so Mini shows who else has it open, its discussion and "Hand to a teammate", and a link opens it. `mini.shared.did`: "asked teammates to look", "shared a new version", "said it looks good", "said it needs changes", "commented on it", "took back an answer", "closed it".
+
+### Not done
+
+- An agent action for the changes that wait.
+- Asking about several files at once, and a day to look by.
+- Taking a teammate's lines into one's own copy (a comment on a line can suggest a change).
+
 ## Data
 
 One shared space, `comments`, for the workspace or project (`mini.collab`).
@@ -53,13 +127,14 @@ One shared space, `comments`, for the workspace or project (`mini.collab`).
 | Entry | Holds |
 |---|---|
 | `t.<id>` | path in the project, lines, quote, lines around, words, author, time; `suggest`, the other lines, when there are any (empty to delete them) |
-| `r.<thread>.<id>` | one reply |
+| `r.<thread>.<id>` | one reply; `people`, here and in `t`, the people mentioned |
 | `s.<thread>` | resolved or not, by whom, when |
+| `k.<thread>` | the task made from it: being made or made, its id on the Board, its title, by whom, when |
 | `a.<thread>.<id>` | one person has the suggestion in their copy: who, when, and a hash of which one |
 
 One entry for each reply and one for the state means two people never write over each other. A comment with no words of its own says "Suggested a change", so an Editor that knows no suggestions still shows words. Everything read is checked again (`model.ts`): shape, sizes, a clean path inside the project. An entry whose last writer, as the portal recorded it, is not the author it names is not shown. Words are only drawn as text, without the characters that hide or turn text around.
 
-What a person has read is kept on their own device (`mini.editor.comments.seen.v1:`), as thread ids and times.
+What a person has read is kept on their own device (`mini.editor.comments.seen.v1:`), as thread ids and times. Beside it (`mini.editor.comments.me.v1:`) are who they are there, what the place is called and the day its comments were last opened, for the agent action.
 
 ## Privacy
 
@@ -80,6 +155,8 @@ What a person has read is kept on their own device (`mini.editor.comments.seen.v
 - "Share a copy" from the Editor to Shared files. Opening Files with `{ share }` needs the `shell.views` permission, which the Editor does not have, and an app can read only its own settings, so it cannot know whether Shared files is on. "Show in Files" leads to the file, and its More menu has it.
 - Suggestions in replies, and applying several at once.
 - Knowing, after a file was closed and opened, that a deletion was applied and then not saved: Apply is offered where the lines still stand.
-- Mentions, notifications outside the Editor, and comments in Preview, Table or Diff.
+- A notice in the inbox for a mention (it needs `collab.messages`), and opening a task from here (it needs `shell.views`).
+- Where a task stands on the Board, shown on the comment, and making another when that task was deleted there.
+- Comments in Preview, Table or Diff.
 - Comments inside a second file kept beside.
 - Finding a line that was edited while the file was closed (it is listed, not guessed).

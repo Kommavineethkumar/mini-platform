@@ -139,6 +139,41 @@ describe("weigh up a choice", () => {
     expect(room.update).toHaveBeenLastCalledWith(spotId(D, "c1", "me"), expect.objectContaining({ impact: 55, effort: 50 }));
   });
 
+  it("keeps the keyboard on a choice as it goes onto the square and off it again", async () => {
+    const list = [...cards(), question()];
+    const room = await open({ labsDecide: true }, list);
+    const tell = (next: Row[]) => act(async () => { list.splice(0, list.length, ...next); room.change(); await Promise.resolve(); });
+    await act(() => { must([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Impact and effort")).click(); });
+    const chip = must(button("Place The rooftop on the square"));
+    chip.focus();
+    await act(() => { chip.click(); });
+    const spot: Row = { id: spotId(D, "c2", "me"), value: { t: "spot", d: D, card: "c2", impact: 50, effort: 50, by, at: 7 } };
+    await tell([...list, spot]);
+    const mine = must(root.querySelector<HTMLButtonElement>(".dz-mine"));
+    expect(document.activeElement).toBe(mine);
+    await act(() => { mine.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await tell(list.filter((x) => x !== spot));
+    expect(document.activeElement).toBe(must(button("Place The rooftop on the square")));
+  });
+
+  it("keeps the keyboard in the panel while deciding", async () => {
+    const list = [...cards(), question()];
+    const room = await open({ labsDecide: true }, list);
+    must(button("Decide")).focus();
+    await act(() => { must(button("Decide")).click(); });
+    expect(document.activeElement?.textContent).toBe("Which one did you decide on?");
+    must(button("Not yet")).focus();
+    await act(() => { must(button("Not yet")).click(); });
+    expect(document.activeElement).toBe(must(button("Decide")));
+    await act(() => { must(button("Decide")).click(); });
+    const row = must(root.querySelector<HTMLButtonElement>(".dz-chooser-row"));
+    row.focus();
+    await act(() => { row.click(); });
+    await act(async () => { list[2] = question({ card: "c1", by, at: 9 }); room.change(); await Promise.resolve(); });
+    expect(root.querySelector(".dz-record")).toBeTruthy();
+    expect(document.activeElement).toBe(root.querySelector(".dz-chosen-text"));
+  });
+
   it("decides, and shows the record", async () => {
     const list = [...cards(), question()];
     const room = await open({ labsDecide: true }, list);

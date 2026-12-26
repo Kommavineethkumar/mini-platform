@@ -4,13 +4,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { must } from "../testSupport";
 
-beforeAll(() => {
+beforeAll(async () => {
   const mem = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
-});
+  // The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
+  // against the first test's five seconds.
+  await import("./store");
+  await import("./frames");
+  await import("../frame/bridge");
+}, 60_000);
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -42,6 +47,19 @@ async function setup(names: string[], extra: never[] = []) {
 }
 
 describe("frame lifecycle", () => {
+  it("keeps a layout changed just before Mini quits, without its usual moment's wait", async () => {
+    const { s, f } = await setup(["a.one"]);
+    s.flushSave(); // whatever the tests before left waiting
+    const puts: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: { method?: string; body?: string }) => { if (init?.method === "PUT") puts.push(`${url} ${init.body}`); return { ok: true, status: 200, statusText: "OK", text: async () => "{}" }; });
+    s.contexts.value = { active: { account: null, org: null, workspace: "local:ws_q", project: null }, local: [{ id: "local:ws_q", name: "Mine" }], accounts: [] } as never;
+    s.openView({ appId: "a.one" });
+    void f.quitPrep();
+    await vi.advanceTimersByTimeAsync(300); // what the desktop waits before it closes the windows
+    expect(puts.filter((p) => p.includes("/api/v1/layout") && p.includes("a.one"))).toHaveLength(1);
+    s.contexts.value = null as never;
+  });
+
   it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));
@@ -75,6 +93,25 @@ describe("frame lifecycle", () => {
     s.closeView(one);
     expect(f.parked.value).toEqual([]);
     expect(f.mountedFrames.value.has(one)).toBe(false);
+  });
+
+  it("closing a view that has a shared room open hides it, tells it to save and then drops it", async () => {
+    const { s, f, frame, posted } = await setup(["a.one", "a.two"]);
+    const { recordCollabStatus, resetCollab } = await import("./collabScope");
+    const one = must(s.openView({ appId: "a.one" }));
+    frame(one, "a.one");
+    s.openView({ appId: "a.two", placement: "beside" });
+    recordCollabStatus(one, { room: "main", status: "live", readOnly: false, peers: [] });
+    s.closeView(one);
+    expect(s.layout.value.items.map((i) => i.id)).not.toContain(one);
+    expect(f.discarding.value.has(one)).toBe(true);
+    expect(posted.get(one)).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
+    // Opened again meanwhile, it is a new page: the closed one is not handed out.
+    expect(s.openView({ appId: "a.one", placement: "beside" })).not.toBe(one);
+    vi.advanceTimersByTime(300);
+    expect(f.mountedFrames.value.has(one)).toBe(false);
+    expect(f.discarding.value.has(one)).toBe(false);
+    resetCollab();
   });
 
   it("re-using a parked frame with new params hands them over as view.params", async () => {

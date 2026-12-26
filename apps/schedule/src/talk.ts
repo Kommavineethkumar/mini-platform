@@ -17,7 +17,7 @@
 //
 // A point keeps when its time started and when the event did, as an answer does (replies.ts), so it follows an event that moves.
 import { dayOfReply } from "./replies";
-import { MINUTE, addDays, dayKey, expandEvents, firstIndexFrom, lastDay, nthDay, startOfDay, startOnDay, type Person, type ScheduleEvent } from "./model";
+import { MINUTE, addDays, dayKey, expandEvents, firstIndexFrom, lastDay, nthDay, startOfDay, startOnDay, type Person, type ScheduleEvent, type Stored } from "./model";
 
 export const TALK_ROOM = "schedule-talk";
 export const POINT_MAX = 200;
@@ -164,6 +164,12 @@ export function readTalk(entries: readonly TalkEntry[], events: Events, names: R
 export interface Meeting { event: string; day: string; start: number; end: number }
 export interface LastTime { start: number; points: TalkPoint[] }
 
+const wholeSeries = (talk: Talk, m: Pick<Meeting, "event">, events: Events): Stored[] =>
+  [...new Set([talk.seriesOf(m.event), m.event])].flatMap((id) => { const value = events.get(id); return value ? [{ id, value, private: false, readOnly: true }] : []; });
+/** Whether this is the time of its series that comes next, or is on now: no earlier time is still ahead, and this one is not over. */
+export const comesNext = (talk: Talk, m: Pick<Meeting, "event" | "start" | "end">, events: Events, now: number): boolean =>
+  m.end > now && !expandEvents(wholeSeries(talk, m, events), { start: now, end: m.start }).some((o) => o.value.start < m.start);
+
 /**
  * What was not ticked off last time, offered for the next one and for no later one. Last time is the latest earlier date with
  * points, once it is over. A date that was deleted counts at once: what was to be talked about there was not.
@@ -177,9 +183,7 @@ export function lastTime(talk: Talk, m: Meeting, events: Events, now: number): L
   if (!last) return null;
   const event = events.get(last.event);
   if (last.on && event && last.start + (event.end - event.start) > now) return null;
-  // An earlier time is still ahead: that one is next.
-  const whole = [...new Set([root, m.event])].flatMap((id) => { const value = events.get(id); return value ? [{ id, value, private: false, readOnly: true }] : []; });
-  if (expandEvents(whole, { start: now, end: m.start }).some((o) => o.value.start < m.start)) return null;
+  if (!comesNext(talk, m, events, now)) return null;
   const points = talk.all.filter((p) => p.home.event === last.event && p.home.day === last.day && !p.done);
   return points.length > 0 ? { start: last.start, points } : null;
 }

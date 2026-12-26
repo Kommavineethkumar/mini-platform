@@ -4,13 +4,14 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, useListMotion } from "@mini/kit";
 import { linkWords, type TeamLinkRow } from "../core/teamLinks";
+import { oldMark } from "../core/teamOld";
 import { teamPageName } from "../core/teamPages";
 import { hostOf, unicodeHost } from "../core/url";
 import { useOcclusion } from "../tabActions";
 import { copyText } from "../clipboard";
 import { mini } from "../mini";
 import { editTeamLink, removeTeamLink } from "../teamLinks";
-import { teamLinks, teamPlace } from "../teamPages";
+import { teamLinks, teamOld, teamPlace } from "../teamPages";
 import { Found, SiteTile } from "./common";
 import { focusFell } from "./focusFell";
 import { addedWords } from "./teamWords";
@@ -52,7 +53,7 @@ export function TeamLinks({ heading, onOpen, rows, words }: { heading: RefObject
               <button type="button" class="lnk" title={x.url} onClick={() => onOpen(x.url)}>
                 <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                 <span class="tp-why" dir="auto"><Found text={page} words={words} /></span>
-                <span class="ho">{[addedWords(x, now), unicodeHost(hostOf(x.url)), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
+                <span class="ho">{oldMark(teamOld.value, x.url) && <><span class="tp-old">Out of date</span>{" · "}</>}{[addedWords(x, now), unicodeHost(hostOf(x.url)), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
               </button>
               <span class="row-acts">
                 <IconButton icon="copy" size={13} label={`Copy ${name}`} title="Copy short link" onClick={() => void copy(name)} />

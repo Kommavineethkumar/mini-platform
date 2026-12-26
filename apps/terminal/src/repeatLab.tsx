@@ -48,7 +48,7 @@ export interface RepeatLab {
 }
 
 /** On a tab whose session repeats a command. */
-export const RepeatMark = () => <span class="trepeat" role="img" aria-label="Repeats on save" title="Repeats on save"><Icon name="refresh" size={11} /></span>;
+export const RepeatMark = () => <span class="trepeat" role="img" aria-label="Repeats on save" title="Repeats on save"><Icon name="sync" size={11} /></span>;
 
 async function outcomeOf(s: LiveSession | undefined, exit: number | null): Promise<Outcome> {
   if (exit === 0) return { words: "Passed", kind: "ok" };
@@ -140,7 +140,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
   useEffect(() => mini.handle(ACTION, async (_input: unknown, ctx) => {
     const { activeId: id, looking, settings } = now.current;
     if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-    if (!settings().labsRepeat) throw new Error("Turn on “Run again when you save” in Settings › Labs first");
+    if (!settings().labsRepeat) throw new Error("Turn on “Run again when you save” in Settings › Advanced › Labs first");
     if (!looking() || !id) throw new Error("Open Terminal first, so you can see the command");
     if (all.get(id)) { all.stop(id); return { repeats: false }; }
     const why = await latest.current(id);
@@ -165,7 +165,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       const e = s?.last?.entry;
       if (!e || refusal(id)) return null;
       const command = shortCommand(e);
-      return <MenuItem icon="refresh" sub={`${s?.covering ? maskedText(command) : command}, until you stop it`} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
+      return <MenuItem icon="sync" sub={`${s?.covering ? maskedText(command) : command}, until you stop it`} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
     },
     pill: (run, show) => {
       const id = d.activeId, r = all.get(id);
@@ -175,7 +175,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       return (
         <span class="repeatpill">
           <button type="button" class="cmdpill" title={`${tip}. Show where it started.`} aria-label={`${tip}. Show where it started`} onClick={show}>
-            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh"><span>{said ? <><span class="repeat-words">Repeats on save · </span>{said}</> : "Repeats on save"}</span></Pill>
+            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="sync"><span>{said ? <><span class="repeat-words">Repeats on save · </span>{said}</> : "Repeats on save"}</span></Pill>
           </button>
           <Button size="sm" kind="ghost" label={`Stop running ${command} when files are saved`} onClick={() => press(id)}>Stop</Button>
         </span>

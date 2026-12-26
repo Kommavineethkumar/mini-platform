@@ -9,6 +9,7 @@
 // What was asked is read back from the message itself ("Compare these 3 sources." and its numbered questions), so a message that
 // waits in line, is sent again or is edited needs nothing kept beside it. Everything here is pure.
 import type { SourceRef } from "@mini/sdk";
+import { saysCut } from "./fileText";
 import { quoteFinder } from "./quoteCheck";
 import { attachmentSources } from "./sources";
 import type { ContentBlock, ContextAttachment, ModelMessage, Run, Source } from "./types";
@@ -86,7 +87,7 @@ export interface CompareAsk {
   sources: (ComparedSource & { block: number })[];
 }
 
-const isCut = (a: ContextAttachment): boolean => a.text.length >= READ_MAX || /\nThe PDF goes on: the text stops on page \d+ of \d+[^\n]*$/.test(a.text) || /^Captions of this video\.[^\n]*The video is longer:/.test(a.text);
+const isCut = (a: ContextAttachment): boolean => a.text.length >= READ_MAX || (a.kind === "file" && saysCut(a.text)) || /\nThe PDF goes on: the text stops on page \d+ of \d+[^\n]*$/.test(a.text) || /^Captions of this video\.[^\n]*The video is longer:/.test(a.text);
 
 function columnOf(a: ContextAttachment): ComparedSource {
   const ref: SourceRef | undefined = a.from ?? (a.refId?.startsWith("beside:note:") ? { kind: "note", id: a.refId.slice("beside:note:".length) } : undefined);

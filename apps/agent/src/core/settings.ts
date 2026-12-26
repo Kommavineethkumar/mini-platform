@@ -33,11 +33,15 @@ export interface AgentSettings {
   easySteps: boolean;
   /** A run whose checklist is getting done goes on past `maxSteps` by itself (off by default: it costs more). */
   goOn: boolean;
+  /** A chat job that was cut off when Mini closed goes on by itself (core/after-restart.ts). */
+  afterRestart: boolean;
   /** The model for those, `provider::model` or an id; "": Mini picks one. */
   easyModel: string;
   memory: boolean;
   rememberTasks: boolean;
   suggestSkills: boolean;
+  /** Show things worth asking on an empty screen, among them what fits today (core/ideasNow.ts). */
+  suggestIdeas: boolean;
   autoCompact: boolean;
   /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
   runHealth: boolean;
@@ -64,6 +68,8 @@ export interface AgentSettings {
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
   interactionMode: InteractionMode;
+  /** Show a plan before a big job, in chats where the person did not choose (core/plan-first.ts). On by default. */
+  planFirst: boolean;
   /** The model a run switches to when its own keeps failing; empty: none. */
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
@@ -72,6 +78,8 @@ export interface AgentSettings {
   labsWakeLater: boolean;
   /** Labs: Live board (off by default). The Agent thinks on a Canvas board while it works (core/liveboard/). */
   labsLiveBoard: boolean;
+  /** Labs: Your page after a change (off by default). Under a run that changed files: the page being built, before and now (ui/pageafter/). */
+  labsPageAfter: boolean;
   /** When a task gets a board (with the lab on): automatic, always, or only when asked. */
   liveBoard: BoardMode;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
@@ -101,6 +109,8 @@ export interface AgentSettings {
   labsNotebook: boolean;
   /** Labs: generative UI (off by default). The agent may show a form, a choice or a short table in the chat (see `core/surface.ts`). */
   labsGenUi: boolean;
+  /** Labs: live drawing (off by default). What the agent shows is drawn while it is written. It turns `labsGenUi` on with it: there is nothing to draw without it. */
+  labsLiveUi: boolean;
   /** Labs: Compare sources (off by default). Attached sources can be compared in a table whose quotes are checked (see `core/compare.ts`). */
   labsCompare: boolean;
 }
@@ -112,6 +122,12 @@ function backgroundBudget(v: unknown): number {
   if (!Number.isFinite(n)) return THRESHOLDS.bgDailyBudgetUsd; // empty or unreadable: the default
   return Math.max(n, 0); // 0 or less: off
 }
+
+/** The backup model of a run: the bot's own, else the person's for every chat. */
+export const backupOptions = (own: string | undefined, setting: string | undefined): { fallbackModel?: string } => {
+  const model = own?.trim() || setting?.trim();
+  return model ? { fallbackModel: model } : {};
+};
 
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
@@ -129,10 +145,12 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     modelPrices: s.modelPrices,
     easySteps: s.easySteps !== false,
     goOn: s.goOn === true,
+    afterRestart: s.afterRestart !== false,
     easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     suggestSkills: s.suggestSkills !== false,
+    suggestIdeas: s.suggestIdeas !== false,
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,
@@ -146,10 +164,12 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
+    planFirst: s.planFirst !== false,
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
     labsLiveBoard: s.labsLiveBoard === true,
+    labsPageAfter: s.labsPageAfter === true,
     liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "ask",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
@@ -162,7 +182,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsWorktreeSeed: worktreeSeedOn(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
-    labsGenUi: s.labsGenUi === true,
+    labsGenUi: s.labsGenUi === true || s.labsLiveUi === true,
+    labsLiveUi: s.labsLiveUi === true,
     labsCompare: compareOn(s),
   };
 }

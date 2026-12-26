@@ -74,6 +74,13 @@ describe("settle", () => {
     expect(present(present(played[0]).frames[0]).transform).toBe("scale(0.985)");
     expect(present(present(played[0]).frames[0]).opacity).toBe(0.5);
   });
+  it("waits a beat, still unseen, when something leaves its place for it first", () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    settle(el, { ...SETTLE_SM, after: true });
+    expect(played[0]?.opts).toMatchObject({ delay: 70, fill: "backwards" });
+    el.remove();
+  });
+
   it("takes the smaller step for content inside a surface", () => {
     const el = document.createElement("div");
     root.appendChild(el);

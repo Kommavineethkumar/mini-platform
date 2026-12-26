@@ -51,6 +51,13 @@ export function readKept(value: unknown): Kept[] {
   });
 }
 
+/** The rows `readKept` leaves out, to be kept beside the ones it reads. Undefined when none of it can be read: nothing may be written over it then. */
+export function oddKept(value: unknown): unknown[] | undefined {
+  if (value === undefined || value === null) return [];
+  const items = (value as { items?: unknown }).items;
+  return Array.isArray(items) ? items.filter((item) => item && !readKept({ items: [item] }).length) : undefined;
+}
+
 const small = (label: string) => /^[A-Z]{2}|^(Word|Excel|PowerPoint|Markdown) /.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
 /** A search in a few words: “invoice”, spreadsheets, this week. */
 export function summaryOf(a: Asked, clock: Clock): string {

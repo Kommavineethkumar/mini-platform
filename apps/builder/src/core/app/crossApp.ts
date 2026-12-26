@@ -1,5 +1,5 @@
 // Reading other apps' data from a generated html app (docs/design/builder-cross-app-data.md). The app calls
-// `await mini.use("<action id>", input)`; Mini's route for it is one app invoking another app's action, capability
+// `await mini.use("<action id>", input)`, or `mini.watch("<action id>", input, fn)` to stay up to date (watch.ts); Mini's route for it is one app invoking another app's action, capability
 // `actions.invoke` narrowed to named actions (crates/mini-contract/src/invoke_scope.rs). This module is the whole of
 // Builder's side that is not runtime:
 //   - the catalog: which actions on this Mini a generated app may read from (`readCatalog`), and the budgeted text the
@@ -10,9 +10,11 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { AGENT_WORK_IDS, agentSetupOf, WORK_USE } from "./agentSetup";
 import { frontDoors, rankFor } from "./crossRank";
 import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
+import { WATCH_CALL } from "./watch";
 import type { RepairProblem } from "./prompt";
 
 /** An action as the host lists it (`GET /api/v1/actions?context=current`), as far as Builder reads it. */
@@ -73,7 +75,7 @@ const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|^platform\.(?:guide|store)\./
 const NOT_FOR_APPS: readonly RegExp[] = [
   /^(?:labs|diagnostics?)\b/i,
   /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
-  /^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /^For Mini itself\b|^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the person\b|\bitself and the person\b|\bthe person and \w+ itself\b/i,
   /\bapps?\b[^.,:;]*\b(?:is|are) refused\b|\bnever (?:an agent or )?another app\b/i,
 ];
@@ -133,11 +135,22 @@ export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: 
 const CATALOG_INTRO =
   "OTHER APPS ON THIS MINI (the app may read from these, and only these; this replaces \"other apps' data\" under \"Not there\"). Use one only when the request is about what the person already keeps there.";
 const CATALOG_OUTRO = [
-  'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
-  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
+  `How it is called: for what the page shows, ${WATCH_CALL}`,
+  'To read once (a press, a job): const out = await mini.use("<id>", { ...input }), inside try/catch.',
+  "The id is text in quotes, never built from variables. Both only read. When a read fails (refused, or that app is not installed), show the empty state with one line on what would show there. Builder's preview answers with the sample the page brings for the id; the app itself never invents data.",
 ].join("\n");
 /** Only a planner writes a brief. */
-const CATALOG_BRIEF = "In the brief's MINI line write each id used, the input sent and the fields read from the answer.";
+const CATALOG_BRIEF = "In the brief's MINI line write each call (mini.watch or mini.use) with its id, the input sent and the fields read from the answer.";
+
+/** A long note on a field ("local time, YYYY-MM-DDTHH:mm") is written out once in a line; the next fields say "same". */
+function sayOnce(returns: string): string {
+  let last = "";
+  return returns.replace(/ \(([^()]{16,})\)/g, (all, note: string) => {
+    if (note === last) return " (same)";
+    last = note;
+    return all;
+  });
+}
 
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
@@ -149,28 +162,31 @@ function catalogLine(a: CatalogAction): string {
 // ---- what an app uses --------------------------------------------------------------------------------------------
 
 export interface UsedActions {
-  /** Every action id the script names in a `mini.use("…")` call, in order of first use. */
+  /** Every action id the script names in a `mini.use("…")` or `mini.watch("…")` call, in order of first use. */
   ids: string[];
-  /** True when a `mini.use(` call does not start with a plain quoted id, so what it reaches cannot be known. */
+  /** True when such a call does not start with a plain quoted id, so what it reaches cannot be known. */
   dynamic: boolean;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const USE_RE = /(?<![\w$.])mini\s*(?:\?\.|\.)\s*use\b/g;
+const USE_RE = /(?<![\w$.])mini\s*(?:\?\.|\.)\s*(?:use|watch)\b/g;
 /** The same without `g`, for a yes or no: a global pattern keeps its place between calls. */
 const USE_ONCE_RE = new RegExp(USE_RE.source);
-/** After `mini.use`: an opening bracket and one quoted string with no escapes or `${}`, then `,` or `)`. */
+/** After `mini.use` or `mini.watch`: an opening bracket and one quoted string with no escapes or `${}`, then `,` or `)`. */
 const LITERAL_RE = /^\s*(?:\?\.)?\(\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\\$\n]*)`)\s*[,)]/;
 
 /** The actions `html` (an app's page) reads from. Derived from its script, as its capabilities are (permissions.ts). */
-export function usedActions(html: string): UsedActions {
+export const usedActions = (html: string): UsedActions => namedCalls(html, USE_RE);
+
+/** What the calls that `call` (a global pattern) finds in the page's scripts, jobs and tools name first, as plain quoted text. Website data (webData.ts) is read the same way. */
+export function namedCalls(html: string, call: RegExp): UsedActions {
   const ids: string[] = [];
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(script[1] ?? "");
     if (type && !isPagelessType(type) && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
-    for (const m of body.matchAll(USE_RE)) {
+    for (const m of body.matchAll(call)) {
       const rest = body.slice(m.index + m[0].length);
       // `mini.use` on its own (a test that it is there, as with `mini.notify`) reaches nothing.
       if (!/^\s*(?:\?\.)?\(/.test(rest)) continue;
@@ -183,7 +199,12 @@ export function usedActions(html: string): UsedActions {
   return { ids, dynamic };
 }
 
-/** True when the app's script calls or mentions `mini.use`, so the page must be given it. */
+/** What an app with a setup for the Agent (agentSetup.ts) may ask of it when its page calls `mini.work`: the work of its own setup. */
+export const agentActions = (html: string): readonly string[] => (WORK_USE.test(html) && agentSetupOf(html) ? AGENT_WORK_IDS : []);
+/** Every action of another app the page may call, as the manifest and the installed page name them. */
+export const reachedActions = (html: string): string[] => [...usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES), ...agentActions(html)];
+
+/** True when the app's script calls or mentions `mini.use` or `mini.watch`, so the page must be given them. */
 export function usesActions(html: string): boolean {
   for (const script of html.matchAll(SCRIPT_RE)) if (USE_ONCE_RE.test(script[2] ?? "")) return true;
   return false;
@@ -192,7 +213,7 @@ export function usesActions(html: string): boolean {
 // ---- the build-time refusal ----------------------------------------------------------------------------------------
 
 /**
- * What is wrong with the app's `mini.use` calls, as problems for a repair turn: an id that is not written out, an
+ * What is wrong with the app's `mini.use` and `mini.watch` calls, as problems for a repair turn: an id that is not written out, an
  * action this Mini does not have, and one that is not a read (it changes something, or needs a view open). The
  * catalog holds only actions that read, so "not in the catalog" is the refusal. With no catalog (outside Mini, or the
  * list did not load) every use is refused: nothing can be vouched for.
@@ -201,7 +222,7 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
   const used = usedActions(html);
   const problems: RepairProblem[] = [];
   if (used.dynamic) {
-    problems.push({ code: "use.dynamic", message: 'mini.use must name its action as plain text in quotes, like mini.use("notes.list.v1", {}), so Mini can show the person what the app reads.' });
+    problems.push({ code: "use.dynamic", message: 'mini.use and mini.watch must name their action as plain text in quotes, like mini.use("notes.list.v1", {}), so Mini can show the person what the app reads.' });
   }
   const known = new Set((catalog ?? []).map((a) => a.id));
   // What the app read from before this turn was vouched for and allowed then. It stays, so a change to such an app still
@@ -214,7 +235,7 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
     const offered = [...new Set([...near, ...frontDoors(catalog ?? [], 6), ...(catalog ?? [])])].slice(0, 6).map((a) => a.id);
     problems.push({
       code: "use.unknown",
-      message: `mini.use("${oneLine(id, 80)}") is not something this app may read: it is not installed on this Mini, or it changes something. ${
+      message: `${html.includes("mini.use") ? "mini.use" : "mini.watch"}("${oneLine(id, 80)}") is not something this app may read: it is not installed on this Mini, or it changes something. ${
         offered.length ? `Use one of: ${offered.join(", ")}; or` : "No other app's data is available here, so"
       } have the person type the values in.`,
     });
@@ -230,6 +251,9 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
 /** Why the app asks, in the install review's "reason" line. */
 export const INVOKE_REASON = "Read what you already keep in your other apps, to show it here. It cannot change anything there.";
 
+/** The same for an app that also has a setup for the Agent. */
+export const AGENT_REASON = "Show the Agent's work panel when it works by this app's setup, and fill in its boxes there.";
+
 /**
  * The `actions.invoke` capability for an app's manifest: the exact ids its script names, and nothing when it names
  * none. The host refuses any other action of another app (`action_not_declared`), and Mini's install review reads
@@ -237,8 +261,8 @@ export const INVOKE_REASON = "Read what you already keep in your other apps, to 
  * make the manifest invalid; `useProblems` has already refused them at build time.
  */
 export function invokeCapability(html: string): Record<string, unknown>[] {
-  const ids = usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: INVOKE_REASON }];
+  const ids = reachedActions(html), agent = agentActions(html).length;
+  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: !agent ? INVOKE_REASON : ids.length === agent ? AGENT_REASON : `${AGENT_REASON} Read what you already keep in your other apps, to show it here.` }];
 }
 
 // ---- consent -----------------------------------------------------------------------------------------------------
@@ -248,19 +272,21 @@ export interface AskedUse {
   id: string;
   /** "List notes" when the catalog knows it, else the id. */
   title: string;
-  /** "Notes"; empty when the catalog does not know the action. */
+  /** "Notes", or the site of website data (webCatalog.ts); empty when it is not known. */
   app: string;
 }
 
 /** The actions `next` reads from that `prev` (the app's page before this turn; absent for a new app) did not. */
 export function addedUses(prev: string | undefined, next: string, catalog: readonly CatalogAction[] | undefined): AskedUse[] {
   const before = new Set(prev === undefined ? [] : usedActions(prev).ids);
-  return usedActions(next)
+  const asked = usedActions(next)
     .ids.filter((id) => !before.has(id))
     .map((id) => {
       const known = catalog?.find((a) => a.id === id);
       return { id, title: known?.title ?? id, app: known?.app ?? "" };
     });
+  const agent = agentActions(next).length && !(prev !== undefined && agentActions(prev).length);
+  return agent ? [...asked, { id: AGENT_WORK_IDS[1]!, title: "its setup's work", app: "Agent" }] : asked;
 }
 
 /** "read List notes from Notes and List reminders from Platform": the words after "lets the app" in the thread's question. */
@@ -268,6 +294,15 @@ export function usesSentence(asked: readonly AskedUse[]): string {
   const parts = asked.map((u) => (u.app ? `"${u.title}" from ${u.app}` : `"${u.title}"`));
   const list = parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return `read ${list}`;
+}
+
+/** The whole question before the app is kept: what it may read, and what an app with a setup for the Agent does there. */
+export function usesLine(asked: readonly AskedUse[]): string {
+  const reads = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = reads.length < asked.length;
+  return [
+    reads.length ? `This lets the app ${usesSentence(reads)}. It can only read, never change anything there.` : "",
+    agent ? `This lets the app show the Agent's work panel when it works by ${reads.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** The row for the planner's platform table (core/app/platform.ts), for whoever keeps that table. */
@@ -349,6 +384,7 @@ const DETAILS: readonly Detail[] = [
   { outer: 6, inner: 10, hints: "forms" },
   { outer: 5, inner: 8, hints: "forms" },
   { outer: 4, inner: 6, hints: "forms" },
+  { outer: 3, inner: 5, hints: "forms" },
   { outer: 3, inner: 5, hints: "none" },
 ];
 
@@ -356,7 +392,7 @@ const DETAILS: readonly Detail[] = [
 function returnsOf(schema: unknown): string {
   let text = "";
   for (const detail of DETAILS) {
-    text = shape(schema, 0, detail);
+    text = sayOnce(shape(schema, 0, detail));
     if (text.length <= RETURNS_MAX) return text === "{}" ? "" : text;
   }
   return "";

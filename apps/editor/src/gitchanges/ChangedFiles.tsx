@@ -4,10 +4,13 @@
 // Find in files. Files another app asked for (`show.changes`) come first, the rest behind one row. Review looks at them one after
 // another (ReviewPane.tsx). A press opens a file at its first change; a deleted one shows what was in it, here. It writes nothing to git.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, formatShortcut, Icon, IconButton, Kbd, Spinner, useFocusScope } from "@mini/kit";
+import { Button, EmptyPanel, formatShortcut, Icon, IconButton, Kbd, useExit, useFocusScope, Spinner, Waiting } from "@mini/kit";
 import { fileIcon } from "../fileIcon";
 import { useGiveBack } from "../keyboard";
+import { useSwapped } from "../motion";
 import { basename, dirname } from "../paths";
+import { RepoChoice } from "../repos/RepoChoice";
+import { useRepoDir } from "../repos/useRepoHere";
 import { CommitDiff } from "./CommitDiff";
 import { sameWords } from "./gitFeed";
 import { type ChangedFile, filesLabel, kindWords, reviewable, totals } from "./model";
@@ -28,6 +31,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
   /** On to the commit; undefined where the Editor has no place for that. */
   onCommit?: () => void;
 }) {
+  const dir = useRepoDir();
   const { why, look } = git, all = git.files, asked = git.asked?.paths.size ? git.asked.paths : null;
   const first = asked ? all.filter((f) => asked.has(f.path)) : [], split = first.length > 0 && first.length < all.length;
   const files = split ? [...first, ...all.filter((f) => !asked?.has(f.path))] : all;
@@ -37,6 +41,8 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), id = useId();
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
+  useExit(root);
+  useSwapped(root, gone?.path ?? "", ":scope > :not(.qo-in, .qo-foot)");
 
   const filter = files.length > FILTER_FROM || !!q, words = q.trim().toLowerCase();
   const found = words ? files.filter((f) => f.path.toLowerCase().includes(words) || f.from?.toLowerCase().includes(words)) : split && !others ? first : files, rows = found.slice(0, MAX_ROWS);
@@ -71,9 +77,9 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
       <div class="qo-scrim" aria-hidden="true" onClick={git.close} />
       <div ref={root} class="qo fif gitc" role="dialog" aria-label={gone ? `What was in ${gone.path}` : "Changed since your last commit"} tabIndex={-1} onKeyDown={key}>
         <div class="qo-in">
-          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="history" size={14} />}
+          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="branch" size={14} />}
           <h2 title={gone?.path}>{gone ? basename(gone.path) : "Changed since your last commit"}</h2>
-          {gone ? <span class="gitc-branch">Deleted</span> : git.listed && <span class="gitc-branch" title={git.branch ? `The branch you are on: ${git.branch}` : undefined}><Icon name="branch" size={12} style={{ flex: "none" }} /><span class="gitc-name">{git.branch ?? "No branch"}</span></span>}
+          {gone ? <span class="gitc-branch">Deleted</span> : git.listed && (dir ? <RepoChoice class="gitc-branch" branch={git.branch ?? "No branch"} /> : <span class="gitc-branch" title={git.branch ? `The branch you are on: ${git.branch}` : undefined}><Icon name="branch" size={12} style={{ flex: "none" }} /><span class="gitc-name">{git.branch ?? "No branch"}</span></span>)}
         </div>
         {gone ? <div class="gitc-gone"><CommitDiff git={git} path={gone.path} name={basename(gone.path)} stamp="" /></div> : <>
           {filter && <div class="qo-in"><Icon name="search" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={id} aria-activedescendant={active} aria-label="Find a changed file" placeholder="Type part of a file's name" value={q} spellcheck={false} autocomplete="off" onInput={(e) => { setQ(e.currentTarget.value); setAt(null); }} /></div>}
@@ -81,7 +87,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
             {files.length > 0 && <>{filesLabel(files.length)}{sum && <> <span class="num"><span class="add">+{sum.added.toLocaleString("en-US")}</span> <span class="del">−{sum.removed.toLocaleString("en-US")}</span></span></>}{checked && <span class="gitc-done">{look.left ? `${done} of ${look.queue.length} looked at` : "All looked at"}</span>}{unsaved && ". Edits you have not saved are not in here."}</>}
             {same > 0 && files.length > 0 && <div>{sameWords(same, first.length > 0)}</div>}
           </div>
-          {loading && <div class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></div>}
+          {loading && <Waiting class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></Waiting>}
           {why && <EmptyPanel size="compact" icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title={why.words}
             action={why.kind === "access" ? { label: "Open in Library", onClick: onLibrary } : why.kind === "failed" ? { label: "Try again", onClick: () => void git.refresh() } : undefined} />}
           {git.listed && !why && !files.length && <EmptyPanel size="compact" icon="check" title="Nothing has changed since your last commit" />}

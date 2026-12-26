@@ -8,7 +8,7 @@
 import { ICONS } from "@mini/kit/src/icons";
 import { APP_GLYPHS } from "./app/appGlyphs";
 import { ACCENT_COLOURS, isHex, onAccent, readStyle } from "./app/look";
-import { type IconArt, iconFiles, readIcon } from "./draw/iconArt";
+import { type IconArt, iconFiles, readIcon } from "@mini/draw";
 import { ACCENTS } from "./look";
 import { accentOf } from "./pictures";
 

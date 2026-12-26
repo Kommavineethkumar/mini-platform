@@ -9,24 +9,12 @@
 //   2. every page, frame component and state module must load when it is the FIRST module imported in a fresh module graph.
 // Fix a failure by importing lazily (`import()` inside an effect, see pages/settings/SurfacePage.tsx) or by moving the shared
 // piece into a leaf module that imports nothing from state/ or frame/.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+// The first is checked here; the second in importOrder.<n>.ui.test.ts, a part of the modules each (importOrder.fixture.ts).
+import { describe, expect, it, vi } from "vitest";
+import { readdirSync } from "node:fs";
+import { freshAfterEach, modules, partOf, PARTS } from "./importOrder.fixture";
 
-const SRC = join(__dirname);
-// A browser fixture is an entry for its own page (it renders into that page's markup), never a module the shell imports.
-const skip = (f: string) => /\.(test|ui\.test|fixture)\.tsx?$/.test(f) || f.endsWith(".d.ts") || f.endsWith(".css");
-function walk(dir: string, out: string[] = []): string[] {
-  for (const n of readdirSync(dir)) {
-    const p = join(dir, n);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (/\.tsx?$/.test(n) && !skip(n)) out.push(p);
-  }
-  return out;
-}
-const modules = walk(SRC).map((p) => relative(SRC, p)).filter((f) => f !== "main.tsx" && f !== "vite-env.d.ts").sort();
-
-afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+freshAfterEach();
 
 describe("module import order", () => {
   // Cold-imports the whole shell module graph (main.tsx, then the window module): ~4s alone, over 13s on a loaded machine.
@@ -45,18 +33,10 @@ describe("module import order", () => {
     await vi.dynamicImportSettled();
   }, 60_000);
 
-  it("finds the modules", () => { expect(modules.length).toBeGreaterThan(100); });
-
-  // One test per module would be slow to report; collect every failure so a fix sees them all. In quarters, because the shell has
-  // some 1,500 modules now and each loads a fresh graph: all of them in one test outlast its limit on a slower computer.
-  it.each([1, 2, 3, 4])("every module loads when it is the first import of a fresh module graph, part %i of 4", async (part) => {
-    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
-    const failed: string[] = [];
-    for (const f of modules.filter((_, i) => i % 4 === part - 1)) {
-      vi.resetModules();
-      try { await import(/* @vite-ignore */ `./${f.replace(/\.tsx?$/, "")}`); }
-      catch (e) { failed.push(`${f}: ${(e as Error).message.split("\n")[0]}`); }
-    }
-    expect(failed).toEqual([]);
-  }, 300_000);
+  it("finds the modules, and each is in one part that has its file", () => {
+    expect(modules.length).toBeGreaterThan(1000);
+    const parts = Array.from({ length: PARTS }, (_, i) => i + 1);
+    expect(parts.flatMap(partOf).sort()).toEqual(modules);
+    expect(readdirSync(__dirname).filter((f) => /^importOrder\.\d+\.ui\.test\.ts$/.test(f)).sort()).toEqual(parts.map((n) => `importOrder.${n}.ui.test.ts`));
+  });
 });

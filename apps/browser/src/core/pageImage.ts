@@ -29,7 +29,7 @@ export const IMAGE_SAVE_FAILED = "Couldn't save the image.";
 export const IMAGE_CLIPBOARD_FAILED = "Browser could not copy to the clipboard.";
 export const IMAGE_GONE = "The picture is no longer on the page.";
 
-export type ImageAction = "copy" | "save" | "chat";
+export type ImageAction = "copy" | "save" | "chat" | "send";
 
 /** The line for a picture that could not be read. */
 export function imageFailure(reason: ImageFailure, action: ImageAction): string {
@@ -38,7 +38,7 @@ export function imageFailure(reason: ImageFailure, action: ImageAction): string 
     case "missing": return IMAGE_GONE;
     case "too-large": return action === "copy"
       ? "This image is too large to copy. Open it in a new tab to save it."
-      : action === "save" ? "This image is too large to save here. Open it in a new tab and save it from there." : "This image is too large to add to chat.";
+      : action === "save" ? "This image is too large to save here. Open it in a new tab and save it from there." : action === "send" ? "This image is too large to send." : "This image is too large to add to chat.";
     default: return IMAGE_UNREADABLE;
   }
 }

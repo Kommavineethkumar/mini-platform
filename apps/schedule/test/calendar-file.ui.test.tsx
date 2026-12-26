@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dayToShow } from "../src/CalendarImport";
 import type { ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -175,7 +176,7 @@ it("offers no export while there is nothing to export, and no import where this 
   mock.kind = "personal";
   await start();
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "View options", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
 });
 
 it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
@@ -208,7 +209,7 @@ it("imports a calendar file into a personal schedule after showing what it would
     { op: "set", id: "one", ifSeq: 0, value: expect.objectContaining({ title: "Dentist", start: at(14), end: at(15) }) },
     { op: "set", id: "two", ifSeq: 0, value: expect.objectContaining({ title: "Rent", repeat: "monthly" }) },
   ]);
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events."));
 });
 
 it("keeps imported events as Only me events in a shared schedule, and writes nothing if the person cancels", async () => {
@@ -228,7 +229,7 @@ it("keeps imported events as Only me events in a shared schedule, and writes not
   await vi.waitFor(() => expect(dialog()).toBeNull());
   expect(mine.batch).toHaveBeenCalledTimes(1);
   expect(shared.batch).not.toHaveBeenCalled();
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events as Only me events.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events as Only me events."));
 });
 
 it("adds nothing the second time the same file is imported, and never overwrites an event that changed here", async () => {
@@ -268,6 +269,18 @@ it("says what it skipped and why before importing the rest", async () => {
   await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out."));
 });
 
+it("lets the keyboard scroll a long list of what was skipped", async () => {
+  mock.kind = "personal";
+  useRooms(fakeRoom("first", "personal"), fakeRoom("private", "personal"));
+  await start();
+  const odd = Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", `SUMMARY:Second Tuesday ${n}`, "END:VEVENT"]).flat();
+  await choose(file("work.ics", ["BEGIN:VCALENDAR", ...odd, "END:VCALENDAR"].join("\r\n")));
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  await vi.waitFor(() => expect(anyButton("What was skipped")).toBeTruthy());
+  await act(async () => { need(anyButton("What was skipped"), "What was skipped").click(); });
+  expect(document.querySelector<HTMLElement>(".import-skipped")?.tabIndex).toBe(0);
+});
+
 it("refuses a file that is not a calendar or is too large, and writes nothing", async () => {
   mock.kind = "personal";
   const shared = fakeRoom("first", "personal");
@@ -298,7 +311,7 @@ it("says how many were imported when only some could be saved", async () => {
   await vi.waitFor(() => expect(anyButton("Add 2 events")).toBeTruthy());
   await act(async () => { need(anyButton("Add 2 events"), "Import").click(); });
   await vi.waitFor(() => expect(dialog()).toBeNull());
-  expect(root.querySelector(".notice")?.textContent).toContain("1 of 2 events was added. The rest could not be saved: The schedule is full.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("1 of 2 events was added. The rest could not be saved: The schedule is full."));
 });
 
 it("takes an import back from the message right after it, and leaves an event that changed since", async () => {
@@ -335,6 +348,34 @@ it("takes the last import back later, from the import window", async () => {
   await openImport();
   await act(async () => { await Promise.resolve(); });
   expect(said()).not.toContain("Last import");
+});
+
+it("shows the day of the first event still to come, else of the latest one", () => {
+  const day = 86_400_000, e = (id: string, start: number) => ({ id, value: ev({ start, end: start + 3_600_000 }) });
+  expect(dayToShow([e("c", at(9) + 9 * day), e("a", at(9) - 30 * day), e("b", at(9) + 3 * day)], at(9, 30))).toBe(at(9) + 3 * day);
+  expect(dayToShow([e("a", at(9) - 30 * day), e("b", at(9) - 2 * day)], at(9, 30))).toBe(at(9) - 2 * day);
+  expect(dayToShow([], at(9, 30))).toBeNull();
+});
+
+it("keeps the way back when it is asked for before the schedule has opened", async () => {
+  mock.kind = "personal";
+  const toasts: string[] = [];
+  mock.toast = (text) => { toasts.push(text); };
+  const shared = fakeRoom("first", "personal");
+  useRooms(shared, fakeRoom("private", "personal"));
+  await start();
+  await choose(file("family.ics", sample()));
+  await act(async () => { need(anyButton("Add 2 events"), "Add").click(); });
+  await vi.waitFor(() => expect(toasts).toEqual(["Added 2 events."]));
+  const held = new Map(shared.held);
+  shared.status = "loading";
+  shared.held.clear();
+  await act(async () => { mock.command?.({ name: "toast.action", args: { action: "Take them back" } }); });
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Your schedule is still opening."));
+  shared.status = "live";
+  for (const [id, e] of held) shared.held.set(id, e);
+  await act(async () => { mock.command?.({ name: "toast.action", args: { action: "Take them back" } }); });
+  await vi.waitFor(() => expect(toasts[1]).toBe("Took back 2 events."));
 });
 
 it("lets the person choose calendars of a ZIP, and leaves out what is over unless they ask for everything", async () => {

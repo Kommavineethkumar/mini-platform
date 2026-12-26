@@ -24,6 +24,11 @@ describe("labs in the command bar", () => {
     expect(ids("airn")).toEqual([]);
     expect(ids("the").length).toBeLessThanOrEqual(LAB_ROWS_MAX);
   });
+  it("finds the switch for all of Labs by asking for all of them, and not by the words in it alone", () => {
+    for (const q of ["all labs", "turn on all labs", "enable labs", "all exp", "every experiment"]) expect(labPaletteItems(q)[0]).toMatchObject({ id: "lab:all", data: { route: "settings/labs", row: "labs-all" } });
+    for (const q of ["labs", "turn on", "all features", "enable", "labs zebra"]) expect(ids(q)).not.toContain("lab:all");
+    expect(ids("enable labs").length).toBeLessThanOrEqual(LAB_ROWS_MAX);
+  });
   it("leaves out a lab whose app is not here", () => {
     expect(ids("sprout")).toEqual(["lab:sprout"]);
     apps.value = [app("dev.mini.notes")];

@@ -65,7 +65,7 @@ describe("kept answers", () => {
     const off = must(root.querySelector<HTMLButtonElement>('.ag-kept-row [aria-label^="Remove from kept answers"]'), "Remove");
     off.focus();
     await act(() => off.click());
-    await vi.waitFor(() => expect(root.textContent).toContain("No kept answers yet."));
+    await vi.waitFor(() => expect(root.textContent).toContain("No kept answers yet"));
     expect(root.textContent).toContain("Removed from kept answers");
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Undo"));
     await act(() => button("Undo", root).click());

@@ -197,7 +197,9 @@ function StopStage({ view, from, dir, mine, stageRef }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div ref={ref} class={`show-stop k-${view?.k ?? "gone"}`}>
+    // biome-ignore lint/a11y/useSemanticElements: a stop of the show, not a set of form fields
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    <div ref={ref} class={`show-stop k-${view?.k ?? "gone"}`} role="group" aria-label="This stop" tabIndex={0}>
       {view ? <StopCards view={view} mine={mine} /> : <p class="show-gone muted">{GONE_TEXT}</p>}
     </div>
   );
@@ -381,7 +383,7 @@ export function PresentLayer({ live, room, show, board, stacks, names, me, lanes
   return (
     <ShowFrame layerRef={layer} label={presenter} host={host} onEscape={explore}>
       <header class="show-top">
-        <span class="show-live"><span class="show-live-dot" aria-hidden="true" />{presenter}</span>
+        <span class="show-live"><span class="show-live-dot" aria-hidden="true" /><span class="show-live-words" title={presenter}>{presenter}</span></span>
         <span class="show-count muted">{stepText(show.step, total)}</span>
         <span class="grow" />
         {host && asides > 0 && <span class="show-asides muted"><Icon name="eyeoff" size={12} />{asideText(asides)}</span>}

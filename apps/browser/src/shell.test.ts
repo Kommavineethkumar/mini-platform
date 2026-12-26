@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./mini", () => ({ standalone: false, mini: { cap: vi.fn(async () => ({})), ui: { occlude: (on: boolean) => window.parent.postMessage({ mini: 1, type: "occlude", on }, "*") } } }));
 const sh = await import("./shell");
 
-const posted: any[] = [];
+const posted: unknown[] = [];
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 beforeEach(() => {
   posted.length = 0;

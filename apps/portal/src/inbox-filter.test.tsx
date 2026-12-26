@@ -12,6 +12,8 @@ import { setAccount } from "./portal";
 import { ToastHost } from "./kitx";
 
 const world = vi.hoisted(() => ({ request: vi.fn(), openBoard: vi.fn(), listeners: new Map<string, Set<(event: unknown) => void>>() }));
+/** What the inbox itself asked the Portal for: the rounds of shared documents are read beside it (docNeeds.ts). */
+const inboxCalls = () => world.request.mock.calls.filter(([, , path]) => !String(path).includes("/collab/"));
 vi.mock("./host", async (original) => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: world.request } } }));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
   on(type: string, listener: (event: unknown) => void) {
@@ -147,7 +149,7 @@ describe("the inbox", () => {
     expect(visible()).toHaveLength(1);
     expect(document.activeElement).toBe(matching);
     expect(go).not.toHaveBeenCalled();
-    expect(world.request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["alpha", "GET", "/orgs/one/notifications", undefined]));
+    expect(inboxCalls()).toEqual(Array.from({ length: 4 }, () => ["alpha", "GET", "/orgs/one/notifications", undefined]));
   });
 
   it("shows five rows first, then Show all (N) and Show fewer", async () => {
@@ -183,11 +185,11 @@ describe("the inbox", () => {
       expect(firstNew.textContent).toContain("Exact fixture mention 5");
       expect(document.activeElement).toBe(firstNew);
       expect(go).not.toHaveBeenCalled();
-      expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+      expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
       const open = need(firstNew.querySelector("button"), "existing Open action");
       act(() => open.click());
       expect(go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "c1", message: "m-n5" });
-      expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+      expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
     } finally { foreground.mockRestore(); }
   });
 
@@ -235,7 +237,7 @@ it("shows which workspace has a mentioned project before choosing between identi
     ["messages", { conversation: "design-one", message: "m-one" }],
     ["messages", { conversation: "design-two", message: "m-two" }],
   ]);
-  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
   expect(rows[0]?.textContent).toContain("Studio › Roadmap");
   expect(rows[1]?.textContent).toContain("Field team › Roadmap");
   const description = (index: number) => document.getElementById(action(index).getAttribute("aria-describedby") ?? "")?.textContent;
@@ -261,7 +263,7 @@ it("uses only exact workspace and project labels from the current authorized tre
   const open = (row?: Element) => row?.querySelector('button[aria-label^="Open message"]');
   expect(open(rows[0])?.getAttribute("aria-describedby")).toBe(rows[0]?.querySelector(".pt-need-due")?.id);
   expect(rows.slice(1).every(row => !row.querySelector(".pt-need-due") && open(row)?.hasAttribute("aria-describedby") === false)).toBe(true);
-  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
   expect(go).not.toHaveBeenCalled();
 });
 
@@ -281,7 +283,7 @@ it("leaves ambiguous destination labels off existing message notices", async () 
   ]);
   expect(root.querySelectorAll(".pt-need")).toHaveLength(3);
   expect(root.querySelector(".pt-need .pt-need-due, .pt-need button[aria-describedby]")).toBeNull();
-  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
 });
 
 it("reuses complete distinct workspace short names in mention labels", async () => {
@@ -294,7 +296,7 @@ it("reuses complete distinct workspace short names in mention labels", async () 
     { id: "w-second", name: "Studio", slug: "studio-east", role: "member", projects: [] },
   ]);
   expect([...root.querySelectorAll(".pt-need .pt-need-due")].map(row => row.textContent)).toEqual(["Studio (studio-west)", "Studio (studio-east)"]);
-  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
 });
 
 it("names each message notice action by its visible sender and conversation without reading it", async () => {
@@ -307,7 +309,7 @@ it("names each message notice action by its visible sender and conversation with
   ] });
   await mount([{ id: "alpha/w", name: "Studio", role: "member", projects: [{ id: "alpha/p", name: "Roadmap", role: "member" }] }]);
   const actions = [...root.querySelectorAll<HTMLButtonElement>(".pt-need button")];
-  expect(actions.map(button => button.textContent)).toEqual(["Open message", "Open message", "Open message", "Open message", "Open in Team Board"]);
+  expect(actions.map(button => button.textContent)).toEqual(["Open message", "Open message", "Open message", "Open message", "Open in Board"]);
   expect(actions.map(button => button.getAttribute("aria-label"))).toEqual([
     "Open message from Marcus Lee in #design", "Open message from Ada Lin in #design",
     "Open message from Ada Lin", "Open message in #support", null,
@@ -316,5 +318,5 @@ it("names each message notice action by its visible sender and conversation with
     "Studio › Roadmap", "Studio › Roadmap", undefined, undefined,
   ]);
   expect(go).not.toHaveBeenCalled();
-  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+  expect(inboxCalls()).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
 });

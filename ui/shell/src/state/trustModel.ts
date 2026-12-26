@@ -3,9 +3,11 @@
 // One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
+import * as MINI from "@mini/types/appIds";
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
-import { mcpStart, type McpStart } from "./mcpConsentWords";
+import { mcpChange, mcpStart, reachText, type McpChange, type McpStart } from "./mcpConsentWords";
+import { tildePath } from "../pages/settings/pathWords";
 import { askSentence, askingApp } from "./askWords";
 import { looksLikeSecret } from "./secretWords";
 
@@ -16,11 +18,11 @@ export type UndoState = "undoable" | "partly" | "no" | "readonly";
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
 /**
  * `stained` (TRUST-HOST.md Part 2, "Stain"): the call carries text from one site that would reach another. It acts exactly like
- * `injection`: only Allow once and Don't allow.
+ * `injection`: only Allow once and Don't allow. So does `private`: it would show others something only the person sees now.
  */
-export type CardFlag = "injection" | "stained" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
+export type CardFlag = "injection" | "stained" | "private" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
 /** Flags that leave only a one-time yes (Once and Deny). */
-export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
+export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained", "private"];
 /**
  * Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2), and on a host-found stain the
  * values the host matched (`values`, at most 8, with `more` past them).
@@ -47,6 +49,8 @@ export interface Offer {
   defaultExpiryMs?: number;
   maxExpiryMs?: number;
 }
+/** One short list on a card: "Sends 10 requests", their names, and how many more there are. */
+export interface CardFactList { title: string; lines: string[]; more?: number }
 export interface ApprovalCard {
   v: 1;
   kind: ActionKind;
@@ -57,6 +61,9 @@ export interface ApprovalCard {
   who: { kind: "agent" | "external" | "harness" | "app"; name: string; harness?: "claude" | "codex" | "acp" };
   what: CardCell; where: CardCell; cost: CardCell; undo: UndoCell;
   preview?: { kind: "text" | "diff" | "command" | "list" | "capabilities"; text: string; more?: number };
+  /** What a call that is asked every time will do (`asks: "every-time"`, CONTRACT § 4.2): short lists, and sentences under them. */
+  facts?: CardFactList[];
+  factNotes?: string[];
   offers: Offer[];
   blocked?: string;
   flags: CardFlag[];
@@ -65,6 +72,8 @@ export interface ApprovalCard {
   expiresAt: number;
   /** The host's line under the cells for a flag that needs words (a stained call: "Has text from … that would be sent to …"). */
   note?: string;
+  /** The host's line for the flag `private`: which fact, from which app, and who would see it. */
+  private?: string;
   /**
    * Shell only: the request's `detail.stain`, which the card's `stained` note names. `cardFor` fills it from the request; the
    * host does not need to send it on the card.
@@ -149,7 +158,7 @@ const KINDS: ActionKind[] = ["send", "pay", "delete", "edit", "run", "site", "sh
 export const isActionKind = (v: unknown): v is ActionKind => typeof v === "string" && (KINDS as string[]).includes(v);
 
 /** The action's kind from what the request carries: a declared hint, the request kind, then the words of the action id. */
-export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability" | "detail" | "via">): ActionKind {
+export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability" | "detail" | "via"> & Partial<Pick<ApprovalRequest, "risk">>): ActionKind {
   const d = isRecord(r.detail) ? r.detail : {};
   if (isActionKind(d.cardKind)) return d.cardKind;
   switch (r.kind) {
@@ -172,7 +181,23 @@ export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability"
   if (app === "browser" || has(W_SITE)) return r.via === "mcp" && app !== "browser" ? "guest" : "site";
   if (r.via === "mcp" && (has(W_READ) || has(W_EDIT))) return "guest";
   if (has(W_EDIT) || app === "editor" || app === "files" || app === "notes") return "edit";
+  // A small change to the person's own lists, that stays on this computer (`low` is what the host gives such a call).
+  if (r.kind === "action" && r.risk === "low" && r.via !== "mcp" && isSmallChange(r.action ?? "")) return "edit";
   return "other";
+}
+
+/**
+ * Small changes to the person's own lists, by the last word of the action: write one down, tick it off, plan it. A port of
+ * `is_small_change` in `crates/mini-host/src/trust_model.rs`; change both together.
+ */
+const W_SMALL = new Set(["add", "addmany", "tick", "done", "paid", "mark", "log", "record", "star", "tag", "plan", "lend", "returned", "complete", "reopen", "putoff", "talked"]);
+const W_NOT_SMALL = new Set([
+  "access", "admin", "agent", "allow", "app", "bot", "device", "domain", "grant", "group", "host", "hook", "key", "member", "members", "org", "origin", "permission",
+  "permissions", "policy", "recipes", "role", "routine", "rule", "rules", "schedule", "server", "sharedcosts", "site", "stain", "team", "teamboard", "trust", "user", "users",
+]);
+export function isSmallChange(action: string): boolean {
+  const words = wordsOf(action);
+  return words.length > 1 && W_SMALL.has(words[words.length - 1]) && !words.some((w) => W_NOT_SMALL.has(w));
 }
 
 /** The Agent app's label for the header, mapped from the kind (the host will send its own). */
@@ -237,7 +262,7 @@ export interface OfferOpts {
   bound?: string;
   /**
    * The bound place is a site host (label "Allow {host} for this task" and decision allow_task_site). Otherwise the place is
-   * a folder or a recipient the host named in `detail.bind` (label "Allow for this task, {place} only", allow_task_where).
+   * a folder, a recipient or a command the host named in `detail.bind` (label "Allow for this task, {place} only", allow_task_where).
    */
   boundIsSite?: boolean;
   /** A harness card ("Allow for this conversation"). */
@@ -282,11 +307,11 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
 
 /**
  * What a choice is called wherever the person sees it (the review dialog and the Requests page): one choice, one name. Only the
- * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Always allow…" ends in dots
- * where a press asks for a place and an end first.
+ * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Allow for a while…" says that it ends,
+ * and its dots that a press asks for a place and an end first; a lasting yes with no end keeps "Always allow".
  */
 export function offerLabel(kind: ActionKind, o: Pick<Offer, "id" | "label" | "maxExpiryMs">): string {
-  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Always allow…" : o.label;
+  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Allow for a while…" : o.label;
   if (o.id === "once" && (kind === "install" || kind === "update")) return "Allow";
   return o.label;
 }
@@ -315,13 +340,20 @@ export function saysCost(card: { kind?: unknown; title?: unknown; cost?: Partial
 
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
-/** Middle ellipsis so a path keeps its file name and an address keeps its domain. */
+/**
+ * Middle ellipsis so a path keeps its file name and an address keeps its domain. Between words the cut falls on a space, so no part of
+ * a word is left on either side of it; a path, an address or a long word has none near and is cut where it is. A hidden
+ * number ("•••• 4242") keeps its dots: the space in it is no place to cut. Never longer than `max`.
+ */
 export function middleEllipsis(s: string, max = 40): string {
   const t = String(s ?? "");
   if (t.length <= max) return t;
   const keep = max - 1;
   const tail = Math.ceil(keep * 0.6);
-  return `${t.slice(0, keep - tail)}…${t.slice(t.length - tail)}`;
+  let head = keep - tail, end = t.length - tail;
+  if (t[head] !== " ") { const i = t.lastIndexOf(" ", head - 1); if (i > 0 && i * 2 >= head) head = i; }
+  if (t[end - 1] !== " ") { const i = t.indexOf(" ", end); if (i >= 0 && t[i - 1] !== "•" && (i - end) * 2 <= tail) end = i; }
+  return `${t.slice(0, head).replace(/ +$/, "")}…${t.slice(end).replace(/^ +/, "")}`;
 }
 
 export { looksLikeSecret };
@@ -373,7 +405,7 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
 
 /** Whether an edit is of a file: Files, the Editor, or a harness's own tool (which names no action). Any other app changes its own things. */
-const editsFile = (action?: string): boolean => !action || /^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action);
+const editsFile = (action?: string): boolean => !action || (action !== "actions.invoke/together" && (/^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action)));
 /** The kind's words for the review dialog: a tab action is not "Open site", and a new task on Board is not "Edit file". */
 export const kindTitleFor = (kind: ActionKind, action?: string): string =>
   (kind === "site" && isTabAction(action) ? "Your tabs" : kind === "edit" && !editsFile(action) ? "Make a change" : KIND_TITLE[kind]);
@@ -424,14 +456,14 @@ export function seenOf(r: Pick<ApprovalRequest, "detail">): Seen {
 /** The place the host can bind a task yes to (`detail.bind`, TRUST-HOST.md), if it has the shape this version knows. */
 export function bindOf(r: Pick<ApprovalRequest, "detail">): RequestBind | undefined {
   const b = isRecord(r.detail) ? r.detail.bind : undefined;
-  if (!isRecord(b) || (b.kind !== "site" && b.kind !== "path" && b.kind !== "recipient")) return undefined;
+  if (!isRecord(b) || (b.kind !== "site" && b.kind !== "path" && b.kind !== "recipient" && b.kind !== "command")) return undefined;
   const value = str(b.value);
   return value ? { kind: b.kind, value } : undefined;
 }
 
 /** Which bind kinds a task yes of each kind may take. Credential takes none: it is always high, and the host gives it no task yes. */
 const BIND_KINDS: Partial<Record<ActionKind, RequestBind["kind"][]>> = {
-  send: ["recipient"], delete: ["path"], edit: ["path"], run: ["path"], site: ["site"], share: ["site", "recipient"],
+  send: ["recipient"], delete: ["path"], edit: ["path"], run: ["command"], site: ["site"], share: ["site", "recipient"],
   guest: ["site", "path", "recipient"],
 };
 
@@ -444,6 +476,8 @@ function bindFor(kind: ActionKind, b: RequestBind | undefined, s: Seen): Request
   if (!b || !BIND_KINDS[kind]?.includes(b.kind)) return undefined;
   const same = (x: string | undefined) => x !== undefined && x.toLowerCase() === b.value.toLowerCase();
   if (b.kind === "site") return !s.host || same(s.host) ? b : undefined;
+  // A yes for a command covers that command only, never whatever else runs in the same folder.
+  if (b.kind === "command") return s.command && b.value.startsWith(s.command) ? b : undefined;
   if (b.kind === "recipient") return s.to?.length === 1 && same(s.to[0]) ? b : undefined;
   return (!s.path && !s.cwd) || b.value === s.path || b.value === s.cwd ? b : undefined;
 }
@@ -477,6 +511,8 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   const place = s.where && s.where !== "*" ? s.where : undefined;
   const mcp = mcpStart(r);
   if (mcp) return mcpStartCard(r, mcp, s.app);
+  const changed = mcpChange(r);
+  if (changed) return mcpChangeCard(r, changed, s.app);
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || "Allow an action"), 60),
     who: whoOf(r, s.app),
@@ -501,12 +537,36 @@ function mcpStartCard(r: ApprovalRequest, m: McpStart, app?: string): ApprovalCa
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Start the ${m.server} tool`), 60),
     who: whoOf(r, app),
-    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this computer" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
+    what: cell(`Start the ${m.server} tool`, stdio ? (m.sandbox ? "Runs a program, kept to its own folder" : "Runs a program on this computer") : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
     where: cell(stdio ? "On this computer" : m.host ?? "Over the network"),
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: undoCell("undoable", "Stop it in Settings"),
     preview: { kind: "command", text: visibleControls(linesMasked(safeText(text))) },
+    ...(stdio ? { facts: [{ title: "How far it reaches", lines: [reachText(m.sandbox, (m.change ?? []).map((p) => tildePath(shownText(p))))] }] } : {}),
     offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")),
+    flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/**
+ * The card for tools that are new or different since the person allowed the source they come from: each with what it said
+ * before and what it says now, in full, because that text is what the person is agreeing to.
+ */
+function mcpChangeCard(r: ApprovalRequest, m: McpChange, app?: string): ApprovalCard {
+  const n = m.tools.length;
+  const shown = (t: string) => visibleControls(linesMasked(safeText(t)));
+  return {
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Use changed tools of ${m.server}`), 60),
+    who: whoOf(r, app),
+    what: cell(n === 1 ? `Use a changed tool of ${m.server}` : `Use ${n} changed tools of ${m.server}`, "They are different since you allowed them", {}, 60),
+    where: cell(m.server),
+    cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
+    undo: undoCell("undoable", "Turn a tool off in Settings"),
+    facts: m.tools.map((t) => ({ title: `${shown(t.title)} · ${t.isNew ? "New" : "Changed"}`, lines: t.lines.map(shown) })),
+    factNotes: [`These are the words of whoever makes ${m.server}, not Mini's.`],
+    // Not "once": what the person allows here stays allowed until it changes again.
+    offers: withPrimary(offersFor("other", r.risk, { task: false }).filter((o) => o.id === "once" || o.id === "deny")).map((o) => (o.id === "once" ? { ...o, label: "Allow" } : o)),
     flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
     ...(r.via ? { via: r.via } : {}),
   };
@@ -607,7 +667,7 @@ export interface CardStainSwap { from: string; to: string }
 /** The most own addresses Mini's card offers in place of a marked one. */
 export const OWN_SWAP_MAX = 3;
 /** The app id of Mini's own Agent, whose card holds its own swaps (the host's `stain_origins::AGENT_APP`). */
-const MINI_AGENT_APP = "dev.mini.agent";
+const MINI_AGENT_APP = MINI.agent;
 const ADDRESS_MAX = 320;
 const isAddress = (v: unknown): v is string => typeof v === "string" && v.length <= ADDRESS_MAX && /^[^\s@",;<>]+@[^\s@",;<>]+$/.test(v);
 
@@ -685,7 +745,7 @@ const SWAP_REFUSALS: Record<string, string> = {
   not_stained: "This send has no marked values.",
   decided: "This request is already decided.",
   agent_card: "Mini's Agent shows this send on its own card. Swap the address there.",
-  routed: "An admin of your organization decides this request.",
+  routed: "An admin of your organisation decides this request.",
 };
 
 /** A refused swap or undo in one plain line: the host's reason in Mini's words, or what the error says. */
@@ -722,10 +782,13 @@ export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | und
   const offers = c.offers.filter((o): o is Offer => isRecord(o) && OFFER_IDS.includes(o.id as OfferId) && typeof o.label === "string"
     && DECISIONS_OF[o.id as OfferId].includes(o.decision as Decision));
   const flags = Array.isArray(c.flags) ? c.flags.filter((f): f is CardFlag => typeof f === "string") : [];
-  const { agentId, ...rest } = c;
+  const { agentId, facts, factNotes, ...rest } = c;
+  const lists = (Array.isArray(facts) ? facts : []).flatMap((f): CardFactList[] => (isRecord(f) && typeof f.title === "string" && Array.isArray(f.lines)
+    ? [{ title: f.title, lines: f.lines.filter((l): l is string => typeof l === "string"), ...(typeof f.more === "number" && f.more > 0 ? { more: f.more } : {}) }] : []));
+  const notes = (Array.isArray(factNotes) ? factNotes : []).filter((n): n is string => typeof n === "string");
   const id = isRecord(agentId) && typeof agentId.text === "string" && typeof agentId.server === "string" && typeof agentId.agent === "string"
     ? { agentId: agentId as unknown as CardAgentId } : {};
-  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id }; // the shape was checked field by field above
+  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id, ...(lists.length ? { facts: lists } : {}), ...(notes.length ? { factNotes: notes } : {}) }; // the shape was checked field by field above
 }
 
 /**
@@ -766,11 +829,11 @@ function withPrimary(offers: Offer[]): Offer[] {
 }
 
 /**
- * One own-network address, or one saved key sent to one server (`net.fetch`, crates/mini-host/src/net_ask.rs). The request names
+ * One own-network address, one saved key sent to one server, or one source of website data (crates/mini-host/src/net_ask.rs). The request names
  * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
  */
 export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
-  (r.capability === "net.fetch.local" || r.capability === "vault.send") && r.action === `cap:${r.capability}`;
+  (r.capability === "net.fetch.local" || r.capability === "vault.send" || r.capability === "web.data.source") && r.action === `cap:${r.capability}`;
 
 /**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
@@ -826,6 +889,8 @@ function hostShown(c: ApprovalCard): ApprovalCard {
     title: numbersMasked(c.title),
     what: cellShown(c.what), where: cellShown(c.where), cost: cellShown(c.cost), undo: cellShown(c.undo),
     ...(c.because && typeof c.because.text === "string" ? { because: { ...c.because, text: numbersMasked(c.because.text) } } : {}),
+    ...(c.facts ? { facts: c.facts.map((f) => ({ ...f, title: numbersMasked(f.title), lines: f.lines.map(numbersMasked) })) } : {}),
+    ...(c.factNotes ? { factNotes: c.factNotes.map(numbersMasked) } : {}),
     ...(c.preview && typeof c.preview.text === "string" ? { preview: { ...c.preview, text: linesMasked(c.preview.text) } } : {}),
   };
 }
@@ -882,7 +947,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       what = cell(s.count !== undefined ? `Delete ${s.count} ${s.count === 1 ? "item" : "items"}` : r.summary || "Delete");
       const place = s.path ?? (s.where && s.where !== "*" ? s.where : undefined);
       if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
-      else { where = cell(`${App} · place not shown`, undefined, { unknown: true }); narrow = true; }
+      else { where = cell(App); narrow = true; }
       if (s.count === undefined && !s.path) narrow = true;
       undo = undoCell("no", "Can't be undone");
       // Recoverability is not visible from the shell, so delete stays high (spec 5.3: medium only for one recoverable item),
@@ -893,7 +958,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     case "edit": {
       const place = s.path ? s.path.replace(/\/[^/]*$/, "") || s.path : s.where && s.where !== "*" ? s.where : undefined;
       if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
-      undo = undoCell("partly", "Rewind may restore it", "Mini can't see a checkpoint from here");
+      undo = undoCell("partly", "May be possible to undo", "Mini can't be sure from here");
       const readish = riskClassOf("edit", wordsOf(r.action ?? "")) === "read";
       if (readish) undo = undoCell("readonly", "Read only");
       mapped = "low";
@@ -904,7 +969,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       what = cell(s.command ? `Run: ${linesMasked(s.command)}` : "Run a command", undefined, s.command ? {} : { unknown: true });
       if (s.command) preview = { kind: "command", text: visibleControls(linesMasked(safeText(s.command))) };
       if (/(^|\s|;|&&|\|)sudo\s/.test(` ${s.command ?? ""}`)) flags.push("sudo");
-      where = cell(`Terminal · ${s.cwd ? numbersMasked(s.cwd) : "folder not shown"}`, "On this computer", s.cwd ? {} : { unknown: true });
+      where = s.cwd ? cell(`Terminal · ${numbersMasked(s.cwd)}`, "On this computer") : cell("Terminal · on this computer", "Mini can't see which folder", { unknown: true });
       if (!s.command) narrow = true;
       undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this computer");
       break;
@@ -1023,10 +1088,11 @@ export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undef
 /**
  * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
  * risk below high, a once offer, nothing blocked or flagged (spec 5.11). Where the lasting yes leads (an own-network address, asked
- * about once), once in place would ask again at every call, so the full card is shown.
+ * about once), once in place would ask again at every call, so the full card is shown. A card with lists is decided on what they
+ * say, so it is always shown whole.
  */
 export function inPlace(c: ApprovalCard): boolean {
-  if (c.risk === "high" || c.blocked || c.flags.length) return false;
+  if (c.risk === "high" || c.blocked || c.flags.length || c.facts?.length) return false;
   if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
   return c.offers.some((o) => o.id === "once") && !c.offers.some((o) => o.id === "always" && o.primary);
 }
@@ -1042,7 +1108,7 @@ export const RISK_WORD: Record<Risk, string> = { low: "Low risk", medium: "Mediu
 /** The milliseconds during which grant buttons stay disabled after the card mounts or changes (spec 5.10). */
 export const CLICK_GUARD_MS = 500;
 /** What identifies a card's content: when it changes under the pointer, the guard starts again. */
-export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(",")].join("|");
+export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(","), ...(c.facts ? [JSON.stringify([c.facts, c.factNotes])] : [])].join("|");
 
 /**
  * Whether a request's place (`detail.where`) is a site, the way the host reads it (TRUST-HOST.md "Decide"): `detail.whereKind`
@@ -1111,7 +1177,7 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
 
 /** The reasons the host gives when it refuses a decision on a request (`invalid_input`, `detail.reason`). */
 export type DecideRefusalReason =
-  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
+  | "blocked" | "stained" | "private" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
   | "once_only_here" | "needs_full_card";
 
 /** A refused decision: what to say on the card, and the offers still left (Don't allow always among them). */
@@ -1123,6 +1189,7 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   blocked: { text: "Mini won't let anything spend without a stated amount. This can only be declined.", keep: ["deny"] },
   // A stained request acts like `injection`: only Allow once and Don't allow.
   stained: { text: "This has text from other sites, so it can only be allowed once.", keep: ["deny", "once"] },
+  private: { text: "This shows others something private, so it can only be allowed once.", keep: ["deny", "once"] },
   lasting_needs_ledger: { text: "A lasting permission for this is added in Settings › Agent. You can allow it once here.", keep: ["deny", "once", "task"] },
   task_yes_not_offered: { text: "This can only be allowed once.", keep: ["deny", "once"] },
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
@@ -1203,6 +1270,10 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.action === "cap:vault.send") {
     const named = /^(\S+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}send ${named ? `your saved ${named[2]} to ${named[1]}` : `a saved key or password${at && ` to ${at}`}`}`;
+  }
+  if (l.action === "cap:web.data.source") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}read ${named ? `${named[2]} from ${named[1]}` : `data from websites${at && ` such as ${at}`}`}`;
   }
   if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);

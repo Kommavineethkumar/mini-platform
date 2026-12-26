@@ -5,13 +5,14 @@ import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
 import type { TeamBook } from "./teamBook";
 import type { TeamPins } from "./teamPins";
+import type { TeamValue } from "./teamValue";
 import type { TeamViews } from "./teamViews";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
 
 /**
- * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `play:history`, `coach`),
+ * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `play:history`, `play:tables`, `coach`),
  * `seen:*` and `seen-names:*` (the shared pages as they were last seen here, seenPages.ts), and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
  */
 export interface Store {
@@ -80,6 +81,8 @@ export interface TeamAccess {
   open(): Promise<TeamBook>;
   /** The views it shares (teamViews.ts). */
   openViews(): Promise<TeamViews>;
+  /** What the team put in the shared view with this key, when it is one to use together (teamValue.ts). */
+  openValue(viewKey: string): Promise<TeamValue>;
   /** The results people pinned to its pages (teamPins.ts). */
   openPins(): Promise<TeamPins>;
   /**

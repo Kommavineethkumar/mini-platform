@@ -8,6 +8,7 @@ import { snapshots } from "./lookAgain";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
+import { forgetTyped } from "./typedGate";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
 let latestProfileRead = 0;
@@ -160,6 +161,8 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   await clearHistory((h) => h.profile === plan.store);
   // Look again: the text kept of this profile's pages goes with its history.
   await snapshots().forgetProfile(plan.store).catch(() => 0);
+  // So do the words typed on them (Labs, Keep what you type).
+  await forgetTyped({ profile: plan.store }).catch(() => {});
   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
   if (opts.remove) {

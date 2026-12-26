@@ -22,7 +22,7 @@ afterEach(async () => { await reset(); vi.useRealTimers(); });
 
 it("draws a person's code, dark on light, and again as boxes change; says when it is too much", async () => {
   await open();
-  await pageMore("Show as a code…");
+  await pageMore("Show as a QR code…");
   expect(title()).toBe("Asha Rao");
   expect(ticked()).toEqual(["Asha Rao", "+91 98400 12345", "asha@example.com"]);
   expect(box("Asha Rao").disabled).toBe(true);
@@ -45,7 +45,7 @@ it("draws a person's code, dark on light, and again as boxes change; says when i
 
 it("copies and saves exactly what is ticked", async () => {
   await open();
-  await pageMore("Show as a code…");
+  await pageMore("Show as a QR code…");
   box("+91").click(); await flush();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await press("Copy as text");

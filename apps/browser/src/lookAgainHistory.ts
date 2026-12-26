@@ -1,4 +1,4 @@
-// Look again (Labs) on the History page (BRW-18): the runtime. Each time the page is shown, the newest rows' pages get one local
+// Look again on the History page (BRW-18): the runtime. Each time the page is shown, the newest rows' pages get one local
 // read of what Look again keeps for them (src/lookAgainBar.ts `readChange`, in the profile each was visited in); a page whose
 // reading holds changes the person has not looked at yet wears "2 changes since Tue" (core/lookAgainHistory.ts), and a click on
 // its row opens it at the change in a new tab (src/lookAgainReload.ts `openNewTabAtChange`).

@@ -21,6 +21,16 @@ describe("the room of a card's rows", () => {
     expect(planRows(ask({ ...nine, height: 10, width: 10 }))).toEqual(planRows(ask(nine)));
   });
 
+  it("leaves a whole row out when a state line stands under the rows", () => {
+    const three = { sub: "Due today", title: "Send it" };
+    expect(planRows(ask({ ...three, height: 128 })).max).toBe(3);
+    expect(planRows(ask({ ...three, height: 92, below: 36 })).max).toBe(2);
+    // With a button as well there is room for one.
+    expect(planRows(ask({ ...three, height: 92, below: 36, buttons: [{ label: "Start" }] })).max).toBe(1);
+    // A larger card has room for the line and for all three.
+    expect(planRows(ask({ ...three, height: 190, below: 36 })).max).toBe(3);
+  });
+
   it("gives a title its line when a badge, a time or a button would cut it", () => {
     expect(planRows(ask({ title: "Book the train to Vienna", beside: "Needs you", sub: "22 min" })).under).toBe(true);
     expect(planRows(ask({ title: "Onions", beside: "2" })).under).toBe(false);

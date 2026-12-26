@@ -1,4 +1,5 @@
 import type { AgentPlatform, CompleteRequest, Goal, ModelChunk, Run, RunOptions, Usage } from "./types";
+import { costsNothing } from "./resilience";
 import { TurnAssembler } from "./stream";
 
 export interface ModelPrice { input: number; output: number; cachedInput: number }
@@ -260,17 +261,21 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
     const asm = new TurnAssembler();
     let finished = false;
     let settled = false;
+    /** It gave nothing and was refused, or was never reached: no service bills that. */
+    let refused = false;
+    let gave = false;
     // Settles the reservation exactly once, whichever of the generator's `finally`, `return()` or `abandon()` gets there first.
     // A stream that finished, or that the run deliberately walked away from, costs what it reported (nothing, before the
     // first usage chunk). One that failed, stalled, or was dropped by a consumer for no stated reason may still be billed:
-    // it is charged the whole reservation rather than released, so the next call cannot spend the same budget again.
+    // it is charged the whole reservation rather than released, so the next call cannot spend the same budget again. Not one
+    // that was refused before it gave a word: a service that is busy for ten minutes would use up the budget with no work done.
     const settle = () => {
       if (settled) return;
       settled = true;
       const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
       if (asm.usage.inputTokens > 0) counted.set(model ?? "", { text, tokens: asm.usage.inputTokens });
       const deliberate = link.reason === "stopped" || (link.reason === undefined && signal?.aborted === true);
-      const cost = reported || finished || deliberate ? usageCost(model, asm.usage, table) : { usd: reserved, unpriced: priceOf(model, table).estimated };
+      const cost = reported || finished || deliberate || refused ? usageCost(model, asm.usage, table) : { usd: reserved, unpriced: priceOf(model, table).estimated };
       ledger.reserved -= reserved;
       ledger.spent += cost.usd;
       run.cost = addCost(run.cost, cost);
@@ -284,11 +289,17 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
         const step = await up.next();
         if (step.done || link.closed) break;
         const chunk = step.value;
+        if (chunk.type === "error") refused = !gave && costsNothing(chunk);
+        else if (chunk.type !== "waiting") gave = true;
         if (["usage", "done", "message_stop"].includes(chunk.type)) asm.push(chunk);
         yield chunk;
       }
       // A stream closed from outside is abandoned even if it then reports "done"; its settlement was decided by its reason.
       finished = !link.closed;
+    }
+    catch (e) {
+      refused = !gave && costsNothing(e);
+      throw e;
     }
     finally {
       if (!finished) closeUpstream(link);

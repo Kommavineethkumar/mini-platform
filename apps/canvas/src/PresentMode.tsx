@@ -3,8 +3,8 @@
 // thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useSettle } from "@mini/kit";
-import type { MiniPhone } from "@mini/sdk";
+import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useKeepAllClear, useSettle } from "@mini/kit";
+import { mini, type MiniPhone } from "@mini/sdk";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
@@ -188,6 +188,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       // Space and Enter on a control press it; everywhere else they go on.
       if (inControl && (e.key === " " || e.key === "Enter")) { e.stopPropagation(); return; }
       e.stopPropagation();
+      // Notes longer than their box scroll with the up and down arrows once the keyboard is in them; every other key still turns the slide.
+      const say = t?.closest?.(".canvas-notes-say");
+      if (say && (e.key === "ArrowUp" || e.key === "ArrowDown") && say.scrollHeight > say.clientHeight + 1) return;
       if (NEXT.has(e.key)) {
         e.preventDefault();
         if (!e.repeat || (e.key !== " " && e.key !== "Enter")) go(e.shiftKey && e.key === " " ? -1 : 1);
@@ -215,6 +218,8 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
     };
   }, []);
   const app = (): HTMLElement | null => root.current?.closest<HTMLElement>(".canvas-app") ?? null;
+  // A slide show asks for the whole view: a widget the person keeps on screen goes away until it ends (docs/CONTRACT.md § 5).
+  useKeepAllClear(() => mini.ui);
   const fullscreenOffered = typeof document !== "undefined" && document.fullscreenEnabled === true;
   const toggleFull = () => {
     const el = app();

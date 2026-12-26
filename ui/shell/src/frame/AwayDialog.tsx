@@ -8,7 +8,7 @@ import { awayNow, awaySheet, closeAway, goAway, readCoverers, readMyDue } from "
 import { canHand, openHand } from "../state/handWorkStore";
 import { placeName } from "../state/starters";
 import { toast } from "../state/store";
-import { myStatus } from "../state/teamStatus";
+import { amAway, myStatus } from "../state/teamStatus";
 import { STATUS_MAX, endOn, monday, statusSays } from "../state/teamStatusLogic";
 import "./cover.css";
 
@@ -21,10 +21,10 @@ const NOBODY = "";
 const SHOWN = 4;
 function Away({ scope }: { scope: CollabScope }) {
   const [was] = useState(() => awayNow.peek()), [now] = useState(() => Date.now());
-  const [words, setWords] = useState(was?.text ?? "Away"), [day, setDay] = useState(was?.day ?? myStatus.peek()?.day ?? monday(now).day ?? "");
+  const [words, setWords] = useState(was?.text ?? (amAway.peek() ? myStatus.peek()?.text : undefined) ?? "Away"), [day, setDay] = useState(was?.day ?? myStatus.peek()?.day ?? monday(now).day ?? "");
   const [who, setWho] = useState(was?.cover.id ?? NOBODY), [note, setNote] = useState(was?.cover.note ?? "");
   const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null), [unread, setUnread] = useState(false), [due, setDue] = useState<DueTask[]>([]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [turn, setTurn] = useState(0);
+  const [first] = useState(() => !amAway.peek()), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [turn, setTurn] = useState(0);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { setUnread(false); readCoverers(scope).then((p) => { if (live.current) setPeople(p); }, () => { if (live.current) setUnread(true); }); }, [turn]);
@@ -51,6 +51,7 @@ function Away({ scope }: { scope: CollabScope }) {
     if (why) { setError(`Not saved. ${why}`); return; }
     closeAway();
     toast(known ? `${known.name} covers for you, and finds it on Home` : `Your team sees that you are away`, { icon: "check" });
+    if (first) void import("../state/beforeYouGo").then((m) => m.offerGoing()).catch(() => {});
   };
 
   return (
@@ -73,7 +74,7 @@ function Away({ scope }: { scope: CollabScope }) {
         <div class="going-away-due">
           <p>{dueWords(due.length)}{known ? `. ${known.name} sees ${due.length === 1 ? "it" : "them"}, and ${due.length === 1 ? "it stays" : "they stay"} yours.` : "."}</p>
           <ul>{due.slice(0, SHOWN).map((t) => <li key={t.id}>{t.title}{t.project && <small> · {t.project.name}</small>}</li>)}{due.length > SHOWN && <li>and {due.length - SHOWN} more</li>}</ul>
-          {canHand.value && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { closeAway(); openHand(); }}>Hand over your work instead…</Button>}
+          {canHand.value && <Button class="flush" size="sm" kind="ghost" disabled={busy} onClick={() => { closeAway(); openHand(); }}>Hand over your work instead…</Button>}
         </div>
       )}
       {end && !!words.trim() && <p class="going-away-seen">Teammates read: “{statusSays(scope.self?.name || "You", { text: words.trim(), ...end, ...(known ? { cover: known } : {}) }, now)}”</p>}

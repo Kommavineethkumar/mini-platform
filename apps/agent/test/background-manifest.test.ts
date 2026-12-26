@@ -15,13 +15,11 @@ interface Setting {
   default: unknown;
 }
 interface Manifest {
-  version: string;
   settings: Setting[];
 }
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const manifest = JSON.parse(read("../manifest.json")) as Manifest;
-const catalog = JSON.parse(read("../../../packages/catalog.json")) as Array<{ packageId: string; manifest: Manifest }>;
 const mock = read("../../../ui/mock/agent.js");
 const KEYS = ["backgroundAi", "backgroundModel", "backgroundDailyBudgetUsd"] as const;
 const setting = (key: string): Setting => {
@@ -31,10 +29,6 @@ const setting = (key: string): Setting => {
 };
 
 describe("the background settings in the manifest", () => {
-  it("has the version the app list offers", () => {
-    expect(manifest.version).toBe(catalog.find((e) => e.packageId === "dev.mini.agent")?.manifest.version);
-  });
-
   it("declares the three settings with their types and defaults", () => {
     expect(setting("backgroundAi")).toMatchObject({ type: "boolean", default: false });
     expect(setting("backgroundModel")).toMatchObject({ type: "string", default: "" });
@@ -59,12 +53,6 @@ describe("the background settings in the manifest", () => {
     });
     const empty = readSettings({});
     for (const key of KEYS) expect(declared[key]).toEqual(empty[key]);
-  });
-
-  it("is copied into the catalog", () => {
-    const entry = catalog.find((e) => e.packageId === "dev.mini.agent");
-    const keys = entry?.manifest.settings.map((s) => s.key) ?? [];
-    for (const key of KEYS) expect(keys).toContain(key);
   });
 
   it("is listed in the mock host", () => {

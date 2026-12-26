@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon, MenuItem, MenuSep, Toast, Toolbar as KitToolbar, ToolbarButton, inShell, Waiting } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { historyKey } from "../core/history";
-import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, wrapOpen } from "./ctx";
+import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, weekAhead, weekReview, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { Suggested, cards } from "./Suggested";
@@ -11,6 +11,7 @@ import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PinAsk } from "./PinAsk";
+import { KeepAdded, NoneHere, useProjectTiles } from "./ProjectTiles";
 import { PulseStrip, useSetupAndPulse } from "./Setup";
 import { FirstCard } from "./FirstCard";
 import { useLazy } from "./lazy";
@@ -26,11 +27,15 @@ const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
 const loadBuilder = () => import("./Builder");
 const loadDialogs = () => import("./Dialogs");
+const loadChoices = () => import("./ChoicesDialog");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
+const loadWeek = () => import("./WeekAheadCard");
+const loadReview = () => import("./WeekReviewCard");
 const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
+const loadSince = () => import("./Since");
 const loadNotices = () => import("./Notices");
 const loadNotice = () => import("./NoticeDialog");
 const loadQuestions = () => import("./Questions");
@@ -40,10 +45,16 @@ const loadDate = () => import("./DateDialog");
 const loadGoals = () => import("./Goals");
 const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
+const loadDuty = () => import("./DutyDialog");
 const loadParts = () => import("./DayPartsLine");
 
-/** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
-export const catalogOpen = signal(true);
+/** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
+const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width: 700px)").matches; } catch { return true; } };
+/** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
+export const catalogOpen = signal(besideGrid());
+
+/** Keys closer together than this are words, not commands. */
+const WORDS_MS = 700;
 
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {
@@ -62,14 +73,14 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   return (
     <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
-      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
-      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
+      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organisation sets this dashboard</span>}
+      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organisation opens Mini here</span>}
       {editing && !fixed && <span class="muted org-note edit-hint" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
-          {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
+          {store.canUndo.value && <ToolbarButton kind="ghost" icon="undo" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
           <EditMore store={store} />
@@ -101,6 +112,7 @@ function ToastLine({ store }: { store: Store }) {
   return (
     <div class="toast-pos" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
       <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(own ? { action: "Undo", onAction: own } : offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
+      <KeepAdded store={store} />
     </div>
   );
 }
@@ -135,6 +147,8 @@ function EditMore({ store }: { store: Store }) {
         <MenuItem icon="wand" onClick={pick(open({ t: "builder" }))}>Build widget…</MenuItem>
         <MenuItem icon="layers" onClick={pick(open({ t: "presets" }))}>Layouts…</MenuItem>
         <MenuItem icon="download" onClick={pick(open({ t: "io" }))}>Export or import…</MenuItem>
+        {weekAhead.value?.hidden && <MenuItem icon="cal" onClick={pick(() => { weekAhead.peek()?.show(); store.say("The week ahead is back at the top of your Dashboard."); })}>Show The week ahead</MenuItem>}
+        {weekReview.value?.hidden && <MenuItem icon="note" onClick={pick(() => { weekReview.peek()?.show(); store.say("Your week in review is back at the top of your Dashboard."); })}>Show Your week in review</MenuItem>}
         {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={pick(() => { store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); })}>Show Team today</MenuItem>}
         {teamHere(store) && <ShowHidden store={store} pick={pick} />}
         {/* Their place is Team today's own menu; while that is hidden, here. */}
@@ -153,9 +167,11 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const catalogMod = useLazy(loadCatalog, showCatalog);
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
+  const choicesMod = useLazy(loadChoices, m?.t === "choices");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
   const noticesOn = noticesHere(store);
+  const sinceMod = useLazy(loadSince, noticesOn);
   const noticesMod = useLazy(loadNotices, noticesOn);
   const noticeMod = useLazy(loadNotice, m?.t === "notice" && noticesOn);
   const questionsMod = useLazy(loadQuestions, noticesOn);
@@ -163,6 +179,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dateMod = useLazy(loadDate, m?.t === "date" && noticesOn);
   const goalMod = useLazy(loadGoal, m?.t === "goal" && noticesOn);
   const goalEditMod = useLazy(loadGoalEdit, m?.t === "goal-edit" && noticesOn);
+  const dutyMod = useLazy(loadDuty, m?.t === "duty" && noticesOn);
   // A teammate's key for one of the goals: it opens once this Dashboard is there.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => { try { return mini.shared?.onOpen?.(setAsked); } catch { return undefined; } }, []);
@@ -181,8 +198,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
-    // E enters edit mode, and leaves it again, when nothing else is open.
+    // E enters edit mode, and leaves it again, when nothing else is open. In the middle of words, typed with no field to take them,
+    // an e is a letter.
+    let typed = -Infinity;
     const ed = (e: KeyboardEvent) => {
+      const words = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey, going = e.timeStamp - typed < WORDS_MS;
+      if (words && (going || e.key.toLowerCase() !== "e")) typed = e.timeStamp;
+      if (going) return;
       if (!isEditKey(e) || !store.doc.value || store.fixed.value || modal.value || editSignal.value || catalogDrag.value) return;
       e.preventDefault();
       if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;
@@ -200,6 +222,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
     return () => { window.removeEventListener("keydown", k); window.removeEventListener("keydown", ed); window.removeEventListener("keydown", un); };
   }, [store]);
   useSetupAndPulse(store);
+  useProjectTiles(store);
   // While the first-run checklist shows, the suggestion shelves wait behind one quiet button: one block at a time.
   const [showShelves, setShowShelves] = useState(false);
   const setupOn = !!(store.setup.value && !store.setup.value.dismissed);
@@ -207,6 +230,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
   const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
   const wrapMod = useLazy(loadWrapUp, wrapOn);
+  // The week ahead (Labs): the same, and it stays (drawing nothing) while editing, where the bar's menu brings it back once hidden.
+  const weekOn = Boolean(doc && !store.fixed.value && labOn(store.mine.value, "labsWeekahead"));
+  const weekMod = useLazy(loadWeek, weekOn);
+  // Your week in review (Labs): the same. While its card is open the other two wait behind one button each, and asking for one folds it.
+  const reviewOn = Boolean(doc && !store.fixed.value && labOn(store.mine.value, "labsWeekreview"));
+  const reviewMod = useLazy(loadReview, reviewOn);
+  const reviewOpen = reviewOn && weekReview.value?.open === true, instead = () => weekReview.peek()?.aside();
   // Team today: in a team workspace, unless the person hid it. While the checklist shows it waits behind one button, too.
   const teamOn = teamHere(store);
   useEffect(() => { if (noticesOn) void store.loadTeam(); }, [store, noticesOn]);
@@ -219,6 +249,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const datesMod = useLazy(loadDates, datesShown);
   const goalsShown = noticesOn && store.goalsHidden.value === false && store.setup.value !== null && !teamWaits;
   const goalsMod = useLazy(loadGoals, goalsShown);
+  // Since you last looked tells of the parts that are on this Dashboard: false is one the person has off, undefined one that still waits.
+  const onIt = (off: boolean | null, shown: boolean) => (off === true ? false : shown || undefined);
+  const linksOn = !!doc?.items.some((i) => i.ref.t === "builtin" && i.ref.id === "team-links");
+  const here = { notices: true, questions: true, dates: onIt(store.datesHidden.value, datesShown), goals: onIt(store.goalsHidden.value, goalsShown), duties: onIt(store.fixed.value || store.teamHidden.value, teamShown && !teamWaits), links: linksOn || (store.dayParts.on ? undefined : false) };
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -227,23 +261,27 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const holdShelves = (setupOn || afterWrap) && !showShelves && nSug > 0;
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
+  const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" || m?.t === "choices" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : m?.t === "duty" ? "Duties" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
     <StoreCtx.Provider value={store}>
-      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
+      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`} data-scrolled={scrolled ? "" : undefined}>
         {doc && <Toolbar store={store} embedded={embedded} />}
         <div class="dash-body">
         {showCatalog && catalogMod && <catalogMod.Catalog />}
-        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
-          {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
+          {store.loadError.value && <div class="blank-start" role="alert"><EmptyPanel icon="warn" level={2} title="Couldn't load your dashboard" body={store.loadError.value} action={{ label: "Try again", icon: "refresh", onClick: () => void store.load() }} /></div>}
+          {noticesOn && sinceMod && <sinceMod.SinceTop store={store} here={here} />}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
           {doc && <FirstCard store={store} />}
-          {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
+          {reviewOn && reviewMod && <reviewMod.WeekReviewCard store={store} waits={setupOn} />}
+          {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} behind={reviewOpen} onAsk={instead} />}
+          {weekOn && weekMod && <weekMod.WeekAheadCard store={store} waits={setupOn || reviewOpen || (wrapOn && wrapOpen.value)} onAsk={instead} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
           {((teamShown && !teamWaits) || datesShown || goalsShown) && (
             <div class="tops">
@@ -256,14 +294,15 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}
           {doc && !holdShelves && !afterWrap && <WrittenForYou store={store} writer={writer} />}
-          {!doc ? !store.loadError.value && <Waiting class="boot" role="status">Loading your dashboard…</Waiting>
+          {!doc ? !store.loadError.value && <Waiting class="boot" role="status"><span class="sr">Loading your dashboard…</span><i class="sk" /><i class="sk" /><i class="sk" /><i class="sk" /><i class="sk" /></Waiting>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
                 title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}
-                body={store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}
+                body={store.fixed.value ? "The widgets set by your organisation aren't available in this workspace." : "Add widgets from your apps, or build your own."}
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}
+          {doc && <NoneHere store={store} />}
           {partsOn && partsMod && <partsMod.DayPartsLine store={store} />}
           {doc && !store.editing.value && <SendChecks />}
         </div>
@@ -284,6 +323,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "goal" && noticesOn && goalMod && <goalMod.GoalPanel key={m.key} id={m.key} />}
         {m?.t === "goal-edit" && noticesOn && goalEditMod && <goalEditMod.GoalDialog key={m.key ?? "new"} id={m.key} />}
+        {m?.t === "choices" && choicesMod && <choicesMod.ChoicesDialog key={m.id} id={m.id} />}
+        {m?.t === "duty" && noticesOn && dutyMod && <dutyMod.DutyDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>

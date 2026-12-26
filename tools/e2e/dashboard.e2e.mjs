@@ -74,7 +74,7 @@ try {
   await check("opens with a greeting, the date, the composer, Needs you, Recent activity and Quick links", async () => {
     await frame.getByRole("heading", { name: /^Good (morning|afternoon|evening)$/ }).waitFor();
     await frame.getByPlaceholder("Ask the Agent, or write something down…").waitFor();
-    await frame.getByText("All clear. Nothing is waiting for you.").waitFor();
+    await frame.getByText("No requests to decide").waitFor();
     await frame.getByText("Quick links").first().waitFor();
     await frame.getByText("Recent activity").first().waitFor();
     const l = await labels(frame);
@@ -343,11 +343,11 @@ try {
     assert.ok((await labels(frame)).length > min.length);
   });
 
-  await check("Add Today and Bot fleet adds the briefing cards to the current arrangement", async () => {
+  await check("Add Today and Bots adds the briefing cards to the current arrangement", async () => {
     const before = await labels(frame);
     await frame.getByRole("button", { name: "Layouts", exact: true }).click();
     const d = dialog(frame, "Choose a layout");
-    await d.getByRole("button", { name: "Add Today and Bot fleet" }).click();
+    await d.getByRole("button", { name: "Add Today and Bots" }).click();
     await d.waitFor({ state: "detached" });
     const after = await labels(frame);
     assert.ok(after.length > before.length, `nothing added: ${after}`);

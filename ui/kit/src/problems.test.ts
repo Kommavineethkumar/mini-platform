@@ -52,6 +52,7 @@ describe("formats", () => {
     expect(says("/w/a.js:9\nfoo()\n^\n\nReferenceError: foo is not defined\n    at Object.<anonymous> (/w/a.js:9:1)", "node a.js")).toEqual(["error /w/a.js:9:1 ReferenceError: foo is not defined"]);
     const tested = (more: string) => `✖ adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly ${more}\n\n      at TestContext.<anonymous> (file:///w/test/a.test.js:6:10)\n      at Test.run (node:internal/test_runner/test:1047:25)`;
     expect(says(tested("equal:\n\n  -3 !== 3"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly equal: -3 !== 3"]);
+    expect(says("✖ adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /free/. Input:\n\n  'x'\n\n      at TestContext.<anonymous> (file:///w/test/a.test.js:6:10)\n")).toEqual(["error /w/test/a.test.js:6:10 AssertionError: The input did not match the regular expression /free/"]);
     expect(says(tested("deep-equal:\n+ actual - expected\n\n+ [1]\n- [2]"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly deep-equal"]);
   });
 
@@ -138,5 +139,20 @@ describe("the list", () => {
     const t = Date.now();
     read(Array.from({ length: 200 }, () => "a/".repeat(3000)).concat("x.".repeat(8000), "  File ".repeat(2000)).join("\n"));
     expect(Date.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe("npm's scripts, by the folder npm says it ran them in", () => {
+  const ran = (name: string, dir: string | null) => [`> @shop/${name}@0.1.0 typecheck`, "> tsc --noEmit", "", "src/cart.ts(3,5): error TS1: x", "", ...(dir ? ["npm error Lifecycle script `typecheck` failed with error:", "npm error code 2", `npm error path ${dir}`, `npm error workspace @shop/${name}@0.1.0`, `npm error location ${dir}`] : [])].join("\n");
+  it("takes each package's own, for a package named on the line and across all of them", () => {
+    expect(says(ran("cart", "/w/packages/cart"), "npm run typecheck -w @shop/cart")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)"]);
+    expect(says(`${ran("cart", "/w/packages/cart")}\n\n${ran("web", "/w/packages/web")}`, "npm run typecheck -ws")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)", "error /w/packages/web/src/cart.ts:3:5 x (TS1)"]);
+  });
+  it("from a folder further down, where npm goes up to the package", () => {
+    expect(says(ran("cart", "/w/packages/cart"), "npm run typecheck", "/w/packages/cart/src")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)"]);
+  });
+  it("never gives one package's folder to another that did not say", () => {
+    expect(says(`${ran("cart", null)}\n${ran("web", "/w/packages/web")}`, "npm run typecheck -ws")).toEqual(["error /w/packages/web/src/cart.ts:3:5 x (TS1)"]);
+    expect(says(ran("cart", "/w/packages/cart"), null)).toEqual([]);
   });
 });

@@ -69,7 +69,7 @@ export function useRovingGrid<T extends HTMLElement = HTMLDivElement>(count: num
     e.preventDefault(); // an arrow at the grid's edge must not scroll the page either
     if (to === from) return;
     setStop(to);
-    targetOf(list[to]!).focus();
+    targetOf(list[to]).focus();
   };
   return { props: { ref, onKeyDown, onFocusIn: follow, onPointerDown: follow }, active, tabIndex: (i) => (i === active ? 0 : -1) };
 }

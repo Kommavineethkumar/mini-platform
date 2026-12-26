@@ -5,17 +5,18 @@ import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { WALK, isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "../src/widgets";
+import { WORKSPACE } from "../src/paths";
 
 // Noon on the machine's own clock: "today" is the local day.
 const NOW = new Date(2027, 0, 15, 12).getTime();
 const H = 3600_000;
 const valid = (d: unknown) => expect(checkWidgetData(d)).toBeNull();
-const rec = (d: any) => d as Record<string, any>;
+const rec = (d: unknown) => d as Record<string, any>;
 const f = (name: string, mtime: number | null = NOW - H): FsListEntry => ({ name, kind: "file", size: 1, mtime });
 const d = (name: string): FsListEntry => ({ name, kind: "dir", size: 0, mtime: NOW });
 
 /** A fake workspace: folder path ("" = root) -> entries. */
-const tree = (t: Record<string, FsListEntry[]>) => async (dir: string) => { if (!(dir in t)) throw Object.assign(new Error("folder not found"), { code: "not_found" }); return t[dir]!; };
+const tree = (t: Record<string, FsListEntry[]>) => async (dir: string) => { if (!(dir in t)) throw Object.assign(new Error("folder not found"), { code: "not_found" }); return t[dir]; };
 
 describe("scanChanged", () => {
   it("walks the folders, skips ignored and hidden ones, and keeps each file's time", async () => {
@@ -41,7 +42,7 @@ describe("scanChanged", () => {
     expect(deep.truncated).toBe(true);
   });
   it("ignores an unreadable subfolder but not an unreadable root, and tolerates odd entries", async () => {
-    const r = await scanChanged(tree({ "": [d("gone"), f("a", 1), null as any, { name: "", kind: "file" } as any, { name: 5 } as any] }));
+    const r = await scanChanged(tree({ "": [d("gone"), f("a", 1), null as any, { name: "", kind: "file" } as unknown, { name: 5 } as unknown] }));
     expect(r.files).toEqual([{ path: "a", mtime: 1 }]);
     await expect(scanChanged(tree({}))).rejects.toThrow(/not found/);
   });
@@ -86,7 +87,7 @@ describe("projectWidget", () => {
     expect(many.title.length).toBeLessThanOrEqual(60);
     expect(many.items.every((i: any) => i.title.length <= 80 && i.subtitle.length <= 80 && i.id.length <= 100)).toBe(true);
     expect(JSON.stringify(many).length).toBeLessThan(50 * 1024);
-    valid(projectWidget({ name: "<script>", now: NOW, files: [{ path: "a/<img onerror=x>.ts", mtime: NOW }, null as any, { path: 4 as any, mtime: 1 }] }));
+    valid(projectWidget({ name: "<script>", now: NOW, files: [{ path: "a/<img onerror=x>.ts", mtime: NOW }, null as any, { path: 4 as unknown, mtime: 1 }] }));
   });
   it("counts today from midnight, and this week when nothing changed today", () => {
     const early = new Date(2026, 11, 24, 9).getTime(), evening = new Date(2026, 11, 23, 22).getTime(), monday = new Date(2026, 11, 18, 0, 5).getTime();
@@ -128,7 +129,7 @@ describe("editor.widget.project.v1", () => {
     expect(w.title).toBe("proj");
     expect(w.items.map((i: any) => i.id)).toEqual(["a.ts", "src/b.ts"]);
     expect(calls.every((c) => (c.cap === "host.fs" && (c.op === "stat" || c.op === "list")) || (c.cap === "storage.kv" && c.op === "get"))).toBe(true);
-    expect(calls[0]).toMatchObject({ op: "stat", path: "${workspace}" });
+    expect(calls[0]).toMatchObject({ op: "stat", path: WORKSPACE });
   });
   it("begins with the line edited last, and opens there; not when that file is gone", async () => {
     const files = [{ path: "src/b.ts", mtime: NOW - 10 }, ...Array.from({ length: 8 }, (_, i) => ({ path: `f${i}.ts`, mtime: NOW - 20 - i }))];

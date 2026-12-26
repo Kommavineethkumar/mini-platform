@@ -1,8 +1,8 @@
 // Session plan (Labs, hostPlan.ts): the path of steps under the live bar, what the host presses to move the room along,
 // and the small dialog where the host lays the steps out.
 import type { JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, useLiveSession } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, useListMotion, useLiveSession } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import {
   goTo, laneHint, laneName, movedText, newPlan, pathLabel, planLab, PLAN_LIMITS, planSummary, STEP_MINUTES, stepNameOk,
@@ -194,22 +194,42 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
 
 const NO_LANE = "none";
 
+/** A step in the editor, known by its own number, so moving a row moves that row and not only the words in it. */
+type DraftStep = PlanStep & { row: number };
+
 /** The host lays out the steps: a name, how long, and which lane each one calls. */
 function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
   kind: Kind; steps: readonly PlanStep[]; fresh?: boolean; onSave: (steps: PlanStep[]) => void; onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<PlanStep[]>(() => steps.map((s) => ({ ...s })));
+  const count = useRef(0);
+  const asRow = (s: PlanStep): DraftStep => ({ ...s, row: ++count.current });
+  const [draft, setDraft] = useState<DraftStep[]>(() => steps.map(asRow));
   const usual = useMemo(() => usualSteps(kind), [kind]);
-  const isUsual = JSON.stringify(draft) === JSON.stringify(usual);
+  const isUsual = JSON.stringify(draft.map(({ row: _, ...s }) => s)) === JSON.stringify(usual);
   const problems = draft.map((s) => (stepNameOk(s.name.trim()) ? null : s.name.trim() === "" ? "Give the step a name." : `Keep it under ${PLAN_LIMITS.name} characters, on one line.`));
   const ok = draft.length > 0 && problems.every((p) => p === null);
   const set = (i: number, patch: Partial<PlanStep>): void => setDraft((d) => d.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const swap = (i: number, j: number): void => setDraft((d) => {
-    if (j < 0 || j >= d.length) return d;
-    const n = [...d];
-    [n[i], n[j]] = [n[j] as PlanStep, n[i] as PlanStep];
-    return n;
-  });
+  const swap = (i: number, j: number): void => {
+    if (j < 0 || j >= draft.length) return;
+    movedTo.current = { row: j, up: j < i };
+    setDraft((d) => {
+      const n = [...d];
+      [n[i], n[j]] = [n[j] as DraftStep, n[i] as DraftStep];
+      return n;
+    });
+  };
+  // The keyboard goes with the step that moved: it stayed on the row, so a second press moved the other step back.
+  const rows = useRef<HTMLOListElement>(null), movedTo = useRef<{ row: number; up: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const m = movedTo.current;
+    movedTo.current = null;
+    if (!m) return;
+    const [up, down] = rows.current?.children[m.row]?.querySelectorAll<HTMLButtonElement>(".plan-row-acts button") ?? [];
+    const to = m.up ? [up, down] : [down, up];
+    to.find((b) => b && !b.disabled)?.focus();
+  }, [draft]);
+  // A step that is moved travels past the other, one that is removed fades while the rest close up, and a new one settles in.
+  useListMotion(rows, draft.map((s) => String(s.row)));
   const laneOptions = [{ value: NO_LANE, label: "No lane" }, ...LANES[kind].map((l) => ({ value: l.id, label: l.title }))];
   const minuteOptions = STEP_MINUTES.map((m) => ({ value: String(m), label: `${m} min` }));
   return (
@@ -217,15 +237,15 @@ function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
       width={560} onClose={onClose} class="plan-editor"
       footer={(
         <>
-          {!isUsual && <Button kind="ghost" onClick={() => setDraft(usual.map((s) => ({ ...s })))}>Use the usual steps</Button>}
+          {!isUsual && <Button kind="ghost" onClick={() => setDraft(usual.map(asRow))}>Use the usual steps</Button>}
           <span class="grow" />
           <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" disabled={!ok} onClick={() => onSave(draft.map((s) => ({ ...s, name: s.name.trim() })))}>{fresh ? "Save the plan" : "Save"}</Button>
+          <Button kind="primary" disabled={!ok} onClick={() => onSave(draft.map(({ row: _, ...s }) => ({ ...s, name: s.name.trim() })))}>{fresh ? "Save the plan" : "Save"}</Button>
         </>
       )}>
-      <ol class="plan-rows">
+      <ol ref={rows} class="plan-rows">
         {draft.map((s, i) => (
-          <li key={i} class="plan-row">
+          <li key={s.row} class="plan-row" data-flip-key={s.row}>
             <span class="plan-row-n" aria-hidden="true">{i + 1}</span>
             <span class="plan-row-name">
               <Field ariaLabel={`Step ${i + 1} name`} value={s.name} onInput={(v) => set(i, { name: v })} error={problems[i] ?? undefined} invalid={problems[i] !== null} />
@@ -241,7 +261,7 @@ function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
         ))}
       </ol>
       {draft.length < PLAN_LIMITS.steps && (
-        <Button kind="ghost" size="sm" icon="plus" onClick={() => setDraft((d) => [...d, { name: "", minutes: 5, lane: null }])}>Add a step</Button>
+        <Button kind="ghost" size="sm" icon="plus" onClick={() => setDraft((d) => [...d, asRow({ name: "", minutes: 5, lane: null })])}>Add a step</Button>
       )}
     </Dialog>
   );

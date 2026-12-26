@@ -7,17 +7,26 @@ import type { ActionInfo, Run } from "./types";
 export const RECIPES_APP = "dev.mini.recipes";
 export const RECIPE_FIND = "recipes.find.v1";
 export const RECIPE_OFFER = "recipes.offer.v1";
-/** Loaded from the start when there are many tools: a chore is looked up before anything else is tried. */
-export const RECIPE_LOOKUPS: ReadonlySet<string> = new Set([RECIPE_FIND, RECIPE_OFFER]);
+/**
+ * With many tools only the search is there from the start: a chore is looked up before anything else is tried. The offer needs an
+ * id from it, so it is loaded with the first search that finds a recipe (core/loop.ts) and not sent with every step of every chat.
+ */
+export const foundRecipes = (action: string, output: unknown): boolean =>
+  action === RECIPE_FIND && isRec(output) && Array.isArray(output.recipes) && output.recipes.length > 0;
 
-/** What the prompt says of them, in the tool names the model sees. Empty unless both are offered. */
-export function recipePrompt(actions: readonly Pick<ActionInfo, "id" | "appId">[], toolName: (id: string) => string): string[] {
+/** How a found recipe is offered: said with the tool that offers it. */
+export const offerGuide = (offer: string): string =>
+  `- If a recipe fits, call ${offer} with its id, the inputs you know and when; pick a sensible time if they gave none. The person gets a card that opens it filled in. Then say in a sentence what it will do and that it starts once they press Save there.`;
+
+/** What the prompt says of them, in the tool names the model sees. Empty unless both are offered. `later`: the offer is loaded with a found recipe, and `offerGuide` with it. */
+export function recipePrompt(actions: readonly Pick<ActionInfo, "id" | "appId">[], toolName: (id: string) => string, later = false): string[] {
   const has = (id: string) => actions.some((a) => a.id === id && a.appId === RECIPES_APP);
   if (!has(RECIPE_FIND) || !has(RECIPE_OFFER)) return [];
   return [
     "Ready-made recipes:",
-    `- When the person wants something done again and again ("every Friday", "now and then", "when I finish a task") or asks for a recipe or routine, call ${toolName(RECIPE_FIND)} first with what should be done. If one fits, call ${toolName(RECIPE_OFFER)} with its id, the inputs you know and when; pick a sensible time if they gave none. The person gets a card that opens it filled in. Then say in a sentence what it will do and that it starts once they press Save there.`,
-    "- Do not do the chore once by hand or build a new routine instead, unless none fits or the person asks you to set it up yourself.",
+    `- When the person wants something done again and again ("every Friday", "now and then", "when I finish a task"), asks for a recipe or routine, or asks in general what Mini can do by itself, call ${toolName(RECIPE_FIND)} first. Do not do the chore once by hand or build a new routine instead, unless none fits or the person asks you to set it up yourself.`,
+    "- If it answers with setUp, the person gets a card that opens it: say in a sentence or two what they can choose there, and nothing starts before they press Turn on.",
+    ...(later ? [] : [offerGuide(toolName(RECIPE_OFFER))]),
   ];
 }
 
@@ -47,6 +56,19 @@ function offerOf(output: unknown): RecipeOffer | undefined {
     toFill: (Array.isArray(output.toFill) ? output.toFill : []).map((x) => said(x, 80)).filter(Boolean),
     params: output.open.params,
   };
+}
+
+/** "Set up my week", which `recipes.find.v1` answers with when it is asked in general what Mini can do by itself. */
+export interface WeekOffer { title: string; examples: string[]; params: Record<string, unknown> }
+export function weekOffer(run: Pick<Run, "steps">): WeekOffer | undefined {
+  for (const s of [...run.steps].reverse()) {
+    if (s.action !== RECIPE_FIND || s.status !== "ok" || !isRec(s.output) || !isRec(s.output.setUp)) continue;
+    const { title, examples, open } = s.output.setUp;
+    if (!said(title, 80) || !isRec(open) || !isRec(open.params) || open.params.setUp !== true) continue;
+    // Only what opens the sheet: nothing else in the answer reaches the view.
+    return { title: said(title, 80), examples: (Array.isArray(examples) ? examples : []).map((e) => (isRec(e) ? said(e.title, 120) : "")).filter(Boolean).slice(0, 3), params: { setUp: true } };
+  }
+  return undefined;
 }
 
 /** The recipes a run offered, in order. One offered again is shown as it was offered last. */

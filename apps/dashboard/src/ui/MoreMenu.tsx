@@ -40,6 +40,7 @@ export function ForEveryone({ store, pick }: { store: Store; pick: Pick }) {
       <MenuItem icon="chat" onClick={pick(() => { modal.value = { t: "question" }; })}>Ask the team…</MenuItem>
       {!datesOnPage(store) && <MenuItem icon="cal" onClick={pick(() => { modal.value = { t: "date" }; })}>Add a date for the team…</MenuItem>}
       {!goalsOnPage(store) && <MenuItem icon="flag" onClick={pick(() => { modal.value = { t: "goal-edit" }; })}>Add a goal for the team…</MenuItem>}
+      <MenuItem icon="refresh" onClick={pick(() => { modal.value = { t: "duty" }; })}>Add a duty that goes round…</MenuItem>
     </>
   );
 }

@@ -144,7 +144,7 @@ it("says in the look of a file that connections come, in one line, and exports t
   const last = async () => await (made.mock.calls.at(-1)?.[0] as Blob | undefined)?.text();
   await more(); await press("Save as a file…");
   expect(await last()).toContain("X-ABRELATEDNAMES:Dev Rao");
-  await more(); await press("Show as a code…");
+  await more(); await press("Show as a QR code…");
   await press("Save as a file");
   expect(await last()).toContain("Asha Rao");
   expect(await last()).not.toContain("Dev Rao");
@@ -161,4 +161,15 @@ it("shows the people without waiting for the connections, and nothing about them
   await more();
   expect(maybe("Connect someone…")).toBeUndefined();
   expect(call).toHaveBeenCalledWith("people.links.v1", expect.anything());
+});
+
+it("says who the search found, before Enter takes the first of them", async () => {
+  await open(["Asha Rao", "Dev Rao", "Mira Berg"]);
+  await start();
+  const said = document.querySelector('.pp-linked-form [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type(SEARCH, "dev");
+  expect(said?.textContent).toBe("1 person here. Enter chooses Dev Rao.");
+  await type(SEARCH, "nobody");
+  expect(said?.textContent).toBe("No one of that name here. You can connect only the name.");
 });

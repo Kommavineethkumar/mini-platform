@@ -32,3 +32,15 @@ it.each([[480, ["App", "Status", "Members"]], [1000, ["App", "Version", "For", "
   // Nothing is lost in the narrow one: the version is under the name.
   expect(root.querySelector("tbody tr")?.textContent).toContain("2.1.0");
 });
+
+it("keeps the view, the search and the filters on one line", async () => {
+  world.width = 1000;
+  world.rows = [["l1", "approved"], ["l2", "pending"]].map(([id, status]) => ({ id, packageId: `dev.acme.${id}`, name: id, version: "1.0.0", scopeKind: "org", availability: "available", status, requestedBy: "u9", requestedByName: id === "l1" ? "Priya Nair" : "Unknown", requestedAt: 1 }));
+  await act(async () => { render(<Catalog />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Which apps"]')).not.toBeNull());
+  const line = root.querySelector("search.portal-toolbar");
+  expect(["select[aria-label='Show']", "input[type='search']", "fieldset[aria-label='Which apps']"].map((q) => !!line?.querySelector(q))).toEqual([true, true, true]);
+  // Who asked is a person, or somebody who has left.
+  expect(root.querySelector("tbody")?.textContent).toContain("Priya Nair");
+  expect(root.querySelector("tbody")?.textContent).toContain("A former member");
+});

@@ -149,6 +149,9 @@ it("sits beside the other two labs: one card above, three controls in the bar, o
   expect([...root.querySelectorAll(".bar button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Only what changed", "Refresh all widgets", "Edit"]);
   await press("Look closer at Notes");
   await vi.waitFor(() => expect(document.querySelector('[data-testid="lookcloser"]')).not.toBeNull());
+  // Its words can be longer than the dialog: they take the keyboard, so the arrow keys scroll them.
+  const words = document.querySelector<HTMLElement>('[data-testid="lookcloser"]');
+  expect([words?.tabIndex, words?.getAttribute("aria-label")]).toEqual([0, "Notes"]);
 });
 
 it("another workspace has its own record: its tiles are compared, and the toggle still answers", async () => {

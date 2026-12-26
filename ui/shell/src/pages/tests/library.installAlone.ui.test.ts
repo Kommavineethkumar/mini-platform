@@ -29,9 +29,10 @@ const review = { status: "review", review: { reviewId: "r1", app: { id: "dev.tes
 it("goes straight to what the app asks for", async () => {
   const install = vi.spyOn(api, "install").mockResolvedValue(review);
   await show(bills(net), tree("Personal"));
-  await vi.waitFor(() => expect(text()).toContain("Review install"));
+  await vi.waitFor(() => expect(text()).toContain("Nothing changes until you press Install."));
   expect(install).toHaveBeenCalledExactlyOnceWith(source, { kind: "user" }, false);
   expect(text()).not.toContain("Who is this for?");
+  expect(text()).not.toContain("just me");
 });
 
 it("still waits for a press when the app asks for nothing, or the listing does not say", async () => {
@@ -47,7 +48,7 @@ it("still waits for a press when the app asks for nothing, or the listing does n
     act(() => render(null, root));
   }
   await show(bills([]), tree("Personal"));
-  await press("Install for just me");
+  await press("Install");
   expect(install).toHaveBeenCalledExactlyOnceWith(source, { kind: "user" }, false);
 });
 

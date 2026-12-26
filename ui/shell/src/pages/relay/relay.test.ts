@@ -80,7 +80,7 @@ describe("Mini Relay controls", () => {
   it("saves before starting and lets a starting tunnel be stopped", async () => {
     await mount(); await click("Turn on remote access");
     expect(api.saveRelay).toHaveBeenCalledWith(current.config);
-    expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]!);
+    expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]);
     expect(root.textContent).toContain("Starting…");
     expect(kinds().every((b) => !b.disabled)).toBe(true);
     await click("Turn off");
@@ -191,6 +191,27 @@ describe("Mini Relay controls", () => {
     expect(toast).not.toHaveBeenCalledWith("Pairing link copied");
     await click("Turn off");
     expect(root.textContent).not.toContain("#pair=one-time");
+  });
+  it("says which device came in once a link was used, and offers to see it", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com", sessions: 1 };
+    const old: RelaySession = { id: "s1", label: "Old laptop", scope: "full", createdAt: 1_000, lastSeenAt: 1_000, expiresAt: Date.now() + 1e9 } as RelaySession;
+    sessions = [old];
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "t", url: "https://mini.example.com/#pair=t", expiresAt: Date.now() + 300_000, scope: "read-only" });
+    await mount();
+    const joined = () => root.querySelector<HTMLElement>('[data-setting="relay-pair-joined"]');
+    expect(joined()).toBeNull(); // a device that was here already is not news
+    await click("Create pairing link");
+    sessions = [old, { ...old, id: "s2", label: "Sam's phone", scope: "read-only", createdAt: 2_000 }];
+    current.status.sessions = 2;
+    await vi.waitFor(() => expect(joined()?.textContent).toContain("Sam's phone is connected"), { timeout: 5000 });
+    expect(joined()?.closest('[role="status"]')).not.toBeNull();
+    expect(joined()?.textContent).toContain("It can look, but not change settings or run actions.");
+    expect(root.textContent).not.toContain("#pair=t"); // the link is used up
+    await click("See connected devices");
+    expect(root.querySelector('[data-setting="relay-sessions"]')?.classList.contains("set-flash")).toBe(true);
+    await click("Connect another device");
+    expect(joined()).toBeNull();
+    expect(root.textContent).toContain("#pair=t");
   });
   it("expires pairing secrets without storing them", async () => {
     current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
@@ -530,10 +551,10 @@ describe("Relay contract", () => {
     vi.stubGlobal("fetch", fetcher);
     await api.relay(); await api.saveRelay(snapshot().config); await api.startRelay(); await api.stopRelay(); await api.testRelay(); await api.pairRelay("read-only"); await api.relaySessions(); await api.revokeRelaySession("device/a"); await api.testRelayWarp();
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["", "", "/start", "/stop", "/test", "/pair", "/sessions", "/sessions/device%2Fa", "/warp/test"].map((suffix) => `https://mini.example.com/api/v1/relay${suffix}`));
-    expect(JSON.parse(fetcher.mock.calls[5]![1].body)).toEqual({ scope: "read-only" });
-    expect(fetcher.mock.calls[7]![1].method).toBe("DELETE");
-    expect(fetcher.mock.calls[8]![1].method).toBe("POST");
-    expect(JSON.parse(fetcher.mock.calls[8]![1].body)).toEqual({});
+    expect(JSON.parse(fetcher.mock.calls[5][1].body)).toEqual({ scope: "read-only" });
+    expect(fetcher.mock.calls[7][1].method).toBe("DELETE");
+    expect(fetcher.mock.calls[8][1].method).toBe("POST");
+    expect(JSON.parse(fetcher.mock.calls[8][1].body)).toEqual({});
     for (const [, options] of fetcher.mock.calls) expect(options.headers.Authorization).toBe("Bearer shell-test-token");
   });
   it("finds Relay settings by DNS and Cloudflare", () => {

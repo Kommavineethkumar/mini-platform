@@ -293,7 +293,7 @@ function scalar(v: unknown): string | undefined {
 function lookup(data: unknown, path: string): string | undefined {
   let cur: unknown = data;
   for (const p of path.split(".")) {
-    if (!isObj(cur) || !Object.prototype.hasOwnProperty.call(cur, p)) return undefined;
+    if (!isObj(cur) || !Object.hasOwn(cur, p)) return undefined;
     cur = cur[p];
   }
   return scalar(cur);

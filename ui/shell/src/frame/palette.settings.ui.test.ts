@@ -26,7 +26,7 @@ import { paletteSession } from "../state/desktopBridge";
 import { labReel, labWipe } from "../state/labSignals";
 import { launcherSettings } from "../state/launcherSettings";
 import { dnd, setDnd } from "../state/proactive";
-import { layout, paletteOpen, pressLauncherRow, setSidebarCollapsed, setTheme, sidebarHidden, themePref } from "../state/store";
+import { layout, paletteOpen, pressLauncherRow, setSidebarCollapsed, setTheme, sidebarHidden, themePref, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { Palette } from "./Palette";
 
@@ -233,5 +233,25 @@ describe("in the floating launcher", () => {
     expect(titles()).not.toContain("Text size: Large");
     await type("toggle light");
     expect(titles()).toContain("Toggle light or dark theme");
+  });
+
+  it("can be taken back later by typing undo, unless it was changed since", async () => {
+    await open("dark mode");
+    await key("Enter");
+    await type("undo");
+    expect(heading()[0]).toBe("Take back");
+    expect(words(chosen())).toEqual(["Dark mode on", "Just now"]);
+    await key("Enter");
+    expect(themePref.value).toBe("light");
+    expect(toasts.value.at(-1)?.text).toBe("Dark mode is back to off.");
+
+    await open("text size large");
+    await key("Enter");
+    setTextSize("small");
+    await type("undo");
+    expect(words(chosen())[0]).toBe("Text size: Large");
+    await key("Enter");
+    expect(getTextSize()).toBe("small");
+    expect(toasts.value.at(-1)?.text).toBe("Text size was changed since, so it stays as it is.");
   });
 });

@@ -1,8 +1,10 @@
 // The menu bar's "Working now" and "Pick up where you left off", from the rows apps publish to the sidebar. The Agent posts no island
 // activity for a chat's run, so without these the menu bar said "Up to date" while the Agent was at work. Pure.
 import type { GlanceRecent, GlanceWork } from "./glanceModel";
+import { isSession } from "./liveSessions";
 import { AGENT_APP, runsFrom } from "./pointerTail";
-import { keyOf, timeOf, type SbEntry } from "./sidebarModel";
+import { leftOffAt, rowWhen, timesOf } from "./rowTime";
+import { isSnoozed, keyOf, type SbEntry } from "./sidebarModel";
 
 type NameOf = (appId: string) => string;
 
@@ -26,12 +28,23 @@ export interface LeftChat { id: string; title: string; at: number; workspace: st
 export const LEFT_CHATS_MAX = 5;
 export const leftChatEntry = (c: LeftChat): SbEntry => ({ appId: AGENT_APP, id: c.id, kind: "chat", title: c.title, lastActiveAt: c.at });
 
-/** The chats and terminal sessions last used, newest first: not one that is at work (it is above), private, or the one held here. */
-export function recentFrom(entries: readonly SbEntry[], nameOf: NameOf, heldChat?: string): GlanceRecent[] {
+/** Live sessions take one of the `GLANCE_RECENT_MAX` places at most, so the chats keep theirs. */
+export const RECENT_LIVE_MAX = 1;
+
+/**
+ * The chats and terminal sessions last used, newest first: not one that is at work (it is above), private, or the one held here. With
+ * them the live sessions (state/liveSessions.ts) to go back to, by the same rule as the home page (`leftOffAt`): what is on now stands
+ * first, what is over counts from its end, and what is still to come or put off is left out.
+ */
+export function recentFrom(entries: readonly SbEntry[], nameOf: NameOf, heldChat?: string, now = Date.now()): GlanceRecent[] {
   const busy = new Set(entries.filter((e) => e.kind === "run" && e.state?.agent && e.parentId).map((e) => `${e.appId}\u001f${e.parentId}`));
-  return entries
-    .filter((e) => (e.kind === "chat" || e.kind === "session") && !e.redacted && !e.private && !!e.title.trim() && timeOf(e) !== undefined
-      && !busy.has(keyOf(e)) && !(e.appId === AGENT_APP && e.id === heldChat))
-    .sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0))
-    .map((e) => { const at = timeOf(e); return { key: keyOf(e), appId: e.appId, appName: nameOf(e.appId), title: e.title.trim(), ...(at !== undefined ? { at } : {}), ...(e.appId === AGENT_APP && e.kind === "chat" ? { here: true as const } : {}) }; });
+  const onUntil = (e: SbEntry) => (isSession(e) && rowWhen(e, now)?.phase === "now" ? timesOf(e)?.end : undefined);
+  const dated = (list: readonly SbEntry[]) => list.flatMap((e) => { const at = leftOffAt(e, now); return at !== undefined && e.title.trim() ? [{ e, at, until: onUntil(e) }] : []; })
+    .sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity) || b.at - a.at);
+  const used = entries.filter((e) => (e.kind === "chat" || e.kind === "session") && !e.redacted && !e.private && !busy.has(keyOf(e)) && !(e.appId === AGENT_APP && e.id === heldChat));
+  const live = dated(entries.filter((e) => isSession(e) && !!timesOf(e) && !isSnoozed(e, now))).slice(0, RECENT_LIVE_MAX);
+  return dated([...used, ...live.map((x) => x.e)]).map(({ e, at, until }) => {
+    const t = until === undefined ? null : timesOf(e);
+    return { key: keyOf(e), appId: e.appId, appName: nameOf(e.appId), title: e.title.trim(), ...(t ? { time: { start: t.start, end: t.end } } : { at }), ...(e.appId === AGENT_APP && e.kind === "chat" ? { here: true as const } : {}) };
+  });
 }

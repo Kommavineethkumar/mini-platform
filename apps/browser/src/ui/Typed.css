@@ -1,0 +1,32 @@
+/* Keep what you type (Labs): the offer, Things you typed, and the switch for a site. Tokens only. */
+.ty { display: flex; flex-direction: column; min-width: 0; }
+.ty-rows, .ty-list { margin: 0; padding: 0; list-style: none; }
+.ty-rows { padding: 0 var(--sp-2); max-height: min(420px, 60vh); overflow-y: auto; }
+.ty-rows li { padding: var(--sp-1) 0 var(--sp-2); }
+.ty-rows li + li { padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); }
+.ty-head { display: flex; align-items: center; gap: var(--sp-15); min-height: 26px; font-size: var(--fs-sm); }
+.ty-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }
+.ty-when { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.ty-tools { display: flex; align-items: center; gap: var(--sp-05); }
+.ty-head .ty-tools { flex: none; margin-left: auto; }
+.ty-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; text-wrap: wrap; overflow-wrap: anywhere; }
+.ty-rows .ty-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); }
+/* Alone, the words are the thing to look at: all of them, on their own ground. */
+.ty-one .ty-words { display: block; max-height: 180px; overflow-y: auto; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); }
+.ty-one .ty-words:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ty-note { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
+.ty-note:empty { display: none; }
+.ty-more { align-self: flex-start; margin: 0 var(--sp-1); }
+.ty-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-1); border-top: var(--bw) solid var(--hair); }
+.ty-gap { flex: 1; }
+
+.ty-dialog .ty-list li { padding: var(--sp-3) 0 var(--sp-2); }
+.ty-dialog .ty-list li + li { border-top: var(--bw) solid var(--hair); }
+.ty-from { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.ty-list .ty-tools { flex-wrap: wrap; margin-top: var(--sp-15); }
+.ty-foot { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ty-ask { flex: 1 1 200px; color: var(--ink); font-size: var(--fs-sm); }
+.ty-none { margin: var(--sp-4) 0; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
+
+.ty-sec { border-top: 1px solid var(--hair); padding: var(--sp-2); }
+.ty-site { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; font-size: var(--fs-sm); }

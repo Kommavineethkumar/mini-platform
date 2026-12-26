@@ -83,6 +83,18 @@ describe("before asking", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Mini does not ask again by itself");
   });
 
+  it("says a problem with the model as it comes, in a line that is already there", async () => {
+    await draw({ on: false });
+    const line = [...document.querySelectorAll('[role="status"]')].find((x) => x.textContent === "");
+    expect(line).toBeDefined();
+    await draw({ on: false, problem: "explicit_not_found" });
+    expect(line?.isConnected).toBe(true);
+    expect(line?.textContent).toBe("The model you chose is not available right now.");
+    expect(line?.classList.contains("sr-only")).toBe(false);
+    await draw({ on: false, model: undefined, problem: "none_known" });
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("Add one in Settings › Agent › Models.");
+  });
+
   it("says why there is nothing to ask", async () => {
     await draw({ phase: "unavailable", none: "gone", sends: undefined });
     expect(words()).toContain("This run is no longer kept");

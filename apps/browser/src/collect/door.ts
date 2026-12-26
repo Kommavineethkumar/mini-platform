@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, the Browser's own switch `labsCollect`, off by default): the way in. All that the Browser loads of it while
+// Save what's on this page (the Browser's own setting `labsCollect`, on by default): the way in. All that the Browser loads of it while
 // the switch is off, or before it is used: the rest (live.ts, the layer) is fetched the first time.
 import { computed, signal } from "@preact/signals";
 import { isWebUrl } from "../core/url";
@@ -8,7 +8,7 @@ import type { PageInfo } from "../pages";
 import { settings } from "../state";
 import { PAGES_PREFIX, pageKey, readRemembered } from "./since";
 
-/** The Browser app's own Labs switch (manifest setting `labsCollect`, off by default). */
+/** The Browser app's own setting (manifest `labsCollect`), on for everyone since it came out of Labs. */
 export const collectOn = computed(() => settings.value.labsCollect === true);
 /** It was opened in this window: from here on its layer is drawn. */
 export const collectBegun = signal(false);

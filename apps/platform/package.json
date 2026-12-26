@@ -10,6 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@mini/briefs": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*"
   },

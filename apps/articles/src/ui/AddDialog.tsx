@@ -3,6 +3,7 @@ import { BusyButton, Button, Dialog, Field, Icon, Spinner, useDelayed } from "@m
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, explain, noConnection } from "../api";
 import { cadenceWords } from "../core/cadence";
+import { KINDS } from "../core/plays";
 import type { FeedPreview } from "../core/types";
 import { asAddress } from "./address";
 import type { State, Store } from "./store";
@@ -10,7 +11,7 @@ import { fullDate, hostOf, iso, mine, PAGE_PROMISE, shortAge } from "./words";
 
 const REST = 550;
 const NOTHING = "This address has no posts to follow. You can still save the page.";
-type Found = { url: string; feeds: FeedPreview[]; note?: string };
+type Found = { url: string; feeds: FeedPreview[]; note?: string; closed?: true };
 
 const howOften = (f: FeedPreview) => cadenceWords(f.perWeek, f.latest[0]?.at);
 /** "example.org/notes/first", the part of an address a person reads. */
@@ -48,8 +49,10 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
   const follow = async (f: FeedPreview) => { setBusy(f.feed); const site = await store.follow({ feed: f.feed, home: f.home, title: f.title }); setBusy(null); if (site) onClose(); };
   const saved = url ? mine(state.saved).find((p) => p.url === url) : undefined;
   const saving = url && url in state.saving ? state.saving[url] ?? { pictures: 0, of: 0 } : null;
+  /** An address whose page cannot be read is not offered to be saved. One saved earlier can still be read. */
+  const cannot = !!trouble || (!!found?.closed && found.url === url);
   const save = async () => {
-    if (!url) return;
+    if (!url || cannot) return;
     const p = await store.save({ url });
     if (!p) return;
     onClose();
@@ -59,7 +62,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
   const saveFirst = page || !first || !!first.following;
 
   return (
-    <Dialog title="Add a site or a page" width={460} onClose={onClose}>
+    <Dialog title="Add a site or a page" width={460} typed={[typed]} onClose={onClose}>
       <div class="add">
         <Field label="Address" value={typed} onInput={setTyped} placeholder="example.org" type="url" autoFocus name="address"
           onEnter={() => { if (!url) return; if (looking) void find(url); else if (saveFirst) void save(); else if (first) void follow(first); }}
@@ -69,7 +72,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
           {feeds.map((f) => (
             <section class="add-site" key={f.feed}>
               <div class="add-line">
-                <div class="add-what"><h3 dir="auto">{f.title}</h3><p class="row-facts"><span>{hostOf(f.home)}</span>{howOften(f) && <span>{howOften(f)}</span>}</p></div>
+                <div class="add-what"><h3 dir="auto">{f.title}</h3><p class="row-facts">{f.plays && <span>{KINDS[f.plays]}</span>}<span>{hostOf(f.home)}</span>{howOften(f) && <span>{howOften(f)}</span>}</p></div>
                 {f.following
                   ? <Button onClick={() => { onClose(); if (f.following) onSite(f.following); }}>See its posts</Button>
                   : <BusyButton kind={!saveFirst && f === first ? "primary" : ""} label={feeds.length > 1 ? `Follow ${f.title}` : undefined} busy={busy === f.feed} busyLabel="Following…" onClick={() => void follow(f)}>Follow</BusyButton>}
@@ -84,7 +87,8 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
             </section>
           ))}
           {url && (trouble || (found?.url === url && !first)) && <p class="add-note">{trouble ?? found?.note ?? NOTHING}</p>}
-          {url && (
+          {url && trouble && <Button class="add-again" onClick={() => { asking.current = ""; setTrouble(null); void find(url); }}>Try again</Button>}
+          {url && (saved || !cannot) && (
             <section class="add-page">
               <div class="add-line">
                 <div class="add-what"><h3>This page</h3><p title={url}>{plainAddress(url)}</p></div>

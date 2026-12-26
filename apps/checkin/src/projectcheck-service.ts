@@ -50,7 +50,7 @@ async function syncHost(env: CheckEnv, c: ProjectCheck, persist = true): Promise
     if (persist) await saveCheck(env, c);
     return undefined;
   } catch (e) {
-    return `The host schedule was not updated: ${message(e)}`;
+    return `The schedule was not updated: ${message(e)}`;
   }
 }
 
@@ -74,7 +74,7 @@ async function readProject(client: Client, project: string, withBoard: boolean):
 export interface CheckInput { schedule: Partial<CheckSchedule>; filters?: Partial<CheckFilters>; title?: string }
 /** What the check would read and who would read its result, before anything is saved or scheduled. */
 export async function previewCheck(env: CheckEnv, ctx: Context, input: CheckInput) {
-  if (personal(ctx) || !ctx.org || !ctx.project) throw new Error("A recurring check needs a project in a team workspace.");
+  if (personal(ctx) || !ctx.org || !ctx.project) throw Object.assign(new Error("A recurring check needs a project in a team workspace."), { code: "conflict" });
   const schedule = validateSchedule(input.schedule), filters = normalizeFilters(input.filters);
   const project = bare(ctx.project);
   const live = await readProject(env.client, project, true);
@@ -130,7 +130,7 @@ export async function saveCheckFromPreview(env: CheckEnv, ctx: Context, input: C
 export async function setPaused(env: CheckEnv, id: string, paused: boolean, actor: Actor = { kind: "user" }) {
   if (!paused && !isPerson(actor)) throw PERSON_ONLY("resume a recurring check");
   const c = await loadCheck(env, id);
-  if (!c) throw new Error("No such check.");
+  if (!c) throw Object.assign(new Error("No such check."), { code: "not_found" });
   const now = env.now();
   if (!paused) {
     // Resuming after a lost access proves the access is back; a widened scope is resumed by approving it.
@@ -280,7 +280,7 @@ async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p
 export async function approveRun(env: CheckEnv, input: { checkId: string; period: string; reviewedScopeHash?: string }, actor: Actor) {
   if (!isPerson(actor)) throw PERSON_ONLY("approve a publication");
   const before = await loadCheck(env, input.checkId);
-  if (!before) throw new Error("No such check.");
+  if (!before) throw Object.assign(new Error("No such check."), { code: "not_found" });
   const readStamp = async () => (await loadRuns(env, before.id)).find(r => r.period === input.period);
   const run = await readStamp();
   if (!run || !["awaiting_approval", "held_scope"].includes(run.status) || !run.digest) throw Object.assign(new Error("That run is not waiting for approval."), { code: "not_waiting" });

@@ -6,18 +6,20 @@
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { fastUse } from "../state/firstHints";
-import { PaneRim, rimLabel } from "./Rim";
+import { PaneRim, PaneRimMark, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
 import "./sayland.css";
 import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
+import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, isApplePlatform, longTip, reducedMotion as kitReducedMotion, useExit, useListMotion } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
+import { fullScreen } from "../state/fullScreen";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
@@ -25,7 +27,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
+  activeWorkspaceId, appById, apps as appList, closeEmptyPane, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { setCloseGlide, setOpenGlide } from "../state/store";
@@ -35,11 +37,13 @@ import { needsComputerItem } from "../state/phoneShellStore";
 import { PhoneStrip } from "./PhoneShell";
 import { slideOpen } from "../state/tabletRoomsStore";
 import { SlideControls } from "./TabletRooms";
+import { focusFrontView } from "./focusReturn";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { FileDropAreas } from "./FileDrop";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
-import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
+import { carriedBy, handPages, pageTakers, pagesOfDrag, pointInView, takesCarried, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
 import type { PagesInto } from "@mini/types/pageDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
@@ -61,12 +65,13 @@ import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDragAll } from "./sidebar/dnd";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDrag, sbDragAll } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { DiscussionButton } from "./DiscussionButton";
+import { LinkedButton } from "./LinkedButton";
 import { ItemPeople } from "./ItemPeople";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
@@ -82,7 +87,9 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
+import { STAGE_MARKS, leaveMarks, leavePanes, readStage, type PaneGoing } from "./paneLeave";
 import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
+import { useTabGlide } from "./tabGlide";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
 import { playGlow } from "./glowOpen";
@@ -95,6 +102,8 @@ const dropHover = signal<string | null>(null);
 export const resizing = signal(false);
 /** Where the "New window" chip sits while the pointer is on the tear rim. */
 const tearChip = signal<{ x: number; y: number } | null>(null);
+/** Where the pointer is while a pane is being moved, for the words beside it (`MoveWords`). */
+const moveAt = signal<{ x: number; y: number } | null>(null);
 /** The detent ticks shown while a grip is dragged: positions in px inside `.panes`. */
 interface Ticks { axis: "x" | "y"; at: { f: number; pos: number }[]; on: number | null }
 const ticks = signal<Ticks | null>(null);
@@ -181,6 +190,13 @@ export function ViewBody({ item }: { item: ViewItem }) {
 // ---------------------------------------------------------------- pane header
 const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs you", listening: "Listening" };
 
+/** What an app's subtitle adds to the names already beside it: "Editor · README.md" after "Editor / README.md" adds nothing. A
+ *  title's "not saved" dot does not make it another name. */
+export function besideTitle(subtitle: string | undefined, t: { app: string; title?: string }): string {
+  const title = t.title?.replace(/ •$/, "");
+  return subtitle?.split(" · ").filter((part) => part && part !== t.app && part !== title).join(" · ") ?? "";
+}
+
 /**
  * A view's name: icon, app, its live title, and the app's live subtitle. In a pane it also carries the view's state word
  * and controls; as the top band's breadcrumb (`band`, a lone view) it is the name alone, since the band shows the
@@ -189,8 +205,7 @@ const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs y
 export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean; band?: boolean }) {
   const t = itemTitle(item);
   const state = islands.value[item.appId];
-  const live = titles.value[item.id]?.subtitle;
-  const sub = !compact && live && live !== t.app && live !== t.title ? live : "";
+  const sub = compact ? "" : besideTitle(titles.value[item.id]?.subtitle, t);
   const word = !band && !compact && state ? STATE_WORD[state.kind] : undefined;
   // Labs, Ask from where it asked: this pane is not focused and the tab it shows has a permission card waiting (state/askPulse.ts).
   const ask = band ? null : paneAsking(sidebarRows.value, item.id, focused.value?.id);
@@ -201,13 +216,14 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
       </span>
-      <span class="app" title={longTip(t.app)}>{t.app}</span>
-      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
+      <span class="app" dir="auto" title={longTip(t.app)}>{t.app}</span>
+      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
-      {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
+      {!band && !compact && <PaneRimMark id={item.id} />}
+      {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={12} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><LinkedButton itemId={item.id} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -221,7 +237,7 @@ export function PaneEnvTag({ compact }: { compact?: boolean }) {
       <span class="sep" aria-hidden="true">·</span>
       {!compact && <span class="ph-env-t">{tag.text}</span>}
       {compact && <span class="sr-only">{tag.text}</span>}
-      <Icon name="link" size={11} />
+      <Icon name="link" size={12} />
     </span>
   );
 }
@@ -267,6 +283,7 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       const key = hit?.dataset.drop ?? (isOutside(x, y) ? "tear" : null);
       dropHover.value = key;
       paperHot.value = paperDropRoom(key);
+      moveAt.value = { x, y };
       tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, x)), y: Math.max(18, Math.min(window.innerHeight - 18, y)) } : null;
     },
     finish(at, cancel) {
@@ -280,10 +297,12 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       settleInfo = { id: item.id, x: vis.left, y: vis.top };
       el.classList.remove("lifting");
       el.style.transform = "";
+      leaveMarks(el.closest(".panes"), STAGE_MARKS);
       dragging.value = null;
       dropHover.value = null;
       paperHot.value = null;
       tearChip.value = null;
+      moveAt.value = null;
       if (drop) {
         if (drop.kind === "insert") insertItem(item.id, drop.index);
         else if (drop.kind === "swap") moveItem(item.id, { slot: "pane", index: drop.index });
@@ -404,16 +423,16 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   const dimmed = paneDimmed(item.id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
   const lit = focusDimActive.value && focusLit.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-plane-edge={edge ? "" : undefined} data-side-col={onPlane ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
-      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-plane-edge={edge ? "" : undefined} data-side-col={onPlane ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
+      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id].title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
-      {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
-      <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
         // Merged, the shell still draws the strip, so the column's top bar is the colour of every other pane's; the app's row sits on it.
         ? <div class="phead phead-under" aria-hidden="true" />
         : <PaneHeader item={item} onPointerDown={onDown} />)}
+      {/* Ambient rim (labs.rim): the line under the pane's own head, over nothing of the page. A pane with no head here has none. */}
+      {(def ? !!def.PaneHead : !bare && !merged) && <PaneRim id={item.id} here={focusedPane && multi} mark={!!def} />}
       {/* Merged: View options without a header, for the ⌘A-style shortcut (Frame.tsx clicks it) and the app's More button. */}
       {merged && <button type="button" hidden aria-label="View options" onClick={() => { const r = ref.current?.getBoundingClientRect(); if (r) openPlaneMenu(r.right - 8, r.top + 36); }} />}
       {merged && planeMenu && <PaneMenu item={item} x={planeMenu.x} y={planeMenu.y} onClose={() => setPlaneMenu(null)} />}
@@ -431,7 +450,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 
 // ---------------------------------------------------------------- empty slot
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; took?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, alone, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; /** The only column: there is nothing to close it for. */ alone?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
   const ref = useRef<HTMLDivElement>(null);
   // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
@@ -443,6 +462,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, to
   }, []);
   return (
     <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {!alone && <span class="slot-x"><IconButton icon="x" size={14} label="Close this pane" onClick={() => { closeEmptyPane(index); focusFrontView(); }} /></span>}
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
@@ -475,6 +495,13 @@ function NoSurface({ mode }: { mode: LayoutMode }) {
 }
 
 /** These zones sit above the iframe layer while native pages are occluded. */
+/** The areas over one pane while a tab is dragged: they fade in and out over it, the pane stays as it is. */
+function TabDropPanel({ style, children }: { style: JSX.CSSProperties; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="tab-drop-panel" style={style}>{children}</div>;
+}
+
 function TabDropZone({ target, label }: { target: TabDropTarget; label: string }) {
   const [hot, setHot] = useState(false);
   return <div class={`tab-drop-zone${hot ? " hot" : ""}`} data-tab-drop={label}
@@ -638,16 +665,27 @@ export function Panes() {
   const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
   const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
   const shape: StageShape = { mode: l.mode, dock: !!dockOf(l), ids: [...columnSlots(l, l.mode), dockOf(l)].flatMap((c) => (c ? [c.id] : [])) };
-  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null; shape: StageShape }>({ arrangement, filled, before: null, shape });
+  const full = fullScreen.value, workspace = activeWorkspaceId.value;
+  const seated = useRef<{ arrangement: string; filled: string | null; full: boolean; workspace: string; before: Map<string, PaneBox> | null; going: PaneGoing[]; shape: StageShape }>({ arrangement, filled, full, workspace, before: null, going: [], shape });
   const took = takesPlace(seated.current.shape, shape);
-  if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
+  if (seated.current.arrangement !== arrangement && !seated.current.before) {
+    seated.current.before = measurePanes(stageElRef.current);
+    // Fewer views on the stage of the same workspace: something was closed, moved to its own window or put away.
+    if (seated.current.workspace === workspace && shape.ids.length + shape.mode < seated.current.shape.ids.length + seated.current.shape.mode) seated.current.going = readStage(stageElRef.current);
+  }
   useLayoutEffect(() => {
     const was = seated.current;
-    seated.current = { arrangement, filled, before: null, shape };
+    seated.current = { arrangement, filled, full, workspace, before: null, going: [], shape };
     const stage = stageElRef.current;
     if (!stage) return;
-    if (was.filled !== filled) reseatPanes(stage);
-    else if (was.before) shiftPanes(stage, was.before, settleInfo?.id);
+    if (was.going.length) leavePanes(stage, was.going);
+    // A pane just let go flies from the pointer in the frame that draws its new place, so it is never seen there first.
+    const dropped = settleInfo && paneEl(settleInfo.id);
+    const id = settleInfo?.id;
+    if (dropped && id && dragging.peek() === null) runSettle(dropped, id);
+    // Full screen on Windows and Linux is there at once; a Mac's own animation says it already.
+    if (was.filled !== filled || (was.full !== full && !isApplePlatform())) reseatPanes(stage);
+    else if (was.before) shiftPanes(stage, was.before, id);
   });
   useLayoutEffect(() => () => resize.current?.cancel(), []);
   // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).
@@ -753,6 +791,7 @@ export function Panes() {
       end() {
         if (at !== null) detentCaught.value++;
         delete grip.dataset.snapped;
+        leaveMarks(grip.parentElement, ":scope > .snap-ticks");
         ticks.value = null;
       },
     };
@@ -809,8 +848,8 @@ export function Panes() {
     const draft: GripDraft = { next: null };
     const apply = (w: number[]) => {
       const slotW = new Map<string, number>();
-      slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]!); });
-      draft.next = (l) => applyWidths(l, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]!));
+      slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]); });
+      draft.next = (l) => applyWidths(l, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]));
     };
     const host = grip.parentElement as HTMLElement;
     const frames = frameCoalescer((ev) => {
@@ -882,8 +921,8 @@ export function Panes() {
   const rendered = [...cols, ...(dock ? [dock] : [])].sort((a, b) => (a.id < b.id ? -1 : 1));
   const slotIndex = new Map<string, number>();
   slots.forEach((c, i) => { if (c) slotIndex.set(c.id, i); });
-  const names = NAMES[n]!;
-  const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]!).app : names[i]!);
+  const names = NAMES[n];
+  const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]).app : names[i]);
 
   /** `aria-value*` of a column grip: the leading pane's share of the pair (computed from layout ratios without subscribing Panes to every window-resize pixel). */
   const estStageW = Math.max(MIN_PANE * Math.max(1, vis), stageW > 0 ? stageW : winW.peek() - (sidebarShown.value ? 260 : 0));
@@ -921,9 +960,10 @@ export function Panes() {
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
-  // A tab may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place. None for a private tab.
-  const carriesPage = !!tabDrag.value && pageTakers.value.size > 0 && pagesOfDrag(tabDrag.value, sbDragAll.value).length > 0;
-  const takes = (it: ViewItem | null | undefined): it is ViewItem => carriesPage && !!it && it.id !== tabDrag.value?.sourceInstance && pageTakers.value.has(it.id);
+  // A tab, or another row of the sidebar, may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place.
+  // None for a private one, or one the pane's app does not take.
+  const carried = (tabDrag.value || sbDrag.value) && pageTakers.value.size > 0 ? carriedBy(tabDrag.value, sbDragAll.value) : null;
+  const takes = (it: ViewItem | null | undefined): it is ViewItem => !!carried && !!it && it.id !== tabDrag.value?.sourceInstance && takesCarried(it.id, carried);
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
   // styles.css only acts on them while that pane really is clear.
@@ -964,13 +1004,13 @@ export function Panes() {
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} took={took} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} alone={vis === 1} took={took} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
         return (
           <div key={`g${i}`} class="grip v" data-plane-grip={i === planeAt - 1 ? "" : undefined} role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
-            aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
+            aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i].id}` : undefined}
             style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
             onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}
             onDblClick={() => setLayout(resetWidths(layout.value))}><span class="grip-hit" aria-hidden="true" /></div>
@@ -1003,14 +1043,17 @@ export function Panes() {
         const item = slots[i];
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
-        return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
-          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
+        return <TabDropPanel key={`tab-${i}`} style={place(i)}>
+          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Open on the left"} />
           {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
-          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
-        </div>;
+          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Open on the right"} />
+        </TabDropPanel>;
       })}
 
-      {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+      {tabDrag.value && !extOn && takes(dock) && <TabDropPanel style={dockStyle}><PageDropZone item={dock} /></TabDropPanel>}
+
+      {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
+      <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
 
       <SnapTicks />
 
@@ -1031,7 +1074,7 @@ export function Panes() {
             const before = filled && insertOk(i), after = filled && insertOk(i + 1);
             const out = [];
             if (self !== i) out.push(
-              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
+              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true" />,
             );
             if (before) out.push(
               <div key={`il${i}`} class="zone-hit" data-drop={`insert:${i}`} style={{ ...place(i), justifySelf: "start", width: "26%" }} aria-hidden="true">
@@ -1054,6 +1097,7 @@ export function Panes() {
               {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
             </div>
           )}
+          <MoveWords item={dragItem} />
           {canTear && dropHover.value === "tear" && tearChip.value && (
             <div class="tear-chip" aria-hidden="true" style={{ left: `${tearChip.value.x}px`, top: `${tearChip.value.y}px` }}><Icon name="popout" size={12} />New window</div>
           )}
@@ -1062,9 +1106,9 @@ export function Panes() {
 
       {ext && extApp && (
         <>
-          {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
+          {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">{paneDropHint("stage")}</div>}
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
-            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">{paneDropHint(`slot:${i}`)}</div>];
             const last = i === vis - 1;
             const into = takes(slots[i]) ? pageTakers.value.get(slots[i]?.id ?? "") : undefined;
             const out = [
@@ -1084,7 +1128,7 @@ export function Panes() {
           <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
             {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
           </div>
-          <div class="sb-drag-ghost" role="presentation" style={{ left: `${ext.x}px`, top: `${ext.y}px` }}>
+          <div class="sb-drag-ghost" role="presentation" style={{ "--gx": `${ext.x}px`, left: `${ext.x}px`, top: `${ext.y}px` }}>
             <AppIcon src={api.iconUrl(ext.appId)} size={14} fallback="box" />
             <b>{ext.title}</b>
             <span class="hint">{paneDropHint(externalPaneHover.value, Array.from({ length: vis }, (_, i) => nameOf(i)))}</span>
@@ -1093,6 +1137,39 @@ export function Panes() {
       )}
     </div>
     </>
+  );
+}
+
+/**
+ * What letting a moved pane go over `key` does, in words: the pane's place alone ("Right pane") did not say that the one there
+ * changes places with it. Null where a drop changes nothing, or where the window's edge says it already.
+ */
+export function moveWords(l: ShellLayout, item: ViewItem, key: string | null, max: number): string | null {
+  const to = parseDrop(key);
+  if (!to || to.kind === "tear") return null;
+  const swap = (other: ViewItem) => {
+    if (slotsOf(other).includes(item.slot)) return `Swap with ${itemTitle(other).app}`;
+    return `${itemTitle(other).app} can’t go ${item.slot === "dock" ? "in the dock" : "in the side panel"}`;
+  };
+  if (to.kind === "dock" || to.kind === "side") {
+    const there = l.items.find((i) => i.slot === (to.kind === "dock" ? "dock" : "sidebar-panel"));
+    return there ? swap(there) : to.kind === "dock" ? "Dock at the bottom" : "Move to the side panel";
+  }
+  if (to.kind === "swap") { const there = columnSlots(l, l.mode)[to.index]; return there ? swap(there) : "Move here"; }
+  const cols = columns(l);
+  // With no room for one more column, a view from the dock or the side panel changes places with the nearest one (layout.ts insertView).
+  const near = item.slot !== "pane" && cols.length >= Math.min(3, max) ? cols[Math.min(cols.length - 1, to.index)] : undefined;
+  if (near) return swap(near);
+  return to.index === 0 ? "Move to the left" : to.index >= cols.length ? "Move to the right" : "Move in between";
+}
+
+/** The words beside the pointer while a pane is moved. On its own, so following the pointer never draws <Panes> again. */
+function MoveWords({ item }: { item: ViewItem }) {
+  const at = moveAt.value;
+  const words = at && moveWords(layout.value, item, dropHover.value, maxPanes.value);
+  if (!at || !words) return null;
+  return (
+    <div class="sb-drag-ghost move-words" aria-hidden="true" style={{ "--gx": `${at.x}px`, left: `${at.x}px`, top: `${at.y}px` }}><span class="hint">{words}</span></div>
   );
 }
 
@@ -1116,15 +1193,18 @@ function SnapTicks() {
  * tab focuses that view, which is what decides the pane shown. Frames skin it with --pane-switch-* (styles.css).
  */
 function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useListMotion(strip, items.map((it) => it.id), { aside: true });
+  useTabGlide(strip, shown);
   return (
-    <div class="pane-switch" role="tablist" aria-label="Views in this layout">
+    <div ref={strip} class="pane-switch" role="tablist" aria-label="Views in this layout">
       {items.map((it) => {
         const on = it.id === shown;
         // Two views of one app ("Mail", "Mail") read the same; name the view too when it differs from the app.
         const t = itemTitle(it);
         const label = t.title && t.title !== t.app ? `${t.app} · ${t.title}` : t.app;
         return (
-          <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+          <button key={it.id} data-flip-key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
             title={label}
             onClick={() => focusView(it.id)}
             onKeyDown={(e) => {
@@ -1132,11 +1212,12 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               const d = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0;
               if (!d) return;
               e.preventDefault();
-              const next = items[(items.indexOf(it) + d + items.length) % items.length]!;
+              const next = items[(items.indexOf(it) + d + items.length) % items.length];
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
-            <span class="ps-title">{label}</span>
+            <span class="ps-ico" aria-hidden="true">{it.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(it.appId)} size={14} fallback={t.icon} />}</span>
+            <span class="ps-title" dir="auto">{label}</span>
           </button>
         );
       })}

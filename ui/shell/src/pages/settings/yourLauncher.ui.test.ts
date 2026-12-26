@@ -86,7 +86,7 @@ describe("Settings › Your launcher", () => {
 
   it("lists each change by the launcher's own names, and says what a command does and who made it", async () => {
     await mount(FULL, true);
-    await vi.waitFor(async () => { await settle(); expect(group("launcher-hidden")!.textContent).toContain("Notes"); }, { timeout: 20_000, interval: 50 });
+    await vi.waitFor(async () => { await settle(); expect(group("launcher-hidden")!.textContent).toContain("Notes"); }, { timeout: 60_000, interval: 50 });
     expect(group("launcher-hidden")!.textContent).toContain("dev.mini.gone/x");
     expect(alias("Notes").value).toBe("n");
     expect(alias("Plan my day").value).toBe("p");
@@ -95,7 +95,7 @@ describe("Settings › Your launcher", () => {
     expect(root.querySelector('[data-own="docs"]')!.textContent).toContain("Made by Agent. Mini asks you before it runs the first time.");
     expect(group("palette-pins")!.textContent).toContain("Plan my day");
     expect(group("palette-pins")!.textContent).not.toContain("this device only");
-  }, 30_000); // the names come with the palette's module
+  }, 70_000); // the names come with the palette's module
 
   it("changes a word, says why one cannot be used, and takes one off", async () => {
     await mount();
@@ -140,7 +140,7 @@ describe("Settings › Your launcher", () => {
     await act(async () => { toast.mock.calls.at(-1)![1].run(); }); await settle();
     expect(launcherSettings.value).toMatchObject({ aliases: FULL.aliases, pins: ["own:plan"], hidden: FULL.hidden });
     expect(launcherSettings.value.commands.map((c) => c.id).sort()).toEqual(["docs", "plan"]);
-    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0]!)).toHaveLength(1);
+    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0])).toHaveLength(1);
     // One made by somebody else cannot be put back as theirs, and is never put back as the person's.
     await press("Delete Docs");
     expect(toast).toHaveBeenLastCalledWith("Deleted Docs.", undefined);

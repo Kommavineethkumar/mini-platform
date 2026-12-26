@@ -5,6 +5,7 @@
 // What a list holds comes from other apps, pages and people: it is data. Each value goes in as one line of text, and one that
 // would start a heading, a list item, a quote or a box at the start of a line is escaped, so nothing in it can change the
 // shape of the text. Pure: the clock and the time zone are handed in.
+import { monthFirst, sayDate, sayDaysOf, SHORT_MONTHS } from "@mini/sdk/days";
 import { localParts, lookup } from "./core";
 import { itemTitle } from "./readable";
 
@@ -35,7 +36,6 @@ export interface TextListOutput { text: string; count: number; shown: number }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // ---------------------------------------------------------------- reading what was given
@@ -80,13 +80,29 @@ function timeOf(v: unknown, tz: number): { ms: number; day: boolean } | undefine
   return { ms: wall - off * 60_000, day: false };
 }
 
-/** "24 Dec", "24 Dec 14:30", and the year when it is another one. */
+/**
+ * The start of a thing that also has an end, when both are midnight: it takes whole days, and no time is said. "2 Jan", "2 to 4 Jan",
+ * "30 Dec to 2 Jan 2027". Undefined for anything else.
+ */
+function wholeDays(start: unknown, end: unknown, tz: number, now: number): string | undefined {
+  const a = timeOf(start, tz), b = timeOf(end, tz);
+  if (!a || !b || a.day || b.day || b.ms <= a.ms) return undefined;
+  const midnight = (ms: number) => { const p = localParts(ms, tz); return p.h === 0 && p.min === 0; };
+  if (!midnight(a.ms) || !midnight(b.ms)) return undefined;
+  const first = shortDate(a.ms, tz, now, true) ?? "", last = shortDate(b.ms - 1, tz, now, true) ?? "";
+  if (first === last) return first;
+  const p = localParts(a.ms, tz), q = localParts(b.ms - 1, tz);
+  const year = q.y === localParts(now, tz).y ? undefined : q.y;
+  return p.m === q.m && p.y === q.y ? sayDaysOf(p.d, q.d, SHORT_MONTHS[p.m - 1] ?? "", year) : `${p.y === q.y ? first.replace(/,? \d{4}$/, "") : first} to ${last}`;
+}
+
+/** "24 Dec", "24 Dec 14:30", or "Dec 24", "Dec 24, 14:30", and the year when it is another one. */
 export function shortDate(v: unknown, tz: number, now: number, dayOnly = false): string | undefined {
   const t = timeOf(v, tz);
   if (!t) return undefined;
   const p = localParts(t.ms, tz);
-  const day = `${p.d} ${MONTHS[p.m - 1]}${p.y === localParts(now, tz).y ? "" : ` ${p.y}`}`;
-  return t.day || dayOnly ? day : `${day} ${pad(p.h)}:${pad(p.min)}`;
+  const day = sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", p.y === localParts(now, tz).y ? undefined : p.y);
+  return t.day || dayOnly ? day : `${day}${monthFirst() ? "," : ""} ${pad(p.h)}:${pad(p.min)}`;
 }
 
 // ---------------------------------------------------------------- picking and sorting
@@ -184,7 +200,8 @@ export function textList(input: TextListInput | undefined, o: { tz: number; now:
 
   const value = (item: unknown, path: string, dayOnly = false) => {
     const v = at(item, path);
-    return (dates.has(path) ? shortDate(v, tz, now, dayOnly) : undefined) ?? words(v);
+    const span = dates.has(path) && !dayOnly && path === "start" ? wholeDays(v, at(item, "end"), tz, now) : undefined;
+    return span ?? (dates.has(path) ? shortDate(v, tz, now, dayOnly) : undefined) ?? words(v);
   };
   const lineOf = (item: unknown, n: number): string => {
     let out = "", last = 0;
@@ -192,7 +209,11 @@ export function textList(input: TextListInput | undefined, o: { tz: number; now:
       out += line.slice(last, m.index);
       last = (m.index ?? 0) + m[0].length;
       const path = m[1] ?? "";
-      out += path === "itemNumber" ? String(n) : path === "item" ? safe(words(item), out) : path.startsWith("item.") ? safe(value(item, path.slice(5)), out) : "";
+      const said = path === "itemNumber" ? String(n) : path === "item" ? words(item) : path.startsWith("item.") ? value(item, path.slice(5)) : "";
+      // "[[{{item.title}}]]" links to a note. A title with brackets of its own, or one that was cut, stands there as plain words:
+      // no link finds that note (Notes' own lists do the same).
+      if ((!said || /[[\]|]|…$/.test(said)) && out.endsWith("[[") && line.startsWith("]]", last)) { out = out.slice(0, -2); last += 2; }
+      out += path === "itemNumber" ? said : safe(said, out);
     }
     return (out + line.slice(last)).trimEnd();
   };

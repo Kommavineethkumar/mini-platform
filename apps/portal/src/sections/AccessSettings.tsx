@@ -1,7 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { Async, Note, run, say, useBusy, useResource } from "../kitx";
 import { Reveal } from "../moves";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
@@ -9,6 +9,8 @@ import { JOIN_MODES, accessBody, accessDirty, draftFromAccess, joinModeLabel, va
 import type { OrgAccess } from "../types";
 
 type Loaded = { access: OrgAccess; canEdit: boolean };
+
+const DOMAINS_HINT = "Separate with commas or new lines. Public mail providers such as gmail.com are not accepted.";
 
 /** How people join the organisation and the single sign-on provider it has registered. Everyone can read it; owners and admins edit. */
 export function AccessSettings() {
@@ -24,8 +26,6 @@ export function AccessSettings() {
   );
 }
 
-const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{text}</span> : undefined);
-
 function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loaded) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -33,6 +33,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   const draft = useRef(d);
+  const hintId = useId();
   const saving = useRef(false);
   const savedFields = JSON.stringify(draftFromAccess(access));
   const previousSavedFields = useRef(savedFields);
@@ -54,6 +55,9 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
     if (saving.current) return;
     setShow(true);
     const current = draft.current;
+    const problem = validateAccess(current).domains;
+    // Said here and not by the words under the field, which change with every key while they are being put right.
+    if (problem) say(`Allowed email domains: ${problem}`);
     if (Object.keys(validateAccess(current)).length || !accessDirty(current, access)) return;
     saving.current = true;
     try {
@@ -75,8 +79,9 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
           <div><Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button></div>
         ) : (
           <div style={{ maxWidth: 560 }}>
-            <TextArea label="Allowed email domains" rows={2} mono value={d.domains} disabled={busy} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com" />
-            {show && errors.domains ? <div class="hint"><Problem text={errors.domains} /></div> : <div class="hint">Separate with commas or new lines. Public mail providers such as gmail.com are not accepted.</div>}
+            <TextArea label="Allowed email domains" rows={2} mono value={d.domains} disabled={busy} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com"
+              {...(show && errors.domains ? { invalid: true, describedBy: hintId } : { hint: DOMAINS_HINT })} />
+            {show && errors.domains && <div class="hint" id={hintId}><span style={{ color: "var(--danger-ink)" }}>{errors.domains}</span></div>}
             <div style={{ marginTop: "var(--sp-25)" }}>
               <Reveal shows={d.joinMode}>{d.joinMode === "domain_auto_join"
                 ? <Note icon="warn">This portal does not verify email addresses. Anyone who can register with an address at these domains joins as a member straight away, so use it only for domains where only your people can sign up. People who already have an account are not added; invite them.</Note>

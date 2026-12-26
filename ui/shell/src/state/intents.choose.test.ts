@@ -110,9 +110,15 @@ describe("an app that needs a step first", () => {
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
     expect(offered([...ALL, phone], { phonePaired: "yes" })).toEqual([...ALL, phone]);
-    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
+    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Connect a phone first" }]);
     expect(offered([...ALL, phone], { phonePaired: "no" })).toEqual(ALL);
     expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
+  });
+  it("offers Files for words only where a team can have them", () => {
+    const files = h("dev.mini.files/view:main", "Files", "Share with your team");
+    expect([needsFacts([files]), needsFacts([files], "phonePaired")]).toEqual([true, false]);
+    expect(offered([...ALL, files], { phonePaired: "no", teamFiles: "yes" })).toEqual([...ALL, files]);
+    expect(offered([...ALL, files], { phonePaired: "no", teamFiles: "no" })).toEqual(ALL);
   });
   it("stands last, however lately or often it was used, until the step is done", () => {
     const list = [phone, ...ALL], used = { [phone.id]: 9 };

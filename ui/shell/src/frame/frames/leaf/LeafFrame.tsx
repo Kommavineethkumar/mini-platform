@@ -22,6 +22,7 @@ import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { useNarrow } from "../narrow";
 import {
   appStatusLabel,
+  RowRun,
   entryHint,
   entrySub,
   paneKind,
@@ -45,6 +46,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
         <Mark kind={markOf(e.kind)} />
         <span class="leaf-lb">{e.title}</span>
         {e.kind === "chat" && entrySub(e) && <em class="leaf-hint">{entrySub(e)}</em>}
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="leaf-x" size={11} />
     </li>
@@ -159,7 +161,7 @@ function Leaf() {
     <>
       <div class="leaf-strip" data-window-drag="" {...trafficProps()}>
         <button ref={strip} type="button" class="frame-hit leaf-ib leaf-cover" aria-expanded={open} aria-controls={leafId}
-          aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
+          aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} title={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
           <Icon name="grid" size={18} stroke={1.6} />
         </button>
       </div>

@@ -8,6 +8,7 @@
 //
 // Nothing here sends anything off the device or lets anything do more: a forwarded key runs the same command the key runs in the
 // shell, under the same rules.
+import * as MINI from "@mini/types/appIds";
 import { computed, effect } from "@preact/signals";
 import { LAB_KEYS, type LabKey } from "@mini/types/shellKeys";
 import { labCommons, labCueSheet, labZoomOut } from "../state/labSignals";
@@ -31,9 +32,9 @@ export const LAB_KEY_COMMAND: Readonly<Record<LabKey, string>> = { "Mod+Shift+G"
  * (bookmark), the Canvas (duplicate) and the Editor have only ⌘D, and leave the press with Shift alone.
  */
 export const APPS_KEEP: Readonly<Record<LabKey, readonly string[]>> = {
-  "Mod+Shift+G": ["dev.mini.terminal", "dev.mini.editor"],
+  "Mod+Shift+G": [MINI.terminal, MINI.editor],
   "Mod+Shift+H": [],
-  "Mod+Shift+D": ["dev.mini.terminal", "dev.mini.agent"],
+  "Mod+Shift+D": [MINI.terminal, MINI.agent],
 };
 
 /** The lab each key belongs to. */

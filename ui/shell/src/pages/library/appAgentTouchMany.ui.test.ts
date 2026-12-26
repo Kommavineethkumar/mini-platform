@@ -80,16 +80,16 @@ describe("the dates an app's Trust area writes", () => {
   it("are the words toLocaleTimeString and toLocaleDateString wrote, from one kept formatter each", () => {
     const at = [Date.UTC(2026, 0, 5, 7, 3), Date.UTC(2026, 6, 30, 23, 59), Date.now() + 9 * DAY];
     for (const t of at) {
-      expect(clock(t)).toBe(new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false }));
+      expect(clock(t)).toBe(new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
       expect(dayHeading(t, t + 5 * DAY)).toBe(new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }));
-      expect(grantUntil(t, t - 1)).toBe(`Until ${new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`);
+      expect(grantUntil(t, t - 1)).toBe(`Until ${new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
     }
     expect(dayHeading(Date.now())).toBe("Today");
     expect(grantUntil(undefined)).toBe("Always");
     expect(grantUntil(Date.now() - 1)).toBe("Expired");
     expect(clock(Number.NaN)).toBe("Invalid Date");
     // A grant kept "forever" may end past the last day a Date can hold: written as toLocaleTimeString wrote it, never a throw.
-    expect(grantUntil(9e15, 0)).toBe(`Until ${new Date(9e15).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`);
+    expect(grantUntil(9e15, 0)).toBe(`Until ${new Date(9e15).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
     expect(dayHeading(-9e15)).toBe(new Date(-9e15).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }));
     // Once made, writing more makes no formatter and calls no toLocale…String.
     const make = vi.spyOn(Intl, "DateTimeFormat");

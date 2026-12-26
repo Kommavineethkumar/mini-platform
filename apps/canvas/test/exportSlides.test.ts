@@ -2,7 +2,8 @@
 // number is worked out from the boxes in the comment above it; what the file holds is `@mini/deck`'s own test.
 import { describe, expect, it } from "vitest";
 import type { Deck, Item } from "@mini/deck";
-import { slideDeck, slidesIn, SLIDE_SHAPES } from "../src/exportSlides";
+import { slideDeck, SLIDE_SHAPES } from "../src/exportSlides";
+import { slidesIn } from "../src/slides";
 import { exportName } from "../src/exportScope";
 import { BOX_KINDS, buildTree, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
 import type { Palette } from "../src/render";

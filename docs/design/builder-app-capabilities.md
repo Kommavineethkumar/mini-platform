@@ -14,6 +14,7 @@ internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
 | `await mini.ask("question", { system })` | `model` | Yes |
 | `await mini.open("https://site.example/page")` | none | Yes, each time, in Mini's own dialog (see "Opening a website") |
 | `await mini.send("task", { title, notes, due })` (Labs) | none | Yes, each time, in Mini's own dialog (see [builder-app-sends.md](builder-app-sends.md)) |
+| `await mini.show("note", id)` (Labs) | none | No: it only opens the note, task, event or file in its own app, on a press (see [builder-app-opens.md](builder-app-opens.md)) |
 
 `mini.fetch` resolves to a small response: `ok`, `status`, `url`, `headers.get(name)`, `await text()`, `await json()`.
 A `body` that is not text is sent as JSON. `mini.ask` resolves to the model's answer as plain text (one request to the
@@ -174,7 +175,7 @@ can go round them. So Mini's shell does not rely on them for an app that did not
 - `open.url` for a website asks every time, whatever the message says or the person once remembered (`asksForSite`).
 - The app's frame has no `allow-popups`, so `window.open`, a `target="_blank"` link and a form to a new window open nothing
   (`frameSandbox`).
-- The shell's own page is sent with `frame-src 'self'`, so an app cannot send its own frame to a website.
+- The shell's own page is sent with `frame-src 'self' blob:`, so an app cannot send its own frame to a website. `blob:` is there because a file an app saves is held against the same rule; a page an app makes that way keeps the app's own policy.
 
 Before this, each of the three opened a website with no press and no question: tried in a running Mini on 2026-12-24.
 

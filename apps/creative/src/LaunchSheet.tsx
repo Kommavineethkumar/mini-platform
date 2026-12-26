@@ -3,7 +3,7 @@
 // Launches shelf of this workspace (a room of the workspace, so only people who can open it see it) and the card lifts
 // off the sheet, then settles back with the words saying where it went. Nothing here leaves Mini.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, Field, motionLevel, TextArea, useCollabRoom } from "@mini/kit";
+import { Banner, Button, Dialog, Field, LinkButton, motionLevel, TextArea, useCollabRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { draftOf, launchCardLab, launchId, launchOf, launchText, LAUNCHES_ROOM, PITCH_MAX, TONE_NAME, TONES, validLaunch, type Draft, type Launch, type Tone } from "./launchCard";
 import { LaunchView } from "./LaunchView";
@@ -130,7 +130,8 @@ export function LaunchSheet({ session, title, kind, entries, me, host, hidden = 
           <section class="launch-credit-list" aria-label="Credits">
             <h4>Credits</h4>
             {draft.credits.length === 0 ? <p class="muted">Nobody has added a card yet.</p> : (
-              <ul>
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+              <ul aria-label="Credits" tabIndex={0}>
                 {draft.credits.map((c) => <li key={c.id}><span class="launch-credit-name">{c.name}</span><span class="muted">{c.role}</span></li>)}
                 {draft.more > 0 && <li class="muted">{`And ${draft.more} more`}</li>}
               </ul>
@@ -143,7 +144,7 @@ export function LaunchSheet({ session, title, kind, entries, me, host, hidden = 
           <div class={`launch-stage ${phase}`} onAnimationEnd={(e) => { if (phase === "lifting" && e.animationName === "creative-launch-lift") setPhase("posted"); }}>
             <LaunchView l={preview} me={me.id} mark={done ? (updated ? "Updated" : "Posted") : undefined} />
           </div>
-          <p class="muted launch-where">{readOnly ? "Your role cannot post to this workspace's Launches." : place}</p>
+          <p class="muted launch-where">{readOnly ? <>You can look at this workspace's Launches, but not post to them. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></> : place}</p>
           {hidden && <p class="muted launch-where">The votes are hidden, so the card names no picks yet.</p>}
         </div>
       </div>

@@ -135,6 +135,38 @@ describe("inserting at the caret", () => {
     expect(focusedIn(document)).toBe(inner);
   });
 
+  it("writes only over the text the new one was made from: another selection, or changed words, stay as they are", () => {
+    const el = input("one two one");
+    el.focus();
+    el.setSelectionRange(3, 8); // " two ", reported without its ends
+    expect(insertText(document, { text: "TWO", keep: "ends", was: "two" })).toEqual({ inserted: true });
+    expect(el.value).toBe("one TWO one");
+    el.setSelectionRange(0, 3); // the person went on to other words
+    expect(insertText(document, { text: "TWO", keep: "ends", was: "two" })).toEqual({ inserted: false });
+    el.value = "six TWO one"; el.setSelectionRange(0, 3); // the words under the selection changed
+    expect(insertText(document, { text: "ONE", was: "one" })).toEqual({ inserted: false });
+    el.setSelectionRange(3, 3); // nothing is selected any more
+    expect(insertText(document, { text: "ONE", was: "one" })).toEqual({ inserted: false });
+    expect(el.value).toBe("six TWO one");
+    // A shell that does not say what it was made from is taken as before.
+    el.setSelectionRange(0, 3);
+    expect(insertText(document, { text: "1" })).toEqual({ inserted: true });
+    expect(el.value).toBe("1 TWO one");
+  });
+
+  it("compares an editable region's words, not where its lines break", () => {
+    const region = add(document.createElement("div"));
+    region.setAttribute("contenteditable", "true"); region.tabIndex = 0;
+    region.innerHTML = "<p>one</p><p>two</p>";
+    const pick = () => { const r = document.createRange(); r.selectNodeContents(region); const s = must(document.getSelection()); s.removeAllRanges(); s.addRange(r); };
+    region.focus(); pick();
+    expect(insertText(document, { text: "x", was: "one\n\nthree" })).toEqual({ inserted: false });
+    expect(region.innerHTML).toBe("<p>one</p><p>two</p>");
+    pick();
+    expect(insertText(document, { text: "x", was: "one\n\ntwo" })).toEqual({ inserted: true });
+    expect(region.textContent).toBe("x");
+  });
+
   it("answers not inserted with no focused typing field or malformed args", () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     expect(insertText(document, { text: "x" })).toEqual({ inserted: false });

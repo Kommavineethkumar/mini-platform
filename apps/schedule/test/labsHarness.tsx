@@ -67,6 +67,8 @@ export const ben = { id: "u3", name: "Ben" };
 
 export const lab = {
   settings: {} as Record<string, unknown>,
+  /** Set to refuse a change of the app's own settings. */
+  settingsFail: false,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onVisibility: undefined as ((v: boolean) => void) | undefined,
   /** What the view is opened with. */
@@ -77,6 +79,8 @@ export const lab = {
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
+  /** Whether the person may write in the team's place. */
+  mayWrite: true,
   /** What an intent answers. */
   sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
@@ -92,6 +96,15 @@ export const lab = {
   replies: new RepliesFake({}),
   busy: new RepliesFake({}),
   which: new RepliesFake({}),
+  away: new RepliesFake({}),
+  open: new RepliesFake({}),
+  kept: new RepliesFake({}),
+  /** Set to refuse the room of the time kept free of meetings. */
+  keptError: undefined as Error | undefined,
+  /** Set to refuse the room of the open hours. */
+  openError: undefined as Error | undefined,
+  /** Set to refuse the room of the days people are away. */
+  awayError: undefined as Error | undefined,
   talk: new RepliesFake({}),
   /** Set to refuse the room of what to talk about, or to keep it from opening. */
   talkError: undefined as Error | undefined,
@@ -110,7 +123,13 @@ export const lab = {
   privateError: undefined as Error | undefined,
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
   sharedItems: [] as ({ key: string; title: string } | null)[],
+  /** The keys Mini was told are not shared any more. */
+  sharedGone: [] as string[],
+  /** The event the view says it has open, for an Agent beside it, each time it said another. */
+  besideItems: [] as unknown[],
   onShared: undefined as ((key: string) => void) | undefined,
+  /** The item the view says can be linked to other apps' items, each time it said another. */
+  linkable: [] as ({ key: string; title: string } | null)[],
   kv: new Map<string, unknown>(),
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
@@ -129,6 +148,13 @@ export const sdkMock = (real: object) => ({
     get visible() { return true; },
     onActive: () => () => {},
     get settings() { return lab.settings; },
+    // As the host does it: null takes the value away, and every window of the app is told.
+    updateSettings: async (patch: Record<string, unknown>) => {
+      if (lab.settingsFail) throw new Error("not saved");
+      lab.settings = Object.fromEntries(Object.entries({ ...lab.settings, ...patch }).filter(([, v]) => v !== null));
+      lab.onSettings?.(lab.settings);
+      return lab.settings;
+    },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
       if (name === "visibility") {
         const listen = cb as unknown as (v: boolean) => void;
@@ -151,6 +177,7 @@ export const sdkMock = (real: object) => ({
     },
     intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
+      teamScope: () => ({ capabilities: { canWrite: lab.mayWrite } }),
       room: async (name: string, options?: { notifySetConfirmation?: boolean }) => {
         lab.opened.push(name);
         lab.openedWith[name] = options;
@@ -162,6 +189,18 @@ export const sdkMock = (real: object) => ({
         if (name === "schedule-busy") {
           if (lab.busyError) throw lab.busyError;
           return lab.busy;
+        }
+        if (name === "schedule-away") {
+          if (lab.awayError) throw lab.awayError;
+          return lab.away;
+        }
+        if (name === "schedule-kept") {
+          if (lab.keptError) throw lab.keptError;
+          return lab.kept;
+        }
+        if (name === "schedule-open") {
+          if (lab.openError) throw lab.openError;
+          return lab.open;
         }
         if (name === "schedule-talk") {
           await lab.talkOpens;
@@ -178,12 +217,20 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, besideItem: (item: unknown) => { lab.besideItems.push(item); return () => {}; }, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
+      gone: (key: string) => { lab.sharedGone.push(key); },
+      linkable: (item: { key: string; title: string } | null) => { lab.linkable.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
     },
-    activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
+    // As the SDK does it: one that says so runs again when the view is back.
+    activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean; resume?: string }) => {
+      const back = (v: boolean) => { if (v) fn(); };
+      if (o?.resume === "always") { seen.add(back); lab.onVisibility = (v) => { for (const l of [...seen]) l(v); }; }
+      if (o?.immediate) fn();
+      return () => { seen.delete(back); };
+    },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
     invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },
@@ -217,8 +264,12 @@ export let root: HTMLDivElement;
 export function setUp(now: number, width = 1200) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
+  lab.mayWrite = true;
+  // Nothing the test before asked answers this one.
+  for (const l of [...seen]) l(false);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
+  lab.settingsFail = false;
   lab.onParams = undefined;
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
@@ -226,16 +277,23 @@ export function setUp(now: number, width = 1200) {
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.away = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.open = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.openError = undefined;
   lab.talk = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.talkError = undefined;
   lab.talkOpens = undefined;
   lab.repliesError = undefined;
   lab.whichError = undefined;
   lab.busyError = undefined;
+  lab.kept = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.keptError = undefined;
+  lab.awayError = undefined;
   lab.opened = [];
   lab.openedWith = {};
   lab.privateError = undefined;
-  lab.sharedItems = [];
+  lab.sharedItems = []; lab.sharedGone = []; lab.linkable = [];
+  lab.besideItems = [];
   lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;
@@ -261,8 +319,11 @@ export const button = (text: string, within: ParentNode = document) => buttons(w
 /** Mini hands the view its params, as when the launcher opens it at something. */
 export const handOver = (params: Record<string, unknown>, handoff: { initial?: boolean; resume?: boolean } = {}) =>
   act(async () => { await Promise.all([...lab.onViewParams].map((fn) => fn(params, { initial: false, resume: false, ...handoff }))); await new Promise((r) => setTimeout(r, 0)); });
-/** Click, then let what the press started (a write and its answer) settle. */
+/** The clock stands still here: half a second later, the same question is a new one (the kit's `oneAsk`). */
+export const moment = () => { vi.setSystemTime(Date.now() + 500); };
+/** Click, a moment after the last thing that happened, then let what the press started (a write and its answer) settle. */
 export const click = async (el: HTMLElement | null | undefined, what: string) => {
+  moment();
   await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });
 };
 export const press = (text: string, within: ParentNode = document) => click(button(text, within), `“${text}”`);
@@ -277,4 +338,8 @@ export const type = async (label: string, text: string) => {
 export const setLabs = async (settings: Record<string, unknown>) => {
   lab.settings = settings;
   await act(async () => { need(lab.onSettings, "settings listener")(settings); });
+};
+/** Opens every folded line under the fields of the event dialog, as a person would before using what is in it. */
+export const openFolds = async () => {
+  for (const b of [...document.querySelectorAll<HTMLElement>('.known-fold > .mini-disc-head[aria-expanded="false"]')]) await click(b, "a folded line");
 };

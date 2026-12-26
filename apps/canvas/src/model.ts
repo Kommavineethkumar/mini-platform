@@ -4,6 +4,7 @@
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
+import type { TextSize } from "./textLayout";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
@@ -27,6 +28,11 @@ export interface BoxShape {
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
+  /**
+   * How large the shape's words are drawn (textSize.ts). Absent: the usual size. Read leniently (`textPx`): a value this build
+   * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
+   */
+  textSize?: TextSize;
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -100,11 +106,33 @@ export interface BoxShape {
    * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
    */
   source?: unknown;
+  /** Set on a rectangle that is a card of code from the Editor (codemap/look.ts): what kind of card. Its words are the shape's `text`. A build that does not know the field draws them on a plain rectangle. */
+  code?: unknown;
+  /**
+   * Set on a rectangle that is a web page (Labs: "Web pages on a board", pages/page.ts): `{v: 1, wide?}`, how wide the page is laid out. Its
+   * address is the shape's `source` and its words the page's title and site. How it looks, where it is scrolled to and who is signed in
+   * are on this device alone. Read strictly (`pageOf`). A build that does not know the field draws a box with those words, which opens.
+   */
+  page?: unknown;
+  /**
+   * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count, w? }`, the days its
+   * columns cover, and how wide the frame was when they were laid out. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
+   * its ruler, and a copy of the frame carries it. Read strictly (`timelineOf`): one that does not read is no timeline and the rest of
+   * the frame stands. A build that does not know the field keeps it and draws a plain frame.
+   */
+  timeline?: unknown;
+  /**
+   * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
+   * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
+   * A build that does not know the field keeps it and draws a rectangle with the caption, or changes its shape: it is a picture then too.
+   */
+  picture?: unknown;
   /**
    * Set on a rectangle that is a card of something in another app (things.ts, docs/design/canvas-things.md): which task, note, event
    * or file it is, and its title as it was then, which `text` holds too. How the thing is now is never written here. On a board other
    * people can open only a task of its own Board is. A copy of the shape carries it. Read strictly (`thingOf`): one that does not read
-   * is no thing and the rest of the shape stands. A build that does not know the field keeps it and draws a plain box with the title.
+   * is no thing and the rest of the shape stands. A build that does not know the field keeps it and draws a plain box with the title,
+   * or changes its shape: it is a card then too.
    */
   thing?: unknown;
   /**
@@ -201,11 +229,15 @@ export interface Connector {
   text?: string;
   /** How far along the line its label stands, from 0 at `from` to 1 at `to`. Absent: halfway. A build that does not know it keeps it and draws the label halfway. */
   labelAt?: number;
+  /** How large its label is drawn, as on a box (`BoxShape`). */
+  textSize?: TextSize;
   /**
    * Set on a connector between two cards (Live board, Labs; cards.ts): drawn as a thick cable of this kind that runs round the cards
    * in its way. A build that does not know the field keeps it and draws the plain connector.
    */
   cable?: string;
+  /** Set on an arrow of a map of code (codemap/way.ts): the points it goes through, in its parent's space. A build that does not know the field draws the plain connector. */
+  via?: unknown;
   /** As on a box (`BoxShape`). */
   locked?: boolean;
   hidden?: boolean;
@@ -226,6 +258,8 @@ const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
 export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
 /** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
 export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
+/** A box with an outline that "Change shape" can make another one: neither text nor a frame. */
+export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame";
 export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
 /** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
 export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {
@@ -255,8 +289,8 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "locked", "hidden"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -269,7 +303,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "thing"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -311,8 +345,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk` and `review` are not refused here: one that does not read
-  // (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }
@@ -382,7 +416,7 @@ const HISTORY_MAX = 200;
 /** A new change: its inverse goes on the undo stack and the redo stack is dropped. `extend` folds it into the last step (a drag written in parts). */
 export function record(h: History, inverse: DocOp[], extend = false): History {
   if (!inverse.length) return h;
-  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]!])], redo: [] };
+  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]])], redo: [] };
   return { undo: [...h.undo, inverse].slice(-HISTORY_MAX), redo: [] };
 }
 
@@ -489,7 +523,7 @@ export function withContents(tree: Tree, ids: ShapeId[]): ShapeId[] {
 export function edgePos(doc: Doc, tree: Tree, parent: ParentId, side: "front" | "back"): string {
   const list = tree.children.get(parent) ?? [];
   if (!list.length) return between(null, null);
-  return side === "front" ? between(doc.get(list[list.length - 1]!)!.parent.pos, null) : between(null, doc.get(list[0]!)!.parent.pos);
+  return side === "front" ? between(doc.get(list[list.length - 1])!.parent.pos, null) : between(null, doc.get(list[0])!.parent.pos);
 }
 
 /** Bring to front or send to back, keeping the shapes' order among themselves. */
@@ -587,7 +621,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
     return best;
   }
   for (let i = tree.order.length - 1; i >= 0; i--) {
-    const id = tree.order[i]!, s = doc.get(id)!;
+    const id = tree.order[i], s = doc.get(id)!;
     if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
     if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type FolderIo, type Ran, RunLog, type ScriptRow, type Scripts, readScripts } from "../src/projectRead";
+import { scriptName, searchScripts } from "../src/ScriptPicker";
 
 /** A workspace folder at /home/pat/shop. Anything outside it is refused, as the host does. */
 function disk(files: Record<string, string>, refuse?: { code: string; message?: string }) {
@@ -51,6 +52,21 @@ describe("which scripts a session is offered", () => {
     const files = { "Cargo.toml": '[package]\nname="x"\n', "src/lib.rs": "", ".cargo/config.toml": '[alias]\nxtask = "run -p xtask"\n' };
     expect((await rows(files, "/home/pat/shop/src")).map((r) => r[1])).toEqual(["cargo test", "cargo build", "cargo clippy", "cargo xtask"]);
     expect((await rows({ ...files, "src/main.rs": "" }, "/home/pat/shop"))[0]).toEqual(["", "cargo run", true]);
+  });
+
+  it("in a folder that holds several projects, each one's by its name, to run in its own folder with its own package manager", async () => {
+    const files = { "notes.md": "", "shop-api/package.json": pkg({ test: "x" }), "shop-api/package-lock.json": "", "shop-web/package.json": pkg({ test: "y" }), "shop-web/pnpm-lock.yaml": "" };
+    const found = list(await readScripts(disk(files).io, "/home/pat/shop"));
+    expect(found.rows.map((r) => [scriptName(r), r.command, r.dir, r.here])).toEqual([["shop-api: test", "npm run test", "shop-api", false], ["shop-web: test", "pnpm run test", "shop-web", false]]);
+    expect(searchScripts(found.rows, "web test").map(scriptName)).toEqual(["shop-web: test"]);
+    // In one of them, only its own.
+    expect(await rows(files, "/home/pat/shop/shop-web")).toEqual([["shop-web", "pnpm run test", true]]);
+  });
+
+  it("at the top of a monorepo its own first, then its packages'; the lock file at the top counts for them", async () => {
+    const files = { "package.json": pkg({ lint: "x" }), "pnpm-workspace.yaml": "packages:\n  - packages/*\n", "pnpm-lock.yaml": "", "packages/cart/package.json": pkg({ test: "y" }), "packages/cart/src/a.ts": "", "examples/z/package.json": pkg({ no: "z" }) };
+    expect(await rows(files, "/home/pat/shop")).toEqual([["", "pnpm run lint", true], ["packages/cart", "pnpm run test", false]]);
+    expect(await rows(files, "/home/pat/shop/packages/cart/src")).toEqual([["packages/cart", "pnpm run test", true], ["", "pnpm run lint", false]]);
   });
 
   it("outside the workspace folder, that folder's, and it says so", async () => {

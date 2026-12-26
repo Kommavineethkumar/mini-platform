@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { CHIPS_FROM, FOLD, MAX_DIGEST, contextOf, everyGroups, folded, listed, localTasks, nameHere, onThisBoard, openDigest, orgTasksOf, placeColours, placeLabels, placesWithTasks, readDigest, readPlaces, sameDigest, sourceHere, sourcesOf } from "../src/everywhere";
 import { seedState } from "../src/personal";
-import type { PersonalState } from "../src/personal";
 import type { Task } from "../src/core";
 
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("nothing there"); return v; };
@@ -19,7 +18,6 @@ const sources = sourcesOf(places);
 const orgAt = (n: number) => { const s = sources[n]; if (s?.kind !== "org") throw new Error("not an organisation"); return s; };
 const row = (id: string, o: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, due: null, updatedAt: 1, columnName: "To do", done: false, scope: { workspace: { id: "w1", name: "Design" }, project: null }, ...o });
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, title: `Task ${id}`, order: 0, boardId: "b", workspaceId: "local:home", projectId: null, column: "todo", notes: "a private note", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "me", name: "You" }, via: null, createdAt: 1, updatedAt: 2, commentCount: 0, ...o });
-const board = (tasks: unknown[]): PersonalState => ({ v: 1, seq: 1, createdAt: 1, tasks: tasks as Task[], comments: [] });
 
 describe("places", () => {
   it("asks every personal workspace, and each organisation once for each account", () => {

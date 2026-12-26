@@ -86,7 +86,7 @@ describe("starting a board", () => {
   it("adds a layout from the empty board as one step: selected, and one Undo takes it all away", async () => {
     await open();
     const cards = [...el.querySelectorAll<HTMLButtonElement>(".first-run [data-starter]")];
-    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Retro", "Flow", "User journey"]);
+    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Look back", "Flow chart", "User journey"]);
     await press(el.querySelector('[data-starter="brainstorm"]'));
     expect(canvasLabel()).toBe("Canvas with 7 shapes, 7 selected");
     await press(barButton("Undo"));

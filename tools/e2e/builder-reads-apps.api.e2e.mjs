@@ -19,7 +19,7 @@ const tmp = mkdtempSync(join(tmpdir(), "mini-reads-"));
 const { build } = createRequire(createRequire(join(root, "package.json")).resolve("vite"))("esbuild");
 const built = await build({
   stdin: {
-    contents: `export { readCatalog, usesSentence } from "./core/app/crossApp"; export { runTurn } from "./core/app/engine"; export { draftOf } from "./core/blueprints"; export { installPackage } from "./core/package";`,
+    contents: `export { readCatalog, usesSentence } from "./core/app/crossApp"; export { runTurn } from "./core/app/engine"; export { draftOf } from "./core/blueprints"; export { installPackage } from "./core/package"; export { buildAppDoc } from "./core/preview"; export { previewReader, realReads } from "./core/app/realPreview";`,
     resolveDir: join(root, "apps/builder/src"), loader: "ts",
   },
   // `?raw` and `?inline` imports are Vite's; the loader below reads the file as text.
@@ -30,7 +30,7 @@ const built = await build({
   bundle: true, format: "esm", platform: "node", write: false, logLevel: "error",
 });
 writeFileSync(join(tmp, "builder.mjs"), built.outputFiles[0].text);
-const { readCatalog, usesSentence, runTurn, draftOf, installPackage } = await import(pathToFileURL(join(tmp, "builder.mjs")).href);
+const { readCatalog, usesSentence, runTurn, draftOf, installPackage, buildAppDoc, previewReader, realReads } = await import(pathToFileURL(join(tmp, "builder.mjs")).href);
 const { Window } = await import(pathToFileURL(createRequire(join(root, "apps/builder/package.json")).resolve("happy-dom")).href);
 
 const READS = ["notes.list.v1", "teamboard.tasks.list.v1", "schedule.events.list.v1", "files.list.v1", "files.read.v1"];
@@ -78,24 +78,48 @@ try {
   const value = { title: "Call the hotel", kind: "meeting", start: start.getTime(), end: start.getTime() + 1_800_000, host: { id: "me", name: "Me" }, attendees: [] };
   await must("POST", "/cap/storage.kv/set", { key: "collab/v1/p/schedule/e/e1", value: { value, seq: 1 } }, schedule);
 
-  let draft, appId, token;
+  let draft, appId, token, catalog;
   await check("from the actions this Mini lists, the planner is shown the fitting reads, and the person is asked in words", async () => {
     // As Builder asks: with its own view's token.
     const own = (await must("POST", "/apps/dev.mini.builder/token", {})).token;
     const listed = await must("GET", "/actions?context=current", undefined, own);
-    const catalog = readCatalog((listed.actions ?? listed).map((a) => ({ ...a, appName: a.appName ?? a.appId })));
+    catalog = readCatalog((listed.actions ?? listed).map((a) => ({ ...a, appName: a.appName ?? a.appId })));
     const seen = [], asked = [];
     const model = async function* (messages) {
       seen.push(messages.map((m) => m.content).join("\n"));
       yield { type: "text", text: seen.length === 1 ? `APP: My Day.\nMINI: mini.use of ${READS.join(", ")}.\n${"DONE WHEN: the lists show. ".repeat(5)}` : `@@APP\n{"name":"My Day","description":"One page.","icon":"calendar","permissions":[]}\n@@END\n${HTML}` };
       yield { type: "done" };
     };
-    const result = await runTurn({ draft: draftOf("focus"), ask: ASK, model, plan: true, actions: catalog, signal: new AbortController().signal, emit: () => {}, approveUses: async (added) => { asked.push(usesSentence(added)); return true; } });
+    const result = await runTurn({ draft: draftOf("focus"), ask: ASK, model, plan: true, actions: catalog, mine: true, signal: new AbortController().signal, emit: () => {}, approveUses: async (added) => { asked.push(usesSentence(added)); return true; } });
     assert.ok(result.committed, JSON.stringify(result.problems));
     const shown = seen[0].split("\n").filter((l) => /^- [\w.]+\.v\d+ \(/.test(l)).map((l) => l.slice(2, l.indexOf(" (")));
     for (const id of READS) assert.ok(shown.includes(id), `${id} is not in what the planner was shown: ${shown.join(", ")}`);
     assert.deepEqual(asked, ['read "List notes" from Notes, "List team board tasks" from Board, "Read my schedule" from Schedule, "List workspace files" from Files and "Preview a workspace file" from Files']);
     draft = result.draft;
+  });
+
+  await check("Use my data: before it is added, its locked preview shows the same notes, tasks and files, read by Builder with its own right", async () => {
+    const real = realReads(draft, catalog);
+    assert.deepEqual([...real.ids].sort(), [...READS].sort());
+    const own = (await must("POST", "/apps/dev.mini.builder/token", {})).token;
+    const doc = buildAppDoc(draft.app.html, { theme: "light", real: true }, "ch");
+    const win = new Window({ url: host.url });
+    windows.push(win);
+    const reader = previewReader(real.ids, async (action, input) => {
+      const { ok, json } = await call("POST", "/actions/invoke", { action, input, waitMs: 15000 }, own);
+      if (!ok || json?.status !== "ok") throw new Error(json?.error?.message ?? "Waiting for approval in Mini.");
+      return json.output;
+    }, (body) => win.dispatchEvent(new win.MessageEvent("message", { source: builder, data: { mini_preview_cmd: 1, channel: "ch", type: "use-result", ...body } })));
+    const builder = { postMessage: (m) => { if (m.payload) reader.onEvent(JSON.parse(m.payload)); } };
+    Object.defineProperty(win, "parent", { value: builder });
+    win.document.write(doc.replace(/<script>[\s\S]*?<\/script>/g, ""));
+    for (const [, script] of doc.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function("window", "document", "__mb", script)(win, win.document, win.__mb);
+    const text = (id) => win.document.getElementById(id)?.textContent ?? "";
+    const ids = ["notes", "tasks", "events", "files", "cells"];
+    await until("the lists", () => ids.every(text));
+    assert.ok(text("tasks").split("|").includes("Book the taxi, To do"), text("tasks"));
+    assert.deepEqual(ids.filter((id) => id !== "tasks").map(text), ["Packing for Goa", "10:30 A private event", "Budget.csv", "what=cost|Taxi=900"]);
+    reader.dispose();
   });
 
   await check("Mini's review of the app names exactly those actions, and installs it", async () => {

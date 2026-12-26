@@ -1,7 +1,8 @@
-// Mark up a page (Labs, `labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
+// Mark up a page (`labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
 // in a narrow pane), and where it can go. It holds the page occlusion while it is up, and lets go of it while a picture is taken.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Dialog, Icon, IconButton, MenuItem, Segmented, Spinner, SvgIcon } from "@mini/kit";
+import { mini } from "../mini";
+import { BusyButton, Button, Dialog, Icon, IconButton, mayWriteHere, MenuItem, Segmented, Spinner, SvgIcon } from "@mini/kit";
 import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
@@ -93,6 +94,10 @@ function Editor({ m }: { m: Markup }) {
   const shown = useMemo(() => (shot ? shownWords(shot.words, area, rects) : []), [shot, doc]);
   const offer = useMemo(() => (shot ? openDetails(shot.details, area, rects, doc.shown) : []), [shot, doc]);
   const hidden = coveredCount(doc, area), away = outside(doc, area);
+  // Drawing, covering, removing and Undo change only the picture, so what is on it now is said, once something was put on it.
+  const drawn = useRef(false);
+  if (list.length || hidden) drawn.current = true;
+  const onIt = drawn.current ? `${plural(list.length, "remark")}, ${plural(hidden, "place")} covered` : "";
   const mark = picked ? doc.marks.find((x) => x.id === picked) : undefined;
   const change = (next: Doc, tag?: string) => editDoc(m.tabId, next, tag);
   const ids = list.map((x) => x.mark.id).join();
@@ -190,8 +195,8 @@ function Editor({ m }: { m: Markup }) {
           ))}
         </div>
         <div class="mkp-steps">
-          <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={busy || !m.history.past.length} onClick={() => undoMark(m.tabId)} />
-          <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !m.history.next.length} onClick={() => redoMark(m.tabId)} />
+          <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={busy || !m.history.past.length} onClick={() => undoMark(m.tabId)} />
+          <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !m.history.next.length} onClick={() => redoMark(m.tabId)} />
         </div>
         <IconButton icon="x" label="Close" onClick={leave} disabled={!!m.busy} />
       </div>
@@ -229,6 +234,7 @@ function Editor({ m }: { m: Markup }) {
           )}
         </aside>
       </div>
+      <div class="sr-only" role="status">{onIt}</div>
       <div class="mkp-foot">
         <p class="mkp-said" role="status" data-kind={m.problem ? "problem" : undefined}>
           {m.problem ? m.problem.text : busy ? <><Spinner color="var(--muted)" label="" /> {m.busy ? BUSY[m.busy] : "Taking a picture of the whole page…"}</> : m.done ?? ""}
@@ -238,7 +244,7 @@ function Editor({ m }: { m: Markup }) {
         <div class="mkp-acts">
           <BusyButton kind="primary" icon="agent" busy={m.busy === "agent"} disabled={busy} onClick={() => send("agent")}>Ask the Agent</BusyButton>
           <BusyButton icon="note" busy={m.busy === "notes"} disabled={busy} onClick={() => send("notes")}>Save to Notes</BusyButton>
-          <BusyButton icon="kanban" busy={m.busy === "task"} disabled={busy} onClick={() => send("task")}>Add a task</BusyButton>
+          {mayWriteHere(mini) && <BusyButton icon="kanban" busy={m.busy === "task"} disabled={busy} onClick={() => send("task")}>Add a task</BusyButton>}
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} disabled={busy} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: anchorBelow(e.currentTarget as HTMLElement, 220).x, y: Math.max(8, r.top - 72) }); }} />
         </div>
       </div>

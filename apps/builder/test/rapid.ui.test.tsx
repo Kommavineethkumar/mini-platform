@@ -144,15 +144,17 @@ describe("Builder opened with a sentence", () => {
 describe("Interface improvements in Builder", () => {
   const paged = () => { const d = draftOf("focus"); return applyVisual(d, { ...visualOf(d), blocks: [{ ...block("Card"), id: "c1", text: "A timer" }, { ...block("Metric"), id: "m1", text: "42" }] }); };
 
-  it("says there are no page blocks to check for a page that is code", () => {
-    render(h(ImprovementsCard, { found: [], page: false, onFix: () => {} }), root);
-    expect(root.textContent).toContain("No page blocks to check");
+  it("is not shown for a page that is code, which its rules do not read", async () => {
+    await open(draftOf("focus"));
+    await press("Check before sharing");
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Checks"]')).toBeTruthy());
+    expect(root.querySelector('[aria-label="How the page reads"]')).toBeNull();
   });
 
   it("lists each finding with its reason and one button", () => {
     const found = improvements(paged());
     const onFix = vi.fn();
-    render(h(ImprovementsCard, { found, page: true, onFix }), root);
+    render(h(ImprovementsCard, { found, onFix }), root);
     const rows = [...root.querySelectorAll<HTMLElement>("[data-improve]")];
     expect(rows.map((r) => r.dataset.improve)).toEqual(found.map((f) => f.id));
     for (const [i, r] of rows.entries()) {
@@ -167,9 +169,9 @@ describe("Interface improvements in Builder", () => {
 
   it("sits under the readiness checks and repairs a finding in one press", async () => {
     await open(paged());
-    await press("Readiness");
-    await vi.waitFor(() => expect(root.querySelector('[aria-label="Interface improvements"]')).toBeTruthy());
-    const card = () => root.querySelector('[aria-label="Interface improvements"]') as HTMLElement;
+    await press("Check before sharing");
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="How the page reads"]')).toBeTruthy());
+    const card = () => root.querySelector('[aria-label="How the page reads"]') as HTMLElement;
     const before = [...card().querySelectorAll<HTMLElement>("[data-improve]")].map((r) => r.dataset.improve);
     expect(before).toContain("no-heading");
     await press("Fix: Add a heading", card());

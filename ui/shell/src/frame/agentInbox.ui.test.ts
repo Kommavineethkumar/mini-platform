@@ -8,7 +8,7 @@ import { markActed } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import { inboxOpen } from "../state/inbox";
 import type { ShellApp } from "../api/client";
-import { apps, islands, pendingRequests, reviewRequestId } from "../state/store";
+import { apps, contexts, islands, pendingRequests, reviewRequestId } from "../state/store";
 import { finishedRuns, openAgentsInbox } from "../state/agentAttention";
 import { FrameInbox } from "./Inbox";
 import { must } from "../testSupport";
@@ -24,6 +24,8 @@ const request = (id: string, appId: string, createdAt: number, kind = "action") 
 let root: HTMLElement;
 const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]');
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-inbox-row]")];
+/** With a team the inbox has two tabs, Team and Agents. */
+const team = () => act(() => { contexts.value = { local: [], accounts: [{ id: "acct_1", portalUrl: "https://p.example", user: { id: "u", email: "u@example.com", name: "U" }, orgs: [{ id: "org_1", name: "Org", role: "member", workspaces: [{ id: "acct_1/ws_1", name: "Design", role: "member", projects: [] }] }] }], active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } } as never; });
 const press = (key: string, target: Element = must(document.activeElement), init: KeyboardEventInit = {}) => {
   const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
   act(() => { target.dispatchEvent(ev); });
@@ -45,15 +47,15 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { inboxOpen.value = false; render(null, root); });
   root.remove();
-  pendingRequests.value = []; islands.value = {}; apps.value = [];
+  pendingRequests.value = []; islands.value = {}; apps.value = []; contexts.value = null;
 });
 
-it("opens on the Agents tab with no team and groups the rows", () => {
+it("shows the agents alone with no team, without tabs, and groups the rows", () => {
   const groups = [...must(panel()).querySelectorAll("h3.inbox-group")].map((n) => n.textContent);
   expect(groups).toEqual(["Needs you", "Working"]);
   expect(rows().map((r) => r.dataset.inboxRow)).toEqual(["request/r1", "request/q1", "app/dev.mini.agent"]);
   expect(must(panel()).textContent).not.toContain("Syncing");
-  expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 2");
+  expect(must(panel()).querySelector('[role="tab"]')).toBeNull();
 });
 
 it("walks the rows with j and k like the arrow keys, and ignores them while typing", () => {
@@ -120,6 +122,8 @@ it("answers a fast double d once", async () => {
 });
 
 it("moves from the tab strip into the rows with ArrowDown and j", () => {
+  team();
+  act(() => { openAgentsInbox(); });
   const tab = must(must(panel()).querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'));
   tab.focus();
   press("ArrowDown", tab);
@@ -130,6 +134,8 @@ it("moves from the tab strip into the rows with ArrowDown and j", () => {
 });
 
 it("opens on the Agents tab when asked, also while the inbox is showing Team", () => {
+  team();
+  act(() => { openAgentsInbox(); });
   act(() => { must(panel()).querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')?.click(); });
   expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Team");
   act(() => { openAgentsInbox(); });

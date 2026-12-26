@@ -1,14 +1,17 @@
 // The launcher's answer to a question about the days ahead ("today", "what's next", "free tomorrow"), in words and rows: one
 // line that sums it up, then the things themselves as ordinary found rows, so Return opens them, the side previews them and the
 // Actions menu works as after any search. What the question is and which things answer it: state/dayGlance.ts. Pure.
+import { headOf } from "../../state/headOf";
+import type { WorkingDays } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
-import { DUE_DAYS, WORK, lookAt, type Gap, type Glance, type Look, type Thing, type ThingKind } from "../../state/dayGlance";
+import { DUE_DAYS, WORK, dayKey, lookAt, worksOn, type Gap, type Glance, type Look, type Thing, type ThingKind } from "../../state/dayGlance";
 import { glanceSources, type GlanceAnswer } from "../../state/dayGlanceAsk";
 import { addDays, atMinute, clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem, PaletteKind } from "../../state/rank";
 import { readReminders, type Reminder } from "../../pages/reminders/logic";
 import type { PaletteGroup } from "./bar";
+import { hiddenWords } from "./onlyYours";
 import { lengthSaid, rangeSaid } from "./quickAdd";
 
 export const GLANCE_GROUP_KEY = "launcher:glance";
@@ -19,7 +22,7 @@ export const GLANCE_ROWS = 10;
 const LATE_ROWS = 3;
 /** An agenda longer than this is one to open in Schedule. */
 const AGENDA_LINES = 40;
-const MINUTE = 60_000, SOON = 3 * 60 * MINUTE;
+const MINUTE = 60_000, SOON = 3 * 60 * MINUTE, DAY = 24 * 60 * MINUTE;
 
 export interface AgendaLine { when: string; what: string; more?: string; is?: "over" | "late" | "now" | "free" }
 export interface Agenda { parts: { heading?: string; lines: AgendaLine[] }[]; says: string[] }
@@ -28,6 +31,7 @@ export type GlanceData =
   | { glance: "sum"; agenda: Agenda; /** Where Return goes. */ open: { appId: string; name: string; day: number | null } | null; join: CrossHit | null }
   | { glance: "gap"; open: { appId: string; name: string; day: number } }
   | { glance: "join"; join: CrossHit }
+  | { glance: "date"; open: { appId: string; name: string; params: Record<string, unknown> } }
   /** What is done with it: reminders.ts. */
   | { glance: "reminder"; reminder: Reminder };
 export const glanceOf = (it: PaletteItem | undefined): GlanceData | null => (it?.kind === "view" && it.id.startsWith(PREFIX) ? (it.data as GlanceData) : null);
@@ -58,7 +62,7 @@ export function dayName(day: number, now: number, short = false): string {
 const onDay = (day: number, now: number): string => { const d = dayName(day, now); return d === "today" || d === "tomorrow" ? d : `on ${d}`; };
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
-const clip = (s: string, max = 48): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 48): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 const listed = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 const isDue = (t: Thing): boolean => t.kind === "task" || t.kind === "todo";
 const onNow = (t: Thing, now: number): boolean => t.kind === "event" && !t.over && t.at !== null && t.at <= now;
@@ -71,10 +75,14 @@ function whenSaid(t: Thing, now: number): string {
   return t.at > now && (t.day === startOfDay(now) || t.at - now < SOON) ? `in ${lengthSaid(Math.ceil((t.at - now) / MINUTE))}` : `${day} at ${clockSaid(t.at)}`;
 }
 
+/** When what is on now is over: a time today or in the night, else the day too. */
+const untilSaid = (end: number, now: number): string => (end - now > DAY ? `${dayName(startOfDay(end), now, true)} at ${clockSaid(end)}` : clockSaid(end));
+
 /** The second line of a thing's row. `day`: more than one day is listed, so each says its own. */
 function lineOf(t: Thing, now: number, day: boolean): string {
+  if (t.kind === "date") return [[day ? capital(dayName(t.day, now, true)) : "", t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : ""].filter(Boolean).join(", "), t.where].filter(Boolean).join(" · ");
   const time = t.kind === "event"
-    ? onNow(t, now) ? `Now, until ${clockSaid(t.end ?? now)}` : t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : t.end !== null && t.end < addDays(t.day, 1) ? `Until ${clockSaid(t.end)}` : "All day"
+    ? onNow(t, now) ? `Now, until ${untilSaid(t.end ?? now, now)}` : t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : t.end !== null && t.end < addDays(t.day, 1) ? `Until ${clockSaid(t.end)}` : "All day"
     : t.kind === "reminder" ? `Reminder at ${clockSaid(t.at ?? now)}` : t.kind === "routine" ? `Runs at ${clockSaid(t.at ?? now)}`
       : t.late ? `Overdue, was due ${dayName(t.day, now)}` : `Due ${dayName(t.day, now, true)}`;
   const said = day && !isDue(t) && !onNow(t, now) ? `${capital(dayName(t.day, now, true))}, ${time.charAt(0).toLowerCase()}${time.slice(1)}` : time;
@@ -84,7 +92,7 @@ function lineOf(t: Thing, now: number, day: boolean): string {
 // ---------------------------------------------------------------- the agenda beside the list
 
 function agendaLine(t: Thing, now: number): AgendaLine {
-  const more = [t.kind === "todo" ? t.where : "", t.kind === "event" ? t.who && `With ${t.who}` : t.who && `For ${t.who}`, t.kind === "reminder" ? "Reminder" : t.kind === "routine" ? "Routine" : ""].filter(Boolean).join(" · ");
+  const more = [t.kind === "todo" || t.kind === "date" ? t.where : "", t.kind === "event" ? t.who && `With ${t.who}` : t.who && `For ${t.who}`, t.kind === "reminder" ? "Reminder" : t.kind === "routine" ? "Routine" : ""].filter(Boolean).join(" · ");
   const base = { what: t.title, ...(more ? { more } : {}) };
   if (t.late) return { when: shortDate(t.day), ...base, is: "late" };
   if (t.at === null) return { when: isDue(t) ? "Due" : "All day", ...base, ...(t.over ? { is: "over" as const } : {}) };
@@ -107,7 +115,7 @@ function agendaOf(g: Glance, look: Look, now: number): Agenda["parts"] {
 // ---------------------------------------------------------------- the line that sums it up
 
 interface Sum { title: string; sub?: string }
-const COUNTS: readonly [ThingKind, string, string][] = [["event", "event", "events"], ["task", "task due", "tasks due"], ["todo", "to-do", "to-dos"], ["reminder", "reminder", "reminders"], ["routine", "routine", "routines"]];
+const COUNTS: readonly [ThingKind, string, string][] = [["event", "event", "events"], ["date", "from your apps", "from your apps"], ["task", "task due", "tasks due"], ["todo", "to-do", "to-dos"], ["reminder", "reminder", "reminders"], ["routine", "routine", "routines"]];
 
 function daysSum(g: Extract<Glance, { ask: "day" | "week" }>, look: Look, unsure: boolean, calendar: boolean, now: number): Sum {
   const left = look.things.filter((t) => !t.over), over = left.length < look.things.length;
@@ -127,7 +135,7 @@ function daysSum(g: Extract<Glance, { ask: "day" | "week" }>, look: Look, unsure
 function nextSum(look: Look, unsure: boolean, calendar: boolean, now: number): Sum {
   const on = look.things.find((t) => onNow(t, now)), first = look.things.find((t) => !onNow(t, now));
   const then = first ? `${clip(first.title)}${first.at !== null && whenSaid(first, now).startsWith("in ") ? " " : ", "}${whenSaid(first, now)}` : "";
-  if (on) return { title: `On now: ${clip(on.title)}, until ${clockSaid(on.end ?? now)}`, sub: then ? `Then ${then}` : "Nothing after it in the next 30 days." };
+  if (on) return { title: `On now: ${clip(on.title)}, until ${untilSaid(on.end ?? now, now)}`, sub: then ? `Then ${then}` : "Nothing after it in the next 30 days." };
   if (first && isDue(first)) return { title: `Next: ${then}` };
   if (first) return { title: `Next: ${then}`, sub: lineOf(first, now, first.day !== startOfDay(now)) };
   return unsure ? { title: "What's next" } : !calendar ? { title: "Nothing is due" } : { title: "Nothing is coming up", sub: "The next 30 days are clear." };
@@ -141,9 +149,15 @@ function dueSum(g: Extract<Glance, { ask: "due" }>, look: Look, unsure: boolean,
 }
 
 const gapSaid = (x: Gap): string => rangeSaid(x.start, x.end);
-const HOURS = (day: number): string => `Working hours are Monday to Friday, ${rangeSaid(atMinute(day, WORK.from), atMinute(day, WORK.to))}.`;
+/** What free time goes by. `one`: the only day asked about. */
+function hoursLine(day: number, one: boolean, working: WorkingDays | undefined): string {
+  if (!working?.size) return `Working hours are Monday to Friday, ${rangeSaid(atMinute(day, WORK.from), atMinute(day, WORK.to))}.`;
+  if (!one || !working.has(dayKey(day))) return "Goes by your working hours in Schedule.";
+  const parts = worksOn(day, working);
+  return parts.length ? `Your working hours are ${listed(parts.map((p) => rangeSaid(atMinute(day, p.from), atMinute(day, p.to))))}.` : "It is a day off in your working hours.";
+}
 
-function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolean, now: number): Sum {
+function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolean, now: number, working?: WorkingDays): Sum {
   const one = g.loose || g.from === g.to, day = g.loose ? look.gaps[0]?.day ?? startOfDay(now) : g.from;
   const week = g.from <= startOfDay(now) ? "this week" : "next week";
   if (unsure) return { title: "Free time" };
@@ -151,21 +165,21 @@ function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolea
     const more = look.gaps.length - 2, shown = look.gaps.slice(0, 2).map(gapSaid);
     return one ? { title: `Free ${onDay(day, now)}: ${more > 0 ? `${shown.join(", ")} and ${more} more` : listed(shown)}` } : { title: `Free ${week}: ${many(look.gaps.length, "open time")}` };
   }
-  const weekend = one && [0, 6].includes(new Date(day).getDay());
-  const title = weekend ? `No working hours ${onDay(day, now)}` : `No free hour ${one ? (day === startOfDay(now) ? "left today" : onDay(day, now)) : week}`;
+  const dayOff = one && worksOn(day, working).length === 0;
+  const title = dayOff ? `No working hours ${onDay(day, now)}` : `No free hour ${one ? (day === startOfDay(now) ? "left today" : onDay(day, now)) : week}`;
   return { title, ...(look.afterGap ? { sub: `Next free time: ${dayName(look.afterGap.day, now, true)}, ${gapSaid(look.afterGap)}` } : {}) };
 }
 
 // ---------------------------------------------------------------- the rows
 
-const KIND: Record<ThingKind, PaletteKind> = { event: "event", task: "task", todo: "note", reminder: "view", routine: "routine" };
-const ICON: Record<ThingKind, string> = { event: "cal", task: "kanban", todo: "note", reminder: "bell", routine: "clock" };
+const KIND: Record<ThingKind, PaletteKind> = { event: "event", date: "view", task: "task", todo: "note", reminder: "view", routine: "routine" };
+const ICON: Record<ThingKind, string> = { event: "cal", date: "cal", task: "kanban", todo: "note", reminder: "bell", routine: "clock" };
 const TITLE: Record<Glance["ask"], string> = { day: "Your day", week: "Your week", next: "What's next", due: "Due", free: "Free time" };
 export const glanceTitle = (g: Glance): string => TITLE[g.ask];
 
 const thingRow = (t: Thing, now: number, day: boolean): PaletteItem => ({
-  id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: ICON[t.kind],
-  data: t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
+  id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: t.date?.icon ?? ICON[t.kind],
+  data: t.date ? { glance: "date", open: { appId: t.appId, name: t.date.appName, params: t.date.params } } satisfies GlanceData : t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
 });
 
 const canJoin = (t: Thing | undefined, now: number): CrossHit | null => { const c = t?.hit?.facts?.call; return t?.hit && c && now >= c.from && now < c.until ? t.hit : null; };
@@ -181,8 +195,9 @@ function waiting(g: Glance, now: number): string {
   }
 }
 
-/** The rows for `g`, or none when no installed app can answer it. `answer`: null while the apps are being asked. */
-export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: readonly ActionInfo[], at: number): PaletteItem[] {
+const isPrivate = (t: Thing): boolean => t.hit?.facts?.private === true;
+/** The rows for `g`, or none when no installed app can answer it. `answer`: null while the apps are being asked. `hide`: somebody else may see the screen. */
+export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: readonly ActionInfo[], at: number, hide = false): PaletteItem[] {
   const sources = glanceSources(g, actions), now = answer?.now ?? at;
   if (!sources.size) return [];
   const app = (kind: ThingKind, day: number | null) => { const a = sources.get(kind); return a ? { appId: a.appId, name: a.appName || "its app", day } : null; };
@@ -192,17 +207,22 @@ export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: rea
   });
   const from = "from" in g ? g.from : startOfDay(now);
   if (!answer) return [summary({ title: waiting(g, now), sub: "Looking…" }, { parts: [], says: [] }, from)];
-  const unsure = answer.missing.length > 0, days = g.ask !== "day", calendar = sources.has("event"), seen = lookAt(g, answer.known, now);
+  const unsure = answer.missing.length > 0, days = g.ask !== "day", calendar = sources.has("event");
+  const known = hide ? { ...answer.known, things: answer.known.things.filter((t) => !isPrivate(t)) } : answer.known, seen = lookAt(g, known, now);
+  const kept = hide ? lookAt(g, answer.known, now).things.filter((t) => isPrivate(t) && !t.over).length : 0, keeps = kept ? `${hiddenWords(kept, "event")}.` : "";
   // Time nobody could check is not free.
   const look = unsure ? { ...seen, gaps: [], afterGap: null } : seen;
-  const sum = g.ask === "next" ? nextSum(look, unsure, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now) : daysSum(g, look, unsure, calendar, now);
+  // With something hidden a day is not called empty.
+  const said = g.ask === "next" ? nextSum(look, unsure || !!keeps, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now, answer.known.working) : daysSum(g, look, unsure || !!keeps, calendar, now);
+  const sum = said.sub || !keeps || g.ask === "free" ? said : { ...said, sub: keeps };
   const left = look.things.filter((t) => !t.over);
   const events = left.filter((t) => t.kind === "event"), join = g.ask === "next" || g.ask === "day" ? canJoin(events.find((t) => canJoin(t, now)), now) : null;
   const says = [
+    ...(keeps && sum.sub !== keeps ? [keeps] : []),
     ...(look.others ? [`${look.others} more ${look.others === 1 ? "is" : "are"} for other people.`] : []),
     ...(look.incomplete ? ["Schedule could not read all of its events, so some may be missing."] : []),
     ...(answer.failed.length ? [`${listed(answer.failed)} did not answer, so this may not be all of it.`] : []),
-    ...(g.ask === "free" ? [HOURS(from)] : []),
+    ...(g.ask === "free" ? [hoursLine(from, !g.loose && g.from === g.to, answer.known.working)] : []),
     ...(g.ask === "next" && !join && events[0]?.hit?.facts?.call && events[0].at !== null ? [`${clip(events[0].title)} has a call. You can join from 10 minutes before it starts.`] : []),
   ];
   const agenda = { parts: agendaOf(g, look, now), says };

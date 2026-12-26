@@ -228,6 +228,19 @@ describe("board", () => {
     expect($(".mk-ghost")).toBeNull();
   });
 
+  it("marks no words of the page from the press on a card until it is let go", () => {
+    draw();
+    layOut();
+    const marks = () => { const e = new Event("selectstart", { bubbles: true, cancelable: true }); $(".lane h2").dispatchEvent(e); return !e.defaultPrevented; };
+    expect(marks()).toBe(true);
+    pointer("pointerdown", 40, {}, $('[data-id="1"]'));
+    expect(marks()).toBe(false);
+    pointer("pointermove", 420);
+    expect(marks()).toBe(false);
+    pointer("pointerup", 420);
+    expect(marks()).toBe(true);
+  });
+
   it("Escape puts a dragged card back, and a finger scrolls instead of dragging", () => {
     draw();
     layOut();

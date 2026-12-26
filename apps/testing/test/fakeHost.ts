@@ -22,6 +22,7 @@ export function fakeKv() {
       case "get": return { value: structuredClone(kv.get(a.key) ?? null) } as T;
       case "getMany": return { values: Object.fromEntries((a.keys ?? []).filter((k) => kv.has(k)).map((k) => [k, structuredClone(kv.get(k))])) } as T;
       case "set": put(a.value); return {} as T;
+      case "list": return { keys: [...kv.keys()].filter((k) => k.startsWith((args as { prefix?: string }).prefix ?? "")).sort() } as T;
       case "delete": kv.delete(a.key); return {} as T;
       case "compareExchange": {
         const same = a.expected?.present ? JSON.stringify(kv.get(a.key)) === JSON.stringify(a.expected.value) : !kv.has(a.key);
@@ -49,7 +50,8 @@ export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> =
     vaultKeys: vi.fn(async () => ({ locked: false, keys: [{ id: "v1", label: "Live key", sub: "api.example.com", kind: "api_key" as const }, { id: "v2", label: "Ada", sub: "ada", kind: "login" as const }] })),
     keepInVault: vi.fn(async (_s, _site, label) => ({ id: "v9", label })),
     title: vi.fn(),
-    labs: () => ({ rows: false, compare: false, watch: false, ...labs }),
+    labs: () => ({ rows: false, compare: false, watch: false, pretend: false, ...labs }),
+    listen: () => { throw new Error("No action"); },
   };
   return { host, sent, copied, files, ...store };
 }

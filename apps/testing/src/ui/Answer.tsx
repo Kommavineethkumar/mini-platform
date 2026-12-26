@@ -1,6 +1,6 @@
 // The answer: how it went in words, then what came. Everything in it can be pressed and becomes a check, or a value the next
 // request uses.
-import { Button, Dialog, Field, Icon, IconButton, type JsonMark, type JsonPick, JsonView, MenuItem, MenuSep, parseJsonPath, Popover, Segmented } from "@mini/kit";
+import { Button, Dialog, Field, Icon, IconButton, type JsonMark, type JsonPick, JsonView, MenuItem, MenuSep, parseJsonPath, Popover, Segmented, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CheckResult, gotLine, offersFor, sayMs, statusCheck, statusWords, subjectFor, textCheck, timeCheck } from "../core/checks";
@@ -51,7 +51,9 @@ export function marksFor(req: Req, results: ReadonlyMap<string, CheckResult>, a:
 /** The answer, its verdict across the top and `side` (the checks) beside or above what came. */
 export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: Req; outcome: Outcome & { answer: Answer }; onMade: (id: string) => void; side: ComponentChildren }) {
   const a = outcome.answer, look = useMemo(() => lookOf(a), [a]), [shown, setShown] = useState<Shown>("body"), [pick, setPick] = useState<{ spot: Spot; title: string; offers: { label: string; check: Check }[]; json?: Picked; copy?: string } | null>(null);
-  const [keeping, setKeeping] = useState<Picked | null>(null), pressed = useRef<Element | null>(null), came = useRef<HTMLDivElement>(null), place = useRef<unknown>(null);
+  const [keeping, setKeeping] = useState<Picked | null>(null), pressed = useRef<Element | null>(null), came = useRef<HTMLDivElement>(null), place = useRef<unknown>(null), verdict = useRef<HTMLElement>(null);
+  // "Check" turns itself off once its check is there.
+  useKeepFocus(verdict);
   const tone = a.status >= 400 ? "bad" : a.status >= 300 ? "skip" : "ok", good = outcome.checks, byId = new Map(good.map((r) => [r.id, r]));
   const make = (c: Check, edit = false) => { m.change(req.id, (r) => ({ ...r, checks: [...r.checks, c] })); if (edit) onMade(c.id); setPick(null); };
   const failed = (on: Check["on"], name?: string): CheckResult | undefined => req.checks.filter((c) => c.on === on && (name === undefined || c.name?.toLowerCase() === name)).map((c) => byId.get(c.id)).find((r) => r && !r.ok);
@@ -65,16 +67,16 @@ export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: R
   const copy = async () => { try { await m.host.copy(a.text ?? ""); m.say("Answer copied"); } catch (e) { m.say(explain(e), undefined, true); } };
   return (
     <section class="ts-sheet" aria-label="Answer">
-      <header class="ts-verdict">
+      <header ref={verdict} class="ts-verdict">
         <button type="button" class="ts-status" data-tone={tone} disabled={hasStatus} onClick={() => make(statusCheck(a.status))} title={hasStatus ? undefined : `Check that the status stays ${a.status}`}>
-          <span class="num">{a.status}</span> {statusWords(a.status)}{!hasStatus && <span class="ts-plus"><Icon name="plus" size={11} />Check</span>}
+          <span class="num">{a.status}</span> {statusWords(a.status)}{!hasStatus && <span class="ts-plus"><Icon name="plus" size={12} />Check</span>}
         </button>
-        <button type="button" class="ts-fact num" data-bad={badTime ? "" : undefined} disabled={hasTime} onClick={() => make(timeCheck(a.ms), true)} title={hasTime ? undefined : "Check that it keeps answering this fast"}>{sayMs(a.ms)}{!hasTime && <span class="ts-plus"><Icon name="plus" size={11} />Check</span>}</button>
+        <button type="button" class="ts-fact num" data-bad={badTime ? "" : undefined} disabled={hasTime} onClick={() => make(timeCheck(a.ms), true)} title={hasTime ? undefined : "Check that it keeps answering this fast"}>{sayMs(a.ms)}{!hasTime && <span class="ts-plus"><Icon name="plus" size={12} />Check</span>}</button>
         <span class="ts-fact num">{sayBytes(a.size)}</span>
         {a.redirects.length > 0 && <Redirects a={a} />}
         <span class="ts-gap" />
         <Segmented<Shown> label="Parts of the answer" items={tabs} value={now} onChange={setShown} />
-        {a.text ? <IconButton icon="copy" label="Copy the answer" size={15} onClick={() => void copy()} /> : null}
+        {a.text ? <IconButton icon="copy" label="Copy the answer" size={14} onClick={() => void copy()} /> : null}
         {(badStatus || badTime) && <p class="ts-check-got ts-verdict-got">{[badStatus, badTime].filter((x): x is CheckResult => !!x).map((x) => `E${gotLine(x).slice(1)}`).join(". ")}.</p>}
       </header>
       {side}
@@ -82,7 +84,7 @@ export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: R
         {now === "headers" ? (
           <ul class="ts-heads">{headers.map(([k, v]) => {
             const secret = secretName(k), bad = failed("header", k.toLowerCase());
-            return <li key={k}><button type="button" aria-label={`Check header ${k}`} onClick={() => setPick({ spot: here(), title: k, copy: secret ? undefined : v, offers: [...(secret ? [] : [{ label: "is exactly this", check: { id: newId("k"), on: "header" as const, op: "is" as const, name: k, value: v } }, { label: "contains…", check: { id: newId("k"), on: "header" as const, op: "contains" as const, name: k, value: v.split(";")[0]?.slice(0, 80) ?? "" } }]), { label: "is there", check: { id: newId("k"), on: "header" as const, op: "exists" as const, name: k, value: "" } }] })}><span class="k">{k}</span><span class="v">{v}</span></button>{bad && <span class="ts-head-bad"><Icon name="x" size={11} stroke={2.4} />Expected {bad.expected}</span>}</li>;
+            return <li key={k}><button type="button" aria-label={`Check header ${k}`} onClick={() => setPick({ spot: here(), title: k, copy: secret ? undefined : v, offers: [...(secret ? [] : [{ label: "is exactly this", check: { id: newId("k"), on: "header" as const, op: "is" as const, name: k, value: v } }, { label: "contains…", check: { id: newId("k"), on: "header" as const, op: "contains" as const, name: k, value: v.split(";")[0]?.slice(0, 80) ?? "" } }]), { label: "is there", check: { id: newId("k"), on: "header" as const, op: "exists" as const, name: k, value: "" } }] })}><span class="k">{k}</span><span class="v">{v}</span></button>{bad && <span class="ts-head-bad"><Icon name="x" size={12} />Expected {bad.expected}</span>}</li>;
           })}</ul>
         ) : look === "nothing" ? <p class="ts-hint">{a.status === 204 ? "Nothing came with it, which is what 204 means." : "The answer has no body."}</p>
           : look === "json" && now === "body" ? <JsonView text={a.text ?? ""} label="The answer" pickLabel="Check or keep" marks={marks} keep={place} onPick={(x) => { const p = pickedOf(x); setPick({ spot: here(), title: sayPlace(p.path), offers: offersFor(p.path, p.jsonPath, p.raw), json: p, copy: plainOf(p.raw) }); }} />
@@ -108,7 +110,7 @@ function Redirects({ a }: { a: Answer }) {
   const [at, setAt] = useState<Spot | null>(null), n = a.redirects.length;
   return (
     <>
-      <button type="button" class="ts-fact" aria-haspopup="dialog" aria-expanded={!!at} onClick={(e) => setAt(at ? null : spotOf(e.currentTarget, 340))}>{n} {n === 1 ? "redirect" : "redirects"}<Icon name="down" size={11} /></button>
+      <button type="button" class="ts-fact" aria-haspopup="dialog" aria-expanded={!!at} onClick={(e) => setAt(at ? null : spotOf(e.currentTarget, 340))}>{n} {n === 1 ? "redirect" : "redirects"}<Icon name="down" size={12} /></button>
       {at && <Popover role="dialog" x={at.x} y={at.y} up={at.up} width={340} label="Redirects" onClose={() => setAt(null)}><ol class="ts-hops">{a.redirects.map((r, i) => <li key={i}><span class="num">{r.status}</span><span>sent on to <b>{r.url}</b></span></li>)}</ol></Popover>}
     </>
   );
@@ -149,7 +151,7 @@ function KeepDialog({ m, req, pick, onClose }: { m: Tests; req: Req; pick: Picke
     m.say(`Write {{${n}}} in the next request to use it`);
   };
   return (
-    <Dialog title="Keep this value for the next requests" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
+    <Dialog title="Keep this value for the next requests" width={420} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
       sub={<>Every time this request is sent, what comes at <code>{sayPlace(pick.path)}</code> is kept{hide ? "" : <> (now <b>{plainOf(pick.raw).slice(0, 60)}</b>)</>}.</>}>
       <Field label="Name" value={name} mono onInput={setName} onEnter={keep} error={taken ? "This request already keeps something under that name." : undefined} hint={n && !taken ? <>Use it as <code>{`{{${n}}}`}</code> in an address, a header or a body.</> : undefined} />
     </Dialog>

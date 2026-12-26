@@ -100,7 +100,8 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
           <span class="grow" />
           <button type="button" class="btn sm" onClick={close} disabled={creating}>Use the form instead</button>
         </div>
-        <ol class="st-log" ref={log} role="log" aria-live="polite" aria-label="Conversation">
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <ol class="st-log" ref={log} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
           {talk.lines.map((l, i) => (
             <li key={i} class={`st-l ${l.who}`}><span class="sr">{l.who === "builder" ? "Builder: " : "You: "}</span>{l.text}</li>
           ))}
@@ -117,7 +118,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
           <input id="st-in" ref={input} class="inp" value={text} maxLength={600} autocomplete="off" disabled={!q || busy || creating}
             placeholder={q ? q.placeholder : "Everything is in. Change anything on the card."} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
           <button type="submit" class="btn" disabled={!q || busy || creating || (q.step === "what" && !text.trim())}>
-            <Icon name="send" size={13} /><span class="sr">Send</span>
+            <Icon name="send" size={14} /><span class="sr">Send</span>
           </button>
         </form>
       </div>
@@ -134,7 +135,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
               <dt>{r.label}</dt>
               <dd>{editing === r.field && plan ? <Editor row={r} talk={talk} plan={plan} onDone={change} onCancel={() => setEditing(null)} /> : ((r.field === "surfaces" ? cap(r.value) : r.value) || <span class="muted">Not yet</span>)}</dd>
               {editing !== r.field && (
-                <button type="button" class="btn sm ghost" disabled={!plan || busy || creating} onClick={() => setEditing(r.field)} aria-label={`Change ${r.label}`}>
+                <button type="button" class="btn sm ghost" disabled={!plan || busy || creating} onClick={() => setEditing(r.field)} aria-label={`Change ${r.label}`} title={`Change ${r.label}`}>
                   <Icon name="edit" size={12} />
                 </button>
               )}

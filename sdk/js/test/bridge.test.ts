@@ -21,7 +21,7 @@ describe("bridge handshake", () => {
     const s = shellOf({ autoInit: false });
     const p = new Bridge(s.bridge).handshake(300);
     s.stranger({ mini: 1, type: "init", ...INIT });
-    s.send({ hello: "world" } as any);
+    s.send({ hello: "world" } as never);
     s.send({ type: "init", ...INIT, mini: 7 });
     await expect(p).rejects.toMatchObject({ code: "not_in_mini", message: expect.stringContaining("did not answer") });
   });
@@ -138,7 +138,7 @@ describe("mini.ready and the shell messages", () => {
     const { mini, s, root } = await ready();
     await mini.ready();
     const seen: Record<string, unknown[]> = { theme: [], context: [], visibility: [], rect: [], settings: [] };
-    for (const k of Object.keys(seen)) mini.on(k as any, (v: unknown) => seen[k]!.push(v));
+    for (const k of Object.keys(seen)) mini.on(k as never, (v: unknown) => seen[k]!.push(v));
     s.send({ type: "theme", theme: "light" });
     s.send({ type: "context", context: { workspace: "local:ws_2", project: "p" } });
     s.send({ type: "visibility", visible: false });
@@ -259,6 +259,21 @@ describe("mini.ready and the shell messages", () => {
     const opens = s.fromApp.filter((m) => m.type === "openView");
     expect(opens[0]).toMatchObject({ app: "dev.mini.teamboard", view: "main", context });
     expect(opens[1]).not.toHaveProperty("context");
+  });
+
+  it("ui.openView says beside only with a place to open in", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" };
+    mini.ui.openView({ view: "main", params: { task: "t" }, context, beside: true });
+    mini.ui.openView({ view: "main", context, beside: false });
+    mini.ui.openView({ view: "main", beside: true });
+    await tick();
+    const opens = s.fromApp.filter((m) => m.type === "openView");
+    expect(opens[0]).toMatchObject({ view: "main", params: { task: "t" }, context, beside: true });
+    expect(opens[1]).toMatchObject({ context });
+    expect(opens[1]).not.toHaveProperty("beside");
+    expect(opens[2]).not.toHaveProperty("beside");
   });
 
   it("ui.openView says ifOpen only when asked, and ui.close() asks the shell to close this view", async () => {

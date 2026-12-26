@@ -66,6 +66,30 @@ describe("a trip as a calendar file", () => {
     expect(inside(r.trip?.id ?? "")).toEqual(before);
     expect((await trips())[0]).toMatchObject({ name: "Tuscany; spring", from: "2027-05-14", to: "2027-05-21", places: "Florence, Pisa" });
   });
+  it("keeps a note that begins like a line of its own as the note it is", async () => {
+    const id = await add();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Flat", from: "2027-05-15", note: "Phone: ask Rui for it\nThe gate code is on the door" });
+    await run("trips.booking.add.v1", { trip: id, type: "ticket", title: "Tower", from: "2027-05-16", code: "HX7K2P", note: "Phone: none\n\nBring the printout" });
+    const f = await run("trips.export.v1", { trip: id, bookings: true }), before = inside(id);
+    await run("trips.delete.v1", { trip: id });
+    expect(inside((await bring(f.text)).trip?.id ?? "")).toEqual(before);
+  });
+  it("says what is not booked yet, and reads it back as still to book", async () => {
+    const id = await add();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel in Pisa", bookedBy: "", from: "2027-05-15", fromTime: "15:00", to: "2027-05-17", toTime: "11:00", phone: "+39 050", note: "Near the station" });
+    await run("trips.booking.add.v1", { trip: id, type: "ticket", title: "Tower", bookedBy: "", from: "2027-05-16" });
+    const md = (await run("trips.export.v1", { trip: id, format: "md" })).text;
+    expect(md).toContain("- 15:00 Hotel in Pisa (check in, not booked yet)");
+    expect(md).toContain("- Tower (not booked yet)");
+    expect(md).toContain("- **Tower** (ticket)  \n  Not booked yet  \n");
+    // Also without the details, where it stands alone.
+    expect(readIcs((await run("trips.export.v1", { trip: id })).text).events.find((e) => e.title === "Tower")).toMatchObject({ note: "Not booked yet" });
+    const f = await run("trips.export.v1", { trip: id, bookings: true }), before = inside(id);
+    await run("trips.delete.v1", { trip: id });
+    const r = await bring(f.text);
+    expect(inside(r.trip?.id ?? "")).toEqual(before);
+    expect(JSON.stringify(before).match(/"open":true/g)).toHaveLength(2);
+  });
   it("leaves out codes, phone numbers and notes of bookings unless they are asked for, and says what has no day", async () => {
     const id = await add();
     await fill(id);

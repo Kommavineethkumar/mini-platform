@@ -2,7 +2,7 @@
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
-import { Async, useBusy, useNow, useResource } from "../kitx";
+import { Async, Failed, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
 import { acknowledgeDecision, blockedDecisions, resolveDecision } from "../escalationApi";
@@ -48,7 +48,7 @@ function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEm
   const Heading = hideEmpty ? "h4" : "h2";
   return (
     <section aria-label={WAITING_TITLE} style={{ marginBottom: "var(--sp-4)" }}>
-      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
+      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-title)", fontWeight: "var(--fw-semibold)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
       <Async res={visible} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
           <Rows keys={sortDecisions(list).map((d) => JSON.stringify([d.workOrderId, d.id]))} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -150,9 +150,7 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
       {ackWords(d) && <p role="status" style={{ margin: 0 }}>{ackWords(d)}</p>}
       {resolutionWords(d) && <p style={{ margin: 0 }}>{resolutionWords(d)}</p>}
       {problem && (
-        <p role="alert" style={{ margin: 0, color: "var(--danger, #b3261e)" }}>
-          {problem.late ? "Too late. " : ""}{problem.message}
-        </p>
+        <Failed error={`${problem.late ? "Too late. " : ""}${problem.message}`} />
       )}
       {(can.acknowledge || can.resolve) && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>

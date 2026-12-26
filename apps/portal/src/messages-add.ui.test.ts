@@ -54,12 +54,12 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-async function mount() {
+async function mount(at = { workspace: "member", project: "member" }) {
   const { SessionProvider } = await import("./session"), { ToastHost } = await import("./kitx");
   const { Messages } = await import("./sections/Messages");
   const s = {
     account: "acct", role: "member", isAdmin: false, seesAdmin: false, isOperator: false,
-    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: "member", projects: [{ id: "acct/p1", name: "Launch", role: "member" }] }] },
+    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: at.workspace, projects: [{ id: "acct/p1", name: "Launch", role: at.project }] }] },
     me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] }, people: [], nav: { section: "messages", params: { conversation: "c1" } }, go: vi.fn(),
   } as unknown as Session;
   await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
@@ -95,6 +95,16 @@ it("makes a task on the conversation's board that leads back, says nothing of wh
   expect(world.sent).toEqual([{ body: "mini://open?app=dev.mini.teamboard&item=task%3At9&ws=ws1" }]);
 });
 
+it("offers only the boards the person may write on; one who may only look still keeps an event or a note, with the way back", async () => {
+  await mount({ workspace: "viewer", project: "viewer" });
+  await press(adds()[0]);
+  expect(inForm("Board")).toBeUndefined();
+  await press(inForm("Notes"));
+  await press(inForm("Add note"));
+  expect(world.invoked).toEqual([["notes.create.v1", expect.objectContaining({ text: `Call the print shop\n\nBea Lund wrote this in Messages. ${LINK()}` })]]);
+  expect(world.tasks).toHaveLength(0);
+});
+
 it("closes on a task that was made though the message showing it did not go, so it is not made twice", async () => {
   await mount();
   world.offline = true;
@@ -126,6 +136,26 @@ it("makes an event or a note of the person's own", async () => {
   await press(inForm("Add note"));
   expect(world.invoked).toEqual([["notes.create.v1", { text: `Call the print shop\n\nBea Lund wrote this in Messages. ${LINK()}`, kind: "note", app: "dev.mini.portal" }]]);
   expect(world.tasks).toHaveLength(0);
+});
+
+it("copies the link to the message, for its own place and not the board picked, and says who it opens for", async () => {
+  const copied: string[] = [];
+  let refuse = false;
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => { if (refuse) throw new Error("no"); copied.push(t); });
+  await mount();
+  await press(adds()[0]);
+  await pick("On", "workspace:ws1");
+  await press(inForm("Copy link"));
+  expect(copied).toEqual([LINK()]);
+  expect(form()).toBeNull();
+  expect(document.body.textContent).toContain("Link copied. It opens only for people in this conversation.");
+  expect([world.tasks, world.sent, world.invoked]).toEqual([[], [], []]);
+
+  refuse = true;
+  await press(adds()[0]);
+  await press(inForm("Copy link"));
+  expect(form()?.querySelector('[role="alert"]')?.textContent).toContain("The link was not copied. Try again.");
+  write.mockRestore();
 });
 
 it("does not offer to show a task where someone reads on another portal, and lets a reader who is no member add their own", async () => {

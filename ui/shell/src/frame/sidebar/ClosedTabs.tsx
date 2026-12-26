@@ -50,7 +50,7 @@ export function ClosedRow({ e, restore = false }: { e: SbEntry; restore?: boolea
   const time = clockLabel(closedAtOf(e));
   const label = `${restore ? "Restore" : "Reopen"} ${e.title}, closed at ${time}`;
   return (
-    <div class="sb-item sb-closed" data-closed={keyOf(e)}>
+    <div class="sb-item sb-closed" data-closed={keyOf(e)} data-flip-key={`closed:${keyOf(e)}`}>
       <button type="button" class="sb-r dim" aria-label={label} title={label} onClick={() => reopenClosedRow(e)}>
         <EntryIcon e={e} size={16} />
         <span class="t" data-cut-tip="">{e.title}</span>
@@ -96,8 +96,8 @@ export function ClosedGroupRow({ g }: { g: ClosedGroupItem }) {
           <span class="t" data-cut-tip="">{name} · {tabsWord(g.members.length)}</span>
           <span class="sb-right"><span class="sb-meta hx num">{time}</span></span>
         </button>
-        <button type="button" class="sb-gtoggle" aria-expanded={open} aria-label={`Show tabs in ${name}`} onClick={() => setOpen(!open)}>
-          <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+        <button type="button" class="sb-gtoggle" aria-expanded={open} aria-label={`Show tabs in ${name}`} title={`Show tabs in ${name}`} onClick={() => setOpen(!open)}>
+          <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
         </button>
       </div>
       {open && <div class="sb-closed-members">{g.members.map((e) => <ClosedRow key={keyOf(e)} e={e} />)}</div>}

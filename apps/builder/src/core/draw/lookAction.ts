@@ -3,10 +3,8 @@
 // Pure: no DOM, no I/O. It runs in Mini's worker.
 import { fitAccent, isHex } from "../app/look";
 import { paintedOf, readTheme, THEME_TOKENS, themeFaults, themeProblems } from "../themeMake";
-import { iconFaults, iconSheet, readIcon } from "./iconArt";
+import { base64Of, iconFaults, iconSheet, type Pixels, png, readIcon } from "@mini/draw";
 import { artFaults, artSheet, readArt } from "./pictureArt";
-import { base64Of, png } from "./png";
-import type { Pixels } from "./raster";
 import { themeSheet } from "./themeArt";
 
 export const DRAWING_LOOK = "builder.drawing.look.v1";

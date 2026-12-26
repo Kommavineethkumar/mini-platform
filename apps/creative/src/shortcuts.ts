@@ -14,6 +14,8 @@ export const KEYS = {
   full: "f",
   /** In a session, outside a field: the search for a card, when it shows. */
   search: "s",
+  /** In a session, outside a field: things from the other apps, to bring in as cards (BringIn.tsx). */
+  bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
   /** On a card. */
@@ -27,6 +29,8 @@ export const KEYS = {
   pick: "x",
   /** On a card that came from somewhere: opens the place. */
   source: "o",
+  /** On a card: shows only the cards of the person who wrote it. */
+  by: "w",
 } as const;
 
 /** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
@@ -69,6 +73,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
       { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
+      { keys: [shown(KEYS.bring)], what: "Bring in tasks, notes and pages from your other apps", writes: true },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
@@ -83,6 +88,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.pick)], what: "Select the card, or let it go; the keys below then act on every selected card" },
       { keys: ["Shift+Up", "Shift+Down"], what: "Select from this card to the next ones, one at a time" },
       { keys: [shown(KEYS.source)], what: "Open where the card came from, when it says" },
+      { keys: [shown(KEYS.by)], what: "Show only the cards of the person who wrote this one" },
       { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
@@ -99,7 +105,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["Enter"], what: "Add the card, save the edit or send the answer", writes: true },
       { keys: ["Shift+Enter"], what: "Start a new line", writes: true },
-      { keys: ["Escape"], what: "Clear the field or cancel the edit", writes: true },
+      { keys: ["Escape"], what: "Leave the field or the edit; what you wrote is kept", writes: true },
     ],
   },
   {

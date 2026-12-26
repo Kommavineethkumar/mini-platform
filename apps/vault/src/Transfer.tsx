@@ -1,4 +1,4 @@
-// The two cards behind More → "Import…" and "Export list…". The reading, planning and writing rules are in
+// The two cards behind More → "Import…" and "Save a list without passwords…". The reading, planning and writing rules are in
 // transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
@@ -65,8 +65,8 @@ export interface ImportUndo {
   /** The list on screen and the reused-password marks follow. */
   removed: (ids: string[]) => Promise<void>;
 }
-/** The record is written while an import runs, so a window that closes half way still leaves a way back. */
-const SAVE_EVERY = 50;
+/** The record is written after the first item and then at most this often, so a window that closes half way still leaves a way back. */
+const SAVE_EVERY_MS = 1000;
 
 const kindsWord = (words: string[]): string => words.join(" and ").replace(/^./, (c) => c.toUpperCase());
 
@@ -140,10 +140,16 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
     if (current.current.step !== "review") return;
     setStage({ step: "running", done: 0, of: plan.logins.length + plan.notes.length });
     const record = newImport(formatLabel(plan.format));
+    let keptAt = Number.NEGATIVE_INFINITY, keeping: Promise<void> = Promise.resolve(), writing = false;
     const { created, ...outcome } = await runImport(plan, create, (done, of) => setStage({ step: "running", done, of }), (made, kind) => {
       addMade(record, made, kind);
-      if (record.items.length % SAVE_EVERY === 0) void undo.save(record);
+      if (writing || Date.now() - keptAt < SAVE_EVERY_MS) return;
+      keptAt = Date.now();
+      writing = true;
+      keeping = undo.save(record).finally(() => { writing = false; });
     });
+    // One write at a time: an earlier one that is slow must not land on top of the whole record.
+    await keeping;
     if (record.items.length) { await undo.save(record); keepLast(record); }
     let reused = 0;
     try { reused = await onAdded(created); } catch { /* the list is read again on the next refresh */ }
@@ -216,7 +222,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       </>}
       {plan.extrasInNotes > 0 && <p class="transfer-text">{`${count(plan.extrasInNotes, "login has", "logins have")} extra addresses, sign-in names or fields. Vault keeps them in the login's notes.`}</p>}
       {plan.leftBehind.length > 0 && <p class="transfer-text">{`${kindsWord(plan.leftBehind)} do not come along.`}</p>}
-      <p class="transfer-note">Mini never hands saved passwords back to Vault, so a login counts as already in your vault when its site and username match.</p>
+      {items.length > 0 && <p class="transfer-note">A login counts as already in your vault when its site and username match.</p>}
       <div class="form-actions">
         <Button kind="ghost" onClick={() => setStage({ step: "choose" })}>Choose another file</Button>
         {adds > 0 && <Button kind="primary" onClick={() => void run(plan)}>{`Add ${plan.logins.length && plan.notes.length ? count(adds, "item", "items") : itemWords(plan.logins.length, plan.notes.length)}`}</Button>}
@@ -236,7 +242,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       {stage.outcome.withoutTotp.length > 0 && <p class="transfer-text">{count(stage.outcome.withoutTotp.length, "login was", "logins were")} saved without a 2FA setup key, because Mini could not read the key in the file: {stage.outcome.withoutTotp.slice(0, 10).join(", ")}{stage.outcome.withoutTotp.length > 10 ? " and more" : ""}.</p>}
       {stage.outcome.added > 0 && (last?.logins ?? 0) > 0 && <p class="transfer-text">{stage.reused > 0
         ? `${stage.reused} of the added logins share a password with another one. They are marked “Reused password” in the list while Vault stays open.`
-        : "None of the added logins share a password with each other."} Mini never hands saved passwords back to Vault, so logins saved earlier are not checked.</p>}
+        : "None of the added logins share a password with each other."}{items.length > stage.outcome.added && " Logins you saved earlier are not checked, because Vault can't read their passwords."}</p>}
       <Banner tone="warn" role="note" icon="warn" title="Delete the file yourself">It still holds your passwords, and anyone who opens it can read them. Mini can't delete it from here. Check the import first, then delete the file and empty the trash.</Banner>
       <div class="form-actions">
         {last && stage.outcome.added > 0 && <Button kind="ghost" onClick={() => void askBack()}>Take them back</Button>}
@@ -275,8 +281,8 @@ export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => v
   }
   return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
     <div class="card-head">
-      <h2 id="export-title">Export list</h2>
-      <IconButton icon="x" label="Close export" onClick={onClose} />
+      <h2 id="export-title">Save a list without passwords</h2>
+      <IconButton icon="x" label="Close" onClick={onClose} />
     </div>
     {result ? <>
       {result.ok
@@ -286,10 +292,10 @@ export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => v
     </> : <>
       <Banner tone="warn" role="note" icon="warn" title="This file is not encrypted">Anyone who can open the file can read it. Keep it somewhere private and delete it when you are done.</Banner>
       <p class="transfer-text">The file lists the name, kind, site and username of your {count(items.length, "item", "items")}, as a CSV file a spreadsheet can open.</p>
-      <p class="transfer-note">It does not hold passwords, keys, note text or 2FA setup keys. Mini keeps those inside the vault and never hands them to apps, so Vault cannot export them.</p>
+      <p class="transfer-note">It is not a backup: passwords, keys, note text and 2FA setup keys are not in it. To back those up, open Settings › Privacy and security › Privacy and data and choose Make a backup.</p>
       <div class="form-actions">
         <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={exportNow}>Export unencrypted file</Button>
+        <Button kind="primary" onClick={exportNow}>Save unencrypted list</Button>
       </div>
     </>}
   </section>;

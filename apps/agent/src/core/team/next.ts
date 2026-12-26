@@ -38,10 +38,11 @@ export function trailOf(rows: readonly Row[], chats: readonly SharedChat[]): Tra
   return { from, on };
 }
 
-/** The shared chat one of the person's own chats was started from: the chip its first message carried. */
+/** The shared chat one of the person's own chats was started from: the chip its first message carried. One about several goes on from none. */
 export function startedFrom(items: readonly ConvItem[] | undefined): string | undefined {
   const first = items?.find((i): i is Extract<ConvItem, { kind: "user" }> => i.kind === "user");
-  const id = first?.attachments?.find((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF))?.refId?.slice(SHARED_REF.length);
+  const chips = first?.attachments?.filter((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF)) ?? [];
+  const id = chips.length === 1 ? chips[0]?.refId?.slice(SHARED_REF.length) : undefined;
   return id && TOKEN.test(id) ? id : undefined;
 }
 

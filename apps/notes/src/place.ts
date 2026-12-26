@@ -78,12 +78,12 @@ export function headingsOf(text: string): NoteHeading[] {
   let start = 0;
   scanLines(text).forEach((l, line) => {
     const m = l.code ? null : l.text.match(HEADING);
-    if (m && m[2]!.trim()) {
-      const words = m[2]!.trim();
+    if (m && m[2].trim()) {
+      const words = m[2].trim();
       const slug = slugOf(words);
       const nth = seen.get(slug) ?? 0;
       seen.set(slug, nth + 1);
-      out.push({ line, start, level: m[1]!.length, text: words, slug, nth });
+      out.push({ line, start, level: m[1].length, text: words, slug, nth });
     }
     // `scanLines` splits on \r?\n: step over the \r too.
     start += l.text.length + (text[start + l.text.length] === "\r" ? 2 : 1);
@@ -94,8 +94,8 @@ export function headingsOf(text: string): NoteHeading[] {
 /** The heading whose section holds `pos` (the last heading starting at or before it), and where that section ends. */
 function sectionAt(hs: NoteHeading[], pos: number, length: number): { h: NoteHeading | null; start: number; end: number } {
   let i = -1;
-  for (let k = 0; k < hs.length; k++) if (hs[k]!.start <= pos) i = k;
-  const h = i >= 0 ? hs[i]! : null;
+  for (let k = 0; k < hs.length; k++) if (hs[k].start <= pos) i = k;
+  const h = i >= 0 ? hs[i] : null;
   return { h, start: h ? h.start : 0, end: hs[i + 1]?.start ?? length };
 }
 

@@ -38,7 +38,7 @@ it.each([
   try {
     await act(() => render(<RequestCard c={fixture as unknown as Controller} step={step} runId="origin-run" />, root));
     if (action === "steer") {
-      await act(() => button("Deny & steer…").click());
+      await act(() => button("No, do this instead…").click());
       const field = root.querySelector<HTMLInputElement>(".ask-text input");
       if (!field) throw new Error("Missing steering field");
       await act(() => { field.value = "Review the fixture instead"; field.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -48,7 +48,7 @@ it.each([
       await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     } else {
       advanceRun();
-      await act(() => button("Block in this chat").click());
+      await act(() => button("Always say no in this chat").click());
     }
     if (retired) {
       await act(async () => release());
@@ -72,7 +72,7 @@ it.each([
   }
 });
 
-it.each(["final text", "composition", "canceled form"] as const)("Deny & steer only submits the current finished form: %s", async (scenario) => {
+it.each(["final text", "composition", "canceled form"] as const)("No, do this instead only submits the current finished form: %s", async (scenario) => {
   const root = document.createElement("div");
   document.body.append(root);
   const send = vi.fn(async () => true);
@@ -86,8 +86,8 @@ it.each(["final text", "composition", "canceled form"] as const)("Deny & steer o
     return box;
   };
   const open = () => {
-    const button = [...root.querySelectorAll("button")].find(b => b.textContent === "Deny & steer…");
-    if (!button) throw new Error("Missing Deny & steer");
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === "No, do this instead…");
+    if (!button) throw new Error("Missing No, do this instead");
     button.click();
   };
   const input = (value: string) => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
+import { makeAppSwitch } from "@mini/kit";
 
 const pages = signal<Record<string, unknown>>({ a: { adapter: "system", wvId: "wv1", loadCompletion: 1 } });
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
@@ -10,7 +11,7 @@ const posted: unknown[] = [];
 const edits = { n: 0 };
 const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn(), evalIn = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn, control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
@@ -20,6 +21,7 @@ vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentC
 const { PageActions } = await import("./PageActions");
 const { PageContextMenu } = await import("./PageContextMenu");
 const { capturePageActionSource } = await import("../integrations");
+await import("../makeAppThis"); // loaded on the press, which a test does not wait for
 
 const tab = (over: Record<string, unknown> = {}) => ({ id: "a", url: "https://harbourline.example/news", title: "Harbour", private: false, agent: false, ...over });
 let root: HTMLDivElement;
@@ -49,13 +51,13 @@ it("BRW-21: a selection's right-click menu offers Ask, Summarize, Translate and 
   const at = (s: string) => l.indexOf(s);
   expect(at("Ask the agent about the selection")).toBeGreaterThan(-1);
   // Ask is a daily row and the shortcuts wait behind More…, so Ask comes first and the three shortcuts follow together.
-  expect(at("Summarize selection")).toBeGreaterThan(at("Ask the agent about the selection"));
-  expect([at("Translate selection"), at("Explain selection")]).toEqual([at("Summarize selection") + 1, at("Summarize selection") + 2]);
+  expect(at("Summarise selection")).toBeGreaterThan(at("Ask the agent about the selection"));
+  expect([at("Translate selection"), at("Explain selection")]).toEqual([at("Summarise selection") + 1, at("Summarise selection") + 2]);
 });
 
 it("BRW-21: Summarize hands the text to the shell's Lasso card, once, with where the menu was", () => {
   const close = contextMenu("The ferry taught the town to wait.");
-  act(() => { item("Summarize selection").click(); item("Explain selection").click(); });
+  act(() => { item("Summarise selection").click(); item("Explain selection").click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(posted).toEqual([{ type: "lasso.run", action: "summarize", text: "The ferry taught the town to wait.", url: "https://harbourline.example/news", title: "Harbour", rect: { x: 120, y: 150, w: 0, h: 0 } }]);
   expect(send).not.toHaveBeenCalled(); // not the Ask path: the card's own shortcut
@@ -105,7 +107,7 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
 
 it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {
   contextMenu();
-  expect(labels()).not.toContain("Summarize selection");
+  expect(labels()).not.toContain("Summarise selection");
   tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
   contextMenu("Secret words");
   expect(labels()).not.toContain("Translate selection");
@@ -169,4 +171,17 @@ it("offers the two copies that keep the source with a selection only, and with R
     expect(labels()).toContain("Copy with source");
     expect(root.querySelector(".sec-title")?.textContent).toBe("Text you selected");
   } finally { reader.remove(); document.getSelection()?.removeAllRanges(); }
+});
+
+it("offers Make an app from this after the recipe row while the lab is on, and hands over the selection", async () => {
+  contextMenu("The ferry taught the town to wait.");
+  expect(labels()).not.toContain("Make an app from this…");
+  act(() => { makeAppSwitch.set(true); });
+  try {
+    const all = labels();
+    expect(all[all.indexOf("Run a recipe on this page…") + 1]).toBe("Make an app from this…");
+    await act(async () => { item("Make an app from this…").click(); });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.[0]).toMatchObject({ intent: "make.app", data: { kind: "page", title: "Harbour", text: "The ferry taught the town to wait." } });
+  } finally { act(() => { makeAppSwitch.set(false); }); }
 });

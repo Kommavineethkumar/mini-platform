@@ -151,7 +151,7 @@ export const portalTarget = computed(() => {
   const act = t?.active;
   if (!t || !act?.account || !act.org) return null;
   const acct = t.accounts.find((a) => a.id === act.account);
-  return acct && acct.orgs.some((o) => o.id === act.org) ? { account: acct.id, org: act.org, me: acct.user.id, myName: acct.user.name || acct.user.email } : null;
+  return acct?.orgs.some((o) => o.id === act.org) ? { account: acct.id, org: act.org, me: acct.user.id, myName: acct.user.name || acct.user.email } : null;
 });
 export const targets = computed(() => teamTargets(contexts.value));
 export const manageable = computed(() => targets.value.filter((t) => t.canManage));
@@ -191,8 +191,21 @@ export const following = computed(() => {
   const c = choices.value[teamKey(t)];
   return c ? c === "team" : !hasOwnLook();
 });
+const TEAM_CACHE_MAX = 12;
+const teamCache = new Map<string, { team: TeamLayout | null; error: string | null }>();
+function rememberTeam(ctx: string, t: TeamLayout | null, err: string | null) {
+  if (!ctx) return;
+  if (teamCache.has(ctx)) teamCache.delete(ctx);
+  teamCache.set(ctx, { team: t, error: err });
+  while (teamCache.size > TEAM_CACHE_MAX) {
+    const oldest = teamCache.keys().next().value;
+    if (oldest === undefined) break;
+    teamCache.delete(oldest);
+  }
+}
+
 /** For tests: forget every follow choice. */
-export function resetSharedLayoutsForTests() { choices.value = {}; ownLayoutRev.value = null; team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
+export function resetSharedLayoutsForTests() { choices.value = {}; ownLayoutRev.value = null; team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; teamCache.clear(); }
 export const followTeam = () => { setChoice("team"); applyTeamArrangement(true); };
 export const keepMine = () => setChoice("own");
 
@@ -254,8 +267,16 @@ export function wireSharedLayouts() {
     const dash = appById.value.has(DASHBOARD_APP);
     if (ctx === lastCtx && dash === lastDash) return;
     const moved = ctx !== lastCtx;
+    const prevCtx = lastCtx;
     lastCtx = ctx; lastDash = dash;
-    if (moved) { team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
+    if (moved) {
+      if (prevCtx) rememberTeam(prevCtx, team.peek(), teamError.peek());
+      const hit = teamCache.get(ctx);
+      team.value = hit ? hit.team : null;
+      teamError.value = hit ? hit.error : null;
+      sharedWithMe.value = [];
+      proposals.value = [];
+    }
     void untracked(loadTeam);
   });
 }

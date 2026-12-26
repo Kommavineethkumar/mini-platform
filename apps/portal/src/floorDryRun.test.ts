@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildFloor } from "./floor";
 import {
   MISSING, NOTHING_SAVED, acceptDryRun, countsPhrase, dotsOf, dropTargets, dryRunSentence, newTrayRule, portalTeamDryRun, roomDryRunLabel, ruleOf,
-  shownCount, trayRuleName, trayRuleProblem, trayRuleShort, type TeamDryRun,
+  shownCount, trayRuleName, trayRuleWrong, trayRuleShort, type TeamDryRun,
 } from "./floorDryRun";
 import { DEFAULT_RULE } from "./policy";
 
@@ -23,10 +23,10 @@ describe("a tray rule", () => {
   });
 
   it("is checked with the Policies editor's own rules", () => {
-    expect(trayRuleProblem(newTrayRule("r1"))).toBe("Every rule needs an action, for example terminal.run git push.");
-    expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 0 }))).toBe("The time to answer must be between 1 minute and 7 days.");
-    expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 30 }))).toBeNull();
-    expect(trayRuleProblem(newTrayRule("r1", { action: "email.send", decision: "blocked", slaMinutes: Number.NaN }))).toBeNull();
+    expect(trayRuleWrong(newTrayRule("r1"))?.problem).toBe("Every rule needs an action, for example terminal.run git push.");
+    expect(trayRuleWrong(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 0 }))?.problem).toBe("The time to answer must be between 1 minute and 7 days.");
+    expect(trayRuleWrong(newTrayRule("r1", { action: "email.send", decision: "admin", slaMinutes: 30 }))).toBeUndefined();
+    expect(trayRuleWrong(newTrayRule("r1", { action: "email.send", decision: "blocked", slaMinutes: Number.NaN }))).toBeUndefined();
   });
 
   it("reads as a sentence and in a few words; spaces are trimmed and an empty Applies to means everyone", () => {

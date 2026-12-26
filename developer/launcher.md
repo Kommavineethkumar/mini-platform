@@ -70,6 +70,7 @@ With `launcher.search`, what a person keeps in your app is found from the first 
 - **Who is asked.** What a person types is theirs. Your app gets nothing until they press `Look in Books for “dune”`, which steps into your search with those words. In that row's Actions menu they can choose `Always look in Books as I type`, and from then on your rows show by themselves. They can take that back in Settings › General. Apps that came with Mini are asked as the person types.
 - **Who searches.** Say `search: "app"` in your answer when you did the search. Without it, Mini keeps only the rows whose title, subtitle, keywords or tags have the words.
 - **Make the first action open the thing.** Return may be pressed in passing, so do not change anything there.
+- **One row may add what was typed**, when you understood it: "Add to Books: Dune", with everything you made of the words in the subtitle and one of your own `local` actions as its first action (`run`, or `form` when something is missing). Let that action answer with a `message` ("Added Dune to Books.") and `undo: { action, input, title }`, one of your own actions that takes it back, and Mini says it with Undo. Such a row stands under what was found, shows its whole subtitle, and goes away while the person types on. Mini shows one for an app and at most two in all. Offer it only when the words name your app or clearly fit it.
 - **Be quick.** You have 2.5 seconds, and you are asked again each time the typing stops.
 - Nothing is asked while Mini is locked, or for a single letter.
 

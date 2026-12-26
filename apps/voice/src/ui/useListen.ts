@@ -81,7 +81,7 @@ export function useListen(v: Speech, host: Host, reader: Pick<Reader, "voice" | 
         told = turn;
         change({ part, line: it.sentences[at]?.text ?? "", paused: false, ...(part.startsWith("question~") ? { asked: { handoff: it.key, part } } : {}) });
         void now.current.call("reading", { id: mine, on: true }).then((x) => { if ((x as { ok?: boolean } | undefined)?.ok === false && run.current === r && r.id === mine) stop(); });
-      } else if (phase === "done") { if (!it.cut) now.current.onHeard(it.key); next(r); }
+      } else if (phase === "done") { now.current.onHeard(it.key); next(r); }
       else if (phase === "failed") { stop(); setProblem(why === "voice" ? `${from.sentTo || "The voice"} could not read this. Try again, or choose another voice in Voice settings.` : "There was no sound. This device may have no voice installed."); }
       // By the person, or something else in Voice took the voice (a sample in Settings).
       else if (phase === "paused") { giveBack(r); change({ paused: true }); }

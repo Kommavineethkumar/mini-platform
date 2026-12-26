@@ -1,25 +1,25 @@
 # Welcome to Mini
 
-This is your own folder. Files and Editor open here. Change or delete anything in it, this page too.
+This folder is yours. Files and Editor open here, and what you save stays on this computer as ordinary files. Change or delete anything in it, this page too.
 
-## Find anything
+## Say what you want to do
 
-Press ⌘K on a Mac, or Ctrl+K elsewhere, and type what you want:
+Press ⌘K on a Mac, or Ctrl+K on Windows and Linux, and type it in your own words:
 
-- an app, like `Notes`
-- a sum, like `18% of 240`
-- a change of units, like `5 km to mi`
+- `plan my week`
+- `keep track of a project`
+- `write something down`
 
-## Get one thing done
+Mini opens the app for it, and adds the app first if you don't have it yet. The box finds your apps too, and works things out: try `18% of 240` or `5 km to mi`.
 
-- Write something down: Notes
-- Keep track of what to do: Board
-- Read the web and keep what matters: Browser
-- Keep a password safe: Vault
-- Have something done for you: Agent
+## Bring in what you already have
 
-Not sure where to begin? Open `Scratchpad.md`, next to this file. It has a short list to start with.
+Type `bring something in` in the same box and choose your files. Mini says what each one is and where it goes, and you decide. Your own files stay where they are.
 
-## Try things safely
+## Before a big change
 
-In Files, Create checkpoint keeps this folder as it is now. If a change goes wrong, you can restore it from there.
+Open a file in Files and choose Create checkpoint from its menu. You can bring that version back later.
+
+## Next
+
+Open `Scratchpad.md`, next to this page. It has a short list to start with. To keep your files in another folder, open Settings, then Workspaces.

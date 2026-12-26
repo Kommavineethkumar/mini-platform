@@ -10,11 +10,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { mini } from "@mini/sdk";
 import type { GitCommit } from "@mini/types";
 import { Button, Empty, EmptyPanel, Icon, IconButton, Kbd, formatShortcut, Spinner, useFocusScope } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { collapse, diffLines, diffStats, splitLines } from "../diff";
 import { DiffView } from "../DiffView";
 import { useGiveBack } from "../keyboard";
 import { basename } from "../paths";
+import { gitHere } from "../repos/here";
 import "./review.css";
 import { textIn } from "./gitRead";
 import { specOf, whyNot } from "./model";
@@ -57,7 +58,7 @@ export function EarlierVersions({ path, view, unsaved, onUsed, onClose }: { path
   useEffect(() => {
     let here = true;
     setError(null);
-    mini.git.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
+    gitHere.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
       (e: unknown) => { if (here) setError(whyNot(e).words); });
     return () => { here = false; };
   }, [path, limit, tries]);
@@ -117,7 +118,7 @@ function Version({ path, name, commit, view, unsaved, onUsed, onBack }: { path: 
     return () => { here = false; };
   }, [path, commit]);
   const text = got && "text" in got ? got.text : null, doc = view.state.doc;
-  const rows = useMemo(() => (text === null ? [] : collapse(diffLines(text, doc.toString()))), [text, doc]), stats = diffStats(rows);
+  const rows = useMemo(() => (text === null ? [] : collapse(diffLines(text, doc.toString()), 3, true)), [text, doc]), stats = diffStats(rows);
   const time = when(commit.at);
   const copy = () => void copyText(text ?? "").then((ok) => { if (ok) mini.ui.toast("Copied this version of the file"); else mini.ui.toastError("Could not copy this version. Your browser did not allow it."); });
   const use = () => { if (text !== null) { putText(view, text); onUsed(time); } };
@@ -126,7 +127,7 @@ function Version({ path, name, commit, view, unsaved, onUsed, onBack }: { path: 
   return column && createPortal(
     <section ref={root} class="rv" aria-label={`An earlier version of ${name}`} onKeyDown={(e) => { if (!e.defaultPrevented && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onBack(); } }}>
       <div class="rv-bar">
-        <IconButton icon="list" label="Back to the versions" shortcut="Escape" onClick={onBack} />
+        <IconButton icon="left" label="Back to the versions" shortcut="Escape" onClick={onBack} />
         <h2 title={subjectOf(commit)}><Icon name="history" size={14} /><span class="n">{subjectOf(commit)}</span></h2>
         {text !== null && <span class="rv-acts">
           <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>

@@ -3,7 +3,7 @@
 import { validItem, type Entry, type Item, type Person } from "../../src/model";
 
 type Cb = (e: unknown) => void;
-type Op = { op: "set"; id: string; value: Item; ifSeq?: number } | { op: "del"; id: string };
+type Op = { op: "set"; id: string; value: Item; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export function sharedRoom(first: Entry<Item>[] = [], key = "k", arrangement: Record<string, unknown> = {}) {
   const held = new Map<string, { value: Item; seq: number; at: number }>();
@@ -19,7 +19,7 @@ export function sharedRoom(first: Entry<Item>[] = [], key = "k", arrangement: Re
     await gate.wait;
     if (gate.fail) throw gate.fail;
     for (const o of ops) if (o.op === "set") { const why = validItem(o.id, o.value); if (why) throw new Error(why); }
-    for (const o of ops) if (o.op === "set" && o.ifSeq !== undefined && o.ifSeq !== (held.get(o.id)?.seq ?? 0)) throw Object.assign(new Error("Someone else changed this a moment ago."), { collabCode: "collab_conflict" });
+    for (const o of ops) if (o.ifSeq !== undefined && o.ifSeq !== (held.get(o.id)?.seq ?? 0)) throw Object.assign(new Error("Someone else changed this a moment ago."), { collabCode: "collab_conflict" });
     for (const o of ops) if (o.op === "set") held.set(o.id, { value: o.value, seq: ++seq, at: Date.now() }); else held.delete(o.id);
     changed();
   };
@@ -30,7 +30,7 @@ export function sharedRoom(first: Entry<Item>[] = [], key = "k", arrangement: Re
     arrangement: () => arrangement, arrange: async (patch: Record<string, unknown>) => { Object.assign(arrangement, patch); for (const s of [...subs]) if (s.type === "arrange") s.cb({}); }, presence: () => [], freshPresence: () => [], setPresence: () => {}, close: () => {},
     subscribe: (type: string, cb: Cb) => { const s = { type, cb }; subs.add(s); return () => { subs.delete(s); }; },
     update: async (id: string, value: Item, o: { ifSeq?: number } = {}) => { await write([{ op: "set", id, value, ...o }]); return now.find((e) => e.id === id); },
-    remove: (id: string) => write([{ op: "del", id }]),
+    remove: (id: string, o: { ifSeq?: number } = {}) => write([{ op: "del", id, ...o }]),
     batch: (ops: Op[]) => write(ops),
     patch: async (id: string, fields: Partial<Item>, base: Item) => {
       const is = held.get(id)?.value;

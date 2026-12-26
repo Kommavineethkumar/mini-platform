@@ -57,6 +57,36 @@ it("waits for one routine only, when that is what was picked, and never for one 
   expect(run({ status: "partial", steps: [{ status: "skipped" }] })).toBe("failed"); // a step that asks first was not done
 });
 
+it("starts nothing while the first one waits for an answer, and starts it once that is given", async () => {
+  const asks = rec("a", { steps: [{ action: "recipes.question.v1", input: { question: "Go?", kind: "yesno" } }, { action: "notes.append.v1", input: { title: "Log", text: "a" } }] });
+  const t = await rig([asks, rec("b"), rec("c")]);
+  const b = await t.after("b", { recipeId: "a" }, { evenIfFailed: true });
+  await t.after("c", { recipeId: "b" });
+  const first = await t.run("a");
+  expect(first).toMatchObject({ status: "waiting" });
+  expect(first.started).toBeUndefined();
+  expect(t.wrote()).toEqual([]);
+  const answer = async (runId: string, o: object) => { const out = await worker["recipes.run.answer.v1"]({ runId, step: 0, ...o } as never, t.ctx); await t.settle(); return out; };
+  const done = await answer(first.id, { yes: true });
+  expect(done).toMatchObject({ status: "ok", started: [{ id: b.id, label: "b" }] });
+  expect(t.wrote()).toEqual(["a", "b", "c"]);
+  expect((t.store.get("recent") as RunRecord[])[0]?.started).toEqual([{ id: b.id, label: "b" }]);
+  // Stopped at the question, nothing follows; nor does anything when a recipe's own step ran it.
+  await answer((await t.run("a")).id, { stop: true });
+  await answer((await t.run("a", { alone: true })).id, { yes: true });
+  expect(t.wrote()).toEqual(["a", "b", "c", "a"]);
+  // One in the middle of a chain keeps its place in it, and what it ran after.
+  const m = await rig([rec("a"), { ...asks, id: "b", title: "b" }, rec("c")]);
+  const mid = await m.after("b", { recipeId: "a" });
+  const last = await m.after("c", { recipeId: "b" });
+  const start = await m.run("a");
+  const waits = m.history(mid.id)[0] as RunRecord;
+  expect(waits).toMatchObject({ status: "waiting", after: { title: "a", runId: start.id } });
+  await worker["recipes.run.answer.v1"]({ runId: waits.id, step: 0, yes: true } as never, m.ctx); await m.settle();
+  expect(m.history(mid.id)[0]).toMatchObject({ status: "ok", after: { title: "a", runId: start.id }, started: [{ id: last.id }] });
+  expect(m.history(last.id)[0]).toMatchObject({ status: "ok", after: { title: "b", runId: waits.id } });
+});
+
 it("starts nothing after a run that failed, unless it was told to", async () => {
   const t = await rig([rec("a"), rec("b"), rec("c")], { invoke: (_a, i) => { if (i.text === "a") throw new Error("The disk is full."); return { id: "n" }; } });
   await t.after("b", { recipeId: "a" });
@@ -165,7 +195,8 @@ describe("no circles", () => {
     await worker["recipes.trigger.event.v1"]({ event: "schedule.event.starting", payload: {} } as never, { ...t.ctx, actor: { kind: "app", appId: "dev.mini.schedule" } as never });
     await t.settle();
     expect(t.invoked.map((i) => i.action)).not.toContain("schedule.event.create.v1");
-    expect(t.history(p.id)[0]?.status).toBe("error");
+    expect(t.history("rt_s")[0]).toMatchObject({ status: "error", summary: expect.stringContaining("keep starting each other") });
+    expect(t.history(p.id)).toEqual([]);
   });
 
   it("starts nothing for a recipe's own step, an agent or another app, and nobody can say one finished", async () => {
@@ -193,8 +224,8 @@ it("runs the second under its own rules: its mode, its list, and its questions",
   const b = await t.after("b", { recipeId: "a" }), c = await t.after("c", { recipeId: "a" });
   await t.run("a", { confirmed: [0] });
   expect(t.invoked.map((i) => i.action)).not.toContain("files.trash.v1");
-  expect(t.history(b.id)[0]?.steps[0]).toMatchObject({ status: "skipped" }); // Ask mode does not delete on its own
-  expect(t.history(c.id)[0]?.steps[0]).toMatchObject({ status: "skipped" }); // the yes to the first run is not a yes to this one
+  expect(t.history(b.id)[0]).toMatchObject({ status: "waiting", waiting: { goAhead: true } }); // Ask mode does not delete on its own
+  expect(t.history(c.id)[0]).toMatchObject({ status: "waiting", waiting: { goAhead: true } }); // the yes to the first run is not a yes to this one
 });
 
 it("puts nothing another run found into a command, straight or by way of a step", async () => {

@@ -1,4 +1,4 @@
-import { watchProjectHere } from "@mini/kit";
+import { watchMakeApp, watchOpenLinks, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -13,6 +13,8 @@ import { watchPremended } from "./premended";
 import { CaptureView } from "./capture/CaptureView";
 import { ALL_NOTES_ROW } from "./openRow";
 import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
+import { BesideView } from "./beside/BesideView";
+import { BESIDE_VIEW } from "./beside/port";
 import "./styles.css";
 
 /**
@@ -35,17 +37,22 @@ watchKin();
 watchStain();
 // Gravity (labs): the shell's word on the switch, for telling it what the open note links to (gravityFront.ts).
 watchGravity();
+// Open links together (labs): the shell's word on the switch, for the row in a note's More menu (openTogether.ts).
+watchOpenLinks(mini);
 // Projects (labs): the project the person is in, for its notes first in the list (@mini/kit projectHere.ts).
 watchProjectHere(mini);
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
 watchPremended(mini);
+// Make an app from this (labs): the shell's word on the switch, for the row in a note's More menu (makeAppThis.ts).
+watchMakeApp(mini);
 mini.ready().then(
   () => {
     // "Save to Notes": the capture sheet is its own small view (manifest view `capture`), with none of the Notes workspace around it.
     if (mini.view?.id === "capture") { rowsElsewhere(); render(<CaptureView />, root); return; }
     // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
     if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
-    render(<App />, root); watchSeams(); watchPointParts();
+    // "Take notes beside this" (view `beside`): Notes with a strip that says which note the page's or PDF's words go to.
+    render(mini.view?.id === BESIDE_VIEW ? <BesideView /> : <App />, root); watchSeams(); watchPointParts();
   },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },
 );

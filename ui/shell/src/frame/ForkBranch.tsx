@@ -92,7 +92,7 @@ export function ForkPaneNote({ item, band }: { item: ViewItem; band?: boolean })
       </div>
     );
   }
-  return <span class="fk-pnote" role="note" title={p.note} aria-label={p.note}><Icon name="history" size={11} /><span class="t">As it is now</span></span>;
+  return <span class="fk-pnote" role="note" title={p.note} aria-label={p.note}><Icon name="history" size={12} /><span class="t">As it is now</span></span>;
 }
 
 /** In a fork's empty column: why that pane could not be put back. */

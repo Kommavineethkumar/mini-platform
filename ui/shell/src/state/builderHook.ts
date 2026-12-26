@@ -1,6 +1,8 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
+import * as MINI from "@mini/types/appIds";
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
+import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
@@ -20,7 +22,7 @@ export interface BuilderPrefill {
 }
 
 /** The Builder app's id (AK15). */
-export const BUILDER_APP = "dev.mini.builder";
+export const BUILDER_APP = MINI.builder;
 /** The request the stand-in dialog is showing, if any. */
 export const builderRequest = signal<BuilderPrefill | null>(null);
 
@@ -69,6 +71,11 @@ export function launchBuilder(): boolean {
   return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
 }
 
+/** Nothing in the Library does what was searched for: the Builder, with those words in its box to add to. Nothing is made or sent. */
+export function makeInBuilder(words: string): boolean {
+  return builderInstalled() && openView({ appId: BUILDER_APP, params: { prefill: words.trim(), source: "suggestion" } }) !== null;
+}
+
 /**
  * The workspace each app was made in, by the app's id. Builder keeps an app in one workspace, and Mini has it in all of them, so the
  * way back to it may lead to another one. Noted when Builder sends the app here; kept on this device.
@@ -108,27 +115,40 @@ export function nameAppInBuilder(appId: string): boolean {
 export function changeAppInBuilder(appId: string): boolean {
   return openMade(appId, { changeApp: appId });
 }
+/** Opens the app where it is made and has it put right: what the vibe check finds, Builder changes, and checks again. */
+export function fixVibeInBuilder(appId: string): boolean {
+  // Mini opens a view again with what it was opened with: `once` keeps the fix from being made a second time then.
+  return openMade(appId, { fixVibe: appId, once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
+}
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {
-  if (!builderInstalled()) return false;
-  const home = homeOf(appId);
+  return builderInstalled() && openIn(homeOf(appId), params);
+}
+/** Opens a copy that the person made in another workspace (frame/CarryApp.tsx), there. */
+export function openAppIn(context: Context, project: string): boolean {
+  const there = resolveContext(contexts.peek(), context);
+  return there !== null && openIn(there, { project });
+}
+function openIn(home: Context | undefined, params: Record<string, string>): boolean {
   if (!home || sameContext(home, activeContext.peek())) return openInBuilder(params);
   // Another workspace opens in its own time. A later switch wins, and then nothing opens here.
   void switchContext(home).then(() => { if (sameContext(home, activeContext.peek())) openInBuilder(params); });
   return true;
 }
+/** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
+export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
 /**
  * The Builder that is on screen takes it, so there are not two of them on one app. Without this, a view that fills the window is
  * opened anew each time. One that is out of sight is brought back by `openView` itself.
  */
-function openInBuilder(params: Record<string, string>): boolean {
+function openInBuilder(params: Record<string, unknown>): boolean {
   const open = layout.peek().items.filter((i) => i.appId === BUILDER_APP);
   const at = open.find((i) => i.id === focusedId.peek()) ?? open[0];
   return openView({ appId: BUILDER_APP, params, ...(at ? { instance: at.id, viewId: at.viewId } : {}) }) !== null;
 }
 
 /** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
-export const AGENT_APP = "dev.mini.agent";
+export const AGENT_APP = MINI.agent;
 /**
  * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`), reads the file
  * it wrote into its own context (installing alone does not load it) and follows it. The skill itself says where an app folder may
@@ -146,10 +166,10 @@ export function openAgentToBuild(): boolean {
 }
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
-export const builderInstallRequest = signal<{name:string;base64:string;naming?:true}|null>(null);
+export const builderInstallRequest = signal<{name:string;base64:string;naming?:true;/** The app's row in Builder (`app:<id>`), for the projects that hold it. */row?:string}|null>(null);
 const APP_ID = /^[a-z0-9.-]{3,100}$/;
-/** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. */
-export function tellBuilderSent(appId: string, version: string, to: "shared" | "file"): void {
+/** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. `asked`: it waits for an admin. */
+export function tellBuilderSent(appId: string, version: string, to: "shared" | "file" | "asked"): void {
   for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")) {
     if (!layout.peek().items.some((item) => item.id === frame.dataset.item && item.appId === BUILDER_APP)) continue;
     try { frame.contentWindow?.postMessage({ type: "mini.builder.sent", appId, version, to }, "*"); } catch { /* frame gone */ }
@@ -157,11 +177,16 @@ export function tellBuilderSent(appId: string, version: string, to: "shared" | "
 }
 /** An app the Builder asks to share: the shell's Share window takes it from here, and nothing is sent before a press there. */
 export const builderShareRequest = signal<{appId:string;version:string;name:string;base64:string;records:boolean}|null>(null);
+/** An installed app the Builder asks to settle in (docs/design/builder-settle-in.md). It names the app and no more: Mini reads what the app has, draws the switches, and changes nothing before a press on one. */
+export const builderSettleRequest = signal<{appId:string}|null>(null);
 /** The Builder pane that sent this message, or null: only its own frame, in a pane that is the Builder app, while it is on. */
 const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
   return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
 };
+/** An app the Builder asks to copy to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
+export interface CarryRequest { parcel: CarryParcel; from: string }
+export const builderCarryRequest = signal<CarryRequest | null>(null);
 const THEME_MAX = 64*1024;
 const themeSentence = (errors: readonly string[]): string => errors.some(e=>/contrast|read/i.test(e)) ? "Mini could not use this theme: some text would be hard to read." : "Mini could not use this theme.";
 /** The Builder hands over a theme it made. It is added to the person's own themes and chosen, and a notice with Undo says so. */
@@ -181,6 +206,13 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   const value:unknown=event.data;
   if (!value || typeof value!=="object" || !("type" in value)) return;
   if (value.type==="mini.builder.theme") { if (fromBuilderFrame(event.source)) applyBuilderTheme("pack" in value ? value.pack : undefined, event.source); return; }
+  if (value.type==="mini.builder.carry") {
+    const from = activeContext.peek()?.workspace;
+    if (!fromBuilderFrame(event.source) || !from) return;
+    const parcel = readParcel(value as Record<string, unknown>);
+    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't be copied from here.", { icon: "warn" });
+    return;
+  }
   if (value.type==="mini.builder.share") {
     const v=value as Record<string,unknown>;
     if (!fromBuilderFrame(event.source)) return;
@@ -190,8 +222,19 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     if (ok) builderShareRequest.value={appId:v.appId as string,version:v.version as string,name:typeof v.name==="string"&&v.name.trim()?v.name.trim().slice(0,80):"Your app",base64:v.base64 as string,records:v.records===true};
     return;
   }
+  if (value.type==="mini.builder.settle") {
+    const appId="appId" in value?value.appId:undefined;
+    if (!fromBuilderFrame(event.source)||typeof appId!=="string"||!APP_ID.test(appId)) return;
+    const app=appById.peek().get(appId);
+    // Only an app that came from outside Mini, and is here: Mini's own have their places already.
+    if (app?.firstParty===true) return;
+    if (!app?.enabled) { toast("That app is not in your Mini, or it is off."); return; }
+    builderSettleRequest.value={appId};
+    return;
+  }
   if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
   if (!fromBuilderFrame(event.source)) return;
   if ("appId" in value) noteHome(value.appId);
-  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{})};
+  // An update names no row: an app the person took out of a project stays out.
+  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{}),...("row" in value&&typeof value.row==="string"&&!("appId" in value&&typeof value.appId==="string"&&appById.peek().has(value.appId))&&/^app:[\w.:-]{1,120}$/.test(value.row)?{row:value.row}:{})};
 });

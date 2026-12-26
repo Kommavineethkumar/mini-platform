@@ -81,7 +81,7 @@ describe("the chat", () => {
     const box = root.querySelector("textarea") as HTMLTextAreaElement;
     await act(() => { box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
   };
-  const askBtn = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask");
+  const askBtn = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask a question");
 
   it("has no Ask button while the switch is off", async () => {
     await show();

@@ -18,7 +18,7 @@ const recipe = (o: Partial<Recipe>) => ({ title: "Tidy up", mode: "ask", actions
 
 describe("Recipes in the launcher", () => {
   it("declares recipes and routines", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["recipes", "screen", "recipes.launcher.recipes.v1"], ["routines", "screen", "recipes.launcher.routines.v1"]]);
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["recipes", "screen", "recipes.launcher.recipes.v1"], ["routines", "screen", "recipes.launcher.routines.v1"], ["set-up", "open", undefined]]);
   });
 
   it("lists one's own recipes first, and runs from the row only what needs nothing else", async () => {

@@ -83,6 +83,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSAppearance",
   "NSVisualEffectView",
   "NSGraphics",
+  # The icons of installed apps, drawn small (sysapp_icons.rs)
+  "NSGraphicsContext",
   "NSImage",
   "NSImageRep",
   "NSBitmapImageRep",

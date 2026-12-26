@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
-import { Button, LinkButton } from "@mini/kit";
+import { Button, LinkButton, useListMotion } from "@mini/kit";
 import { askProblem, type AskResult } from "../core/ownCalls";
 import { changeOften, OFTEN_KEY, oftenProblem, readOften, withOften, withoutOften } from "../core/often";
 import "./often.css";
@@ -13,6 +13,8 @@ const own = (): boolean => isPersonalWorkspaceId(mini.context?.workspace);
 
 export interface Often {
   list: readonly string[];
+  /** What is kept has been looked up: until then an empty list says nothing. */
+  read: boolean;
   /** Keeps a request; answers why it could not, or "" when it is kept. */
   add(text: string, at?: number): Promise<string>;
   /** False when it could not be taken out. */
@@ -23,12 +25,13 @@ export interface Often {
 export function useOften(): Often | undefined {
   const [list, setList] = useState<readonly string[]>([]);
   const [here, setHere] = useState(own);
+  const [looked, setLooked] = useState(false);
   useEffect(() => {
     let live = true;
     const read = () => {
       setHere(own());
       if (!own()) { setList([]); return; }
-      void mini.kv.get(OFTEN_KEY).then((raw) => { if (live) setList(own() ? readOften(raw) : []); }, () => { /* keep what is shown */ });
+      void mini.kv.get(OFTEN_KEY).then((raw) => { if (live) setList(own() ? readOften(raw) : []); }, () => { /* keep what is shown */ }).then(() => { if (live) setLooked(true); });
     };
     read();
     const offs = [mini.on("storage.changed", (e) => { if (e.key === OFTEN_KEY) read(); }), mini.on("context", () => { setList([]); read(); })];
@@ -42,10 +45,10 @@ export function useOften(): Often | undefined {
     return done;
   };
   return here ? {
-    list,
+    list, read: looked,
     async add(text, at) {
       let why = FAILED;
-      const done = await change((now) => { why = oftenProblem(now, text); return withOften(now, text, at); }).catch(() => { why = FAILED; return false; });
+      const done = await change((now) => { why = oftenProblem(now, text); return withOften(now, text, at); }).catch((e: unknown) => { why = (e as Error | null)?.message.includes("could not be read") ? (e as Error).message : FAILED; return false; });
       return done ? "" : why;
     },
     remove: (text) => change((now) => withoutOften(now, text)).catch(() => false),
@@ -65,6 +68,8 @@ export function OftenAsks({ often, ask }: { often: Often; ask: (text: string) =>
     if (was.current !== gone && (!at || at === document.body)) box.current?.querySelector<HTMLElement>(gone ? ".often-gone button" : ".often-list button")?.focus();
     was.current = gone;
   }, [gone]);
+  // The one removed leaves, the others close up, and the line with Undo comes in under them.
+  useListMotion(box, [...often.list, ...(gone ? ["gone"] : []), ...(msg ? ["said"] : [])], { layout: String(editing) });
   if (often.list.length === 0 && !gone) return null;
   const send = async (text: string) => {
     if (sending.current) return;
@@ -90,14 +95,14 @@ export function OftenAsks({ often, ask }: { often: Often; ask: (text: string) =>
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul role="list" class="often-list">
           {often.list.map((text, i) => (
-            <li key={text}>{done
+            <li key={text} data-flip-key={text}>{done
               ? <Button size="sm" icon="x" label={`Remove “${text}”`} title={text} onClick={() => void remove(text, i)}><span class="ell">{text}</span></Button>
               : <Button size="sm" class="often-ask" label={`Ask “${text}”`} title={text} onClick={() => void send(text)}><span class="ell">{text}</span></Button>}</li>
           ))}
         </ul>
       )}
-      {gone && <p class="often-gone"><span role="status">Removed from Ask often.</span> <LinkButton size="inline" onClick={() => void undo(gone)}>Undo</LinkButton></p>}
-      {msg && <p class="often-said" role="status">{msg}</p>}
+      {gone && <p class="often-gone" data-flip-key="gone"><span role="status">Removed from Ask often.</span> <LinkButton size="inline" onClick={() => void undo(gone)}>Undo</LinkButton></p>}
+      {msg && <p class="often-said" data-flip-key="said" role="status">{msg}</p>}
     </section>
   );
 }

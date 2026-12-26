@@ -68,3 +68,9 @@ export function readStretch(line: string, r: Reading): Stretch | null {
 
 /** "Jan 5 – 9", with the weekdays: "Tue, Jan 5 to Sat, Jan 9". */
 export const stretchSaid = (first: number, last: number, now: number): string => (last > first ? `${daySaid(first, now)} to ${daySaid(last, now)}` : daySaid(first, now));
+
+/** A line a person types: read as ever, and as its whole days when it names several. */
+export function readTyped(line: string, r: Reading): Typed {
+  const several = readStretch(line, r);
+  return several ? { ...several.typed, last: several.last } : readLine(line, r);
+}

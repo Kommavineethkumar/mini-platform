@@ -1,7 +1,7 @@
-// The way from a project into the apps that work in it ("Open in" on its Home): which apps, and in what order.
+// The way from a project, or a workspace, into the apps that work in it ("Open in" on its Home): which apps, and in what order.
 // Pure: sections/ProjectApps.tsx reads what is installed there, draws and opens.
 import { appWords } from "@mini/types/itemDiscussion";
-import type { AppHere } from "./itemDiscussions";
+import type { AppHere, Place } from "./itemDiscussions";
 import type { TeamItem } from "./teamItems";
 import { plural } from "./util";
 
@@ -20,15 +20,18 @@ const ROW_LETTERS = 32;
  */
 export const PROJECT_APPS: readonly string[] = ["notes", "canvas", "schedule", "files", "agent", "creative", "checkin", "reader", "recipes", "editor"].map((a) => `dev.mini.${a}`);
 
+/** Check-ins posts to a project. In a workspace alone it shows only what is kept on this device, which is nothing of the team's. */
+const PROJECT_ONLY: readonly string[] = ["dev.mini.checkin"];
+
 export interface ProjectApp { id: string; name: string; view: string; /** Things the team keeps or discusses in it here. */ count: number }
 
-/** Those of them that are on in the project: the ones with the most of the team's things first, then the order above. */
-export function projectApps(apps: ReadonlyMap<string, AppHere>, items: readonly Pick<TeamItem, "app">[]): ProjectApp[] {
+/** Those of them that are on in the project or workspace: the ones with the most of the team's things first, then the order above. */
+export function projectApps(apps: ReadonlyMap<string, AppHere>, items: readonly Pick<TeamItem, "app">[], where: Place["kind"] = "project"): ProjectApp[] {
   const count = new Map<string, number>();
   for (const i of items) count.set(i.app, (count.get(i.app) ?? 0) + 1);
   return PROJECT_APPS.flatMap((id): ProjectApp[] => {
     const here = apps.get(id);
-    return here?.on ? [{ id, name: here.name || appWords(id), view: here.view ?? "main", count: count.get(id) ?? 0 }] : [];
+    return here?.on && (where === "project" || !PROJECT_ONLY.includes(id)) ? [{ id, name: here.name || appWords(id), view: here.view ?? "main", count: count.get(id) ?? 0 }] : [];
   }).sort((a, b) => b.count - a.count);
 }
 

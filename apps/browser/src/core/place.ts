@@ -255,6 +255,14 @@ if(S.sel){
   if(at>=0){var e=at+want.length-1;
     try{range=document.createRange();range.setStart(nodes[at],offs[at]);range.setEnd(nodes[e],offs[e]+1);
       var sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);res.sel='found';
+      // Words folded away, or in a part of the page that scrolls by itself, are not in view however far the window goes.
+      try{for(var up=range.startContainer.parentElement,below=null;up&&up!==body;below=up,up=up.parentElement){
+        if(up.nodeName==='DETAILS'&&!up.open&&!(below&&below.nodeName==='SUMMARY'))up.open=true;
+        if(up.getAttribute('hidden')==='until-found')up.removeAttribute('hidden');}
+      for(var box=range.startContainer.parentElement;box&&box!==body&&box!==document.documentElement;box=box.parentElement){
+        if(box.scrollHeight<=box.clientHeight+1||!/auto|scroll|overlay/.test(getComputedStyle(box).overflowY))continue;
+        var bb=box.getBoundingClientRect(),rr=range.getBoundingClientRect();
+        if(rr.top<bb.top||rr.bottom>bb.bottom)box.scrollTop+=Math.round(rr.top-bb.top-box.clientHeight/3);}}catch(x){}
       var rb=range.getBoundingClientRect();if(rb.top<0||rb.bottom>vh)window.scrollTo(S.x,Math.max(0,Math.round(rb.top+(window.scrollY||0)-vh/3)));}catch(x){range=null;res.sel='missing';}}}
 res.moved=res.sel==='missing'||(res.sel==='none'&&res.near==='missing');
 if(!res.moved&&res.sel==='none'&&res.near==='none'){var se=document.scrollingElement||document.documentElement;

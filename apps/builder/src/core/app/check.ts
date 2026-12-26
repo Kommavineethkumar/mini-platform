@@ -2,6 +2,7 @@
 // run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
 // signal that catches what small models commonly get wrong, not a security boundary (the CSP and
 // the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
+import { readAgentSetup } from "./agentSetup";
 import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
 import { MAX_SOURCE_BYTES } from "./history";
@@ -21,6 +22,7 @@ export type CheckCode =
   | "app.job"
   | "app.tool"
   | "app.sample"
+  | "app.setup"
   | "app.tables"
   | "html.inline-handler"
   | "html.storage"
@@ -46,13 +48,13 @@ const SIZE_WARN_BYTES = 48 * 1024;
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
-  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.table, mini.inbox and mini.open.',
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.table, mini.inbox and mini.open.',
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: 'The app tries to open another page or website. Mini apps stay on one screen. To open a website in the person\'s browser, call mini.open("https://…") from a button press, with no href and no window.open.',
   network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
-  color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
+  color: "A colour is set outside the colour variables, so it may not match light and dark mode. Use a variable like var(--accent).",
   icon: "The icon the app asked for is not one of Mini's, so it shows the app's initials.",
   dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;
@@ -76,10 +78,10 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send)\b/g,
-  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|inbox|table)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch|web|webRead)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|show|inbox|table)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
-  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use)\s*(?=[;,)\n}]|\.bind\b)/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|show)\s*(?=[;,)\n}]|\.bind\b)/g,
 ];
 
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
@@ -151,6 +153,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
   for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
   for (const p of readSamples(html).problems) found.add("app.sample", "error", p.at, p.message);
+  for (const p of readAgentSetup(html).problems) found.add("app.setup", "error", p.at, p.message);
   for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
   for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);

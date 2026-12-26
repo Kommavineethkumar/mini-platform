@@ -1,13 +1,17 @@
 // Under the preset fields: every saved length, each with a way to take it off, and one Undo for the last one taken off. The
 // one that is left always stays, since a block needs a length.
-import { IconButton, LinkButton } from "@mini/kit";
+import { IconButton, LinkButton, useListMotion, useMakesRoom } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { putBack, without, type Preset, type Removed } from "./lengths";
+import { lengthKeys, putBack, without, type Preset, type Removed } from "./lengths";
 
 export function PresetList(props: { presets: readonly Preset[]; disabled: boolean; /** Saves the list; false when it was not saved. */ onSave: (next: Preset[], said: string) => Promise<boolean> }) {
   const { presets, disabled, onSave } = props;
   const [removed, setRemoved] = useState<Removed | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
+  const keys = lengthKeys(presets);
+  // A length that goes fades where it stood and the others close up; the line with Undo drops in under them.
+  useListMotion(list, keys);
+  useMakesRoom(box, removed ? "undo" : "", ".preset-undo");
   /** Where focus goes once the row or the Undo it was on is gone: the Undo, or the row that came back. */
   const next = useRef<"undo" | number | null>(null);
   useLayoutEffect(() => {
@@ -30,10 +34,10 @@ export function PresetList(props: { presets: readonly Preset[]; disabled: boolea
   };
   return <div class="presets" ref={box}>
     {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-    <ul role="list" aria-label="Saved lengths">
-      {presets.map((p, i) => <li key={`${p.title} ${p.minutes} ${i}`}>
+    <ul ref={list} role="list" aria-label="Saved lengths">
+      {presets.map((p, i) => <li key={keys[i]} data-flip-key={keys[i]}>
         <span class="preset-t">{p.title}</span><span class="preset-m">{p.minutes} min</span>
-        {presets.length > 1 && <IconButton icon="x" size={13} label={`Remove ${p.title}, ${p.minutes} minutes`} disabled={disabled} onClick={() => void remove(i)} />}
+        {presets.length > 1 && <IconButton icon="x" size={14} label={`Remove ${p.title}, ${p.minutes} minutes`} disabled={disabled} onClick={() => void remove(i)} />}
       </li>)}
     </ul>
     {removed && <p class="preset-undo">{removed.preset.title} removed. <LinkButton onClick={() => void undo()}>Undo</LinkButton></p>}

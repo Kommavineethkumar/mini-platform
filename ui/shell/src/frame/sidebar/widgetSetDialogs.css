@@ -2,3 +2,11 @@
 .mset-when { display: flex; flex-direction: column; gap: var(--sp-3); }
 .mset-times { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
 .mset-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.mset-part { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-3); }
+/* A project's widgets before they are kept: one quiet row each, with what it will show. */
+.mset-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mset-list li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.mset-list li + li { border-top: .5px solid var(--hair); }
+.mset-list span { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.mset-list b { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.mset-list small { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }

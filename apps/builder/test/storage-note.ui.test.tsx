@@ -52,7 +52,7 @@ describe("when a change can't be saved", () => {
     const d = await keptApp(store);
     await open(store, d);
     expect(banners()).toHaveLength(1);
-    expect(banners()[0]).toContain("Connect a model to change this app in words.");
+    expect(banners()[0]).toContain("Changing this app in words needs a model.");
     broken.write = true;
     await act(async () => { await store.save({ ...d, name: "Tally two" }); });
     expect(banners()).toHaveLength(1);
@@ -62,7 +62,7 @@ describe("when a change can't be saved", () => {
     expect(banners()[0]).toContain("Your latest changes still aren't saved.");
     broken.write = false;
     await press("Try again");
-    expect(banners()[0]).toContain("Connect a model to change this app in words.");
+    expect(banners()[0]).toContain("Changing this app in words needs a model.");
     expect((await new Store(kv).projects()).map((p) => p.name)).toEqual(["Tally two"]);
   });
 });

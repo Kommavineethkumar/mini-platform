@@ -59,7 +59,7 @@ export type PocketStop =
   | { kind: "run"; op: RunOp; run: RemoteAgentRun }
   | { kind: "search"; more: number };
 
-const ICON: Record<PocketKind, string> = { pin: "star", topbar: "zap", quick: "zap", input: "edit" };
+const ICON: Record<PocketKind, string> = { pin: "pin", topbar: "zap", quick: "zap", input: "edit" };
 
 function fromAction(a: RemoteActionSchema, kind: PocketKind): PocketCommand {
   return {

@@ -11,6 +11,7 @@ const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefi
 const sticky = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "sticky", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 200, h: 120, rot: 0, fill: "progress", stroke: "none", text: "words", ...o });
 const board = (shapes: Record<string, Shape>): Doc => new Map(Object.entries(shapes) as [ShapeId, Shape][]);
 const PAGE: SourceRef = { kind: "page", url: "https://tideline.example/beans", title: "Beans", quote: "roasted" };
+const CODE: SourceRef = { kind: "file", path: "papers/fit.py", line: 12, to: 18, title: "fit" };
 const PDF: SourceRef = { kind: "document", path: "papers/cells.pdf", page: 12, quote: "ATP" };
 const NOTE: SourceRef = { kind: "note", id: "n1", title: "Ideas" };
 const CHAT: SourceRef = { kind: "chat", id: "c1", title: "Coffee" };
@@ -29,7 +30,7 @@ describe("the field", () => {
 
   it("offers a shared board's page and never a path, a note or a chat another build wrote there", () => {
     expect(sourceOf(sticky({ source: PAGE }), true)).toEqual(PAGE);
-    for (const source of [PDF, NOTE, CHAT]) {
+    for (const source of [PDF, NOTE, CHAT, CODE]) {
       expect(sourceOf(sticky({ source }), true)).toBeNull();
       expect(sourceOf(sticky({ source }), false)).toEqual(source);
     }
@@ -38,13 +39,13 @@ describe("the field", () => {
 
 describe("what an edit may write", () => {
   it("leaves every kind on your own board, and only pages on a shared one", () => {
-    const ops = [PAGE, PDF, NOTE, CHAT].map((source, i) => ({ op: "create" as const, id: `a:${i}` as ShapeId, shape: sticky({ source }) }));
+    const ops = [PAGE, PDF, NOTE, CHAT, CODE].map((source, i) => ({ op: "create" as const, id: `a:${i}` as ShapeId, shape: sticky({ source }) }));
     expect(splitSources(ops, false).held).toEqual([]);
     expect(splitSources(ops, false).ops).toEqual(ops);
     const shared = splitSources(ops, true);
-    expect(shared.held).toEqual([{ shape: "a:1", source: PDF }, { shape: "a:2", source: NOTE }, { shape: "a:3", source: CHAT }]);
+    expect(shared.held).toEqual([{ shape: "a:1", source: PDF }, { shape: "a:2", source: NOTE }, { shape: "a:3", source: CHAT }, { shape: "a:4", source: CODE }]);
     expect(JSON.stringify(shared.ops)).not.toContain("papers");
-    expect(shared.ops.map((o) => o.op === "create" && "source" in o.shape)).toEqual([true, false, false, false]);
+    expect(shared.ops.map((o) => o.op === "create" && "source" in o.shape)).toEqual([true, false, false, false, false]);
   });
 
   it("checks what it writes, drops what does not read, and leaves other edits as they are", () => {
@@ -108,5 +109,6 @@ it("names the button by what it opens, then the place", () => {
   expect(sourceButtonName(PAGE)).toBe("Open tideline.example, Beans · tideline.example");
   expect(sourceButtonName({ kind: "page", url: "https://tideline.example/" })).toBe("Open tideline.example");
   expect(sourceButtonName(PDF)).toBe("Open in Reader · p. 12, cells.pdf, p. 12");
+  expect(sourceButtonName(CODE)).toBe("Open in Editor · lines 12–18, fit, lines 12–18");
   expect(sourceButtonName(NOTE)).toBe("Open the note, Ideas");
 });

@@ -1,7 +1,7 @@
 // "Move to another model": one sheet, four numbered steps, in the same order every time (controllerModelCheck.ts). A step shows
 // only what it needs, and the person can switch without checking. The two answers are shown side by side, because which one reads
 // better is theirs to judge; the counted lines say only what the Noticed rules can count.
-import { Button, Checkbox, ErrorNote, Select, Sheet, Spinner, textPx } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Select, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { modelKey } from "../core/tools";
 import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost } from "./CheckRows";
@@ -14,7 +14,7 @@ export { sideFacts } from "./CheckRows";
 
 const Step = ({ n, title, children }: { n: number; title: string; children?: ComponentChildren }) => (
   <li style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-    <div style={{ fontWeight: 600 }}>{n}. {title}</div>
+    <div style={{ fontWeight: "var(--fw-semibold)" }}>{n}. {title}</div>
     {children}
   </li>
 );
@@ -42,7 +42,7 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
         </Step>
         {changed && <Step n={2} title="Try it first">
           {blocked ? <div class="muted">{blocked}</div> : <>
-            <div class="muted" style={{ fontSize: textPx(12.5) }}>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
               Runs your last {m.count === 1 ? "message" : `${m.count} messages`} on both{m.cost ? `, ${checkCost(m.cost)}` : ""}. {CHECK_TERMS}
             </div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
@@ -53,15 +53,15 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
           </>}
         </Step>}
         {changed && m.rows.length > 0 && <Step n={3} title="Compare">
-          <div class="muted" style={{ fontSize: textPx(11.5) }}>{CHECK_CAVEAT}{m.stopped ? " You stopped before all of them finished." : ""}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{CHECK_CAVEAT}{m.stopped ? " You stopped before all of them finished." : ""}</div>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{m.rows.filter((r) => busy || r.now || r.skipped).map((r) => <CheckRow key={r.itemId} title={`“${r.text}”`} r={r} now={label(m.now)} next={label(m.next)} busy={busy} />)}</ul>
         </Step>}
         {changed && <Step n={blocked ? 3 : m.rows.length ? 4 : 3} title="Switch">
           {!!m.uses?.length && !sameModel && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-            <legend class="muted" style={{ fontSize: textPx(12.5), padding: 0 }}>These use {nameOf(m.now.model)} too. Tick the ones to move with it.</legend>
+            <legend class="muted" style={{ fontSize: "var(--fs-sm)", padding: 0 }}>These use {nameOf(m.now.model)} too. Tick the ones to move with it.</legend>
             {m.uses.map((u) => <Checkbox key={u.id} checked={m.also.includes(u.id)} disabled={busy} onChange={(on) => c.modelCheckAct((a) => a.toggle(u.id, on))} label={u.name} sub={u.kind === "bot" ? "Bot. Its earlier version can be brought back in the bot's settings." : u.kind === "setup" ? "Setup. Chats that use it change when you next open them." : "The model a new chat starts with."} />)}
           </fieldset>}
-          <div><Button size="sm" kind={m.rows.length || blocked ? "primary" : undefined} disabled={busy} onClick={() => c.modelCheckAct((a) => a.apply())}>{m.phase === "switching" ? "Switching…" : `Switch to ${label(m.next)}`}</Button></div>
+          <div class="mc-switch"><Button size="sm" kind={m.rows.length || blocked ? "primary" : undefined} disabled={busy} onClick={() => c.modelCheckAct((a) => a.apply())}>{m.phase === "switching" ? "Switching…" : `Switch to ${label(m.next)}`}</Button></div>
         </Step>}
       </ol>
       {m.error && <ErrorNote error={m.error} />}

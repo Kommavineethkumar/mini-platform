@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WORKSPACE, insideWorkspace, isFullPath, type FolderStat } from "./workspacePath";
+import { WORKSPACE, hostFolder, insideWorkspace, isFullPath, type FolderStat } from "./workspacePath";
 
 /** A host that answers for `root` and what is in it, and refuses the rest, as `host.fs/stat` does. */
 const host = (root: string, asked: string[] = []): FolderStat => async (p) => {
@@ -41,5 +41,9 @@ describe("a file named by its full path", () => {
   it("tells a full path from one inside the workspace", () => {
     expect(["/a", "C:\\a", "\\\\nas\\a"].map(isFullPath)).toEqual([true, true, true]);
     expect(["src/a.ts", `${WORKSPACE}/a`, "~/a"].map(isFullPath)).toEqual([false, false, false]);
+  });
+  it("puts a folder written from the workspace folder where the host finds it, and leaves the others as they are", () => {
+    expect(["shop", "a/b"].map(hostFolder)).toEqual([`${WORKSPACE}/shop`, `${WORKSPACE}/a/b`]);
+    for (const p of [WORKSPACE, `${WORKSPACE}/a`, "~", "~/a", "/a", "C:\\a", "\\\\nas\\a"]) expect(hostFolder(p)).toBe(p);
   });
 });

@@ -96,13 +96,13 @@ async function decodePng(png: string): Promise<ThumbSource | null> {
   return img.naturalWidth ? img : null;
 }
 
-async function downscale(src: ThumbSource, width: number): Promise<ThumbSource> {
+export async function downscale(src: ThumbSource, width: number): Promise<ThumbSource> {
   if (width >= src.width || typeof createImageBitmap !== "function") return src;
   const height = Math.max(1, Math.round((src.height * width) / src.width));
   try { return await createImageBitmap(src, { resizeWidth: width, resizeHeight: height, resizeQuality: "medium" }); } catch { return src; }
 }
 
-async function encodeJpeg(src: ThumbSource, width: number, quality: number): Promise<string | null> {
+export async function encodeJpeg(src: ThumbSource, width: number, quality: number): Promise<string | null> {
   const height = Math.max(1, Math.round((src.height * width) / src.width));
   let blob: Blob | null = null;
   if (typeof OffscreenCanvas !== "undefined") {
@@ -189,7 +189,7 @@ export function setThumb(tabId: string, dataUrl: string) {
   const cur = thumbs.value;
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
-  thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]!])), [tabId]: dataUrl };
+  thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]])), [tabId]: dataUrl };
   const workspace = mini.context?.workspace;
   if (!saveTimer) saveTimer = setTimeout(() => {
     saveTimer = null;

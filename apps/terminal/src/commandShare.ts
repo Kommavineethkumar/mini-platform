@@ -119,6 +119,8 @@ export interface Draft {
   left: number;
   covered: number;
   run: Run | null;
+  /** Written before, with a share that the workspace did not take. */
+  note?: string;
   /** Why there is no command to show, or no output. */
   untold?: CmdEntry["untold"];
   gone?: "all" | "start";
@@ -163,6 +165,16 @@ export function problemWith(command: string, output: string): string | null {
 // ---- coming in
 
 export const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** The same answer for the same value. An entry of a room stays the same object until it changes, and all of them are read at every change. */
+export const once = <T>(read: (v: unknown) => T): ((v: unknown) => T) => {
+  const known = new WeakMap<object, { is: T }>();
+  return (v) => {
+    if (typeof v !== "object" || v === null) return read(v);
+    let had = known.get(v);
+    if (!had) { had = { is: read(v) }; known.set(v, had); }
+    return had.is;
+  };
+};
 const whole = (v: unknown, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= max ? v : null);
 
 export const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);

@@ -26,19 +26,19 @@ const DAY = 24 * HOUR;
 export function editDistance(a: string, b: string, max = 3): number {
   if (Math.abs(a.length - b.length) > max) return max + 1;
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++) {
     let rowMin = Number.POSITIVE_INFINITY;
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let v = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2]![j - 2]! + 1);
-      d[i]![j] = v;
+      let v = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2][j - 2] + 1);
+      d[i][j] = v;
       rowMin = Math.min(rowMin, v);
     }
     if (rowMin > max) return max + 1;
   }
-  return d[a.length]![b.length]!;
+  return d[a.length][b.length];
 }
 
 /** How many typos a word of this length may carry and still be read: none under 4 letters, one up to 6, two after. */
@@ -143,7 +143,7 @@ export function readSureness(typed: readonly string[]): { words: string[]; marks
   for (let k = 0; k < typed.length;) {
     const p = HOW_SURE.find((x) => x.words.every((w, j) => typed[k + j] === w));
     if (p) { marks.push({ level: p.level, at: words.length, back: !!p.back }); k += p.words.length; continue; }
-    words.push(typed[k]!);
+    words.push(typed[k]);
     k++;
   }
   return { words, marks };
@@ -189,14 +189,14 @@ const atHour = (day: number, h: number) => { const d = new Date(day); d.setHours
 
 /** A weekday read with abbreviations, plurals and a typo or two ("tusday", "wendesday", "thurs"), or -1. */
 export function fuzzyWeekday(w: string): number {
-  if (w in WEEKDAY_SHORT) return WEEKDAY_SHORT[w]!;
+  if (w in WEEKDAY_SHORT) return WEEKDAY_SHORT[w];
   if (w.length < 5) return -1;
   const s = w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
   const exact = WEEKDAYS.indexOf(s);
   if (exact >= 0) return exact;
   let best = -1, bestD = 3;
   for (let k = 0; k < 7; k++) {
-    const d = editDistance(s, WEEKDAYS[k]!, 2);
+    const d = editDistance(s, WEEKDAYS[k], 2);
     if (d <= typosAllowed(s.length) && d < bestD) { best = k; bestD = d; }
   }
   return best;
@@ -237,7 +237,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
   let hours: { h: [number, number]; label: string; clock: boolean } | undefined;
   const setHours = (h: [number, number], label: string, clock: boolean) => { if (!hours || clock || !hours.clock) hours = { h, label, clock }; };
   for (let k = 0; k < words.length; k++) {
-    const w = words[k]!, next = words[k + 1], prev = words[k - 1];
+    const w = words[k], next = words[k + 1], prev = words[k - 1];
     const take = (n: number) => { k += n - 1; };
     if ((w === "last" || w === "past" || w === "previous") && next === "week") { const s = startOfWeek(now); windows.push({ from: addDays(s, -7), to: s, label: "last week", week: true }); take(2); continue; }
     if (w === "this" && next === "week") { windows.push({ from: startOfWeek(now), to: addDays(today, 1), label: "this week", week: true }); take(2); continue; }
@@ -273,7 +273,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
       }
     }
     const wd = fuzzyWeekday(w);
-    if (wd >= 0) { weekdays.push({ wd, label: title(WEEKDAYS[wd]!) }); continue; }
+    if (wd >= 0) { weekdays.push({ wd, label: title(WEEKDAYS[wd]) }); continue; }
     const p = partOf(w);
     if (p) { setHours(p.hours, p.label, false); continue; }
     const c = clockOf(w, next, prev === "at" || prev === "around" || prev === "about");
@@ -300,7 +300,7 @@ export function readTime(words: readonly string[], now: number): { time?: TimeSp
   if (windows.length) {
     from = Math.max(...windows.map((x) => x.from));
     to = Math.min(...windows.map((x) => x.to));
-    if (from >= to) { const n = [...windows].sort((a, b) => a.to - a.from - (b.to - b.from))[0]!; from = n.from; to = n.to; }
+    if (from >= to) { const n = [...windows].sort((a, b) => a.to - a.from - (b.to - b.from))[0]; from = n.from; to = n.to; }
   }
   const dayLabels = windows.filter((x) => !(week && x === week && weekdays.length)).map((x) => x.label);
   const label = [...new Set([...dayLabels, ...(hours ? [hours.label] : [])])].join(" ");
@@ -358,8 +358,8 @@ export function paramFacets(v: RecallView, pane: number): Facet[] {
     if (typeof val !== "string" || val.length < 3) continue;
     const url = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(val);
     if (url) {
-      const host = url[1]!.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, "");
-      const last = url[2]!.split("/").filter(Boolean).pop() ?? "";
+      const host = url[1].toLowerCase().replace(/^www\./, "").replace(/:\d+$/, "");
+      const last = url[2].split("/").filter(Boolean).pop() ?? "";
       out.push({ words: [...wordsOf(host).filter((x) => !TLD.has(x)), ...wordsOf(decodeSafe(last)).filter((x) => !TLD.has(x) && x.length > 2)], weight: 0.85, phrase: host, pane });
       if (/\.pdf$/i.test(last)) out.push({ words: ["pdf", "pdfs"], weight: 0.9, phrase: "a PDF", pane });
       continue;
@@ -477,7 +477,7 @@ export function fuzzyRecall(r: RecallRecord, query: string, now: number, o: { li
   const appName = o.appName ?? keepName;
   const { words: all, marks } = readSureness(clueWords(query));
   const { time, rest, restAt } = readTime(all, now);
-  const candidates = rest.map((w, j) => ({ w, at: restAt[j]! })).filter((x) => !FILLER.has(x.w) && !/^\d+$/.test(x.w));
+  const candidates = rest.map((w, j) => ({ w, at: restAt[j] })).filter((x) => !FILLER.has(x.w) && !/^\d+$/.test(x.w));
   const facets = r.entries.map((e) => facetsOf(e, appName));
   // Words that fit something somewhere; the rest are noise. Remember how the best fit names it, for "no X".
   const tokens: { w: string; at: number; anywhere: string; sure: boolean }[] = [];
@@ -496,14 +496,14 @@ export function fuzzyRecall(r: RecallRecord, query: string, now: number, o: { li
 
   const best = new Map<string, FuzzyRecallHit>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
-    const e = r.entries[k]!;
+    const e = r.entries[k];
     let sum = 0, out = false;
     const named: { phrase: string; pane?: number }[] = [];
     const misses: string[] = [];
     const sure: string[] = [], maybeFits: string[] = [];
     const once = (xs: string[], x: string) => { if (!xs.includes(x)) xs.push(x); };
     for (const t of tokens) {
-      const b = bestFacet(t.w, facets[k]!);
+      const b = bestFacet(t.w, facets[k]);
       // A name typed as sure has to fit: a layout without it leaves the list, as with a sure chip.
       if (t.sure && !(b.score > 0)) { out = true; break; }
       sum += b.score;
@@ -544,7 +544,7 @@ export function fuzzyCluesFromQuery(query: string, r: RecallRecord, now: number,
   const { words: all, marks } = readSureness(clueWords(query));
   const { apps: _a, room: _r, ...base } = cluesFromQuery(all.join(" "), r, now, appName);
   const { rest, restAt } = readTime(all, now);
-  const words = rest.map((w, j) => ({ w, at: restAt[j]! })).filter((x) => !FILLER.has(x.w));
+  const words = rest.map((w, j) => ({ w, at: restAt[j] })).filter((x) => !FILLER.has(x.w));
   const choices = recallChoices(r, appName);
   const apps: string[] = [];
   const spots: { at: number; key: string }[] = [];

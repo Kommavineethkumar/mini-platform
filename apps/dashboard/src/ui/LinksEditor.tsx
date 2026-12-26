@@ -1,7 +1,7 @@
 // The links of a Quick links widget, one row each: what it opens, its title and icon, and where it stands. A new row asks for a
 // web address first, since that is what most people paste; the title and the icon follow from it when they are left alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Field, IconButton, Select } from "@mini/kit";
+import { Button, Field, IconButton, Select, useListMotion } from "@mini/kit";
 import type { QuickLink } from "../core/builtins";
 import { uid } from "../core/doc";
 import { CORE_PAGES, linkIcon, moveLink, newLink, siteName, webAddress } from "../core/links";
@@ -47,6 +47,8 @@ export function LinksEditor({ links, errors, onChange, onEnter }: {
   const targets = useTargets(store);
   const box = useRef<HTMLDivElement>(null);
   const [said, setSaid] = useState("");
+  // A link that is added, moved or removed goes there, and another kind of target makes room for its address.
+  useListMotion(box, links.map((l) => l.id), { layout: links.map((l) => (l.url !== undefined ? "site" : "app")).join() });
   // The button to be on once the list is drawn again: a moved row takes its own along, a removed one leaves it to a neighbour.
   const next = useRef<{ id: string; act: string } | null>(null);
   useEffect(() => {
@@ -79,7 +81,7 @@ export function LinksEditor({ links, errors, onChange, onEnter }: {
         const opts = targets.some((t) => t.value === cur) ? targets : [{ value: cur, label: targetName(store, l) }, ...targets];
         const icon = linkIcon(l), called = name(l);
         return (
-          <fieldset class="lk-row" key={l.id} data-link={l.id} aria-label={called}>
+          <fieldset class="lk-row" key={l.id} data-link={l.id} data-flip-key={l.id} aria-label={called}>
             <div class="lk-i"><Select value={icon} ariaLabel="Icon" options={Object.entries(LINK_ICONS).map(([value, label]) => ({ value, label }))} onChange={(v) => update(l.id, { icon: v })} /></div>
             <div class="lk-n"><Field value={l.title} ariaLabel="Title" placeholder={called === "new link" ? "Title" : called} onInput={(v) => update(l.id, { title: v })} onEnter={onEnter} /></div>
             <div class="lk-to"><Select value={cur} ariaLabel="Opens" options={opts} onChange={(v) => { const [a, view] = v.split("|"); update(l.id, v === SITE ? { url: "", app: undefined, view: undefined } : { app: a, view, url: undefined }); }} /></div>

@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { shortcutLabel, detectPlatform } from "@mini/sdk/shortcut";
+import { DEFAULT_SHORTCUT, shortcutLabel, detectPlatform } from "@mini/sdk/shortcut";
 import { ShortcutRecorder } from "../src/ui/Recorder";
 
 let root: HTMLElement;
@@ -56,4 +56,16 @@ it("a save that was not kept says nothing about saving and keeps the chord on of
   expect(onChange).toHaveBeenCalledWith("F8");
   expect(root.querySelector(".rec-note.ok")).toBeNull();
   expect(findButton("Save")).toBeDefined();
+});
+
+it("says the chord it took, and Cancel keeps the keyboard in the row", async () => {
+  await act(() => render(<ShortcutRecorder value={DEFAULT_SHORTCUT} onChange={async () => true} />, root));
+  button("Change").focus();
+  await act(() => { button("Change").click(); });
+  press({ key: "M", code: "KeyM", ctrlKey: true, altKey: true });
+  expect(root.querySelector('.sr-only[role="status"]')?.textContent).toBe(`${shortcutLabel("Ctrl+Alt+KeyM", detectPlatform())}. Press Save to keep it, or Esc to keep your old shortcut.`);
+  button("Cancel").focus();
+  await act(() => { button("Cancel").click(); });
+  await flush();
+  expect(document.activeElement).toBe(button("Change"));
 });

@@ -12,7 +12,7 @@ export default function Editor() {
   const ph = phase.value;
   if (ph === "off") return null;
   return (
-    <div class="mle" data-mle-ui="">
+    <div class="mle" data-mle-ui="" data-exit-host="">
       <ShellEditor />
       <ScopeOverlay />
       {ph === "scope" ? <ScopeBar /> : <EditToolbar />}

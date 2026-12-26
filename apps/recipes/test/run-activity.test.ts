@@ -95,6 +95,8 @@ describe("a run in the island", () => {
     expect(endWords({ routine: true, saysDone: true }, { status: "ok" })).toBeNull();
     expect(endWords({ routine: true }, { status: "ok" })?.title).toBe("Routine done");
     expect(endWords({ routine: false }, null)?.title).toBe("Recipe did not finish");
+    expect(endWords({ routine: false }, { status: "waiting" })?.title).toBe("Recipe is waiting for your answer");
+    expect(endWords({ routine: true, saysDone: true }, { status: "waiting" })).toBeNull();
   });
 });
 

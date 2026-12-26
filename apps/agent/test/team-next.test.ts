@@ -35,6 +35,10 @@ describe("a link between two shared chats", () => {
     expect(startedFrom([said("u1", `shared:${A}`)])).toBe(A);
     expect(startedFrom([said("u1"), said("u2", `shared:${A}`)])).toBeUndefined();
     expect(startedFrom([said("u1", "shared:../x")])).toBeUndefined();
+    // A chat about several of them goes on from none.
+    const two = said("u1", `shared:${A}`);
+    if (two.kind === "user") two.attachments = [...two.attachments ?? [], ...two.attachments ?? []];
+    expect(startedFrom([two])).toBeUndefined();
     expect(startedFrom(undefined)).toBeUndefined();
   });
 });

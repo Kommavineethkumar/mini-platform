@@ -1,14 +1,15 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
-import type { Kv } from "@mini/sdk";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords, LinkButton } from "@mini/kit";
+import { mini, type Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
 type Peer = { id: string; name: string };
 import { encodeMentions, mentionQuery, rowKey, segments, suggest, type Person } from "./chat";
 import { useCanvasChat, type CanvasChat } from "./panelHooks";
+import { usePanelLeaves } from "./panelLeaves";
 export { useCanvasChat, type CanvasChat };
 
 /** Today's messages say the time; an older one says its day too. */
@@ -23,11 +24,12 @@ export const continuesRun = (before: Item | undefined, m: Item) => !!before && !
   !!m.from && before.from === m.from && m.at - before.at < RUN_MS && new Date(m.at).toDateString() === new Date(before.at).toDateString();
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <p class="chat-body">
       {segments(text).map((s, i) => ("mention" in s
         ? <span key={i} class="mention" data-me={s.mention === me ? "" : undefined}>@{names[s.mention] ?? "someone"}</span>
-        : s.text))}
+        : mark(s.text, seen)))}
     </p>
   );
 }
@@ -48,6 +50,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   /** Toolbar dismissal goes through the same draft review as the header. */
   closeRequest?: { current?: (() => void) | undefined };
 }) {
+  const leaves = usePanelLeaves<HTMLElement>();
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
   const currentDraft = useRef<{ text: string; picked: Person[] }>({ text: "", picked: [] });
@@ -410,7 +413,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         if (nextChoice) setActive(nextChoice.address);
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index], reviewed); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (reviewed && currentActive.current !== null && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return; }
@@ -419,7 +422,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
 
   return (
-    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
+    <aside ref={leaves} class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
       // Escape closes Chat (on a phone, the cover) as its close button does, unless a field, list or dialog used it.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current || e.repeat || closeReview) return;
       e.preventDefault();
@@ -495,7 +498,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
                         : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
-                    {comment && <Button size="sm" kind="ghost" class="flush" icon="note" onClick={comment}>Open the comment</Button>}
+                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment}>Open the comment</Button>}
                   </li>
                 );
               })}
@@ -566,7 +569,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
           )}
         </form>
       ) : <>
-        <p class="chat-note">You can read this chat but not write in it.</p>
+        <p class="chat-note">You can read this chat but not write in it. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
         {availableDraft && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
           <textarea class="inp" aria-label="Saved unsent chat draft" rows={2} readOnly value={availableDraft.text} />
           <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>

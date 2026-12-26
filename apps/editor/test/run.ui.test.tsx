@@ -148,6 +148,26 @@ it("the marks move with the text, and with a file read again from the disk; what
   expect(marked()).toEqual([]); // its line is gone
 }, 20_000);
 
+it("F8 pressed in Changes is not taken by a run's errors, which lie under it", async () => {
+  await mount(); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  const changes = document.createElement("div"); changes.className = "ed-commit"; root.append(changes);
+  const e = new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true });
+  await act(async () => { changes.dispatchEvent(e); }); await settle();
+  expect([e.defaultPrevented, saidHere()]).toEqual([false, undefined]);
+  changes.remove(); await key("F8");
+  expect(saidHere()).toBe("wrong name");
+});
+
+it("an error's words, open at its line, go when Changes comes over the text", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  await key("F8");
+  expect(saidHere()).toBe("wrong name");
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  await settle();
+  expect(saidHere()).toBeUndefined();
+});
+
 it("F8 walks through the problems of the file's own text and the ones of the run in one order", async () => {
   await mount({ labsRun: true, labsProblems: true }); await open("bad.json");
   await vi.waitFor(() => expect($(".ed-problems-count")).not.toBeNull(), slow);
@@ -166,7 +186,7 @@ it("F8 walks through the problems of the file's own text and the ones of the run
 it("asks the agent with the lines, the place it stands at now and what was said", async () => {
   await mount(); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
   await act(async () => { editor().dispatch({ changes: { from: 0, insert: "// new\n" } }); });
-  await act(async () => { $('.run-panel button[aria-label="Ask the agent to fix line 2"]')?.click(); }); await settle();
+  await act(async () => { $('.run-panel button[aria-label="Ask the Agent to fix line 2"]')?.click(); }); await settle();
   await vi.waitFor(() => expect(mocks.sent).toHaveBeenCalled(), slow);
   const sent = mocks.sent.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string }[] } };
   expect(sent.intent).toBe("ask.agent");
@@ -193,6 +213,30 @@ it("saves the open files first; one that changed on disk is asked about and neve
   await act(async () => { [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Run anyway")?.click(); }); await settle();
   expect(asked("task.run")).toHaveLength(1);
 }, 20_000);
+
+it("the list to pick from can be used over Changes too", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js");
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  await key("F9", { shiftKey: true });
+  await vi.waitFor(() => expect($(".run-pick input")).not.toBeNull(), slow);
+  // What Changes covers takes no key and no press.
+  expect([!!$(".run-pick")?.closest("[inert]"), document.activeElement]).toEqual([false, $(".run-pick input")]);
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true }); await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  expect(!!$(".run-pick")?.closest("[inert]")).toBe(false); // it was there first
+});
+
+it("results that Changes covers are not reached with Tab; their line in the status bar goes to them", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  expect([$(".run-panel"), $(".status .ed-run")?.getAttribute("aria-expanded")]).toEqual([null, "false"]);
+  await act(async () => { $(".status .ed-run")?.click(); });
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  expect($(".ed-commit")).toBeNull();
+});
 
 it("typed lines run as they are; Terminal missing is said before anything runs", async () => {
   await mount(); await open("a.js");

@@ -1,0 +1,7 @@
+/* Get one thing from a page (PageAnswerDialog.tsx). Tokens only. */
+.pa-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.pa-when { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
+.pa-when > :first-child { flex: 1 1 200px; }
+.pa-tell { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pa-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.pa-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }

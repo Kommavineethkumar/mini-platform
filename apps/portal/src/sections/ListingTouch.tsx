@@ -59,7 +59,7 @@ export function ListingTouch({ listing, previous: given }: { listing: MapListing
               {a.tiles.map((t) => (
                 <li key={t.id} class="pt-touch-tile" data-cap={t.id} data-state={t.state} data-amber={t.amber || undefined} data-new={t.isNew || undefined}
                   data-wider={t.wider || undefined} data-dropped={t.dropped || undefined} title={t.state === "lit" ? tileWords(t) : t.name}>
-                  <Icon name={t.icon} size={13} />
+                  <Icon name={t.icon} size={14} />
                   <span class="pt-touch-name">{t.name}</span>
                   {t.wider ? <span class="pt-touch-tag" data-k="wider">Wider</span> : t.isNew ? <span class="pt-touch-tag" data-k="new">New</span> : null}
                   {t.dropped && <span class="pt-touch-tag" data-k="dropped">No longer asks</span>}

@@ -21,7 +21,7 @@ const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]
 const workspaceId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_:/-]{1,240}$/.test(v);
 const fingerprintOk = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 const saltOk = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9-]{36}$/.test(v);
-const fail = () => new Error("Mini could not verify this private research packet draft.");
+const fail = () => new Error("Mini could not verify this private draft.");
 const privatePage = () => new Error("This draft contains a private, local, or unsupported page. Nothing was saved.");
 
 function keysOnly(value: unknown, names: string[]): value is Record<string, unknown> {

@@ -34,6 +34,13 @@ function between(words: string, mark: string): string {
   return `${words.slice(0, at)}${mark}${inner}${mark}${words.slice(at + inner.length)}`;
 }
 
+/** Counted from the end: a pattern would look through a long run of empty lines once for each of them. */
+function withoutEndLines(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+  return text.slice(0, end);
+}
+
 class Reader {
   /** Something a plain paste would lose was found, outside a table. */
   kept = false;
@@ -115,7 +122,7 @@ class Reader {
     }
     if (tag === "hr") return one("---");
     if (tag === "pre") {
-      const text = (el.textContent ?? "").replace(/\r\n?/g, "\n").replace(/^\n|\n+$/g, "");
+      const text = withoutEndLines((el.textContent ?? "").replace(/\r\n?/g, "\n").replace(/^\n/, ""));
       const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
       if (text.trim() && !c.cell) this.kept = true;
       return one(text.trim() && `${fence}\n${text}\n${fence}`);

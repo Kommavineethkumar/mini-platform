@@ -7,6 +7,8 @@ import { isWindowsPath, tidyPath } from "./nativePath";
 /** The host puts the active workspace folder here. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal placeholder, not a template
 export const WORKSPACE = "${workspace}";
+/** A folder as a person writes it, the way the host takes one: `shop` is in the workspace folder; a full path, `~/…` and `${workspace}/…` stay. */
+export const hostFolder = (cwd: string): string => (/^(?:\$\{|~(?:[\\/]|$))/.test(cwd) || isFullPath(cwd) ? cwd : `${WORKSPACE}/${cwd}`);
 /** A folder name repeated more often than this in one path is not looked at further. */
 const MAX_LOOKS = 8;
 

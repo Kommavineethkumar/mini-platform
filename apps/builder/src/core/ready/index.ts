@@ -1,11 +1,19 @@
-// The ready-made apps as Start shows them: a name, what is in each, and the asks that fit it next. Small, because Start loads it with
-// its first frame; the apps themselves (work.ts, home.ts, compose.ts) are read when one is used.
+// The ready-made apps as Start, the list of all of them (ui/ReadyShelf.tsx) and Mini's launcher show them: a name, what is in each, and
+// the asks that fit it next. Small, because Start loads it with its first frame; the apps themselves (work.ts, home.ts, people.ts,
+// trade.ts, upkeep.ts, compose.ts) are read when one is used or pictured.
 import type { AppHeader } from "../app/format";
 import { HOME_STARTERS, WORK_STARTERS } from "../examples";
+
+export const READY_GROUPS = ["Work", "Team", "Customers and sales", "Home", "Learning"] as const;
+export type ReadyGroup = (typeof READY_GROUPS)[number];
 
 export interface ReadyApp {
   id: string;
   name: string;
+  /** Where it stands in the list of all of them. */
+  group: ReadyGroup;
+  /** Other words a person may look for it with. */
+  find: string;
   /** A symbol of the kit or of the app symbols (core/appIcon.ts). */
   icon: string;
   /** What is in it, a few words each. */
@@ -24,42 +32,90 @@ export const READY_CARDS = {
 } as const;
 
 export const READY: readonly ReadyApp[] = [
-  { id: "tracker", name: "Project tracker", icon: "kanban", text: brief("Project tracker"),
+  { id: "tracker", name: "Project tracker", group: "Work", find: "projects tasks to do plan status kanban deadline", icon: "kanban", text: brief("Project tracker"),
     has: ["A board by status, and a list with search", "A page for each project with its tasks", "A widget and reminders for what is due"],
     next: ["Add a budget to each project and show what is left", "Show who has the most open tasks", "Show the tasks of all projects on a calendar"] },
-  { id: "desk", name: "Request desk", icon: "support", text: brief("Request desk"),
+  { id: "desk", name: "Request desk", group: "Team", find: "requests tickets help it support maintenance office", icon: "support", text: brief("Request desk"),
     has: ["Open requests, the most urgent first", "A list for one person, and one for what is finished", "Notes on each request, and reminders"],
     next: ["Add a chart of finished requests per week", "Let me attach a photo to a request", "Add a kind to each request, like Computer or Building"] },
-  { id: "leave", name: "Team leave", icon: "cal", text: brief("Team leave"),
+  { id: "leave", name: "Team leave", group: "Team", find: "holidays vacation days off absence sick away calendar", icon: "cal", text: brief("Team leave"),
     has: ["Who is away this week, and a month calendar", "The days each person has left", "A widget with who is away next"],
     next: ["Add public holidays that do not count as days off", "Warn me when two people are away on the same day", "Allow half days"] },
-  { id: "follow", name: "Meeting follow-ups", icon: "check", text: brief("Meeting follow-ups"),
+  { id: "follow", name: "Meeting follow-ups", group: "Team", find: "actions minutes notes agreed to do", icon: "check", text: brief("Meeting follow-ups"),
     has: ["Everything still open, late ones first", "A page for each meeting with its notes", "A reminder on the day something is due"],
     next: ["Let me copy a meeting's follow-ups as text", "Add a type to each meeting", "Show how many follow-ups each person has"] },
-  { id: "customers", name: "Customer list", icon: "users", text: brief("Customer list"),
+  { id: "customers", name: "Customer list", group: "Customers and sales", find: "clients contacts sales leads crm people", icon: "users", text: brief("Customer list"),
     has: ["A list with search, and a board by stage", "Dated notes on a page for each customer", "Who to contact this week, with reminders"],
     next: ["Add the value of each customer and a total by stage", "Show the customers I have not spoken to for a month", "Add birthdays"] },
-  { id: "decisions", name: "Decision log", icon: "book", text: brief("Decision log"),
+  { id: "decisions", name: "Decision log", group: "Work", find: "choices reasons why record", icon: "book", text: brief("Decision log"),
     has: ["Every decision with its reason, newest first", "Search every word, and filter by topic", "A reminder to look at a decision again"],
     next: ["Let me print a decision", "Link a decision to the one it replaces", "Add who agreed and who did not"] },
-  { id: "equipment", name: "Equipment log", icon: "box", text: brief("Equipment log"),
+  { id: "equipment", name: "Equipment log", group: "Work", find: "borrow lend loans tools keys library returned", icon: "box", text: brief("Equipment log"),
     has: ["What is out now, late ones first", "A page for each item with who had it", "A reminder when something is due back"],
     next: ["Add a photo to each item", "Show how often each item is borrowed", "Print a label for each item"] },
-  { id: "hiring", name: "Hiring tracker", icon: "hire", text: brief("Hiring tracker"),
+  { id: "hiring", name: "Hiring tracker", group: "Team", find: "candidates recruiting applicants interviews cv", icon: "hire", text: brief("Hiring tracker"),
     has: ["A board by stage", "Notes and a score for each candidate", "The next steps of this week, with reminders"],
     next: ["Let me keep a CV with each candidate", "Add the questions I ask everyone", "Show how many people applied for each role"] },
-  { id: "content", name: "Content calendar", icon: "announce", text: brief("Content calendar"),
+  { id: "content", name: "Content calendar", group: "Work", find: "posts social media marketing publish newsletter blog", icon: "announce", text: brief("Content calendar"),
     has: ["The month on a calendar", "A board from idea to published", "A reminder on the day a post goes out"],
     next: ["Count the posts in each channel this month", "Add a picture to each post", "Write a first draft of a post with AI"] },
-  { id: "shopping", name: "Shopping list", icon: "cart", text: brief("Shopping list"),
+  { id: "shopping", name: "Shopping list", group: "Home", find: "groceries supermarket buy food", icon: "cart", text: brief("Shopping list"),
     has: ["Type a thing, and it finds its aisle", "Tick things off as you go", "A widget with what is left to buy"],
     next: ["Keep a list of what I buy every week", "Add a price to each thing and a total", "Let me have a list for each shop"] },
-  { id: "budget", name: "Monthly budget", icon: "wallet", text: brief("Monthly budget"),
+  { id: "budget", name: "Monthly budget", group: "Home", find: "money expenses spending costs categories", icon: "wallet", text: brief("Monthly budget"),
     has: ["Spent and left this month, by category", "Every expense, with search", "A widget with what is left"],
     next: ["Add income, so I can see what I save", "Add costs that come back every month", "Compare this month with the last one"] },
-  { id: "reading", name: "Reading log", icon: "book", text: brief("Reading log"),
+  { id: "reading", name: "Reading log", group: "Learning", find: "books library shelf stars", icon: "book", text: brief("Reading log"),
     has: ["Shelves to drag books between", "Stars and thoughts for each book", "How many you finished each month"],
     next: ["Add a goal for the year", "Add the number of pages", "Keep quotes from each book"] },
+  { id: "jobsearch", name: "Job search", group: "Work", find: "applications career vacancy interview offer cv apply", icon: "deal",
+    text: "A tracker for my job search. Keep each job with its company, stage, the day I applied, the next step with a date, a link to the advert and what I know about it, and dated notes. Give me a board by stage, a list of next steps with late ones first, and a list I can search and filter. Remind me on the day of each next step.",
+    has: ["A board from interested to offer", "The next step for each job, with reminders", "A page for each job with its advert and dated notes"],
+    next: ["Let me keep the letter I sent with each job", "Add the pay of each job and let me sort by it", "Show how many jobs I applied for each week"] },
+  { id: "goals", name: "Goals", group: "Work", find: "okr objectives key results quarter targets progress kpi", icon: "target",
+    text: "Goals for each quarter with their key results. Keep each goal with its quarter, who looks after it and why it matters, and key results with a target and where they stand now. Show this quarter's goals with how far each one is, let me update a key result quickly, and keep dated notes and earlier quarters.",
+    has: ["This quarter's goals, with how far each one is", "Key results with a target, and dated notes", "Earlier quarters to look back at"],
+    next: ["Remind me every Monday to update the key results", "Show a chart of how far each goal was each week", "Let one key result count more than another"] },
+  { id: "visits", name: "Site visits", group: "Work", find: "inspection checks photos building safety maintenance property audit", icon: "camera",
+    text: "A log of visits to the places I look after. Keep each place with its address, contact and how often to check it, each visit with its date, result, what I saw and photos, and what has to be fixed with who and by when. Show what is still to fix with late ones first, when each place needs its next visit, and remind me.",
+    has: ["Each visit with its result and photos", "What is still to fix, late ones first", "When each place needs its next visit"],
+    next: ["Add a list of things to check on every visit", "Let me print a visit with its photos", "Add who the visit was with, and let them sign"] },
+  { id: "contracts", name: "Suppliers and contracts", group: "Work", find: "vendors renewal cancel notice subscriptions agreement expiry", icon: "bank",
+    text: "A list of our suppliers and contracts. Keep each supplier with who to call, and each contract with its cost a year, the day it renews, the days of notice and the signed paper. Work out the last day to cancel, show what to decide in the next 90 days, let me choose keep or cancel, and remind me a week before that day.",
+    has: ["The last day to cancel each contract, worked out", "What to decide in the next 90 days, with reminders", "A page for each supplier with who to call"],
+    next: ["Show what we pay each month", "Move the date on a year when I keep a contract", "Add who in the team looks after each supplier"] },
+  { id: "rota", name: "Shift rota", group: "Team", find: "volunteers schedule roster staff hours shifts cover", icon: "clock",
+    text: "A shift rota for my team. Keep each person with their phone and when they can work, and each shift with its start, hours and who has it. Show the next 7 days day by day, a month calendar, the shifts nobody has yet, and the hours each person has. Do not let one person have two shifts at the same time.",
+    has: ["The next 7 days and a month calendar", "Shifts that still need somebody", "The hours each person has"],
+    next: ["Copy last week's shifts to next week", "Add a break to each shift that does not count as hours", "Print the rota for the wall"] },
+  { id: "feedback", name: "Bugs and feedback", group: "Team", find: "issues ideas feature requests suggestions complaints votes reports", icon: "chat",
+    text: "A list of what people tell us is broken or missing. Keep each report with its kind, the part it is about, who said it, details, a photo, a status and how many people asked. Show what most people asked for first with a button for one more, a board by status, dated notes, and search and filters by kind and part.",
+    has: ["What most people asked for, first", "One press when somebody else asks too", "A board by status, photos and notes"],
+    next: ["Add how much work each one is", "Show how many came in each week", "Write a kind answer to the person with AI"] },
+  { id: "stock", name: "Shop stock", group: "Customers and sales", find: "inventory list store warehouse supplies products running low order count", icon: "shop",
+    text: "A stock list for my shop. Keep each item with its kind, how many there are, the number that counts as low, its price, where it is and who to order it from. Let me add or take one with a press, show what is running low by who to order from, what the stock is worth by kind, and search and filter it.",
+    has: ["Every item with + and − beside its number", "What is running low, by who to order from", "What your stock is worth, by kind"],
+    next: ["Keep a history of what came in and went out", "Add a photo to each item", "Print labels with the name and price"] },
+  { id: "orders", name: "Orders and deliveries", group: "Customers and sales", find: "sales shipping parcels customers paid send dispatch catering", icon: "truck",
+    text: "A tracker for orders and deliveries. Keep each order with its customer, address, delivery day, status and whether it is paid, and the items in it with amounts and prices that add up to a total. Give me a board by status, what goes out today and next, and a list I can search and filter. Remind me on the day.",
+    has: ["A board from new to delivered", "Each order's items, added up to a total", "What goes out today, and what is not paid"],
+    next: ["Print a note to put in the box", "Show what I sold most this month", "Pick the customer from a list I keep"] },
+  { id: "hours", name: "Client hours", group: "Customers and sales", find: "timesheet time tracking invoice freelance rate billing work log", icon: "timer",
+    text: "A log of the hours I work for clients. Keep each client with an hourly rate and notes, and each piece of work with its client, date, hours and whether it is invoiced. Work out what there is to invoice in all and for each client, let me tick work off when it is invoiced or all of a client's at once, and search and filter it.",
+    has: ["What to invoice, in all and by client", "Your work with its hours, ticked off when invoiced", "A page for each client with their rate"],
+    next: ["Add a timer that fills in the hours", "Print the work of one client for an invoice", "Add costs to invoice, like travel"] },
+  { id: "guests", name: "Guest list", group: "Home", find: "wedding party event invitations rsvp replies tables seating dinner birthday", icon: "ticket",
+    text: "A guest list for an event. Keep each guest or family with how many they are, whether they are coming, what they eat, their table and how to reach them, and each table with its seats. Count how many are coming, show who has not answered, who has no table and what to tell the kitchen, and the seats left at each table.",
+    has: ["Who is coming, and who still has to answer", "Tables with the seats left", "What everyone eats, for the kitchen"],
+    next: ["Add the presents, and who has been thanked", "Print name cards for the tables", "Add costs for each guest"] },
+  { id: "plants", name: "Plant care", group: "Home", find: "garden water watering flowers balcony houseplants", icon: "plant",
+    text: "A plant care app. Keep each plant with where it stands, how many days it can wait for water, when it was last watered, its light, what it likes and a photo, and dated notes. Show which plants need water now and in the next 3 days, let me tick one when it is watered, and remind me on the day.",
+    has: ["Which plants need water today", "What each one likes, with a photo and notes", "A reminder on the day"],
+    next: ["Add when to feed each plant", "Water less often in winter", "Show the photos of a plant over time"] },
+  { id: "lessons", name: "Lesson planner", group: "Learning", find: "teacher students classes tutor music school homework course", icon: "school",
+    text: "A lesson planner for my students. Keep each student with what they learn, their level, contact and goal, and each lesson with its day, time, topic, what to practise and how it went. Show the lessons coming up day by day, a month calendar, what was taught, and a page for each student. Remind me of the lessons of the day.",
+    has: ["The lessons coming up, and a month calendar", "What each student worked on and practises", "A page for each student with their goal"],
+    next: ["Repeat a lesson every week", "Count the lessons a student has paid for", "Add a group of students to one lesson"] },
 ];
 
 export const readyById = (id: string | undefined): ReadyApp | undefined => READY.find((r) => r.id === id);
@@ -79,10 +135,34 @@ export function readyName(name: string, taken: readonly string[]): string {
   }
 }
 
+/** Words that say nothing about which app is meant: "an app for stock". */
+const FILLER = new Set("a an the my our for to of and or with app apps list tracker log make made new create ready-made".split(" "));
+/** The ready-made apps for what was typed, the best first: every word has to be in its name or its other words. Nothing typed: all. */
+export function findReady(query: string): readonly ReadyApp[] {
+  const all = query.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean);
+  // "a list" means nothing here, so its words count only when there are no others.
+  const said = all.filter((w) => !FILLER.has(w));
+  const words = said.length ? said : all;
+  if (!words.length) return READY;
+  const score = (r: ReadyApp) => {
+    const name = ` ${r.name.toLowerCase()}`, more = ` ${r.find} ${r.group.toLowerCase()} ${r.has.join(" ").toLowerCase()}`;
+    let n = 0;
+    for (const w of words) {
+      // "customers" finds "customer list", and "stoc" what is still being typed.
+      const stem = ` ${w.length > 3 ? w.replace(/s$/, "") : w}`;
+      const at = name.includes(stem) ? 3 : ` ${r.find}`.includes(stem) ? 2 : more.includes(stem) ? 1 : 0;
+      if (!at) return 0;
+      n += at;
+    }
+    return n;
+  };
+  return READY.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
+}
+
 /** One ready-made app, written out: its page, its header and the plan kept with it. */
 export async function makeReady(id: string): Promise<{ html: string; header: AppHeader; plan: string }> {
-  const [{ composeApp, planOf }, { WORK }, { HOME }] = await Promise.all([import("./compose"), import("./work"), import("./home")]);
-  const spec = [...WORK, ...HOME].find((s) => s.id === id);
+  const [{ composeApp, planOf }, { SPECS }] = await Promise.all([import("./compose"), import("./specs")]);
+  const spec = SPECS.find((s) => s.id === id);
   if (!spec) throw new Error("This ready-made app is not here any more.");
   return { ...composeApp(spec), plan: planOf(spec) };
 }

@@ -147,7 +147,7 @@ describe("on a personal board", () => {
     expect([...document.querySelectorAll('[role^="menuitem"] .t')].map((x) => x.textContent)).toEqual(["Today, Wed, Dec 23", "Tomorrow, Thu, Dec 24", "Friday, Fri, Dec 25", "Next week, Mon, Dec 28", "Pick a date…", "No date"]);
     await press([...document.querySelectorAll('[role^="menuitem"]')].at(-1));
     expect(stored("thu")?.due).toBeNull();
-    expect(root.querySelector(".tb-undo")?.textContent).toContain("Has no date now");
+    expect(root.querySelector(".tb-undo")?.textContent).toContain("No due date");
     await press(named(/^Undo/));
     expect(stored("thu")?.due).toBe(THU);
   });

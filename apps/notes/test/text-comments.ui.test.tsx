@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -119,6 +120,18 @@ describe("comments on the text of a team note", () => {
     expect(asha.panel?.textContent).toContain("the red balloon");
     expect(bars()).toEqual([]);
   });
+  it.each([[false, "Chosen words"], [true, "Format"]])("with Reword on and the format bar %s, Comment comes first in the one bar", async (labsFormat, name) => {
+    mocks.settings = { labsNoteComments: true, labsReword: true, labsFormat };
+    const { asha } = await two();
+    await asha.key(asha.text, "ArrowRight", { shiftKey: true });
+    await asha.select("the red balloon"); await asha.do(() => { document.dispatchEvent(new Event("selectionchange")); }); await tick(260);
+    const bars = () => [...document.querySelectorAll(".nc-bubble, .format-bar")];
+    expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual([name]);
+    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword", "Find support for this"]);
+    await asha.press("Comment", bars()[0]);
+    expect(asha.box("Your comment")).toBeTruthy();
+    expect(bars()).toEqual([]);
+  });
   it("one person comments, the other sees the words marked, answers and resolves; the note's text holds none of it", async () => {
     const { net, shared, asha, priya } = await two();
     await asha.comment("the red balloon", "Is it paid for?");
@@ -232,6 +245,7 @@ describe("who may do what", () => {
     expect(priya.panel?.textContent).toContain("You can read comments here, but not write them.");
     expect(priya.panel?.querySelector("textarea")).toBeNull();
     expect([...(priya.panel?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).not.toEqual(expect.arrayContaining(["Resolve", "Delete", "Comment on the chosen words"]));
+    await showWords(priya.host);
     await priya.select("bread and cheese");
     await tick(260);
     expect(document.querySelector(".nc-bubble")).toBeNull();
@@ -263,6 +277,20 @@ describe("who may do what", () => {
     expect(shared.entries.size).toBe(1);
   });
 
+  it("Reply, and what is let go of, leave the keyboard in the comments", async () => {
+    const { shared, asha } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    const press = async (words: string) => { [...(asha.panel?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === words)?.focus(); await asha.press(words, asha.panel); };
+    await asha.write("Your reply", "Yes");
+    await press("Reply");
+    expect(shared.entries.size).toBe(2);
+    expect(document.activeElement).toBe(asha.box("Your reply"));
+    await asha.do(() => { asha.comments?.kept.push({ id: "r.aaaaaaaaaa.bbbbbbbbbb", op: "set", value: { t: "reply", text: "Held back" }, code: "collab_forbidden", at: 1 }); asha.comments?.emit("unsent"); });
+    expect(asha.panel?.textContent).toContain("Held back");
+    await press("Let it go"); await tick(60);
+    expect(asha.panel?.textContent).not.toContain("Held back");
+    expect(document.activeElement).toBe(asha.panel?.querySelector("h2"));
+  });
   it("only one's own words can be deleted; replies stay when the first comment goes", async () => {
     const { shared, asha, priya } = await two();
     await asha.comment("the red balloon", "Is it paid for?");
@@ -276,6 +304,99 @@ describe("who may do what", () => {
     expect(priya.panel?.textContent).toContain("Asha deleted the first comment.");
     expect(priya.panel?.textContent).toContain("Yes");
     expect(shared.entries.size).toBe(2);
+  });
+
+  it("one's own words can be changed, by nobody else, and read as edited to both", async () => {
+    const { shared, asha, priya } = await two();
+    await asha.comment("the red balloon", "Is it payed for?");
+    await priya.press("1 comment");
+    await priya.do(() => priya.panel?.querySelector<HTMLElement>(".nc-head")?.click());
+    expect(priya.panel?.querySelector('[aria-label="Edit"]')).toBeNull();
+    await priya.write("Your reply", "Yes"); await priya.press("Reply");
+    await asha.press("Edit", asha.panel);
+    expect(asha.box("Your words").value).toBe("Is it payed for?");
+    expect(document.activeElement).toBe(asha.box("Your words"));
+    // Escape leaves everything as it was, and the panel open.
+    await asha.write("Your words", "No");
+    await asha.key(asha.box("Your words"), "Escape");
+    expect(asha.panel?.textContent).toContain("Is it payed for?");
+    expect((document.activeElement as HTMLElement | null)?.getAttribute("aria-label")).toBe("Edit");
+    await asha.press("Edit", asha.panel);
+    await asha.write("Your words", "  ");
+    expect([...(asha.panel?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Save")?.disabled).toBe(true);
+    await asha.write("Your words", "Is it paid for?");
+    await asha.press("Save", asha.panel);
+    for (const p of [asha, priya]) {
+      const said = [...(p.panel?.querySelectorAll(".nc-said") ?? [])].map((x) => x.textContent ?? "");
+      expect(said[0]).toContain("Is it paid for?"); expect(said[0]).toContain("edited");
+      expect(said[1]).toContain("Yes"); expect(said[1]).not.toContain("edited");
+    }
+    // Somebody who may only read now is offered to change nothing.
+    await asha.do(() => { if (asha.comments) { asha.comments.readOnly = true; asha.comments.emit("access"); } });
+    expect(asha.panel?.querySelector('[aria-label="Edit"]')).toBeNull();
+    // Nothing the check of a Notes from before this turns away.
+    const { edited: _, added: __, ...before } = ([...shared.entries.values()][0]?.value ?? {}) as ThreadValue;
+    expect(before).toMatchObject({ t: "thread", v: 1, note: "n_a", text: "Is it paid for?", by: { id: "usr_asha" } });
+  });
+
+  it("a refused change keeps what was typed, and one of a comment deleted meanwhile brings nothing back", async () => {
+    const { shared, asha } = await two();
+    await asha.comment("the red balloon", "Is it payed for?");
+    await asha.press("Edit", asha.panel);
+    await asha.write("Your words", "Is it paid for?");
+    if (asha.comments) asha.comments.fail = new Error("no");
+    await asha.press("Save", asha.panel);
+    expect(asha.box("Your words").value).toBe("Is it paid for?");
+    if (asha.comments) asha.comments.fail = null;
+    const box = asha.box("Your words");
+    // Gone from the room, and not yet from the screen.
+    shared.entries.clear();
+    await asha.key(box, "Enter", { ctrlKey: true });
+    expect(mocks.toastError).toHaveBeenLastCalledWith("It was deleted meanwhile, so it was not changed.");
+    expect(shared.entries.size).toBe(0);
+  });
+
+  it("words being written stay to be copied when their writer may only read from now on, and can be sent again after", async () => {
+    const { asha } = await two();
+    const may = (yes: boolean) => asha.do(() => { if (asha.comments) { asha.comments.readOnly = !yes; asha.comments.emit("access"); } });
+    const button = (words: string) => [...(asha.panel?.querySelectorAll("button") ?? [])].find((b) => b.textContent === words);
+    await asha.comment("the red balloon", "Is it paid for?");
+    await asha.write("Your reply", "I can ask at the shop");
+    await asha.press("Edit", asha.panel);
+    await asha.write("Your words", "Is it paid for already?");
+    await may(false);
+    expect(asha.box("Your reply").value).toBe("I can ask at the shop");
+    expect(asha.box("Your words").value).toBe("Is it paid for already?");
+    expect(asha.panel?.textContent).toContain("You can only read here now, so this can't be sent. Copy your words if you still need them.");
+    expect(button("Reply")?.disabled).toBe(true); expect(button("Save")?.disabled).toBe(true); expect(button("Resolve")).toBeUndefined();
+    await may(true);
+    expect(asha.panel?.textContent).not.toContain("You can only read here now");
+    await asha.press("Save", asha.panel); await asha.press("Reply", asha.panel);
+    expect(asha.panel?.textContent).toContain("I can ask at the shop"); expect(asha.panel?.textContent).toContain("Is it paid for already?");
+    // The same for a new comment.
+    await asha.select("bread and cheese"); await asha.key(asha.text, "N", { code: "KeyN", altKey: true, shiftKey: true }); await asha.write("Your comment", "And butter");
+    await may(false);
+    expect(asha.box("Your comment").value).toBe("And butter"); expect(button("Post comment")?.disabled).toBe(true);
+  });
+
+  it("a reply being written stays when a teammate resolves the comment, and goes out once it is opened again", async () => {
+    const { shared, asha, priya } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    await asha.write("Your reply", "I can ask at the shop");
+    await priya.press("1 comment");
+    await priya.do(() => priya.panel?.querySelector<HTMLElement>(".nc-head")?.click());
+    await priya.press("Resolve", priya.panel);
+    expect(asha.box("Your reply").value).toBe("I can ask at the shop");
+    expect(asha.panel?.textContent).toContain("This was resolved before you sent your reply. Copy your words if you still need them.");
+    await asha.press("Reopen", asha.panel); await asha.press("Reply", asha.panel);
+    expect([...shared.entries.values()].map((e) => (e.value as { text?: string }).text)).toContain("I can ask at the shop");
+  });
+
+  it("Reply and Resolve stand on one row", async () => {
+    const { asha } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    const row = [...(asha.panel?.querySelectorAll(".nc-acts") ?? [])].map((r) => [...r.querySelectorAll("button")].map((b) => b.textContent));
+    expect(row).toEqual([["Resolve", "Reply"]]);
   });
 
   it("offline: what is written waits, says so, and is sent when back", async () => {

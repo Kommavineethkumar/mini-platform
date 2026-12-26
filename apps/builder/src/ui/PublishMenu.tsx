@@ -2,13 +2,14 @@ import { surfaceNotes } from "../core/app/surfaces";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
 import { faceOf, type FaceSource } from "../core/appIcon";
 import { lookOf, sentTurn } from "../core/naming";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import { keepAsk } from "../core/app/keeps";
-import { earlierVersions, lossesIn, liveVersion, sentName, sinceLive } from "../core/published";
+import { earlierVersions, isOnScreen, lossesIn, liveVersion, sentName, sinceLive } from "../core/published";
 import type { Draft, SentTo, SentVersion } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
@@ -92,6 +93,8 @@ export interface PublishMenuProps {
   installed?: () => Promise<InstalledApp[]>;
   /** Open an installed app's view. */
   open?: (appId: string, view: string) => void;
+  /** Mini's own window for what an added app can do in the person's day: its widget, reminders, search. Absent outside Mini. */
+  settle?: (appId: string) => void;
   /** Ask the model to fix a problem. */
   onFix: (ask: string) => void;
   /** Mini has this version: it went out. */
@@ -104,6 +107,8 @@ export interface PublishMenuProps {
   onName?: () => void;
   /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
   team?: string;
+  /** Share the version on screen, as the Share button does: offered here once people have an earlier one. */
+  onShare?: () => void;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -132,7 +137,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const WHEN = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } as const;
 /** Where a version went, in a few words. */
 function wentTo(entry: SentVersion, inMini?: string): string {
-  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
+  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : entry.out?.includes("asked") ? "Waiting for an admin" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
   const when = entry.at ? new Date(entry.at).toLocaleString(undefined, WHEN) : "";
   return [when, ...to].filter(Boolean).join(" · ");
 }
@@ -176,6 +181,15 @@ export function PublishMenu(p: PublishMenuProps) {
   /** The list of earlier versions shows in place of the panel's main part. */
   const [older, setOlder] = useState(false);
   useEffect(() => { p.onShow?.(at !== null); }, [at !== null]);
+  // The panel opens with the keyboard on what Publish is for, not on a "more" button that stands above it.
+  const acts = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (at) acts.current?.querySelector<HTMLElement>(".btn.primary:not([disabled])")?.focus({ preventScroll: true }); }, [at !== null]);
+  // Back from the earlier versions: on the button that opened them, not on the main one beside it.
+  const wasOlder = useRef(false);
+  useEffect(() => {
+    if (wasOlder.current && !older && at) acts.current?.parentElement?.querySelector<HTMLElement>(".bd-pub-older")?.focus({ preventScroll: true });
+    wasOlder.current = older;
+  }, [older]);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -256,7 +270,10 @@ export function PublishMenu(p: PublishMenuProps) {
     p.keep(next);
     p.install?.(next.name || "Your app", base64, { appId: next.id });
     close();
-    say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
+    // An app that reaches nothing outside itself has no review to press through: Mini adds it at once.
+    say(next.app && !asksSentence(appCapabilities(next.app))
+      ? { id: "publish", text: `Adding ${next.name || "your app"} to your Mini.` }
+      : { id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
     void waitForInstall(next, ctl.signal);
   };
 
@@ -342,7 +359,7 @@ export function PublishMenu(p: PublishMenuProps) {
                 <b>Fix the problems first</b>
                 {failed.shown ? (
                   <>
-                    <ul>{failed.problems.slice(0, SHOWN_PROBLEMS).map((m) => <li key={m}>{m}</li>)}</ul>
+                    <ul>{problemLines(failed.problems).slice(0, SHOWN_PROBLEMS).map((m) => <li key={m.words} title={m.exact}>{m.words}</li>)}</ul>
                     <div class="row-gap">
                       <Button size="sm" onClick={() => { const first = failed.problems[0]; close(); p.onFix(`Fix this: ${first}`); }}>Try to fix it</Button>
                     </div>
@@ -376,7 +393,7 @@ export function PublishMenu(p: PublishMenuProps) {
                       )}
                     </ul>
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
-                <div class="bd-pub-act">
+                <div class="bd-pub-act" ref={acts}>
                   {mine?.same && canOpen && have && openButton(have)}
                   {losses.length > 0 && p.onAsk && <Button kind="primary" disabled={p.busy || working} onClick={() => { close(); p.onAsk?.(keepAsk(losses)); }}>Ask Builder to keep it</Button>}
                   <Button kind={losses.length > 0 || (mine?.same && canOpen) ? undefined : "primary"} disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
@@ -384,6 +401,12 @@ export function PublishMenu(p: PublishMenuProps) {
                   </Button>
                   {!mine?.same && canOpen && have && losses.length === 0 && openButton(have)}
                 </div>
+                {shared && p.onShare && !isOnScreen(p.draft, shared) && (
+                  <Button kind="ghost" size="sm" class="bd-pub-settle" haspopup="dialog" disabled={p.busy || working} onClick={() => { close(); p.onShare?.(); }}>Share this version</Button>
+                )}
+                {have && p.settle && (
+                  <Button kind="ghost" size="sm" class="bd-pub-settle" onClick={() => { close(); p.settle?.(have.id); }}>Make it part of your day</Button>
+                )}
                 {p.onPutBack && earlier.some((e) => !e.onScreen) && (
                   <Button kind="ghost" size="sm" class="bd-pub-older" disabled={p.busy || working} onClick={() => setOlder(true)}>Earlier versions</Button>
                 )}

@@ -1,7 +1,7 @@
 /* Markdown in the chat view: calm reading type, drawn by chatMarkdown.tsx. Colours come from the app's variables. */
 .term .chatview .md {
   color: var(--ink, inherit);
-  line-height: 1.6;
+  line-height: var(--lh-loose);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -18,8 +18,8 @@
 .term .chatview .md h5,
 .term .chatview .md h6 {
   margin: calc(var(--sp-3, 12px) * 1.5) 0 var(--sp-2, 8px);
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
   color: var(--ink, inherit);
   text-wrap: balance;
 }
@@ -71,7 +71,7 @@
   background: var(--fill2, rgba(127, 127, 127, 0.1));
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: var(--fs-sm, 0.875em);
-  line-height: 1.5;
+  line-height: var(--lh);
   overflow-x: auto;
   overflow-wrap: normal;
   white-space: pre;
@@ -141,7 +141,7 @@
 }
 .term .chatview .md .md-table :is(th, td):last-child { padding-right: 0; }
 .term .chatview .md .md-table th {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink2, inherit);
 }
 .term .chatview .md .md-table tbody tr:last-child td { border-bottom: 0; }

@@ -17,7 +17,7 @@ const { FRESH_MS, LOOK_EVERY_MS, __resetPhoneTodayForTests, phoneTodayDigest, ta
 const NOW = new Date(2026, 11, 24, 11, 20).getTime(), MIN = 60_000;
 const at = (hh: number, mm = 0) => new Date(2026, 11, 24, hh, mm).getTime();
 const act = (id: string, appId: string) => ({ id, appId, appName: id.split(".")[0], sideEffect: "none" }) as unknown as ActionInfo;
-const ACTIONS = [act("schedule.events.list.v1", "dev.mini.schedule"), act("teamboard.tasks.list.v1", "dev.mini.teamboard"), act("notes.todos.dated.v1", "dev.mini.notes")];
+const ACTIONS = [act("schedule.events.list.v1", "dev.mini.schedule"), act("teamboard.tasks.list.v1", "dev.mini.teamboard"), act("notes.todos.dated.v1", "dev.mini.notes"), act("schedule.dates.day.v1", "dev.mini.schedule")];
 const COLUMNS = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
 let world: { events: object[]; tasks: object[]; todos: object[]; board: object; fails: string[] };
 let asked: InvokeRequest[] = [];
@@ -69,6 +69,8 @@ describe("what is published", () => {
     expect(d.due.map((x) => [x.title, x.where, x.late, x.can])).toEqual([["Task t1", "To do", undefined, true], ["Pay the gas bill", "House", undefined, true], ["Task t2", "To do", true, true]]);
     const said = JSON.stringify(d);
     for (const kept of ["Dentist", "\"n1", "\"t1\"", "24 Dec\"", "dev.mini", "Standup"]) expect(said).not.toContain(kept);
+    // Trips, bills and the like of other apps stay on this computer: Schedule is not even asked for them.
+    expect(asked.map((r) => r.action)).not.toContain("schedule.dates.day.v1");
     // What the phone reads back is the same.
     expect(parseToday(JSON.parse(said))).toEqual(d);
     expect(TODAY_STATUS).toBe("core.today");
@@ -178,7 +180,7 @@ describe("what a phone can do", () => {
 
   it("opens a thing on this computer, by what this computer knows of it", async () => {
     const d = await start();
-    await sent(d.events[0]!.id, "open");
+    await sent(d.events[0].id, "open");
     expect(h.openView).toHaveBeenLastCalledWith({ appId: "dev.mini.schedule", viewId: "main", params: { eventId: "Design review", day: "2026-12-24" } });
     await sent(due("Pay the gas bill").id, "open");
     expect(h.openView).toHaveBeenLastCalledWith({ appId: "dev.mini.notes", viewId: "main", params: { noteId: "n1", todo: "2:Pay the gas bill by 24 Dec" } });

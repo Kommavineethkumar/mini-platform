@@ -1,6 +1,10 @@
 {
   "hosting": {
-    "public": "public",
+    "public": "dist",
+    "predeploy": [
+      "node scripts/build.mjs",
+      "node scripts/check.mjs"
+    ],
     "cleanUrls": true,
     "ignore": [
       "firebase.json",

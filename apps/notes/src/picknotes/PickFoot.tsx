@@ -8,7 +8,7 @@ import { SESSION_ICON, SESSION_MANY_LABEL, SESSION_ONE_LABEL } from "../sessionA
 
 const MENU_WIDTH = 248;
 
-export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onSession, onAll, onClear }: {
+export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onSession, onAll, onClear, recipe }: {
   count: number; note: string; busy: boolean;
   /** Every picked note is pinned, so the button unpins them. */
   pinned: boolean;
@@ -18,6 +18,8 @@ export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoi
   /** A live session about the picked notes; absent without Creative. */
   onSession?: (() => void) | undefined;
   onAll: () => void; onClear: () => void;
+  /** "Run a recipe on these…", while Recipes is here. */
+  recipe?: { label: string; run: () => void };
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const more = useRef<HTMLElement | null>(null);
@@ -34,6 +36,7 @@ export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoi
       <IconButton icon="x" label="Let go of picked notes" onClick={onClear} />
       {menu && <Popover up x={menu.x} y={menu.y} width={MENU_WIDTH} label="Picked notes" onClose={() => { setMenu(undefined); more.current?.focus({ preventScroll: true }); }}>
         {!shared && <MenuItem icon="download" onClick={() => choose(onSave)}>{count === 1 ? "Save as a Markdown file" : "Save as Markdown files"}</MenuItem>}
+        {recipe && <MenuItem icon="wand" onClick={() => choose(recipe.run)}>{recipe.label}</MenuItem>}
         {!shared && onSession && <MenuItem icon={SESSION_ICON} onClick={() => choose(onSession)}>{count === 1 ? SESSION_ONE_LABEL : SESSION_MANY_LABEL}</MenuItem>}
         <MenuItem icon="list" onClick={() => choose(onAll)}>Pick all shown</MenuItem>
       </Popover>}

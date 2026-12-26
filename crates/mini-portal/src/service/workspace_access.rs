@@ -94,7 +94,7 @@ pub fn request(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
     if !can_ask(tx, user, &w.org_id)? {
-        return Err(MiniError::forbidden("Only members of this organization can ask to join a workspace."));
+        return Err(MiniError::forbidden("Only members of this organisation can ask to join a workspace."));
     }
     let org_admin = tx.org_member(&w.org_id, &user.id)?.is_some_and(|m| m.role.is_admin());
     if org_admin || tx.scope_member_role(MemberScope::Workspace, &w.id, &user.id)?.is_some() {
@@ -154,7 +154,7 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, input: DecisionI
             .org_member(&w.org_id, &r.user_id)?
             .is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest);
         if !active {
-            return Err(conflict("The requester is no longer an active member of the organization."));
+            return Err(conflict("The requester is no longer an active member of the organisation."));
         }
         if tx.scope_member_role(MemberScope::Workspace, &w.id, &r.user_id)?.is_none() {
             tx.set_scope_member(MemberScope::Workspace, &w.id, &r.user_id, WsRole::Member.as_str())?;

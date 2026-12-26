@@ -208,7 +208,7 @@ fn validated(tx: &mut Tx<'_>, org: &str, host: &str, mut s: ServiceSpec) -> Mini
     s.requester_workspace_ids.sort(); s.requester_workspace_ids.dedup();
     for id in &s.requester_workspace_ids {
         if id == host || !tx.workspace_by_id(id)?.is_some_and(|w| w.org_id == org) {
-            return Err(MiniError::invalid("Requesters must be other teams in the same organization."));
+            return Err(MiniError::invalid("Requesters must be other teams in the same organisation."));
         }
     }
     Ok(s)

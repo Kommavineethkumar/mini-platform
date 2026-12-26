@@ -12,7 +12,7 @@ export interface LookPayloads {
 export interface InitBundleInput {
   look: LookPayloads;
   /** The `appearance` payload (state/appLooks.ts `appearanceMessage`). Optional for callers that predate it. */
-  appearance?: { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null };
+  appearance?: { textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null; iconPack?: "classic" | null };
   visible: boolean;
   lifecycle: "active" | "hidden";
   motion: string;
@@ -42,7 +42,7 @@ export function initBundle(i: InitBundleInput): Record<string, unknown> {
     eventsConnected: i.eventsConnected,
     lifecycle: i.lifecycle,
   };
-  if (i.appearance) { out.textScale = i.appearance.textScale; out.density = i.appearance.density; out.transparency = i.appearance.transparency; }
+  if (i.appearance) { out.textScale = i.appearance.textScale; out.density = i.appearance.density; out.transparency = i.appearance.transparency; out.iconPack = i.appearance.iconPack ?? null; }
   if (i.look.pack.look && (i.look.pack.look.m.length > 0 || Object.keys(i.look.pack.look.c).length > 0)) out.packLook = i.look.pack.look;
   if (i.look.pack.layout) out.packLayout = i.look.pack.layout;
   if (i.motion === "system" || i.motion === "full" || i.motion === "reduced") out.motion = i.motion;

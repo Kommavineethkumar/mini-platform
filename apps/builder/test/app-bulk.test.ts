@@ -1,0 +1,374 @@
+// Many records at once in Mini's Records window (core/app/bulk.ts, bulkPanel.ts): what the acts come to, and the two screens in
+// the page Builder ships, alone, next to another window and with a team. docs/design/builder-app-records-table.md
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import { recordBulk } from "../src/core/app/bulk";
+import { withApp } from "../src/core/app/history";
+import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
+import { draftOf } from "../src/core/blueprints";
+import type { AppDraft, Draft } from "../src/core/types";
+import { office } from "./office";
+
+const TABLES = '<script type="application/json" data-mini-tables>{"people":{"one":"person","many":"people","title":"name","fields":{"name":"text!","email":"email","mobile":"text","badge":"text unique","boss":"link: people","vip":"yesno"}},"deals":{"one":"deal","title":"name","fields":{"name":"text!","stage":"choice: New | Talking | Won","value":"number","due":"date","who":"link: people","notes":"long"}},"bills":{"one":"bill","title":"no","fields":{"no":"text!","payer":"link!: people"}}}</script>';
+const page = `<!doctype html><html><head><title>Deals</title></head><body><main class="page"><ul id="list"></ul><input id="name"><button id="add">Add</button></main>${TABLES}<script>
+const deals = mini.table("deals"), people = mini.table("people"), list = document.getElementById("list");
+window.api = { deals, people, draws: 0 };
+const draw = () => { window.api.draws++; list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
+deals.onChange(draw); draw();
+document.getElementById("add").addEventListener("click", () => { deals.add({ name: document.getElementById("name").value }); });
+document.body.setAttribute("data-started", "");
+</script></body></html>`;
+const app: AppDraft = { html: page, header: { name: "Deals", description: "Deals.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} };
+const draft: Draft = { ...withApp(draftOf("focus"), app), name: "Deals" };
+
+const tools = recordTools(RECORD_LIMITS);
+const specs = tablesOf(page);
+const spec = (name: string) => specs.find((t) => t.name === name) as TableSpec;
+const rec = (table: string, id: string, fields: object, n = 1): AppRecord => tools.read(spec(table), { ...fields, id, createdAt: n, updatedAt: n }) as AppRecord;
+/** The logic alone, over records in memory that its moves can be put into. */
+const kept = (start: Record<string, AppRecord[]>, tables = specs) => {
+  const data = new Map(tables.map((t) => [t.name, new Map((start[t.name] ?? []).map((r) => [r.id, r]))]));
+  const bulk = recordBulk(tools, tables, (name) => [...(data.get(name)?.values() ?? [])]);
+  const put = (moves: { table: string; from: AppRecord | null; to: AppRecord | null }[]) => { for (const m of moves) if (m.to) data.get(m.table)?.set(m.to.id, m.to); else data.get(m.table)?.delete(m.from?.id ?? ""); };
+  return { bulk, put, get: (table: string, id: string) => data.get(table)?.get(id), rows: (table: string) => [...(data.get(table)?.values() ?? [])] };
+};
+const field = (table: string, name: string) => spec(table).fields.find((f) => f.name === name) as TableField;
+
+describe("finding and sorting", () => {
+  it("looks through everything as it is shown and as it is kept, whatever the accents and the order of the words", () => {
+    const { bulk, rows, put, get } = kept({ people: [rec("people", "p", { name: "Zoë  Quill" })], deals: [rec("deals", "a", { name: "Harbor", stage: "Won", value: 1200, due: "2026-03-01", who: "p" }), rec("deals", "b", { name: "Pine" })] });
+    const find = (words: string) => bulk.search(spec("deals"), rows("deals"), words).map((r) => r.id);
+    expect(find("")).toEqual(["a", "b"]);
+    for (const words of ["zoe", "WON harbor", "1200", "2026-03", "quill won"]) expect(find(words)).toEqual(["a"]);
+    expect(find("harbor pine")).toEqual([]);
+    // A linked record gets another name: what was prepared is prepared again.
+    put([{ table: "people", from: null, to: { ...(get("people", "p") as AppRecord), name: "Omar" } }]);
+    expect(bulk.changed()).toBe(true);
+    expect(find("omar")).toEqual(["a"]);
+    expect(find("zoe")).toEqual([]);
+  });
+
+  it("sorts a choice as its words stand, numbers in names as numbers, and leaves empty ones last both ways", () => {
+    const { bulk, rows } = kept({ deals: [rec("deals", "a", { name: "Item 10", stage: "Won", value: 5 }), rec("deals", "b", { name: "item 2", stage: "New" }), rec("deals", "c", { name: "Item 1", stage: "Talking", value: -1 })] });
+    const by = (name: string, down = false) => bulk.sort(rows("deals"), field("deals", name), down).map((r) => r.id).join("");
+    expect([by("name"), by("name", true), by("stage"), by("value"), by("value", true)]).toEqual(["cba", "abc", "bca", "cab", "acb"]);
+  });
+});
+
+describe("one field of many", () => {
+  const start = () => kept({ people: [rec("people", "p", { name: "Ann" })], deals: [rec("deals", "a", { name: "A", stage: "Won" }), rec("deals", "b", { name: "B" }), rec("deals", "c", { name: "C", notes: "n".repeat(19_000) })] });
+  it("changes only that field, counts who had it already, and passes over one that is gone", () => {
+    const { bulk } = start();
+    const plan = bulk.change(spec("deals"), ["a", "b", "gone"], field("deals", "stage"), "Won");
+    expect(plan.moves.map((m) => [m.from?.id, m.to?.stage, m.to?.name])).toEqual([["b", "Won", "B"]]);
+    expect([plan.already, plan.left]).toEqual([1, []]);
+    expect(bulk.change(spec("deals"), ["a"], field("deals", "value"), "1,250").moves[0]?.to?.value).toBe(1250);
+    expect(bulk.change(spec("deals"), ["a"], field("deals", "who"), "ann").moves[0]?.to?.who).toBe("p");
+  });
+  it("keeps to the checks of the records", () => {
+    const { bulk } = start();
+    const all = ["a", "b", "c"];
+    expect(() => bulk.change(spec("deals"), all, field("deals", "value"), "lots")).toThrow("The value must be a number.");
+    expect(() => bulk.change(spec("deals"), all, field("deals", "name"), " ")).toThrow("Each deal must have a name.");
+    expect(() => bulk.change(spec("deals"), all, field("deals", "who"), "Nobody")).toThrow('There is no person called "Nobody".');
+    const small = recordBulk(recordTools({ ...RECORD_LIMITS, record: 19_200 } as unknown as typeof RECORD_LIMITS), specs, () => [rec("deals", "a", { name: "A" }), rec("deals", "c", { name: "C", notes: "n".repeat(19_000) })]);
+    const plan = small.change(spec("deals"), ["a", "c"], field("deals", "name"), "x".repeat(300));
+    expect(plan.moves.map((m) => m.from?.id)).toEqual(["a"]);
+    expect(plan.left).toEqual([{ id: "c", message: "This deal is too long to keep." }]);
+  });
+  it("only shows a kind of field it does not know", () => {
+    const sums: TableSpec = { ...spec("deals"), fields: [...spec("deals").fields, { name: "total", type: "sum" as never, required: false }] };
+    const { bulk, rows } = kept({ deals: [{ ...rec("deals", "a", { name: "A" }), total: 1200 }, { ...rec("deals", "b", { name: "a" }), total: 7 }] }, [sums, spec("people")]);
+    const total = sums.fields.at(-1) as TableField;
+    expect(bulk.canSet(total)).toBe(false);
+    expect(bulk.show(total, 7)).toBe("7");
+    expect(bulk.search(sums, rows("deals"), "1200")).toHaveLength(1);
+    expect(() => bulk.change(sums, ["a"], total, 1)).toThrow("cannot be changed here");
+    expect(bulk.join(sums, "a", ["a", "b"]).filled).toEqual({});
+  });
+});
+
+describe("deleting many", () => {
+  it("empties the links to them, and leaves one that another record must have", () => {
+    const { bulk } = kept({ people: [rec("people", "p", { name: "Ann" }), rec("people", "q", { name: "Bo", boss: "p" }), rec("people", "r", { name: "Cy" })], deals: [rec("deals", "a", { name: "A", who: "p" }), rec("deals", "b", { name: "B", who: "r" })], bills: [rec("bills", "x", { no: "1", payer: "r" })] });
+    const plan = bulk.remove(spec("people"), ["p", "r"]);
+    expect(plan.left).toEqual([{ id: "r", message: "bills" }]);
+    expect(plan.links).toBe(2);
+    expect(plan.moves.map((m) => [m.table, m.from?.id, m.to && (m.table === "deals" ? m.to.who : m.to.boss)])).toEqual([["people", "q", null], ["deals", "a", null], ["people", "p", null]]);
+  });
+});
+
+describe("the same one twice", () => {
+  const people = () => [
+    rec("people", "a", { name: "Ann Lee", email: "ann@x.com", badge: "7" }, 1), rec("people", "b", { name: "A. Lee", email: " ANN@x.com ", mobile: "+44 7700 900-123", boss: "c" }, 2),
+    rec("people", "c", { name: "Bo", mobile: "123" }, 3), rec("people", "d", { name: "ann  lee", mobile: "07700 900123", badge: "8", vip: true, boss: "a" }, 4),
+    rec("people", "e", { name: "Cy", mobile: "123" }, 5), rec("people", "f", { name: "CY " }, 6), rec("people", "g", { name: "Di" }, 7),
+  ];
+  it("finds the same address, number or name, the surest first, and never a short number", () => {
+    const { bulk } = kept({ people: people() });
+    const found = bulk.twins(spec("people"));
+    expect(found.map((g) => [g.ids.join(""), g.by.map((f) => f.name).join()])).toEqual([["abd", "name,email,mobile"], ["ef", "name"]]);
+    expect(kept({ deals: [rec("deals", "a", { name: "" }), rec("deals", "b", { name: "" })] }).bulk.twins(spec("deals"))).toEqual([]);
+  });
+  it("keeps one: its empty fields are filled, what it has stays, and every link to the others points at it", () => {
+    const { bulk, put, get, rows } = kept({ people: people(), deals: [rec("deals", "x", { name: "X", who: "d" }), rec("deals", "y", { name: "Y", who: "c" })], bills: [rec("bills", "z", { no: "1", payer: "b" })] });
+    const plan = bulk.join(spec("people"), "a", ["a", "b", "d"]);
+    // Neither the badge it has, nor a boss that is itself.
+    expect(plan.filled).toEqual({ mobile: "+44 7700 900-123", boss: "c" });
+    expect(plan.links).toBe(2);
+    put(plan.moves);
+    expect(rows("people").map((r) => r.id).join("")).toBe("acefg");
+    expect(get("people", "a")).toMatchObject({ name: "Ann Lee", mobile: "+44 7700 900-123", badge: "7", boss: "c", vip: false });
+    expect([get("deals", "x")?.who, get("deals", "y")?.who, get("bills", "z")?.payer]).toEqual(["a", "c", "a"]);
+    expect(() => bulk.join(spec("people"), "gone", ["a", "gone"])).toThrow("not there any more");
+  });
+  it("fills what only one record may have from one that goes, not from a value a third one has", () => {
+    const { bulk } = kept({ people: [rec("people", "a", { name: "A" }), rec("people", "b", { name: "a", badge: "7" }), rec("people", "c", { name: "C", badge: "9" })] });
+    expect(bulk.join(spec("people"), "a", ["a", "b"]).filled).toEqual({ badge: "7" });
+  });
+});
+
+describe("a table as large as it may be", () => {
+  it("is searched, sorted, changed and looked through for doubles without a noticeable wait", () => {
+    const deals = Array.from({ length: 20_000 }, (_, i) => rec("deals", `d${i}`, { name: `Company ${i % 19_000}`, stage: "New", value: i, due: "2026-03-01", who: `p${i % 50}`, notes: "Called and left a message." }, i + 1));
+    const { bulk, rows } = kept({ people: Array.from({ length: 50 }, (_, i) => rec("people", `p${i}`, { name: `Person ${i}` })), deals });
+    const ms: Record<string, number> = {};
+    const time = <T>(name: string, fn: () => T): T => { const from = performance.now(); const out = fn(); ms[name] = Math.round(performance.now() - from); return out; };
+    const t = spec("deals");
+    time("prepare", () => bulk.search(t, rows("deals"), "x"));
+    expect(time("search", () => bulk.search(t, rows("deals"), "company 777 person").length)).toBeGreaterThan(10);
+    time("sort", () => bulk.sort(rows("deals"), field("deals", "name"), false));
+    expect(time("change", () => bulk.change(t, deals.map((r) => r.id), field("deals", "stage"), "Won")).moves).toHaveLength(20_000);
+    expect(time("twins", () => bulk.twins(t))).toHaveLength(1000);
+    expect(time("delete", () => bulk.remove(t, deals.map((r) => r.id))).moves).toHaveLength(20_000);
+    if (process.env.MEASURE) console.log(ms);
+    // Far above what they take (tens of ms), so that a busy computer does not fail it.
+    expect(ms.search).toBeLessThan(500);
+    expect(Math.max(...Object.values(ms))).toBeLessThan(5000);
+  });
+});
+
+// ---- the window --------------------------------------------------------------------------------------
+
+type Person = ReturnType<ReturnType<typeof office>["person"]>;
+const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 10 });
+interface Table { all(): AppRecord[]; get(id: string): AppRecord | null; update(id: string, v: object): void; remove(id: string): void; add(v: object): AppRecord }
+function hand(p: Person) {
+  const inside = (s: string) => p.el(s)?.shadowRoot as unknown as ShadowRoot;
+  const dialog = () => inside("[data-mini-records-window]").querySelector("dialog") as HTMLDialogElement;
+  const event = (type: string, more = {}) => Object.assign(new p.win.Event(type, { bubbles: true, cancelable: true }), more) as never;
+  const h = {
+    dialog,
+    api: () => (p.win as unknown as { api: { deals: Table; people: Table; draws: number } }).api,
+    text: () => dialog().textContent ?? "",
+    says: (words: string) => wait(() => expect(h.text()).toContain(words)),
+    title: (t: string) => wait(() => expect(dialog().querySelector("h2")?.textContent).toBe(t)),
+    press: async (label: string) => {
+      const b = await vi.waitFor(() => { const found = [...dialog().querySelectorAll("button")].find((x) => x.textContent?.startsWith(label) && !x.disabled); if (!found) throw new Error(`no "${label}" in "${h.text()}"`); return found; }, { timeout: 4000 });
+      b.click();
+    },
+    choose: (name: string, option: string) => {
+      const s = [...dialog().querySelectorAll("select")].find((x) => x.getAttribute("aria-label") === name) as HTMLSelectElement;
+      s.selectedIndex = [...s.options].findIndex((o) => o.textContent === option);
+      s.dispatchEvent(event("change"));
+    },
+    type: (name: string, words: string) => { const i = dialog().querySelector(`input[aria-label="${name}"]`) as HTMLInputElement; i.value = words; i.dispatchEvent(event("input")); },
+    rows: () => [...dialog().querySelectorAll<HTMLElement>(".rows .line")],
+    names: () => h.rows().map((r) => `${r.getAttribute("aria-selected") === "true" ? "*" : ""}${r.querySelector(".f")?.textContent}`).join(),
+    tick: (name: string, shiftKey = false) => h.rows().find((r) => r.querySelector(".f")?.textContent === name)?.querySelector("span")?.dispatchEvent(event("click", { shiftKey })),
+    key: (key: string, more = {}) => dialog().querySelector(".sheet")?.dispatchEvent(event("keydown", { key, ...more })),
+    open: async () => { await wait(() => expect(inside("[data-mini-records]")).toBeTruthy()); (inside("[data-mini-records]").querySelector("button") as HTMLButtonElement).click(); await h.press("Open the table"); },
+    stored: (table: string) => [...p.kv].filter(([k]) => k.startsWith(`tb:${table}:`)).map(([, v]) => v as AppRecord),
+  };
+  return h;
+}
+const deal = (id: string, name: string, more = {}, n = 1): [string, unknown] => [`tb:deals:${id}`, { id, name, stage: "New", value: null, due: null, who: null, notes: "", ...more, createdAt: n, updatedAt: n }];
+const alone = async (kv: [string, unknown][]) => {
+  const p = office(draft).person("Me", "member", { team: false, kv });
+  await wait(() => expect(p.el("[data-started]")).toBeTruthy());
+  const h = hand(p);
+  await h.open();
+  return { p, h };
+};
+const FOUR = [deal("a", "Acme", { value: 3 }, 1), deal("b", "Birch", { value: 1 }, 2), deal("c", "Cedar", {}, 3), deal("d", "Dune", { value: 2 }, 4)];
+
+describe("the table in the window", () => {
+  it("shows the acts only when rows are ticked, changes one field of them as one step, and takes it back", async () => {
+    const { h } = await alone(FOUR);
+    await h.title("Look after many at once");
+    expect(h.names()).toBe("Acme,Birch,Cedar,Dune");
+    expect(h.text()).not.toContain("Change a field");
+    await h.press("Value");
+    expect(h.names()).toBe("Birch,Dune,Acme,Cedar");
+    // A run with Shift, as it stands on the screen.
+    h.tick("Birch");
+    h.tick("Acme", true);
+    expect(h.names()).toBe("*Birch,*Dune,*Acme,Cedar");
+    h.type("Search deals", "acme");
+    expect(h.text()).toContain("3 ticked, 2 of them not in this search");
+    await h.press("Change a field");
+    h.choose("Stage", "Won");
+    const draws = h.api().draws;
+    await h.press("Change 3 deals");
+    await h.says("Stage is now Won in 3 deals.");
+    expect(h.api().draws - draws).toBeLessThanOrEqual(2);
+    expect(h.stored("deals").map((r) => r.stage).join()).toBe("Won,Won,New,Won");
+    await h.press("Undo");
+    await h.says("It is as it was before.");
+    expect(h.stored("deals").map((r) => r.stage).join()).toBe("New,New,New,New");
+    await h.title("Look after many at once");
+  });
+
+  it("works by keyboard, says when a value is no good, and keeps the form when it is", async () => {
+    const { h } = await alone(FOUR);
+    h.key("ArrowDown"); h.key(" "); h.key("ArrowDown", { shiftKey: true });
+    expect(h.names()).toBe("*Acme,*Birch,Cedar,Dune");
+    expect(h.dialog().querySelector(".sheet")?.getAttribute("aria-activedescendant")).toBe("r1");
+    await h.press("Change a field");
+    h.choose("Field to change", "Value");
+    h.type("Value", "lots");
+    await h.press("Change 2 deals");
+    await h.says("The value must be a number.");
+    h.type("Value", "");
+    await h.press("Empty it in 2 deals");
+    await h.says("Value is now empty in 2 deals.");
+    h.key("a", { ctrlKey: true });
+    expect(h.names()).toBe("*Acme,*Birch,*Cedar,*Dune");
+    await h.press("Untick all");
+    expect(h.names()).toBe("Acme,Birch,Cedar,Dune");
+  });
+
+  it("deletes after saying what goes with it, and brings back the links too", async () => {
+    const person = (id: string, name: string): [string, unknown] => [`tb:people:${id}`, { id, name, email: "", mobile: "", badge: "", boss: null, vip: false, createdAt: 1, updatedAt: 1 }];
+    const { h } = await alone([person("p", "Ann"), person("q", "Bo"), deal("a", "Acme", { who: "p" }), ["tb:bills:x", { id: "x", no: "1", payer: "q", createdAt: 1, updatedAt: 1 }]]);
+    await h.title("Look after many at once");
+    expect(h.names()).toBe("Ann,Bo");
+    (h.dialog().querySelector(".head input") as HTMLInputElement).click();
+    await h.press("Delete");
+    expect(h.text()).toContain("Delete 1 person? 1 link to them is emptied. 1 person stays, because bills must have one.");
+    await h.press("Delete 1 person");
+    await h.says("1 person was deleted. 1 stays, because other records must have it.");
+    expect([h.stored("people").map((r) => r.id), h.api().deals.get("a")?.who]).toEqual([["q"], null]);
+    await h.press("Undo");
+    await wait(() => expect([h.stored("people").length, h.api().deals.get("a")?.who]).toEqual([2, "p"]));
+  });
+
+  it("follows what another window does meanwhile, and writes only the changed field over it", async () => {
+    const { p, h } = await alone(FOUR);
+    const other = (id: string, v: object | null) => {
+      const key = `tb:deals:${id}`;
+      if (v) p.kv.set(key, { ...(p.kv.get(key) as object), ...v, updatedAt: Date.now() + 5 });
+      else p.kv.delete(key);
+      return () => p.send({ type: "host.event", event: { type: "storage.changed", keys: [key] } });
+    };
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field");
+    h.choose("Stage", "Won");
+    // Written by another window a moment ago; this page has not heard of it yet.
+    other("a", { value: 99 });
+    other("b", null);
+    await h.press("Change 4 deals");
+    await h.says("Stage is now Won in 4 deals.");
+    expect(p.kv.get("tb:deals:a")).toMatchObject({ stage: "Won", value: 99 });
+    expect(p.kv.has("tb:deals:b")).toBe(false);
+  });
+
+  it("takes back its own field only, where the record was changed since", async () => {
+    const { h } = await alone(FOUR);
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field");
+    h.choose("Stage", "Won");
+    await h.press("Change 4 deals");
+    await h.says("Stage is now Won in 4 deals.");
+    h.api().deals.update("a", { value: 50 });
+    h.api().deals.update("b", { stage: "Talking" });
+    h.api().deals.add({ name: "Elm" });
+    await wait(() => expect(h.names()).toContain("Elm"));
+    await h.press("Undo");
+    await h.says("1 record was changed since, so it stays.");
+    expect(h.api().deals.all().map((d) => `${d.name}:${d.stage}:${d.value}`)).toEqual(["Acme:New:50", "Birch:Talking:1", "Cedar:New:null", "Dune:New:2", "Elm:New:null"]);
+  });
+
+  it("changes nothing when Mini stops halfway, and says so", async () => {
+    const { p, h } = await alone(FOUR);
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field");
+    h.choose("Stage", "Won");
+    p.refuse = [1];
+    await h.press("Change 4 deals");
+    await h.says("Nothing was changed.");
+    expect(h.api().deals.all().map((d) => d.stage).join()).toBe("New,New,New,New");
+    expect(h.text()).not.toContain("Undo");
+  });
+
+  it("draws only the rows in sight", async () => {
+    const { h } = await alone(Array.from({ length: 1500 }, (_, i) => deal(`d${i}`, `Deal ${i}`, {}, i + 1)));
+    expect(h.rows().length).toBeLessThan(60);
+    h.key("End");
+    expect(h.rows().at(-1)?.textContent).toContain("Deal 1499");
+    expect(h.rows().length).toBeLessThan(60);
+  });
+});
+
+describe("the same one twice, in the window", () => {
+  const TWO = [deal("a", "Acme", { value: 3 }, 1), deal("b", " acme", { value: 5, notes: "Called" }, 2), deal("c", "Cedar", {}, 3), deal("e", "cedar", {}, 4)];
+  it("shows them side by side, makes them one only when asked, and takes it back", async () => {
+    const { h } = await alone(TWO);
+    await h.press("Find the same deal twice");
+    await h.title("The same deal twice");
+    expect(h.text()).toContain("2 to look at. These 2 have the same name.");
+    // The one with more in it is offered; what the other says and it does not is crossed out.
+    expect([...h.dialog().querySelectorAll("del")].map((d) => d.textContent)).toEqual(["3"]);
+    (h.dialog().querySelectorAll("input[type=radio]")[0] as HTMLInputElement).click();
+    await wait(() => expect(h.dialog().querySelector("td.on .sub")?.textContent).toBe("From the other"));
+    expect(h.stored("deals")).toHaveLength(4);
+    await h.press("Keep one, delete the other");
+    await h.says('"Acme" was kept and 1 other deleted.');
+    expect(h.api().deals.all().map((d) => [d.name, d.value, d.notes])).toEqual([["Acme", 3, "Called"], ["Cedar", null, ""], ["cedar", null, ""]]);
+    await h.press("Leave them");
+    await h.says("No two deals have the same name, apart from the ones you left.");
+    await h.press("Undo");
+    await wait(() => expect(h.api().deals.all()).toHaveLength(4));
+    await h.says("These 2 have the same name.");
+  });
+  it("draws them again when one of them changes meanwhile", async () => {
+    const { h } = await alone(TWO);
+    await h.press("Find the same deal twice");
+    await h.says("Called");
+    h.api().deals.update("b", { notes: "Called twice" });
+    await h.says("Called twice");
+    h.api().deals.remove("b");
+    await wait(() => expect(h.text()).not.toContain("Acme"));
+  });
+});
+
+describe("while a workspace shares the records", () => {
+  it("changes them for everyone, and a person who may only look finds no acts", async () => {
+    const o = office(draft), sam = o.person("Sam"), kim = o.person("Kim");
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    sam.add("One"); sam.add("Two");
+    await wait(() => expect(kim.list()).toBe("One:New,Two:New"));
+    const h = hand(sam);
+    await h.open();
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field");
+    h.choose("Stage", "Won");
+    // Kim changes another field of one of them while the form is open here: both stay.
+    const theirs = hand(kim).api().deals;
+    theirs.update(theirs.all()[0]?.id ?? "", { value: 7 });
+    await wait(() => expect(h.rows()[0]?.textContent).toContain("7"));
+    await h.press("Change 2 deals");
+    await wait(() => expect(kim.list()).toBe("One:Won,Two:Won"));
+    await wait(() => expect(theirs.all().map((d) => d.value)).toEqual([7, null]));
+    const vi_ = o.person("Vi", "viewer");
+    await says(vi_, "Sam shares"); vi_.press("Open the shared records"); await says(vi_, "You can look");
+    await wait(() => expect(vi_.list()).toBe("One:Won,Two:Won"));
+    const v = hand(vi_);
+    await v.open();
+    v.key("a", { ctrlKey: true });
+    await v.says("You can look at these records but not change them.");
+    expect(v.text()).not.toContain("Change a field");
+  });
+});

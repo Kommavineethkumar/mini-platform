@@ -127,6 +127,15 @@ it("the menu takes the line away too, and the keyboard goes to the box", async (
   expect(document.activeElement).toBe(box());
 });
 
+it("offline, taking the line away is said to wait", async () => {
+  room.put("me", line("Release notes", "Asha"));
+  await mount();
+  await act(async () => { room.status = "offline"; room.say("status"); }); await settle();
+  await press("More for Team today");
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === "Remove my line")?.click(); }); await settle();
+  expect(store?.announce.value).toBe("Your line is removed. It is sent when Mini is back online.");
+});
+
 it("others' lines arrive while a line is being written, and the box keeps its words and focus", async () => {
   await mount();
   await type("Half a thou");
@@ -263,16 +272,18 @@ it("waits behind one button while the setup checklist shows, and never shows whi
 
 it("the team's shared events still to come, from Schedule, each opening it; private ones never", async () => {
   const h = labHost([decl("dev.mini.schedule", "next")]);
-  h.answers["schedule.events.list.v1"] = { events: [{ title: "A private event", start: "2026-01-14T11:00", busy: true }, { id: "e", title: "Design review", start: "2026-01-14T15:00", kind: "review" }], truncated: false };
+  h.answers["schedule.events.list.v1"] = { events: [{ title: "A private event", start: "2026-01-14T11:00", busy: true }, { id: "e", title: "Design review", start: "2026-01-14T15:00", kind: "review", answers: { coming: ["Ben"], late: ["Ben, about 10 min"] } }], truncated: false };
   await mount({ host: h });
   const part = () => card()?.querySelector(".tt-next");
-  expect(part()?.textContent).toMatch(/Together today.*3:00.*Design review/);
+  expect(part()?.textContent).toMatch(/Together today.*3:00.*Design reviewLate: Ben, about 10 min/);
   expect(part()?.textContent).not.toContain("private");
   expect(h.reads.find((r) => r.action === "schedule.events.list.v1")?.input).toEqual({ from: "2026-01-14", to: "2026-01-14", limit: 100 });
   expect(room.writes).toEqual([]);
   await press(/Design review/);
   expect(h.opened.at(-1)).toMatchObject({ app: "dev.mini.schedule", view: "main" });
   await tick(new Date(2026, 0, 14, 15, 1));
+  expect(part()?.textContent).toContain("Late: Ben"); // it has begun, and Ben is still on the way
+  await tick(new Date(2026, 0, 14, 15, 11));
   expect(part()).toBeNull();
 });
 

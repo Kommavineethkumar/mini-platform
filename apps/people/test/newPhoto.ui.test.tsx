@@ -20,7 +20,8 @@ const open = async (...people: Contact[]) => {
   for (const c of people) host.store.set(`p/${c.id}`, c);
   store.worker = (action, input) => host.run(action as never, input as never);
   await mount(App, []);
-  await press("Add someone");
+  // With nobody here the box is the first page.
+  if (people.length) await press("Add someone");
 };
 const file = (b: Uint8Array<ArrayBuffer>, name = "a.jpg", kind = "image/jpeg") => new File([b], name, { type: kind });
 const paste = async (files: File[], on: Element, text = "") => {
@@ -62,7 +63,6 @@ it("takes one pasted into the box, and keeps it with the card as one change with
   expect(call.mock.calls.some(([a]) => a === "people.photos.v1")).toBe(false);
   await press("Undo");
   expect(host.store.size).toBe(0);
-  await press("Add someone");
   expect(face()).toBeUndefined();
 });
 

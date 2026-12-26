@@ -15,6 +15,7 @@
 // keep its worker record but report the outcome as unknown. Read-only work can be retried after an error or stop,
 // and completed nodes are never rerun.
 import { ChildJobs } from "./child-jobs";
+import { deepCopy } from "./copy";
 import { updateKvAtomic } from "./store";
 import { RunGuard, WEB_ACTION } from "./guard";
 import { MAX_FANOUT_CONCURRENCY, runChildTurn, type SubAgentSpec } from "./subagents";
@@ -228,7 +229,7 @@ export async function editIdleGraph(
   store: KvStore, id: string, change: (graph: TaskGraph) => void, now = Date.now(), shown?: TaskGraph,
 ): Promise<TaskGraph> {
   const g = await updateKvAtomic<TaskGraph>(store, K_GRAPH(id), (live) => {
-    const next = structuredClone(requireReviewedIdle(live, now, shown));
+    const next = deepCopy(requireReviewedIdle(live, now, shown));
     change(next);
     next.updatedAt = now;
     return next;
@@ -495,12 +496,12 @@ export async function runGraph(host: GraphHost, graph: TaskGraph): Promise<TaskG
   // Saves are serialized: parallel nodes finishing at once never race each other's write.
   let chain = Promise.resolve();
   const save = () => (chain = chain.then(async () => {
-    await (host.persistGraph ? host.persistGraph(structuredClone(graph)) : saveGraph(kv, graph));
+    await (host.persistGraph ? host.persistGraph(deepCopy(graph)) : saveGraph(kv, graph));
     host.onChange?.(graph);
   }));
   const saveOwner = () => (chain = chain.then(async () => {
     await kv.set(`run:${owner.id}`, owner);
-    host.platform.emit({ type: "run", run: structuredClone(owner) });
+    host.platform.emit({ type: "run", run: deepCopy(owner) });
   }));
   // Prompt 12's mailbox: admission limits, durable job records, cancel and settle. Depth 0: the graph sits at the
   // owner's level, so each node is a direct child and may not delegate further (childDepth 1 below).
@@ -685,7 +686,7 @@ export function describeNode(graph: TaskGraph, n: GraphNode): string {
     }
     case "running": return n.kind === "read" ? "Running (read-only)." : "Running; each change asks for permission.";
     case "done": return n.kind === "read" ? "Done. Verified by reading only; nothing was changed." : "Done. The approved change was applied.";
-    case "error": return uncertainApply(n) ? UNKNOWN_APPLY : `Failed: ${n.error ?? "unknown error"}. Retry it; finished steps are kept.`;
+    case "error": return uncertainApply(n) ? UNKNOWN_APPLY : `Failed: ${(n.error ?? "unknown error").replace(/[.\s]+$/, "")}. Retry it; finished steps are kept.`;
     case "stopped": return uncertainApply(n) ? UNKNOWN_APPLY : "Stopped before it finished. Retry it to run it again.";
     case "interrupted": return uncertainApply(n) ? UNKNOWN_APPLY : n.error ?? "Interrupted. Retry it to run it again.";
     case "outcome_unknown": return UNKNOWN_APPLY;

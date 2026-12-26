@@ -11,7 +11,7 @@ import { emptyJournal, type JournalEntry } from "./journal";
 import { labCairn, labRecall, labTape } from "./labs";
 import { activeWorkspaceId, apps, toasts } from "./store";
 import {
-  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, readReceipt, stonesSource, tapeSource, usageSource,
+  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, pageWordsSource, readReceipt, stonesSource, tapeSource, usageSource,
 } from "./receiptSources";
 import { TAPE_KEY } from "./deskTape";
 import { __resetTapeForTests } from "./deskTapeStore";
@@ -23,7 +23,7 @@ const ctx = { now, device: "this Mac" };
 const retention = { classes: { history: { days: 0, source: "default" }, audit: { days: 90, source: "default" }, transcripts: { days: 30, source: "default" } }, preview: { count: 0, answered: null }, lastSweep: null };
 
 const seedLayouts = () => {
-  const mk = (id: string, at: number) => captureRecall({ mode: 2, items: [{ id: "a" + id, appId: "browser", viewId: "main", slot: "pane" }, { id: "b" + id, appId: id, viewId: "main", slot: "pane" }] }, { maxCols: 3, now: at, where: { workspace: "" }, name: (i) => i.appId, id })!;
+  const mk = (id: string, at: number) => captureRecall({ mode: 2, items: [{ id: `a${id}`, appId: "browser", viewId: "main", slot: "pane" }, { id: `b${id}`, appId: id, viewId: "main", slot: "pane" }] }, { maxCols: 3, now: at, where: { workspace: "" }, name: (i) => i.appId, id })!;
   let r = noteRecall(emptyRecall, mk("old", now - 3 * 86_400_000), now - 3 * 86_400_000);
   r = noteRecall(r, mk("new", now - 3_600_000), now - 3_600_000);
   localStorage.setItem(RECALL_KEY, JSON.stringify(r));
@@ -169,10 +169,10 @@ describe("activity log", () => {
     expect(l.note).toContain("can't be deleted here");
   });
 
-  it("says when the organization holds it", async () => {
+  it("says when the organisation holds it", async () => {
     vi.spyOn(api, "activity").mockResolvedValue([] as never);
     vi.spyOn(api, "dpRetention").mockResolvedValue({ ...retention, classes: { ...retention.classes, audit: { days: 365, source: "org_hold" } } } as never);
-    expect((await activitySource.read(ctx))!.note).toContain("Your organization sets how long this stays");
+    expect((await activitySource.read(ctx))!.note).toContain("Your organisation sets how long this stays");
   });
 });
 
@@ -196,6 +196,14 @@ describe("lines kept inside apps", () => {
     settings.mockResolvedValue({ labsLookAgain: true } as never);
     expect(await lookAgainSource.read(ctx)).toMatchObject({ label: "Page text kept to show what changed", keptBy: { name: "Browser" } });
   });
+
+  it("lists the words of pages read only while that Browser switch is on", async () => {
+    apps.value = [app("dev.mini.browser", "Browser")];
+    const settings = vi.spyOn(api, "settings").mockResolvedValue({ labsPageWords: false } as never);
+    expect(await pageWordsSource.read(ctx)).toBeNull();
+    settings.mockResolvedValue({ labsPageWords: true } as never);
+    expect(await pageWordsSource.read(ctx)).toMatchObject({ label: "Words of pages you read", keptBy: { name: "Browser" } });
+  });
 });
 
 describe("the whole receipt", () => {
@@ -207,6 +215,6 @@ describe("the whole receipt", () => {
     const r = await readReceipt(now);
     expect(r.failed).toEqual(["history"]);
     expect(r.lines.map((l) => l.id)).toEqual(["layouts", "usage", "activity"]);
-    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "opened", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
+    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "opened", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "pagewords", "downloads", "cookies", "agent-memory"]);
   });
 });

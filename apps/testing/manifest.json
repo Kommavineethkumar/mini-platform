@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.testing",
   "name": "Tests",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. Then run the whole set again with one press.",
   "icon": "icon.svg",
@@ -33,10 +33,12 @@
     {
       "id": "testing.run.v1",
       "title": "Check one collection by name",
-      "description": "Sends every request of a saved collection and runs its page checks, top to bottom, and says which passed. For the person only for now; agents and other apps are refused.",
+      "description": "Sends every request of a saved collection, top to bottom, and says how many passed and which did not. The person is asked before every run and may say no. Give the name they used; the names of their collections are not listed for you, so ask when you do not know it. It answers whether each request passed, never what came back or why; they see that in Tests. Page checks are left out, because only the person can start those. Outside agents and other apps are refused.",
       "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's name" } }, "required": ["collection"] },
-      "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } } }, "required": ["message", "ok", "passed", "total"] },
+      "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } }, "open": { "type": "object" } }, "required": ["message", "ok", "passed", "total"] },
       "sideEffect": "external",
+      "asks": "every-time",
+      "card": { "undo": { "state": "no", "note": "What was sent stays sent" }, "cost": { "free": true } },
       "preview": { "kind": "text", "template": "Sends every request of this collection to its server, runs its page checks in the Browser, and keeps which ones passed" },
       "handler": "worker",
       "timeoutMs": 600000
@@ -73,6 +75,15 @@
       "handler": "worker"
     },
     {
+      "id": "testing.launcher.find.v1",
+      "title": "Find a request in the command bar",
+      "description": "The requests and collections by their names, as rows of Mini's command bar.",
+      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
+      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "testing.widget.tests.v1",
       "title": "Tests widget",
       "description": "Widget data: each collection with how its last run went, the failing ones first.",
@@ -83,6 +94,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "testing.launcher.find.v1" },
     "commands": [
       { "id": "run", "title": "Run a set of tests", "subtitle": "Pick a collection and run everything in it", "icon": "play", "keywords": ["api tests", "run all", "collection", "check"], "mode": "screen", "action": "testing.launcher.sets.v1" },
       { "id": "new", "title": "New API request", "subtitle": "Paste an address or a curl command", "icon": "send", "keywords": ["http", "rest", "curl", "postman", "api"], "mode": "open", "view": "main", "input": { "new": true }, "arguments": [{ "name": "text", "title": "Address or curl" }] }
@@ -106,21 +118,35 @@
       "key": "labsRows",
       "type": "boolean",
       "title": "Labs: Run once for each row",
-      "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Labs.",
+      "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Compare two servers",
-      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Labs.",
+      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWatchTests",
       "type": "boolean",
       "title": "Labs: Tests that run by themselves",
-      "description": "Let a collection run every few minutes, hours or once a day while Mini is open, and hear only when it starts failing or works again. Only requests that read are sent. One that changes data, or that Mini would have to ask you about, is named and never sent with nobody there. No agent and no model is used. Off by default; also in Settings › Labs.",
+      "description": "Let a collection run every few minutes, hours or once a day while Mini is open, and hear only when it starts failing or works again. Only requests that read are sent. One that changes data, or that Mini would have to ask you about, is named and never sent with nobody there. No agent and no model is used. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPretend",
+      "type": "boolean",
+      "title": "Labs: Pretend server",
+      "description": "Let a collection stand in for the real server, at an address only this computer can reach, while Tests is open. Your own program gets the answers you kept, and you can make it slow, failing or down on purpose and see every call that comes in. Only you can start it, never an agent. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAgentRuns",
+      "type": "boolean",
+      "title": "Labs: Let the Agent run your tests",
+      "description": "Ask Mini's Agent in a chat to run one of your collections. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Runs with nobody there, other apps and agents outside Mini cannot start one. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
@@ -131,7 +157,8 @@
     { "id": "shell.views", "reason": "Open the Browser to show what a page check did, and Vault when it is locked" },
     { "id": "schedule", "reason": "Run a collection by itself at the times you choose, while Mini is open" },
     { "id": "notify", "reason": "Tell you when a collection that runs by itself starts failing or works again" },
-    { "id": "storage.kv", "reason": "Keep your requests, checks and the last results on this device. Passwords and keys you type are not kept" }
+    { "id": "net.listen", "reason": "Answer your own program in the place of a server you test against, when you press Start. Only this computer can reach it, and it stops when Tests closes" },
+    { "id": "storage.kv", "reason": "Keep your requests, checks, the last results and the answers you choose to keep on this device. Passwords and keys you type are not kept" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.1-beta.2"

@@ -92,6 +92,20 @@ describe("the parts of a card", () => {
     await show(<FieldControl def={{ id: "n", name: "Team", type: "text" }} value="" onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" />);
     expect(root.querySelector("input")?.getAttribute("aria-describedby")).toBe("why");
   });
+
+  it.each(["text", "number", "date", "checkbox", "person", "select", "url", "tags"] as const)("reads out what a %s field is for, which was only a tooltip over its name", async (type) => {
+    await show(<FieldControl def={{ id: "n", name: "Area", type, description: "Which part of the house", options: [{ id: "a", label: "Roof", color: "blue" }] }} value={undefined} onChange={() => {}} people={[]} agents={[]} id="f" />);
+    const ids = root.querySelector("[aria-describedby]")?.getAttribute("aria-describedby") ?? "";
+    expect(ids.split(" ").map((x) => document.getElementById(x)?.textContent)).toContain("Which part of the house");
+  });
+
+  it.each(["number", "date", "agent", "tags"] as const)("ties what is wrong to a %s field too, which keeps its own name", async (type) => {
+    await show(<><label for="f">Area</label><FieldControl def={{ id: "n", name: "Area", type }} value={undefined} onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" /></>);
+    const input = must(root.querySelector("input"));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("why");
+    expect(input.getAttribute("aria-label") ?? words(root.querySelector("label"))).toMatch(/^Area/);
+  });
 });
 
 it("the table names each row by its task", async () => {
@@ -102,7 +116,10 @@ it("the table names each row by its task", async () => {
 it("the timeline names its rows, and says a task is blocked or done", async () => {
   const tasks = [task({ blocked: true, blockedBy: [{ id: "x", title: "Sign", done: false }] } as Partial<Task>), task({ id: "t2", title: "Book room", column: "done", due: "2026-12-04" })];
   await show(<TimelineView tasks={tasks} milestones={[]} columns={columns} doneColumn="done" today="2026-12-03" selected={null} onOpen={() => {}} onOpenMilestone={() => {}} />);
-  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click(); });
+  const by = () => [...root.querySelectorAll('[role="radiogroup"][aria-label="Group the timeline by"] [role="radio"]')].map((b) => `${words(b)} ${b.getAttribute("aria-checked")}`);
+  expect(by()).toEqual(["Milestone true", "Status false"]);
+  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]?.click(); });
+  expect(by()).toEqual(["Milestone false", "Status true"]);
   const rows = [...root.querySelectorAll('.tl-row[role="group"]')].map((r) => r.getAttribute("aria-label"));
   expect(rows).toContain("To do");
   const said = [...root.querySelectorAll(".tl-pill")].map((b) => b.getAttribute("aria-label"));

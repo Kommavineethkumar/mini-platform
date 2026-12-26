@@ -278,6 +278,7 @@ describe("raised hands, said where they are needed and no more", () => {
     await flush();
     expect(root.querySelector(".bar")!.textContent).not.toMatch(/hands? up/i);
     expect(root.querySelector(".live-bar .live-hands")?.getAttribute("aria-label")).toBe("Amy has a hand up. Show people");
+    await click(root.querySelector(".live-bar .live-hands"));
     expect([...root.querySelectorAll(".people li")].some((li) => li.textContent?.includes("Amy") && li.textContent.includes("Hand up"))).toBe(true);
     expect(status()).toContain("Amy raised a hand");
   });
@@ -301,16 +302,15 @@ describe("the board making room in styles.css", () => {
     const wide = css.slice(css.indexOf("@media not all and (max-width: 760px)"));
     const block = wide.slice(0, wide.indexOf("\n}\n"));
     expect(block).toContain("grid-template-columns: minmax(0, 1fr) 0px;");
-    expect(block).toContain("transition: grid-template-columns var(--dur-slow) var(--ease);");
+    expect(block).toContain("transition: grid-template-columns var(--dur-slow) var(--ease), padding-top var(--dur-enter) var(--ease) var(--dur-base);");
     expect(block).toContain(".creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }");
     expect(css).toContain("@media (prefers-reduced-motion: reduce) { .creative-app .work { transition: none; } }");
     expect(css).toContain(':root[data-motion="reduced"] .creative-app .work { transition: none; }');
   });
 
-  it("opens a band above the lane tabs on a narrow screen while Reconnecting shows, so it covers no tab", () => {
-    const narrow = css.slice(css.indexOf("@media (max-width: 760px)"));
-    const block = narrow.slice(0, narrow.indexOf("\n}\n"));
-    expect(block).toContain(".creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2);");
+  it("opens a band above the lanes and their tabs at every width while Reconnecting shows, so it covers no name", () => {
+    // At the start of a line: in no width's block of its own.
+    expect(css).toContain("\n.creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2);");
     expect(css).toContain(":root[data-motion=\"reduced\"] .creative-app .work, :root[data-motion=\"reduced\"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }");
   });
 });

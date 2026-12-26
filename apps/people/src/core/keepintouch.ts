@@ -25,7 +25,7 @@ export type Meant =
   | { at: "found"; who: InTouch }
   | { at: "none" }
   /** Someone of this name is there, and nothing says that it is this person. */
-  | { at: "unsure"; why: "several" | "birthday" }
+  | { at: "unsure"; why: "several" | "birthday" | "namesake" }
   /** The app is not here, or is turned off. */
   | { at: "away" }
   | { at: "failed"; why: Exclude<Why, "absent"> };
@@ -47,8 +47,11 @@ const dayOf = (s: string): YearDay | undefined => { const d = readDay(s) ?? read
 /** A card without a name carries an email or a number in its place, and that is not a name to look for or to pass on. */
 export const hasOwnName = (c: Contact): boolean => /\p{L}/u.test(c.name) && !c.name.includes("@") && !c.phones.some((p) => p.value === c.name);
 
-/** Who of those the search found is this person: the one of that name, and among several of that name the one with the birthday. */
-export function whoIs(contact: Contact, answer: unknown): Meant {
+/**
+ * Who of those the search found is this person: the one of that name, and among several of that name the one with the birthday.
+ * `namesake`: someone else in People has this name too, so the one there may be theirs, and only the birthday tells.
+ */
+export function whoIs(contact: Contact, answer: unknown, namesake = false): Meant {
   const rows = list(isObj(answer) ? answer.people : undefined).flatMap((v) => inTouch(v) ?? []);
   const total = isObj(answer) && typeof answer.total === "number" ? answer.total : rows.length;
   const name = nameOnly(contact.name), same = rows.filter((r) => nameOnly(r.name) === name);
@@ -58,7 +61,7 @@ export function whoIs(contact: Contact, answer: unknown): Meant {
   };
   const [first, second] = same;
   if (!first) return total > rows.length ? { at: "unsure", why: "several" } : { at: "none" };
-  if (!second) return birthday(first) === "other" ? { at: "unsure", why: "birthday" } : { at: "found", who: first };
+  if (!second) return birthday(first) === "other" ? { at: "unsure", why: "birthday" } : namesake && birthday(first) !== "same" ? { at: "unsure", why: "namesake" } : { at: "found", who: first };
   const [born, another] = same.filter((r) => birthday(r) === "same");
   return born && !another ? { at: "found", who: born } : { at: "unsure", why: "several" };
 }

@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS, builtinSpec, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
@@ -45,10 +45,24 @@ export function tileOf(e: CatEntry, items: readonly Instance[]): Instance | unde
   return items.find((i) => refKey(i.ref) === key);
 }
 
+/** The entries that are not on the dashboard, then those that are; each part keeps its order. */
+export const missingFirst = (list: CatEntry[], had: ReadonlySet<string>): CatEntry[] => [...list.filter((e) => !had.has(e.key)), ...list.filter((e) => had.has(e.key))];
+
 /** Search and app filter. `app` is an app id or "*" for all. */
 export function filterCatalog(list: CatEntry[], q: string, app: string): CatEntry[] {
   const t = q.trim().toLowerCase();
   return list.filter((e) => (app === "*" || e.appId === app) && (!t || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(t)));
+}
+
+/** With words typed, what is called that comes before what only mentions it. */
+export function bestFirst(list: CatEntry[], q: string): CatEntry[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return list;
+  const rank = (e: CatEntry): number => {
+    const title = e.title.toLowerCase();
+    return title.startsWith(t) ? 0 : title.includes(` ${t}`) ? 1 : title.includes(t) ? 2 : e.appName.toLowerCase().includes(t) ? 3 : 4;
+  };
+  return list.map((e) => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r).map((x) => x.e);
 }
 
 export const onDashboard = (e: CatEntry) => e.kind !== "library" && e.placements.includes("dashboard");
@@ -104,11 +118,14 @@ export function Catalog() {
   // Only what is offered here counts as new: a team's widget is noted in a personal workspace, not counted there.
   const fresh = useMemo(() => { const keys = newKeys(seen.next, Date.now()); return new Set(all.flatMap((e) => (keys.has(e.key) ? [e.key] : []))); }, [seen, all]);
   const [onlyNew, setOnlyNew] = useState(false);
-  const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
+  // What is on the dashboard already comes last: the catalog is opened for what is missing. Read once, as it opens, so a card
+  // stays where it is when it is added.
+  const [had] = useState(() => new Set(all.flatMap((e) => (tileOf(e, store.doc.peek()?.items ?? []) ? [e.key] : []))));
+  const shown = bestFirst(missingFirst(filterCatalog(all, q, app), had), q).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
   const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
   // "/" jumps to the search field from anywhere on the Dashboard while the catalog is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -124,15 +141,24 @@ export function Catalog() {
     return () => window.removeEventListener("keydown", k);
   }, []);
   const drag = catalogDrag.value;
+  const panel = useRef<HTMLElement>(null);
+  useExit(panel);
   const tiles = store.doc.value?.items ?? [];
   return (
-    <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
+    <aside class="cat" ref={panel} aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
       <div class="cat-head">
         <h2 class="cat-t">Widgets <span class="muted cat-count">{catalogCount(shown.length, all.length)}</span></h2>
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <div ref={search} class="cat-search" title="Search widgets (/)"
-        onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); } }}>
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); }
+          // On to the first widget found, where Enter adds it.
+          else if ((e.key === "Enter" && q.trim() && !e.isComposing) || e.key === "ArrowDown") {
+            const first = list.current?.querySelector<HTMLElement>(".cat-card");
+            if (first && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); first.focus({ focusVisible: true } as FocusOptions); }
+          }
+        }}>
         <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets"
           trailing={q ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
       </div>
@@ -153,7 +179,7 @@ export function Catalog() {
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
         </div>
       )}
-      <div class="cat-list" role="list" aria-label="Widgets">
+      <div ref={list} class="cat-list" role="list" aria-label="Widgets">
         {shown.length === 0 && <div class="cat-none"><p class="muted">{q.trim() ? <>No widgets match “{q}”.</> : "No widgets match this filter."}</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); setOnlyNew(false); }}>Clear search</Button></div>}
         {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} here={tileOf(e, tiles)?.id} zone={() => zone.current} />)}
       </div>

@@ -17,7 +17,7 @@ vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: m, context: { workspace: "ws-run" }, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: m.toast, toastError: m.toast }, intents: { send: m.send },
   get settings() { return m.settings; },
-  link: { consume: (id: string, o: { range: string }) => { m.consumed.push({ id, range: o.range }); return { on: (e: string, fn: (v: unknown) => void) => { m.subs.set(e, fn); return () => { m.subs.delete(e); }; }, call: m.call, close: () => { m.closed++; } }; } },
+  link: { consume: (id: string, o: { range: string }) => { if (id === "coding.site") return { on: () => () => {}, call: async () => ({}), close: () => {} }; m.consumed.push({ id, range: o.range }); return { on: (e: string, fn: (v: unknown) => void) => { m.subs.set(e, fn); return () => { m.subs.delete(e); }; }, call: m.call, close: () => { m.closed++; } }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = m.heard.get(name) ?? new Set(); m.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
   capabilities: async () => ({ "host.pty": { available: true } }), actions: { list: async () => [{ appId: "dev.mini.terminal", id: "terminal.task.run.v1" }] },
   call: (action: string) => new Promise((answer) => { m.asks.push({ action, answer }); }),
@@ -157,7 +157,7 @@ it("the list: run it again hands Terminal only the run's id, and Ask the Agent t
   expect(document.querySelector(".mini-menu")?.textContent).toContain("npm run typecheck");
   expect(m.call).not.toHaveBeenCalled();
   m.call.mockResolvedValueOnce({ ok: false, say: "A program is still running in this terminal. Nothing was run" });
-  await press(row("Run it again"));
+  await press(row("Run again"));
   expect(m.call).toHaveBeenCalledWith("again", { id: "a" });
   expect(m.toast).toHaveBeenCalledWith("A program is still running in this terminal. Nothing was run");
   await press(root.querySelector(".ed-lastrun-more")); await press(row("Ask the Agent"));
@@ -173,8 +173,38 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   expect(item()).toBeNull();
   await tell(run("w", { watching: true }));
   await press(root.querySelector(".ed-lastrun-more"));
-  expect(row("Run it again")).toBeUndefined();
+  expect(row("Run again")).toBeUndefined();
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
+}, 20_000);
+
+it("a server that runs: its errors are marked as its own, nothing offers to run it again, and Dismiss clears them here and in Terminal", async () => {
+  await mount(); await open("cart.ts");
+  const printed = (id: string, o: Partial<LastRun> = {}) => run(id, { command: "npm run dev", watching: true, server: true, errors: 1, exit: 1, files: [at("cart.ts", 17, 10, "TypeError: no total")], ...o });
+  await tell(printed("s1"));
+  expect(marks()).toEqual(["totl"]); expect(item()?.textContent).toBe("Server: 1 error");
+  await press(item()?.querySelector("button"));
+  expect(caret()).toBe(17); expect(document.querySelector(".ed-problem .ed-lastrun-from")?.textContent).toBe("From the server that is running");
+  await press(root.querySelector(".ed-lastrun-more"));
+  const list = document.querySelector(".mini-menu")?.textContent ?? "";
+  expect(list).toContain("These go when the server starts again or builds."); expect(list).not.toContain("last run");
+  expect(row("Run again")).toBeUndefined();
+  m.call.mockResolvedValueOnce({ ok: true });
+  await press(row("Dismiss"));
+  expect(m.call).toHaveBeenCalledWith("dismiss", { id: "s1" });
+  expect(marks()).toEqual([]); expect(item()).toBeNull();
+  await tell(printed("s2")); // it started again and fails in the same way
+  expect(marks()).toEqual(["totl"]);
+  await tell(null); // ... and the save that fixed it
+  expect(marks()).toEqual([]); expect(item()).toBeNull();
+}, 20_000);
+
+it("a server started before the file was saved ran another text: the list says so, and no line is marked", async () => {
+  mtime = Date.now();
+  await mount(); await open("cart.ts");
+  await tell(run("s", { watching: true, server: true, endedAt: Date.now() + 9000, took: 60_000, files: [at("cart.ts", 17, 10, "TypeError: no total")] }));
+  expect(marks()).toEqual([]);
+  await press(root.querySelector(".ed-lastrun-more"));
+  expect(row("no total")?.textContent).toContain("Changed since the run");
 }, 20_000);
 
 it("beside Run and fix: one set of errors, the ones of the run that finished last, and one place for it in the status bar", async () => {

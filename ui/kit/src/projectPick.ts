@@ -43,6 +43,14 @@ export function addToProject(items: readonly PickItem[]): string | null {
   return items.length === 1 ? `${first.title} can't go in a project, because its path is too long.` : `${left} of ${items.length} ${left === 1 ? "is left out, because its path is" : "are left out, because their paths are"} too long.`;
 }
 
+/**
+ * Something the person just made goes in the project the window is in, without a picker; Mini says so, with an Undo. Only for an app that shows
+ * that project's things alone at that moment, which the shell hears only from Schedule (ui/shell/src/frame/projectPickFrames.ts).
+ */
+export function putInProjectHere(item: PickItem): void {
+  if (may.isOn() && isPickId(item.id)) tell({ type: PICK_ASKED, items: [{ id: item.id, title: item.title }], here: true });
+}
+
 /** A drag of these starts: a project in the sidebar may take it. The drag has only a mark; what it stands for goes to Mini alone. */
 export function carryToProject(data: DataTransfer | null, items: readonly PickItem[]): void {
   if (!data || !may.isOn() || !items.length || items.length > PICK_MAX.items || !items.every((i) => isPickId(i.id))) return;

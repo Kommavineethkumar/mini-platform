@@ -28,7 +28,7 @@ export function useTogether(host: EditorHost, front: string | null): Together {
 
   const openShared = useCallback((key: string) => {
     if (!key.startsWith(KEY)) return false;
-    if (!labSwitchOn("labsTogether")) mini.ui.toast("To open this, turn on Edit together in Settings › Labs");
+    if (!labSwitchOn("labsTogether")) mini.ui.toast("To open this, turn on Edit together in Settings › Advanced › Labs");
     else if (now.current) now.current.openShared(key);
     else link.current = key;
     return true;

@@ -134,7 +134,13 @@ it("a question shows where the files talk about it, and nothing leaves this devi
   await mount(); await open();
   expect(document.activeElement).toBe(field());
   expect(panel()?.textContent).toContain("Ready to look in 3 text files. 1 PDF, Word or similar file was not read.");
+  // Said once while it looks and once when it is done, and never a running count of files.
+  const said: string[] = [], line = panel()?.querySelector('.sr-only[role="status"]');
+  const seen = new MutationObserver(() => { said.push(...[...(panel()?.querySelectorAll('[role="status"]') ?? [])].flatMap((e) => e.textContent || [])); });
+  if (line) seen.observe(line.parentElement ?? line, { childList: true, characterData: true, subtree: true });
   await ask("Can we end the lease early?");
+  seen.disconnect();
+  expect([...new Set(said)]).toEqual(["Looking through your files…", expect.stringMatching(/^\d passages found$/)]);
   expect(sources().map((s) => s.querySelector("strong")?.textContent)).toEqual(expect.arrayContaining(["Lease.md", "Letter.txt"]));
   expect([...(sources()[0]?.querySelectorAll("mark") ?? [])].map((m) => m.textContent)).toContain("early");
   expect(panel()?.textContent).toMatch(/\d passages from 2 files go to the Agent\./);
@@ -198,7 +204,7 @@ it("no Agent, no model or no OK: the passages stay and one line says what to do"
   await mount(); await open(); await ask("lease");
   for (const [error, words, button] of [
     [{ code: "not_found", message: "no" }, "The Agent app is not here", "Open Library"],
-    [{ code: "upstream_error", message: "Add a model in Settings › Models first." }, "The Agent has no model to answer with yet.", "Open Settings"],
+    [{ code: "upstream_error", message: "Add a model in Settings › Agent › Models first." }, "The Agent has no model to answer with yet.", "Open Settings"],
     [{ code: "capability_not_granted", message: "no" }, "Files does not have your OK to ask the Agent yet.", "Review access"],
   ] as const) {
     sdk.ask.mockResolvedValue({ status: "denied", error, invocation: "i" });

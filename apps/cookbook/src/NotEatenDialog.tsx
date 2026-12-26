@@ -8,11 +8,24 @@ import type { NotEaten } from "./useNotEaten";
 
 const OFTEN = ["Meat", "Pork", "Beef", "Fish", "Shellfish", "Nuts", "Eggs", "Dairy", "Gluten"];
 
+/** Foods with commas between them, and the ones people often write down to press. */
+export function FoodsField({ label, text, hint, onText }: { label: string; text: string; hint: string; onText: (text: string) => void }) {
+  const have = text.split(",").map((w) => flat(w.trim())).filter(Boolean);
+  return (
+    <div>
+      <Field label={label} value={text} autoFocus onInput={onText} placeholder="onions, nuts" hint={hint} />
+      <ChipGroup class="offered" label="Often written down">{OFTEN.filter((o) => !have.includes(flat(o))).map((o) => <Chip key={o} size="sm" icon="plus" onClick={() => onText([...text.split(",").map((w) => w.trim()).filter(Boolean), o.toLowerCase()].join(", "))}>{o}</Chip>)}</ChipGroup>
+    </div>
+  );
+}
+
 export function NotEatenDialog({ eaters: { place, me, people, mayWrite, write }, desk, onClose }: { eaters: NotEaten; desk: Desk; onClose: () => void }) {
   const [text, setText] = useState(() => people?.find((p) => p.id === me)?.words.join(", ") ?? ""), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const others = (people ?? []).filter((p) => p.id !== me), have = text.split(",").map((w) => flat(w.trim())).filter(Boolean);
+  // Someone who may only look from now on keeps what they typed, to copy it.
+  const typed = text.trim() !== (people?.find((p) => p.id === me)?.words.join(", ") ?? "");
+  const others = (people ?? []).filter((p) => p.id !== me);
   async function save(): Promise<void> {
-    if (busy) return;
+    if (busy || !mayWrite) return;
     setBusy(true); setError("");
     try { const r = await write(text); onClose(); desk.tell(r.message, r.undo); } catch (e) { setError(words(e)); setBusy(false); }
   }
@@ -20,12 +33,8 @@ export function NotEatenDialog({ eaters: { place, me, people, mayWrite, write },
     <Dialog title="What people do not eat" width={440} onClose={onClose}
       footer={mayWrite ? <><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></> : <Button onClick={onClose}>Close</Button>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {mayWrite && (
-          <div>
-            <Field label="You do not eat" value={text} autoFocus onInput={(t) => { setText(t); setError(""); }} placeholder="onions, nuts" hint={`With commas between. Everyone in ${place} sees this.`} />
-            <ChipGroup class="offered" label="Often written down">{OFTEN.filter((o) => !have.includes(flat(o))).map((o) => <Chip key={o} size="sm" icon="plus" onClick={() => { setText([...text.split(",").map((w) => w.trim()).filter(Boolean), o.toLowerCase()].join(", ")); setError(""); }}>{o}</Chip>)}</ChipGroup>
-          </div>
-        )}
+        {!mayWrite && typed && <p class="small" role="status">You can only look at this now, so it cannot be saved. Copy your words if you still need them.</p>}
+        {(mayWrite || typed) && <FoodsField label="You do not eat" text={text} hint={`With commas between. Everyone in ${place} sees this.`} onText={(t) => { setText(t); setError(""); }} />}
         {others.length > 0 ? (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="eaters" role="list" aria-label="Others">{others.map((p) => <li key={p.id}><b><Words>{p.name}</Words></b> <Words class="muted">{p.words.join(", ")}</Words></li>)}</ul>

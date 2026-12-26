@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -40,6 +40,10 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, title: "  " }).title).toBeUndefined();
     expect(toolbarState({ ...base, title: "github.com" }).title).toBeUndefined();
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).title).toBeUndefined();
+    // The tab still carries the title of the page that was there before.
+    expect(toolbarState({ ...base, url: "mini://answers", web: false })).toMatchObject({ text: "Answers" });
+    expect(toolbarState({ ...base, url: "mini://answers", web: false }).title).toBeUndefined();
+    expect(toolbarState({ ...base, url: "mini://compare/1", web: false, title: "Compare 3 pages" }).title).toBe("Compare 3 pages");
     expect(toolbarState(base).color).toBeUndefined();
   });
   it("hands over a bounded page colour only for a loaded web page", () => {
@@ -95,10 +99,22 @@ describe("toolbarState", () => {
   });
 });
 
+it("lists Answers under Collections once Mini was given a job from the address field, and not before", () => {
+  const ids = toolbarMenu({ ...base, answers: true }).map((m) => m.id);
+  expect(ids[ids.indexOf("menu:collections") + 1]).toBe("menu:answers");
+  expect(toolbarMenu(base).some((m) => m.id === "menu:answers")).toBe(false);
+});
+
 it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
   expect(toolbarMenu({ ...base, tables: true, web: false }).some((m) => m.id === "menu:tables")).toBe(false);
+});
+
+it("offers what a page holds in one row, only where something here can take it", () => {
+  expect(toolbarMenu({ ...base, offers: true }).filter((m) => /^menu:(?:offers|dates|booking)$/.test(m.id))).toEqual([{ id: "menu:offers", label: "Add from this page…", icon: "box" }]);
+  expect(toolbarMenu(base).some((m) => m.id === "menu:offers")).toBe(false);
+  expect(toolbarMenu({ ...base, offers: true, web: false }).some((m) => m.id === "menu:offers")).toBe(false);
 });
 
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
@@ -123,6 +139,13 @@ describe("toolbarItems", () => {
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
     const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
@@ -167,34 +190,51 @@ describe("toolbarItems", () => {
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
     expect(byId({ ...base, downloadsBusy: 3 }).downloads?.title).toBe("Downloads, 3 in progress");
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
-    expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
+    expect(byId({ ...base, downloadsUnseen: 2 }).downloads).toMatchObject({ dot: "new", title: "Downloads, something new" }); // the dot, in words
+    expect(byId(base).downloads?.title).toBe("Downloads");
     expect("dot" in must(byId(base).downloads)).toBe(false);
-  });
-  it("the extension-shaped hole (Labs): a band piece only on a store listing with the switch on, named for what fills it", () => {
-    expect(byId(base)[EXT_HOLE_ITEM]).toBeUndefined();
-    const hole = byId({ ...base, extHole: { label: "An extension would fill this place." } })[EXT_HOLE_ITEM];
-    expect(hole).toMatchObject({ id: "exthole", icon: "puzzle", default: "band", text: "Extension", title: "An extension would fill this place." });
-    expect(byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM]?.text).toBe("Reader");
-    const s = toolbarState({ ...base, extHole: { label: "x".repeat(300), filled: "A very long built-in name" } });
-    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
-    expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
-  });
-  it("the hole is dashed in the shell's band too: hollow while it is empty, and the flag survives the shell's validation", () => {
-    const empty = toolbarState({ ...base, extHole: { label: "An extension would fill this place." } });
-    expect(empty.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
-    expect(parseToolbarState(JSON.parse(JSON.stringify(empty)))?.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
-    const filled = byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM];
-    expect(filled && "hollow" in filled).toBe(false);
-    // Only the hole is hollow, and only `true` counts (an app cannot smuggle another value through).
-    expect(empty.items.filter((x) => x.hollow).map((x) => x.id)).toEqual([EXT_HOLE_ITEM]);
-    const forged = JSON.parse(JSON.stringify(empty)) as { items: Record<string, unknown>[] };
-    for (const it of forged.items) it.hollow = "yes";
-    expect(parseToolbarState(forged)?.items.some((x) => "hollow" in x)).toBe(false);
   });
 });
 
+/** The words of the group a row waits in, or undefined for a row that stands by itself. */
+function groupOf(i: ToolbarInput, id: string): string | undefined {
+  let group: string | undefined;
+  for (const m of toolbarMenu(i)) {
+    if (m.kind) group = m.fold ? m.label : undefined;
+    if (m.id === id) return group;
+  }
+  throw new Error(`${id} is not in the menu`);
+}
+
 describe("toolbarMenu", () => {
   const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
+  it("starts with the everyday rows, then a few single ones, then groups a person can choose between", () => {
+    const m = toolbarMenu(base);
+    expect(m.slice(0, 6).map((x) => x.id)).toEqual(["menu:newPrivate", "menu:history", "menu:bookmarks", "s2", "zoom", "menu:find"]);
+    const groups = m.filter((x) => x.fold);
+    expect(groups.length).toBeLessThanOrEqual(10);
+    expect(groups.every((g) => g.kind === "title" && !!g.label && !!g.icon)).toBe(true);
+    // With the page items at rest (New tab, Read page later, Send to…, Downloads) this is the budget; the rest are called rare.
+    expect(toolbarItems(base).filter((x) => x.default === "menu" && !x.rare).map((x) => x.id)).toEqual(["menu:newTab", "readLater", "menu:share", "downloads"]);
+    // Rows that stand by themselves behind More…: few enough to take in before the groups.
+    const single = m.slice(6).filter((x) => !x.kind && !groupOf(base, x.id));
+    expect(single.length).toBeLessThanOrEqual(8);
+  });
+  it("never makes a group of one row: it stands by itself, and gets its group once there is a second", () => {
+    expect(groupOf(base, "page:notePage")).toBeUndefined();
+    expect(groupOf({ ...base, tables: true }, "page:notePage")).toBe(MENU_GROUPS.save.label);
+    expect(groupOf(base, "menu:findInTabs")).toBeUndefined();
+    expect(groupOf({ ...base, canCloseUnpinned: true }, "menu:findInTabs")).toBe(MENU_GROUPS.tabs.label);
+    const all = toolbarMenu({ ...base, web: false, canShare: false, agentStorage: false, inspectable: false });
+    all.forEach((x, k) => { if (x.fold) expect([all[k + 1]?.kind, all[k + 2]?.kind]).toEqual([undefined, undefined]); });
+  });
+  it("has the rows only the Browser's own menu had: packs of pages, and this site's layout", () => {
+    expect(groupOf(base, "menu:pack")).toBe(MENU_GROUPS.share.label);
+    expect(groupOf(base, "menu:packChecks")).toBe(MENU_GROUPS.share.label);
+    expect(ids({ ...base, standalone: true })).not.toContain("menu:pack");
+    expect(ids(base)).not.toContain("menu:layout");
+    expect(toolbarMenu({ ...base, layout: "Change this site's layout… (2 edits)" }).find((x) => x.id === "menu:layout")?.label).toBe("Change this site's layout… (2 edits)");
+  });
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
     expect(m).not.toContain("menu:newTab");
@@ -213,6 +253,9 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, print: "Print…" }).find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
     expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
+    expect(ids(base)).toContain("snooze:pick");
+    expect(ids(base)).not.toContain("snooze:stop");
+    expect(toolbarMenu({ ...base, repeats: "every weekday at 9:00 AM" }).find((e) => e.id === "snooze:stop")).toMatchObject({ label: "Stop repeating", sub: "every weekday at 9:00 AM" });
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     for (const id of ["menu:copyLink", "menu:openSystem"]) expect(ids({ ...base, web: false })).not.toContain(id);
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
@@ -221,31 +264,63 @@ describe("toolbarMenu", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
     expect(m[at]?.label).toBe("Where you used this page");
-    expect(m[at - 1]?.id).toBe("page:recipe");
-    expect(m[at + 1]?.id).toBe("s9");
+    expect(groupOf(base, KEPT_ABOUT_ITEM)).toBe(MENU_GROUPS.page.label);
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
+  });
+  it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
+    expect(ids(base)).not.toContain("page:makeApp");
+    const m = toolbarMenu({ ...base, makeApp: true });
+    expect(m[m.findIndex((x) => x.id === "page:recipe") + 1]).toEqual({ id: "page:makeApp", label: "Make an app from this…", icon: "puzzle" });
+    expect(ids({ ...base, makeApp: true, web: false })).not.toContain("page:makeApp");
   });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
     expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" });
-    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
+    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "page:askPage") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
+  it("offers the code of a part only on a page of the person's own computer, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:partCode");
+    expect(ids({ ...base, partCode: true })).toContain("menu:partCode");
+    expect(toolbarItems({ ...base, partCode: true }).find((x) => x.id === "partCode")).toMatchObject({ icon: "code", default: "band", title: "Open the code for a part of this page" });
+    expect(toolbarItems(base).some((x) => x.id === "partCode")).toBe(false);
+    for (const off of [{ web: false }, { standalone: true }]) { expect(ids({ ...base, partCode: true, ...off })).not.toContain("menu:partCode"); expect(toolbarItems({ ...base, partCode: true, ...off }).some((x) => x.id === "partCode")).toBe(false); }
+  });
   it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
-    expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids(base).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
     expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));
-    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /check/i.test(id))).toEqual(["menu:pageChecks"]);
-    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual(["menu:pageChecks"]);
+    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
+  });
+
+  it("offers the page's calls only with their Labs switch on, on a web page, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true })).toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true, web: false })).not.toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true, standalone: true })).not.toContain("menu:pageCalls");
   });
 
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
-    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
+    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "copy" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
+  });
+  it("offers Page updates in the menu only while a page is watched", () => {
+    const has = (i: Partial<ToolbarInput>) => JSON.stringify(toolbarState({ ...base, ...i })).includes('"menu:updates"');
+    expect([has({}), has({ watchesPages: true })]).toEqual([false, true]);
+  });
+  it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
+    expect(ids(base)).not.toContain("menu:refreshOnSave");
+    expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
+    expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
+    expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
+    expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+    const later = (i: Partial<ToolbarInput>) => toolbarState({ ...base, ...i }).items.some((x) => x.id === "readLater");
+    expect([later({}), later({ refreshOnSave: false }), later({ refreshOnSave: false, waitsToBeRead: true })]).toEqual([true, false, true]);
   });
   it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
     const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
@@ -255,11 +330,28 @@ describe("toolbarMenu", () => {
     expect(row({ darkPage: false })).not.toHaveProperty("check");
   });
 
-  it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
+  it("offers Translate page only with its Labs switch on, on a web page, with the other ways to read a page", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
-    const on = ids({ ...base, translate: true });
-    expect(on.indexOf("menu:translate")).toBe(on.indexOf("menu:find") + 1);
+    expect(groupOf({ ...base, translate: true }, "menu:translate")).toBe(MENU_GROUPS.read.label);
+  });
+  it("lists the sets of pages that open by themselves with their next time, and the way to add one", () => {
+    const m = toolbarMenu({ ...base, sets: [{ id: "g1", name: "Morning", next: "Tomorrow 9:00 AM" }] });
+    const at = m.findIndex((e) => e.id === "pageSet:g1");
+    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Comes back by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
+    expect(toolbarMenu({ ...base, canSnooze: false }).some((e) => e.id === "pageSet:new")).toBe(false);
+  });
+  it("puts what comes back by itself under one name that counts it, so a waiting page's title never stands among the commands", () => {
+    const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Three quiet walks", until: "Today 11:05 AM" }] });
+    const at = m.findIndex((e) => e.id === "unsnooze:t9");
+    expect(m.slice(at - 1, at + 2).map((e) => e.label)).toEqual(["Comes back by itself (1)", "Three quiet walks", "Open pages at a set time…"]);
+    expect(m.filter((e) => e.id === "pageSet:new")).toHaveLength(1);
+    expect(groupOf(base, "pageSet:new")).toBe(MENU_GROUPS.snooze.label);
+  });
+  it("keeps the lists of what was saved and watched together, on every page", () => {
+    const lists = (i: ToolbarInput) => { const m = toolbarMenu(i), at = m.findIndex((e) => e.id === "g:kept"); return m.slice(at + 1, m.findIndex((e, k) => k > at && e.kind)).map((e) => e.label); };
+    expect(lists(base)).toEqual(["Read later", "Collections"]);
+    expect(lists({ ...base, web: false, answers: true, watchesPages: true, watchedPages: true })).toEqual(["Read later", "Collections", "Answers", "Page updates", "Watched pages"]);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
@@ -267,12 +359,12 @@ describe("toolbarMenu", () => {
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
     expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
   });
-  it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
+  it("offers Agent storage with what the agent does, in plain words, on a web page that is not a private tab", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === "menu:agentStorage");
     expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "db" });
-    expect(m[at - 1]?.id).toBe("menu:inspectPick");
-    // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
+    expect(groupOf(base, "menu:agentStorage")).toBe(MENU_GROUPS.agent.label);
+    // Without Inspect (an engine that has no inspector) it is still there.
     const noInspect = toolbarMenu({ ...base, inspectable: false });
     expect(noInspect.some((x) => x.id === "menu:agentStorage")).toBe(true);
     expect(noInspect.some((x) => x.id === "menu:inspect")).toBe(false);
@@ -281,16 +373,23 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, offers: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
-    // The shell cuts from the end: the rows that close tabs are still there.
-    expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
+    // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
+    expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);
+    for (const id of ["menu:closeUnpinned", "menu:closeDuplicates"]) expect(full.some((x) => x.id === id)).toBe(true);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
   });
+});
+
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
 });
 
 describe("suggestionRows", () => {
@@ -371,19 +470,18 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
   expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });
 
-describe("toolbarMenu, its headings", () => {
-  const under = (title: string) => {
-    const m = toolbarMenu(base), at = m.findIndex((e) => e.kind === "title" && e.label === title), rest = m.slice(at + 1);
-    return at < 0 ? [] : rest.slice(0, rest.findIndex((e) => e.kind === "sep")).map((e) => e.id);
-  };
+describe("toolbarMenu, its groups", () => {
   it("says which rows are about the page and which need words selected on it", () => {
-    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage"]));
-    expect(under("This page")).not.toContain("menu:findInTabs");
-    expect(under("Text you selected")).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+    for (const id of ["menu:openSystem", "page:askPage"]) expect(groupOf(base, id)).toBeDefined();
+    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "menu:copySource", "menu:copyPassage", "page:editor", "page:speak"]);
   });
-  it("draws no such heading where there is no web page", () => {
-    expect(toolbarMenu({ ...base, web: false }).filter((e) => e.kind === "title").map((e) => e.label)).not.toEqual(expect.arrayContaining(["This page"]));
-    expect(toolbarMenu({ ...base, web: false }).some((e) => e.label === "Text you selected")).toBe(false);
+  it("points selected words out to the team only where there is a team", () => {
+    expect(groupOf({ ...base, teamPage: true }, "menu:teamPassage")).toBe(MENU_GROUPS.selected.label);
+    for (const none of [base, { ...base, teamPage: true, standalone: true }]) expect(toolbarMenu(none).some((e) => e.id === "menu:teamPassage")).toBe(false);
+  });
+  it("has no group about a page where there is no web page", () => {
+    const labels = toolbarMenu({ ...base, web: false, agentStorage: false }).filter((e) => e.fold).map((e) => e.label);
+    for (const key of ["agent", "save", "read", "page", "selected"] as const) expect(labels).not.toContain(MENU_GROUPS[key].label);
   });
 });
 

@@ -33,6 +33,10 @@ export function readKept(raw: unknown): Kept[] {
   }).sort((a, b) => b.at - a.at).filter((k) => !seen.has(k.doc) && !!seen.add(k.doc)).slice(0, MAX_PAPERS);
 }
 
+/** What is remembered of one PDF, for the path it has now (home/carryMarks.ts); null when nothing is, or that path has its own. */
+export const moveKept = (list: Kept[], from: string, to: string): Kept[] | null =>
+  list.some((k) => k.doc === from) && !list.some((k) => k.doc === to) ? list.map((k) => (k.doc === from ? { ...k, doc: to } : k)) : null;
+
 export async function markOf(kv: PlaceKv, workspace: string, doc: string): Promise<Mark | null> {
   return readKept(await kv.get(paperKey(workspace), workspace)).find((k) => k.doc === doc)?.mark ?? null;
 }

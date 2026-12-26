@@ -1,16 +1,16 @@
-// Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
+// Gathered highlights: the Browser's highlights over `storage.kv`, and the setting that shows them. The rules are in
 // core/highlights.ts and the view in ui/Highlights.tsx. With the switches (`labsGathered`, and `labsTypeset` for margin notes) off nothing is drawn or added; what was
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
 import {
-  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
+  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote, storeOver,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
 } from "./core/highlights";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { settings } from "./state";
 
-/** The Browser app's own Labs switch (manifest setting `labsGathered`, off by default). */
+/** The Browser app's own setting (manifest `labsGathered`), on for everyone since it came out of Labs. */
 export const gatheredOn = computed(() => settings.value.labsGathered === true);
 
 /**
@@ -92,12 +92,12 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
       const raw = await kv().get<unknown>(KV.highlights);
       const next = fn(readStore(raw));
       if (!next) return false;
-      const k = kv();
+      const k = kv(), kept = storeOver(raw, next);
       if (k.compareExchange) {
-        const swapped = await k.compareExchange(KV.highlights, raw, next);
+        const swapped = await k.compareExchange(KV.highlights, raw, kept);
         if (swapped === false) continue;
-        if (swapped === undefined) await k.set(KV.highlights, next);
-      } else await k.set(KV.highlights, next);
+        if (swapped === undefined) await k.set(KV.highlights, kept);
+      } else await k.set(KV.highlights, kept);
       latestReadBeforeSavedWrite = readBeforeWrite;
       highlightStore.value = next;
       return true;

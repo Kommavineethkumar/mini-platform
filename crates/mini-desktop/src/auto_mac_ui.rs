@@ -235,7 +235,7 @@ impl PanelRequest {
         crate::picker::pick_in(
             self.window,
             self.multiple,
-            self.directories,
+            if self.directories { crate::picker::Offer::FilesAndFolders } else { crate::picker::Offer::Files },
             // WKOpenPanelParameters has no accept list in its public API.
             &[],
             Box::new(move |paths| {

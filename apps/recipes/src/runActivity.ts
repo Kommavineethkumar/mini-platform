@@ -34,6 +34,7 @@ export function endWords(r: Pick<ShownRun, "routine" | "saysDone" | "saysFailed"
   const what = r.routine ? "Routine" : "Recipe";
   if (out?.stopped) return { title: `${what} stopped`, subtitle: "What it did before is kept", icon: "stop" };
   if (out?.status === "handoff") return { title: "Recipe goes on in Chat", icon: "check", tint: "ok" };
+  if (out?.status === "waiting") return r.saysDone ? null : { title: `${what} is waiting for your answer`, subtitle: "Open Recipes to answer it", icon: "hand", tint: "warn" };
   if (out?.status === "ok") return r.saysDone ? null : { title: `${what} done`, icon: "check", tint: "ok" };
   return r.saysFailed ? null : { title: `${what} did not finish`, subtitle: "Open Recipes to see why", icon: "warn", tint: "warn" };
 }

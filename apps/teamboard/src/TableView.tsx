@@ -1,17 +1,20 @@
 import { useMemo, useRef } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { assigneeName, dueInfo, labelKind } from "./core";
+import { assigneeName, dueInfo } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { useDrawn, useSameProps } from "./drawn";
+import { useViewPlace } from "@mini/kit/src/viewPlace";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
-import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
+import { AssigneeMark, BlockedPill, LabelPill, NoMatches, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
 import { NewMark } from "./NewComments";
+import { FollowMark } from "./useFollows";
+import { WaitingMark } from "./OfflineNotes";
 import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
@@ -26,7 +29,7 @@ export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
   /** The filters that chose these tasks: when they change, the rows are other rows. */
   view?: string;
-  filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
+  filtered: boolean; /** What to say when the search or the filters leave nothing. */ noMatches?: ComponentChildren; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
   /** Since you last looked (Labs): a few words by task id while only those tasks are shown. */
@@ -46,6 +49,7 @@ export function TableView(p: {
   const body = useRef<HTMLTableSectionElement>(null);
   useListMotion(body, rows.map((t) => t.id), { view: p.view });
   const wrap = useRef<HTMLDivElement>(null);
+  useViewPlace(wrap, p.view ?? "", p.filtered);
   // A long table draws a part of itself.
   const drawn = useDrawn(rows, { scroller: wrap, guessPx: 38, keep: p.selected, itemOf: (el) => el.closest<HTMLElement>("tr[data-flip-key]")?.dataset.flipKey });
   const same = useSameProps(p);
@@ -59,7 +63,7 @@ export function TableView(p: {
       <th scope="col" class={cls} aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : "none"}>
         <button type="button" class={`tv-sort${direction ? " on" : ""}`} onClick={() => p.onSort(key)}>
           <span>{title}</span>
-          <span class="tv-arrow" aria-hidden="true"><Icon name={direction === "desc" ? "down" : "up"} size={11} /></span>
+          <span class="tv-arrow" aria-hidden="true"><Icon name={direction === "desc" ? "down" : "up"} size={12} /></span>
         </button>
       </th>
     );
@@ -107,10 +111,12 @@ export function TableView(p: {
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
                     <StepsBadge task={t} />
-                    {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
+                    {labels.map((l) => <LabelPill key={l} label={l} />)}
                     <NewMark taskId={t.id} alone />
+                    <FollowMark taskId={t.id} /><WaitingMark taskId={t.id} />
+                    {showMs && milestone && <span class="t-ms tv-ms-in" title={`Milestone: ${milestone}`}><Icon name="flag" size={12} /><span class="ell">{milestone}</span></span>}
                   </span>
-                  {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
+                  {also && <span class="t-also tv-also"><Icon name="link" size={12} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />
                   <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
@@ -128,7 +134,7 @@ export function TableView(p: {
                 {showWho && <td class="tv-c-assignee">{unowned ? <span class="muted">—</span> : <span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span>}</td>}
                 <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
                 {showMs && <td class="tv-c-ms">{milestone
-                  ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={11} /><span class="ell">{milestone}</span></span>
+                  ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={12} /><span class="ell">{milestone}</span></span>
                   : <span class="muted">{t.milestoneId ? "Linked milestone name unavailable" : "—"}</span>}</td>}
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>
@@ -139,7 +145,7 @@ export function TableView(p: {
           {drawn.gap > 0 && !drawn.foot && gap}
         </tbody>
       </table>
-      {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."} />}
+      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet" />)}
     </div>
   );
 }

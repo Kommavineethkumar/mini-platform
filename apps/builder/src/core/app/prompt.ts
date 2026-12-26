@@ -240,14 +240,14 @@ Guessing a sensible default is almost always right: the person sees the app at o
 Never ask about details, looks, names, or anything that has a reasonable default. Never ask more than one question. When the message below says you may not ask, decide yourself and write the brief.
 
 LENGTH AND STYLE
-Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. Style is only the STYLE line: pick each value for the job, and when the person named a layout, size or typeface, pick the closest value; when they named a colour, write it as one #rrggbb in place of the accent word. Do not describe colours, fonts or spacing anywhere else.
+Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. Style is only the STYLE line: pick the layout for the job. The colour, size and typeface come from the app's house style, so leave them out unless the person named one: then write the closest value, and a colour as one #rrggbb in place of the accent word. Do not describe colours, fonts or spacing anywhere else.
 
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
 DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
 VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
-STYLE: <focus|list-detail|board|dashboard|canvas> <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
+STYLE: <focus|list-detail|board|dashboard|canvas>, then only what the person named: <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
 SCREEN: <main object, labelled result, primary action, selected item if any>
 FEATURES: <action → state change → visible result, including invalid input and recovery>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
@@ -280,16 +280,20 @@ export function briefSystemPrompt(): string {
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * `background` is what the project it is for is about (core/forProject.ts), below the person's own words.
  * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
+ * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
  */
-export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
+export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = "", background?: string, material?: string): PromptMessage[] {
+  const asked = fitAsk(request) + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + page }];
 }
+
+const materialText = (material?: string): string => (material ? `\n\n${material}` : "");
 
 /** How the page structure is introduced to the builder model, at the end of the build prompt. */
 export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
@@ -313,9 +317,9 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string, background?: string, material?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
-  const others = catalog ? `\n\n${catalog}` : "";
+  const others = (background ? `\n\n${background}` : "") + (catalog ? `\n\n${catalog}` : "");
   const rule = ask.answered
     ? `You asked the person: "${ask.answered}" Their answer is the last line of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk
@@ -323,7 +327,7 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 

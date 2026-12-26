@@ -6,7 +6,7 @@
 
 - `files.list.v1` lists a single directory and returns file metadata plus an explicit blocked-path marker. Git metadata and hidden files are omitted by default.
 - `files.search.v1` walks at most eight folder levels and 2,000 files, reads only text-sized candidates, and observes a caller byte budget capped at 5 MB. Binary and unreadable files are skipped. With `since` or `until` it lists only files last changed in that time, newest first, and needs no words (the launcher's "files changed today").
-- `files.read.v1` makes bounded previews for plain text, code, Markdown, JSON, delimited text and HTML text. Images, binary data and oversize files return metadata, never unbounded content.
+- `files.read.v1` makes bounded previews for plain text, code, Markdown, JSON, delimited text and HTML text. Images, binary data and oversize files return metadata, never unbounded content. With `source: true` the text comes along exactly as it was read (`preview.source`), a table's too, for a caller that edits it under the `revision`.
 - `files.write.v1` creates a checkpoint of an existing file before the write unless the caller opts out. The UI uses this action for edits too.
 - `files.checkpoint.*` create, list, diff and restore snapshots. Restore takes a safety checkpoint of the current file before replacing it.
 - Recent file records, workspace-relative bookmarks, checkpoint records and snapshot text live in the app's workspace-scoped `storage.kv` namespace.

@@ -186,7 +186,7 @@ it("lets a viewer keep a link of their own, but not share a page or make a task"
   await pick("Task t1");
   await until(() => expect(sheetWork()?.textContent).toContain("plan.md Files"));
   // Their own comes off; the team's does not.
-  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Open Launch notes in Notes", "Open plan.md in Files", "Remove plan.md from this task", null]);
+  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Open Launch notes in Notes", "Open plan.md in Files", "Remove plan.md from this task"]);
 });
 
 it("goes by the app Mini names, never by the data, and refuses in words what it cannot read", async () => {
@@ -250,4 +250,46 @@ it("on a personal board says nothing about who sees it, and a deleted task comes
   await until(() => expect(mineKept(ctx)).toHaveLength(1));
   await until(() => expect(document.querySelector(".tb-cols")?.textContent).toContain("1 linked"));
   expect(h.request).not.toHaveBeenCalled();
+});
+
+it("keeps an event sent from Schedule for this person alone, Only me or not: never in the board's room or in a request", async () => {
+  const asha = await teammate(), EVENT = () => link("dev.mini.schedule", { eventId: "e1", day: "2026-12-28" }, "Dentist");
+  await mount();
+  await arrive(EVENT());
+  expect(dialog()?.textContent).toContain("Only you will see this link.");
+  await pick("Task t1");
+  await until(() => expect(sheetWork()?.textContent).toContain("Dentist Schedule"));
+  expect(sheetWork()?.textContent).toContain("Only you");
+  expect(mineKept()).toMatchObject([{ task: "t1", app: "dev.mini.schedule", title: "Dentist" }]);
+  // Nor when it goes on a task that is made for it: its name is not even offered as the title.
+  await arrive(EVENT());
+  await press(button("Make a new task"));
+  expect(dialog()?.querySelector<HTMLInputElement>("#aw-title")?.value).toBe("");
+  expect([asha.entries(), kept()]).toEqual([[], []]);
+  expect(JSON.stringify(h.request.mock.calls)).not.toMatch(/Dentist|"e1"/);
+});
+
+it("shows an event that is there both ways once, as the shared one, and does not add a second", async () => {
+  await seed("t1", { from: "schedule", title: "Design review", back: { eventId: "e1", day: "2026-12-28" } }, 5);
+  h.kv.set(privateKey(SHARED), { v: 1, links: [{ task: "t1", at: 1, app: "dev.mini.schedule", title: "Design review", back: { view: "main", params: { eventId: "e1", day: "2026-12-29" } } }] });
+  await mount();
+  expect(count("t1")).toBe("1 linked item");
+  await openTask("t1");
+  await until(() => expect([...(sheetWork()?.querySelectorAll("li") ?? [])].map((e) => e.querySelector(".work-t")?.textContent)).toEqual(["Design review Schedule"]));
+  expect(sheetWork()?.textContent).not.toContain("Only you");
+  await arrive(link("dev.mini.schedule", { eventId: "e1", day: "2026-12-30" }, "Design review"));
+  await pick("Task t1");
+  expect(dialog()?.textContent).toContain("Already on this task: Task t1");
+  expect([mineKept().length, kept().length]).toEqual([1, 1]);
+});
+
+it("shares an event that Schedule itself put forward as one everyone here sees, and says so first", async () => {
+  await teammate();
+  await mount();
+  const back = { eventId: "e1", day: "2026-12-28" };
+  await arrive({ addWork: { v: 1, id: "abcdefgh12345678", at: Date.now(), from: "schedule", title: "Design review", back } });
+  expect(dialog()?.textContent).toContain("Everyone on this board will see its title and when it is.");
+  await pick("Task t1");
+  await until(() => expect(kept()).toMatchObject([{ task: "t1", from: "schedule", title: "Design review", back }]));
+  expect(mineKept()).toEqual([]);
 });

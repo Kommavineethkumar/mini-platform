@@ -25,7 +25,7 @@ export function useCompare({ workspace, holdsDraft }: { workspace: string | unde
   if (!on) return { rows: () => [], layer: null };
   const close = () => setOpen(undefined);
   return {
-    rows: (path) => [{ key: "compare-file", label: "Compare with…", icon: "beside", onSelect: () => setOpen({ workspace, a: path }) }],
+    rows: (path) => [{ key: "compare-file", label: "Compare with…", icon: "split", onSelect: () => setOpen({ workspace, a: path }) }],
     pair: (a, b) => setOpen({ workspace, a, b }),
     layer: mine && (mine.b === undefined ? <ComparePicker path={mine.a} onPick={(b) => setOpen({ ...mine, b })} onClose={close} />
       : <CompareSheet key={`${mine.a}\n${mine.b}`} paths={[mine.a, mine.b]} drafts={[mine.a, mine.b].filter(holdsDraft)} onClose={close} />),

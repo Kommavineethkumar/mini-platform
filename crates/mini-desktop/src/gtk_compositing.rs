@@ -37,15 +37,21 @@ fn is_view_transition(identifier: &str) -> bool {
     identifier.contains("ViewTransition")
 }
 
+/// Whether the engine draws `view` with accelerated compositing. Read back from the engine rather than from the
+/// environment: with compositing off it answers `Never`.
+pub fn composited(view: &webkit2gtk::WebView) -> bool {
+    WebViewExt::settings(view).is_none_or(|s| s.hardware_acceleration_policy() != HardwareAccelerationPolicy::Never)
+}
+
 /// Turn view transitions off in `view` when the engine draws without accelerated compositing. Call it on every new web view,
 /// before its first page has loaded.
 pub fn guard(view: &wry::WebView) {
     use wry::WebViewExtUnix as _;
-    let Some(settings) = view.webview().settings() else { return };
-    // Read back from the engine rather than from the environment: with compositing off it answers `Never`.
-    if settings.hardware_acceleration_policy() != HardwareAccelerationPolicy::Never {
+    let view = view.webview();
+    if composited(&view) {
         return;
     }
+    let Some(settings) = WebViewExt::settings(&view) else { return };
     let raw: *mut WebKitSettings = settings.to_glib_none().0;
     // SAFETY: the list is ours until the unref; its features and their identifiers live as long as it does; `settings` is
     // alive for the whole block, and this runs on the GTK main thread, as every use of a web view does.

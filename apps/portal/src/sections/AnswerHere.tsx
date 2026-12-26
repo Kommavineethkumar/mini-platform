@@ -1,12 +1,13 @@
 // Answers in the rows of Home's "Needs you", so a person answers where they see it: reply to a mention, say "I have this" to
-// whoever handed them a task or ask them something, and approve a task or send it back (TaskApproval.tsx). Each row draws at most
+// whoever handed them a task or ask them something, say how it is going (SayHow.tsx), and approve a task or send it back (TaskApproval.tsx). Each row draws at most
 // one main and one quiet button beside its own Open, and only for somebody who may write or decide there.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, userAddress, type OrgNotification } from "@mini/types";
 import { clip } from "@mini/briefs/answer";
+import { asksHow, outcomeNote, requestNote } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
@@ -14,13 +15,17 @@ import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { isWaiting, type NeedItem } from "../whatNeedsMe";
 import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem } from "../answerHere";
-import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer, type Answer } from "@mini/briefs/answer-store";
-import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, type Draw } from "./answerParts";
+import { noticeTitle } from "../inboxFilter";
+import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer } from "@mini/briefs/answer-store";
+import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, useMarkRead, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
+import { LookGood } from "./LookGood";
+import { LookOver } from "./LookOver";
+import { SayHow } from "./SayHow";
 import { TaskApproval } from "./TaskApproval";
 
 type Notice = Extract<NeedItem, { type: "notice" }>;
-interface RowProps {
+export interface RowProps {
   it: Notice;
   /** The list's own way to mark the row read, with the words for when that fails. */
   mark: (id: string, failure: string, also?: readonly string[]) => boolean;
@@ -31,6 +36,8 @@ interface RowProps {
   refresh: () => void;
   /** The task is finished: the page's own list of tasks says so, one task read alone does not. */
   done?: boolean;
+  /** The row's own name for what it is about; a discussion's title is written for Mini and not for people. */
+  about?: string | null;
   children: Draw;
 }
 
@@ -38,30 +45,31 @@ interface RowProps {
 export function AnswerHere(p: RowProps): ComponentChildren {
   const s = useSession(), n = p.it.notice, me = meOf(s);
   const mine = n.kind === "task_assigned" && addressParts(n.assignee)?.kind === "user";
-  if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) return <CommentReply {...p} n={n} s={s} />;
+  if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) {
+    if (asksHow(n.body) === bare(s.me.user.id)) return <SayHow {...p} n={n} s={s} />;
+    const reply = (children: Draw) => <CommentReply {...p} n={n} s={s}>{children}</CommentReply>;
+    // A teammate asks for a look: "Looks good" is one press, and what should change is a reply.
+    if (requestNote(n.body, bare(s.me.user.id))?.asks === "review")
+      return <LookGood {...p} n={n} s={s} reply={(children, quiet) => <CommentReply {...p} n={n} s={s} asks="What should change?" quiet={quiet}>{children}</CommentReply>}>{p.children}</LookGood>;
+    // Finished work waits for a word from whoever gave it; anybody else it was told to answers as to any comment.
+    return outcomeNote(n.body, bare(s.me.user.id))?.came === "finished"
+      ? <LookOver it={p.it} n={n} mark={p.mark} keep={p.keep} reply={reply}>{p.children}</LookOver> : reply(p.children);
+  }
   if (n.kind === "message" && mayWriteMessages(me, n.workspaceId, n.projectId)) return <MessageReply {...p} n={n} s={s} />;
   if (n.kind === "task_assigned" && mine && mayWriteTasks(me, n.workspaceId, n.projectId)) return <HandedToMe {...p} n={n} s={s} />;
   // The inbox lists a review only while it waits and this person may decide it; the same rule is checked here for a role that just changed.
   if (n.kind === "review_requested" && mayDecideTask(me, n.workspaceId, n.projectId))
-    return <TaskApproval taskId={n.taskId} asked={n.sender} since={n.createdAt} canTell={mayWriteTasks(me, n.workspaceId, n.projectId)} keep={p.keep} onDecided={p.refresh}>{p.children}</TaskApproval>;
+    return <TaskApproval taskId={n.taskId} asked={n.sender} since={n.createdAt} canTell={mayWriteTasks(me, n.workspaceId, n.projectId)} keep={p.keep}
+      onDecided={() => { if (p.it.also.length) p.mark(n.id, "This was decided, but Mini could not mark this item as read.", p.it.also); p.refresh(); }}>{p.children}</TaskApproval>;
   return <>{p.children({})}</>;
 }
 
-/** An answered row is read: once, also when the answer came through while the row was not on screen. */
-function useMarkRead({ it, mark }: Pick<RowProps, "it" | "mark">, a: Answer, failure: string) {
-  const marked = useRef("");
-  const { id, readAt } = it.notice;
-  useEffect(() => {
-    if (a.phase === "done" && !readAt && marked.current !== id && mark(id, failure, it.also)) marked.current = id;
-  }, [a.phase, id, readAt]);
-}
-
-const replyLabel = (n: OrgNotification) => `Reply to ${n.sender}${n.title ? ` in ${n.title}` : ""}`;
+const replyLabel = (n: OrgNotification, about: string | null = noticeTitle(n)) => `Reply to ${n.sender}${about ? ` in ${about}` : ""}`;
 const REPLIED = "Your reply was sent, but Mini could not mark this item as read.";
 
 // ---------------------------------------------------------------- a mention in a task comment
 
-function CommentReply({ it, n, s, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session }) {
+function CommentReply({ it, n, s, about, mark, keep, asks, quiet, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session; /** What the box asks for, when it is not just a reply. */ asks?: string; /** Another answer comes first. */ quiet?: boolean }) {
   const id = answerKey(s, `reply:${n.taskId}:${n.commentId}`), me = s.me.user.id;
   const a = useAnswer(id, n.createdAt), { at, pressed } = useFollow(a);
   const ports = commentPorts(s.account, n.taskId);
@@ -79,8 +87,8 @@ function CommentReply({ it, n, s, mark, keep, children }: RowProps & { n: Extrac
     void sendAnswer(id, ports, me, { body, parentId: n.commentId, known: here.known });
   };
   return <>{children({
-    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
-    panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={`Reply to ${to?.name ?? n.sender}`} send="Send reply"
+    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" kind={quiet ? "ghost" : undefined} label={replyLabel(n, about)} onClick={open}>Reply</Button>}</Actions> : undefined,
+    panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={asks ?? `Reply to ${to?.name ?? n.sender}`} send="Send reply"
       wait={!here} problem={replyProblem(body)} onSend={send} onCheck={() => { pressed(); void checkAnswer(id, ports, me); }} onClose={close}
       tells={here ? `${to ? `${to.name} is told.` : "Nobody is told: Mini cannot tell who wrote this."} Everyone on the board can read it.`
         : found ? "This comment is no longer on the task, so it cannot be answered here. Open it on the board."
@@ -126,7 +134,7 @@ async function sendMessage(id: string, s: Session, n: Extract<OrgNotification, {
   } catch (e) { end(() => notSent(e)); }
 }
 
-function MessageReply({ it, n, s, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "message" }>; s: Session }) {
+function MessageReply({ it, n, s, about, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "message" }>; s: Session }) {
   const id = answerKey(s, `message:${n.conversationId}:${n.messageId}`);
   const a = useAnswer(id, n.createdAt), { at, pressed } = useFollow(a);
   const read = useResource(() => readMessage(s, n), [id], a.open !== "reply", []);
@@ -137,7 +145,7 @@ function MessageReply({ it, n, s, mark, keep, children }: RowProps & { n: Extrac
   if (a.phase === "done") return <>{children({ actions: a.fresh || !n.readAt ? <Actions at={at}><Done>Replied</Done></Actions> : undefined })}</>;
   const where = read.data, names = namesOf(s);
   return <>{children({
-    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
+    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n, about)} onClick={open}>Reply</Button>}</Actions> : undefined,
     panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={`Reply to ${n.sender}`} send="Send reply" wait={!where?.may}
       onSend={() => { pressed(); void sendMessage(id, s, n, a.text.trim()); }} onCheck={() => {}} onClose={close}
       tells={where ? (where.may ? where.reads : "You can read this conversation but not write in it.")
@@ -173,7 +181,7 @@ function HandedToMe({ it, n, s, mark, reading, keep, done, children }: RowProps 
   };
   if (a.phase === "done" && !q.open && !busy(q)) {
     const word = q.phase === "done" && q.fresh && whom ? `Asked ${whom.giver.name}` : a.fresh || !n.readAt ? "You have this" : "";
-    return <>{children({ actions: word ? <Actions at={at}><Done>{word}</Done></Actions> : undefined })}</>;
+    return <>{children({ over: true, actions: word ? <Actions at={at}><Done>{word}</Done></Actions> : undefined })}</>;
   }
   // Nothing to add once it was read and answered, while the task cannot be read, or for a task that is simply due.
   if (!now || (!waiting && !holds(q))) return <>{children({})}</>;

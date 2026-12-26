@@ -3,7 +3,7 @@
 import { MAX_TEXT, isTrashed, type Note, type NoteKind } from "../core";
 
 /** Where notes can come from. `files` is any plain folder or pile of files. */
-export const TOOLS = { obsidian: "Obsidian", notion: "Notion", evernote: "Evernote", keep: "Google Keep", mini: "Mini", files: "your files" } as const;
+export const TOOLS = { obsidian: "Obsidian", notion: "Notion", evernote: "Evernote", keep: "Google Keep", kindle: "Kindle", readwise: "Readwise", instapaper: "Instapaper", hypothesis: "Hypothesis", mini: "Mini", files: "your files" } as const;
 export type Tool = keyof typeof TOOLS;
 export const isTool = (v: unknown): v is Tool => typeof v === "string" && Object.hasOwn(TOOLS, v);
 
@@ -44,7 +44,12 @@ export interface ImportRecord {
   at: number;
   /** Each note it added with its edit time then, and 1 when it came in as one agents may only read. */
   notes: [id: string, updatedAt: number, read?: 1][];
+  /** Notes that were here and got more highlights at their end: what was put in stands at `at`, and `mark` is of the text without it. */
+  grown?: Grown[];
+  /** The books and pages it brought highlights of (highlights/serve.ts): how many were known before and in which note, and the notes they went to. */
+  works?: { key: string; had: number; was: string; ids: string[] }[];
 }
+export interface Grown { id: string; updatedAt: number; was: number; at: number; length: number; mark: string }
 /** The storage key of the last import. One is kept: the next import takes its place. */
 export const LAST_KEY = "bring:last";
 export interface LastImport { id: string; from: Tool; at: number; count: number }

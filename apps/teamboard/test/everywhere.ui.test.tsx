@@ -139,12 +139,11 @@ it("opens a task on its own board, with a context only when that is another one"
   beta = [orgTask("b_1", "Answer the audit", null, { scope: { workspace: { id: "w1", name: "Office" }, project: { id: "p1", name: "Audit" } } })];
   await mount(ACME);
   await press(button("Everywhere"));
-  expect(text()).toContain("this window moves with it");
   for (const name of [/^Ship the release/, /^Answer the audit/, /^Frame the print/]) await press(button(name));
   expect(h.openView.mock.calls.map(([o]) => o)).toEqual([
     { view: "main", params: { task: "a_1" } },
-    { view: "main", params: { task: "b_1" }, context: { account: "a2", org: "o2", workspace: "a2/w1", project: "p1" } },
-    { view: "main", params: { task: "s_1" }, context: { workspace: SIDE } },
+    { view: "main", params: { task: "b_1" }, context: { account: "a2", org: "o2", workspace: "a2/w1", project: "p1" }, beside: true },
+    { view: "main", params: { task: "s_1" }, context: { workspace: SIDE }, beside: true },
   ]);
 });
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Working screen header and More menu (build plan §2, phase U4): six controls with Publish the only filled one, a More menu
+// Working screen header and More menu (build plan §2, phase U4): seven controls with Publish the only filled one, a More menu
 // that leaves out rows that do not apply, every row opening its pane, and the developer rows under "For developers".
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -75,17 +75,17 @@ describe("Working screen header", () => {
     const initial = await appDraft();
     await act(async () => { render(h(App, { initial, host: host({ onSettings: (f) => { settings = f; } }), forceOpen: "compose" }), root); });
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-act button")];
-    expect(buttons().some((b) => b.textContent === "No-code")).toBe(false);
+    expect(buttons().some((b) => b.textContent === "Change it by chatting")).toBe(false);
     await act(async () => { settings({ labsNoCode: true }); });
-    expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["No-code", "Undo", "Redo"]);
-    await act(async () => { buttons()[0]!.click(); });
+    expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["Change it by chatting", "Undo", "Redo"]);
+    await act(async () => { buttons()[0].click(); });
     expect(appName()?.textContent?.trim()).toBe("Tally");
   });
 
-  it("has exactly six controls: Apps, the app name, Undo, Redo, More and Publish, and says the version", async () => {
+  it("has exactly seven controls: Apps, the app name, Undo, Redo, More, Vibe check and Publish, and says the version", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Publish"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Vibe check", "Publish"]);
     expect(appName()?.textContent?.trim()).toBe("Tally");
     expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 2");
     await act(async () => { control("Undo")?.click(); });
@@ -202,6 +202,10 @@ describe("More menu", () => {
     expect(all.length).toBeLessThanOrEqual(10);
     expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Project reviews", "Edit the page", "Try the bot"]));
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
+    const app = moreRows({ visual: false, bot: false, org: true, send: true, app: true, team: "show", carry: true });
+    expect(app.length).toBeLessThanOrEqual(10);
+    expect(app.map((r) => r.label)).toContain("Copy to another workspace…");
+    expect(moreRows({ visual: false, bot: false, org: true, app: true }).map((r) => r.label)).not.toContain("Copy to another workspace…");
   });
 
   it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
@@ -210,12 +214,12 @@ describe("More menu", () => {
     await pickRow("Code");
     await settle();
     const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
-    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+    for (const pane of ["Home widget", "Check before sharing", "What it can access", "Export the project"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
   });
 
   const paneRows: [string, string][] = [
     ["Code", "Code"],
-    ["Export the project", "Ship"],
+    ["Export the project", "Export the project"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
     await mount();
@@ -238,7 +242,7 @@ describe("More menu", () => {
     expect(menuRows()).toContain("Project reviews");
     await pickRow("Project reviews");
     await settle();
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Project reviews");
   });
 
   it("opens on Start with No-code enabled, and Apps comes back to it", async () => {
@@ -269,5 +273,6 @@ describe("More menu", () => {
     expect(last?.open).toBe(false);
     expect(last?.querySelector("summary")?.textContent).toBe("Last reply");
     expect(last?.querySelector("pre")?.textContent).toBe("@@SAY second reply");
+    expect(last?.querySelector("pre")?.tabIndex).toBe(0); // it scrolls, so it takes the keyboard
   });
 });

@@ -24,13 +24,15 @@ const FALLEN = 0.8;
 
 /** One high reading is not a busy half minute: processor use counts once there are a few readings behind it. */
 const READINGS = 5;
-const isHeavy = (c: Creature) => c.heavy && (c.reasons[0] !== "processor" || c.trend.length >= READINGS);
+/** More memory than Mini expects of a part is worth a person's attention only when it is also this share of the computer's. */
+const NOTICED = 0.05;
+const isHeavy = (c: Creature, total: number) => c.heavy && (c.reasons[0] === "processor" ? c.trend.length >= READINGS : c.reasons[0] !== "memory" || c.rssBytes >= total * NOTICED);
 
 const numberOf = (c: Creature, reason: HeavyReason) => (reason === "processor" ? c.cpuRecent : c.rssBytes);
 
-/** The next state for one reading. Returns the same object when nothing changed. `parts`: every part, heaviest first. */
-export function nextBusy(s: BusyState, parts: readonly Creature[]): BusyState {
-  const heavy = parts.filter(isHeavy);
+/** The next state for one reading. Returns the same object when nothing changed. `parts`: every part, heaviest first. `total`: this computer's memory, when it is known. */
+export function nextBusy(s: BusyState, parts: readonly Creature[], total = 0): BusyState {
+  const heavy = parts.filter((c) => isHeavy(c, total));
   const still = s.closed.filter((id) => heavy.some((c) => c.id === id));
   const closed = still.length === s.closed.length ? s.closed : still;
   const was = s.note;
@@ -59,6 +61,8 @@ const many = (n: BusyNote) => PLURAL_KINDS.has(n.kind);
 
 export function busyTitle(n: BusyNote): string {
   const be = many(n) ? "are" : "is";
+  // Mini's own part is only one of the parts on this page, and its number is not the total the Memory tile shows.
+  if (n.kind === "host" && !n.over) return n.reason === "processor" ? "Mini itself is keeping the processor busy." : n.reason === "growing" ? "Mini itself is using more and more memory." : "Mini itself is using a lot of memory.";
   if (n.over) return `${n.name} ${be} back to normal.`;
   if (n.reason === "processor") return `${n.name} ${be} keeping the processor busy.`;
   if (n.reason === "growing") return `${n.name} ${be} using more and more memory.`;

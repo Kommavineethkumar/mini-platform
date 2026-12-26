@@ -32,7 +32,7 @@ function List({ stacks }: { stacks: boolean }) {
   return h("nav", { ref, class: "sb-scroll" }, stacks ? h(StacksList, { onMenu: vi.fn() }) : h(ThreadList, { onMenu: vi.fn() }));
 }
 
-// Reading is in front; Deploy waits on an approval; Done finished with nobody looking (latched below); Plan is still working.
+// Reading is in front; Deploy waits on an approval (its run is the mark on its row, not a row more); Done finished with nobody looking (latched below); Plan is still working.
 const rows = (): SbEntry[] => [
   tab("Reading", { lastActiveAt: at(14, 50), state: { active: true } }),
   tab("News", { lastActiveAt: at(14) }),
@@ -74,7 +74,7 @@ const nav = () => root.querySelector<HTMLElement>("nav") as HTMLElement;
 const titles = () => [...root.querySelectorAll<HTMLElement>(".th-list > .sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
 const item = (e: SbEntry) => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.dataset.entry === keyOf(e));
 const piles = () => [...root.querySelectorAll<HTMLElement>(".sb-pilerow .nm")].map((el) => el.textContent);
-const TODAY = ["Reading", "News", "Deploy", "Needs your approval", "Plan", "Done"];
+const TODAY = ["Reading", "News", "Deploy", "Plan", "Done"];
 
 describe("the Tabs lens", () => {
   it("keeps today's order with the lab off, and draws no mark the app did not publish", () => {
@@ -86,7 +86,7 @@ describe("the Tabs lens", () => {
   it("draws needs, then unseen, then working, then the rest in today's order", () => {
     act(() => { labAttention.value = true; });
     act(() => render(h(List, { stacks: false }), root));
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "Plan", "Reading", "News"]);
+    expect(titles()).toEqual(["Deploy", "Done", "Plan", "Reading", "News"]);
     act(() => { labAttention.value = false; });
     expect(titles()).toEqual(TODAY);
   });
@@ -119,7 +119,7 @@ describe("the Tabs lens", () => {
     act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS - 1); });
     expect(titles()).toEqual(before);
     act(() => { vi.advanceTimersByTime(1); });
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"]);
+    expect(titles()).toEqual(["Deploy", "Done", "News", "Plan", "Reading"]);
   });
 
   it("holds the order for the focus inside the list and for a row being dragged too", () => {
@@ -159,7 +159,7 @@ describe("the Tabs lens", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(titles()).toEqual(before.filter((t) => t !== "Reading"));
     act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan"]);
+    expect(titles()).toEqual(["Deploy", "Done", "News", "Plan"]);
   });
 
   it("lets go of a pointer left parked on the list when another window takes the keyboard, and holds again when the person is back", () => {
@@ -174,7 +174,7 @@ describe("the Tabs lens", () => {
     act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS - 1); });
     expect(titles()).toEqual(before);
     act(() => { vi.advanceTimersByTime(1); });
-    const away = ["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"];
+    const away = ["Deploy", "Done", "News", "Plan", "Reading"];
     expect(titles()).toEqual(away);
     // Back, moving the pointer that never left: held again.
     act(() => { nav().dispatchEvent(new Event("pointermove")); });
@@ -184,7 +184,7 @@ describe("the Tabs lens", () => {
     act(() => { nav().dispatchEvent(new Event("pointerleave")); });
     act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
     // News stopped working with nobody looking: it is latched, the newest of the unseen rows.
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "News", "Done", "Plan", "Reading"]);
+    expect(titles()).toEqual(["Deploy", "News", "Done", "Plan", "Reading"]);
   });
 
   it("keeps holding when the keyboard goes into an app's frame, and settles at once when the window is hidden", () => {
@@ -199,13 +199,13 @@ describe("the Tabs lens", () => {
     expect(titles()).toEqual(before);
     const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"]);
+    expect(titles()).toEqual(["Deploy", "Done", "News", "Plan", "Reading"]);
     // Shown again with the pointer still there: held.
     hidden.mockReturnValue("visible");
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     act(() => { sidebarEntries.value = rows(); });
     act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS * 2); });
-    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"]);
+    expect(titles()).toEqual(["Deploy", "Done", "News", "Plan", "Reading"]);
   });
 
   it("stops holding when the lab is turned off with the pointer still on the list", () => {

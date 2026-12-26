@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill, TextArea } from "@mini/kit";
+import { Failed } from "../kitx";
 import { agentServices, getAccount, withFreshPortalReads, type AgentServiceDirectory, type AgentServiceListing, type ServiceOrder } from "../portal";
 import { mini, toPortalError } from "../host";
 import { privateReceiptStore, serviceRequestDigest, type PendingServiceReceipt } from "../serviceReceipt";
@@ -237,7 +238,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       </Button>}
     </>}>
     <div aria-busy={busy}>
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       {note && <p role="status">{note}</p>}
       {pending && !order && <section aria-label="Saved service receipt">
         <h3>Unconfirmed request saved on this device</h3>

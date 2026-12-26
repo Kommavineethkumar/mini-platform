@@ -63,6 +63,9 @@ describe("history helpers", () => {
     expect(categoryCounts(hours)[0]).toEqual({ category: "Learning", count: 2 });
     expect(groupByDay(hours, today).map(g => [g.label, g.hours.map(h => h.id)])).toEqual([["Today", ["b", "a"]], ["Yesterday", ["c"]], ["Mon, Dec 14", ["d"]]]);
     expect(weekSummary(hours, today)).toEqual({ logged: 3, topCategory: "Learning" });
+    // A Sunday is in the week where weeks begin on one.
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17", 7).logged).toBe(1);
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17").logged).toBe(0);
   });
 });
 
@@ -75,10 +78,12 @@ describe("HistoryList", () => {
     if (!input) throw new Error("no search");
     await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
     expect(document.activeElement).toBe(input);
+    const said = host.querySelector('[role="status"]');
+    expect(said?.textContent).toBe("");
     await act(() => { input.value = "chapter"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(host.querySelectorAll("article")).toHaveLength(1);
     expect(host.querySelector("mark")?.textContent).toBe("chapter");
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("1 of 4 hours");
+    expect(said?.textContent).toBe("1 of 4 hours");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
     expect(host.querySelectorAll("article")).toHaveLength(4);
@@ -136,5 +141,36 @@ describe("HistoryList", () => {
     await act(() => { second?.click(); });
     expect(second?.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelectorAll("article")).toHaveLength(8);
+  });
+});
+
+describe("the days of the history", () => {
+  const more: Row[] = [...hours, { id: "e", date: "2026-12-11", startTime: "10:00", intention: "Sort the notes", category: "Learning", status: "completed" }];
+  const folds = () => [...host.querySelectorAll(".ch-hist-toggle")].map((b) => b.getAttribute("aria-expanded"));
+  const all = () => host.querySelector<HTMLElement>(".ch-hist-all button");
+  const search = async (value: string) => { const i = host.querySelector("input") as HTMLInputElement; await act(async () => { i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); }); return i; };
+
+  it("opens and closes every day in one press, and a search still shows what it found", async () => {
+    await act(async () => render(<HistoryList hours={more} today={today} />, host));
+    expect(folds()).toEqual(["true", "false", "false", "false"]);
+    expect(all()?.textContent).toBe("Expand all days");
+    await act(async () => all()?.click());
+    expect(folds()).toEqual(["true", "true", "true", "true"]);
+    expect(all()?.textContent).toBe("Collapse all days");
+    await act(async () => all()?.click());
+    expect(folds()).toEqual(["false", "false", "false", "false"]);
+    await search("read");
+    expect(folds()).toEqual(["true", "true"]);
+    await search("");
+    expect(folds()).toEqual(["false", "false", "false", "false"]);
+  });
+
+  it("goes from the search to the first day with Down, and offers no such button for one day", async () => {
+    await act(async () => render(<HistoryList hours={more} today={today} />, host));
+    const input = await search("plan week");
+    input.focus();
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Collapse Mon, Dec 14");
+    expect(all()).toBeNull();
   });
 });

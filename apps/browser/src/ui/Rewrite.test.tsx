@@ -201,6 +201,7 @@ it.each([
     expect(c.text).not.toHaveBeenCalled();
     expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
     expect(root.querySelector('.rw-src[aria-label="The original"]')?.textContent).toContain(block.text);
+    expect(root.querySelector<HTMLElement>(".rw-src")?.tabIndex).toBe(0); // it scrolls by itself
     expect(root.querySelector(".rw-out .rw-s")).toBeNull();
     expect(!!root.querySelector('.rw-drops button[aria-label^="Restore:"]')).toBe(canRestore);
     if (!canRestore) expect(root.querySelector(".rw-drops .rw-empty")?.textContent).toBe("Nothing was rewritten.");
@@ -323,7 +324,7 @@ it.each([
       change.click();
       if (newerFocus) outside.focus();
     });
-    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="tab"][aria-selected="true"]'));
+    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="radio"][aria-checked="true"]'));
     expect(selected.textContent).toBe(label);
     expect(change.isConnected).toBe(false);
     expect(document.activeElement === (newerFocus ? outside : selected)).toBe(true);

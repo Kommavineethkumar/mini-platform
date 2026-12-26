@@ -311,9 +311,10 @@ describe("the frame an app hears", () => {
 
 describe("Text size, density and Reduce transparency reach apps", () => {
   it("appearanceMessage: null at the defaults, the multiplier and the two words otherwise", () => {
-    expect(appearanceMessage("default", "comfortable", "system")).toEqual({ textScale: null, density: null, transparency: null });
-    expect(appearanceMessage("larger", "compact", "reduced")).toEqual({ textScale: 1.3, density: "compact", transparency: "reduced" });
-    expect(appearanceMessage("default", "comfortable", "full")).toEqual({ textScale: null, density: null, transparency: "full" });
+    expect(appearanceMessage("default", "comfortable", "system")).toEqual({ textScale: null, density: null, transparency: null, iconPack: null });
+    expect(appearanceMessage("larger", "compact", "reduced")).toEqual({ textScale: 1.3, density: "compact", transparency: "reduced", iconPack: null });
+    expect(appearanceMessage("default", "comfortable", "full")).toEqual({ textScale: null, density: null, transparency: "full", iconPack: null });
+    expect(appearanceMessage("default", "comfortable", "system", "classic").iconPack).toBe("classic");
     expect(appearanceMessage("small", "comfortable", "system").textScale).toBe(0.9);
     expect(appearanceMessage("large", "comfortable", "system").textScale).toBe(1.15);
   });

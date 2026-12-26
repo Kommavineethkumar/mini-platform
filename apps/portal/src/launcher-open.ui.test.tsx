@@ -37,6 +37,7 @@ const page = (name: string) => async () => {
   const { useSession } = await import("./session");
   return { [name]: () => h("output", null, JSON.stringify(useSession().nav)) };
 };
+vi.mock("./sections/Members", () => page("Members")());
 vi.mock("./sections/Messages", () => page("Messages")());
 vi.mock("./sections/Projects", async () => ({ ...(await page("Projects")()), openBoard: w.openBoard }));
 
@@ -74,6 +75,33 @@ it("says so when that person has left, and opens no sheet for a guest", async ()
   expect(sheet()).toBeNull();
 });
 
+it("opens the form for a task with the person's sheet, once, also when the sheet is there already", async () => {
+  const form = () => [...document.querySelectorAll(".mini-dialog")].map((d) => d.getAttribute("aria-label"));
+  await start({ section: "people", person: "u1", give: String(Date.now()) });
+  expect(sheet()).toBe("Lena");
+  expect(form()).toEqual(["Give Lena a task"]);
+  await act(() => { [...document.querySelectorAll(".mini-dialog button")].find((b) => ["Cancel", "Close"].includes(b.textContent ?? ""))?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await flush();
+  expect(form()).toEqual([]);
+  await new Promise((r) => setTimeout(r, 2));
+  await again({ section: "people", person: "u1", give: String(Date.now()) });
+  expect(form()).toEqual(["Give Lena a task"]);
+  // A pane that starts again long after only opens the person.
+  act(() => render(null, root));
+  await start({ section: "people", person: "u1", give: "1700000000000" });
+  expect(sheet()).toBe("Lena");
+  expect(form()).toEqual([]);
+});
+
+it("asks the Projects page for a check-in or a workspace", async () => {
+  await start({ section: "projects", project: "p1", checkin: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "projects", params: { project: "p1", checkin: "1" } });
+  await again({ section: "projects", workspace: "ws2" });
+  expect(nav()).toMatchObject({ section: "projects", params: { openWorkspace: "ws2" } });
+  expect(nav().params.project).toBeUndefined();
+  expect(w.openBoard).not.toHaveBeenCalled();
+});
+
 it("starts a new message to one person", async () => {
   await start({ section: "messages", to: "lena@acme.test", at: String(Date.now()) });
   expect(nav()).toMatchObject({ section: "messages", params: { to: "lena@acme.test" } });
@@ -91,4 +119,16 @@ it("goes on to the project's board once, in its own workspace, and leaves the pr
   await again({ section: "projects", project: "p9", board: String(Date.now()) });
   await again({ section: "projects", project: "p1", board: "1700000000000" });
   expect(w.openBoard).toHaveBeenCalledTimes(2);
+});
+
+it("asks the Members page for its invite dialog, with the workspace it was asked from, and not from a pane started again later", async () => {
+  w.role = "admin";
+  await start({ section: "members", workspace: "ws2", invite: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "members", params: { invite: "1", inviteTo: "ws2" } });
+  await again({ section: "people", person: "u1" });
+  await again({ section: "members", invite: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "members", params: { invite: "1" } });
+  act(() => render(null, root));
+  await start({ section: "members", workspace: "ws2", invite: "1700000000000" });
+  expect(nav()?.params?.invite).toBeUndefined();
 });

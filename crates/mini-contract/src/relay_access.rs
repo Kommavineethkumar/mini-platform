@@ -73,7 +73,7 @@ pub fn restrict_snapshot(mut snapshot: Value, scope: &str, apps: &[String]) -> V
             items.retain(|item| allowed(item[if key == "apps" { "id" } else { "appId" }].as_str()));
         }
     }
-    if !apps.iter().any(|id| id == "dev.mini.agent") || scope == "approvals_only" {
+    if !apps.iter().any(|id| id == crate::app_ids::AGENT) || scope == "approvals_only" {
         snapshot["agentRuns"] = serde_json::json!([]);
     }
     for key in ["shell", "relayShell"] {

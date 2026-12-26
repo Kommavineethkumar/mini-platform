@@ -16,6 +16,8 @@
 }
 
 .mb-pop.is-open[data-unfold="wait"] { opacity: 0; }
+/* Closed: it went back into the icon (the same motion, run backwards by unfold.tsx), and nothing of it shows while the desktop takes the window away. */
+.mb-pop[data-unfold="folded"] { opacity: 0; }
 .mb-pop.is-open[data-unfold="play"] { animation: mu-under var(--mu-t) var(--mu-hold) linear both; }
 /* The person is already typing or pressing: nothing waits for the motion. */
 .mb-pop.is-open[data-unfold="skip"] { --mb-wait: 0ms; }

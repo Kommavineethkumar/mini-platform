@@ -30,10 +30,12 @@ export interface MessagesHost {
   kv: Kv;
   request<R = unknown>(method: string, path: string, body?: unknown): Promise<R>;
   target(): MessagesTarget;
-  /** Host events (`portal.message.created`, `portal.resync`). May throw while the socket is not ready. */
+  /** Host events (`portal.message.created`, `portal.resync`, `portal.feed`). May throw while the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
   ready?(): Promise<unknown>;
+  /** How many sends the queue still holds for a portal that cannot be reached; 0 when none. Said once at the start and then on every change. */
+  waits?(count: number): void;
   newId?(): string;
   now?(): number;
 }
@@ -156,6 +158,8 @@ function validQueued(x: unknown): x is QueuedSend {
   return x.k === "mail" && str(x.subject) && Array.isArray(x.to) && x.to.every((a) => parseAddress(a) !== null);
 }
 const readQueue = (v: unknown): QueuedSend[] => (Array.isArray(v) ? v.filter(validQueued) : []);
+/** Tries at one write of the queue while other windows write it too. */
+const SAVE_TRIES = 12;
 const targetKey = (t: Target) => `${t.account ?? ""}\n${t.org ?? ""}`;
 
 const sameTarget = (a: Target, b: Target) => a.account === b.account && a.org === b.org;
@@ -220,27 +224,46 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   const announced = new Set<string>();
   /** clientIds this instance took out of the queue: another window's copy of the queue must not bring them back. */
   const done = new Set<string>();
+  /** clientIds the stored queue holds: the only sends that may be called waiting. */
+  const kept = new Set<string>();
   const handles = new Set<Handle>();
+  /** The count last given to `host.waits`: Mini names what a closed app still holds, so a queue that went out must say so too. */
+  let told = -1;
+  const tell = () => {
+    const n = (queue ?? []).reduce((sum, i) => sum + (offline.has(targetKey(i.target)) ? 1 : 0), 0);
+    if (n !== told) { told = n; host.waits?.(n); }
+  };
 
   const load = (): Promise<QueuedSend[]> => {
     if (queue) return Promise.resolve(queue);
     return (loading ??= host.kv.get<unknown>(MESSAGES_QUEUE_KEY).then(
-      (v) => (queue ??= readQueue(v)),
+      (v) => {
+        if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); if (!queue.length) tell(); }
+        return queue;
+      },
       () => (queue ??= []),
     ));
   };
   /**
    * Writes the queue, one write at a time in call order, each with the state as it is when it runs, so the last one always
    * holds the latest queue. Items another window queued meanwhile are kept: it sends them, and a later run picks them up.
+   * A stored queue that cannot be read now is not written over: what waits in it may be nowhere else.
    */
   let saving: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => (saving = saving.then(async () => {
     try {
-      const mine = queue ?? [];
-      const ids = new Set(mine.map((i) => i.clientId));
-      let others: QueuedSend[] = [];
-      try { others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId)); } catch { /* keep ours */ }
-      await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
+      for (let tries = 1; ; tries++) {
+        const raw = await host.kv.get<unknown>(MESSAGES_QUEUE_KEY);
+        const mine = queue ?? [];
+        const ids = new Set(mine.map((i) => i.clientId));
+        const next = [...mine, ...readQueue(raw).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId))];
+        // Written only over what was just read: another window may have queued a message since, and a plain write would drop it.
+        const swapped = await host.kv.compareExchange?.(MESSAGES_QUEUE_KEY, raw ?? undefined, next);
+        if (swapped === false) { if (tries < SAVE_TRIES) continue; throw new Error("another window kept changing it"); }
+        if (swapped === undefined) await host.kv.set(MESSAGES_QUEUE_KEY, next); // a host without the atomic write
+        for (const id of ids) kept.add(id);
+        return;
+      }
     } catch (e) { console.error("[mini] could not save the message queue", e); }
   }));
   const take = async (q: QueuedSend[], item: QueuedSend) => {
@@ -331,6 +354,23 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     if (!handles.size) console.error("[mini] a queued message was refused", f);
   }
 
+  /**
+   * The send cannot go now, so it waits. When this computer's storage does not take it (the disk is full), closing Mini would
+   * lose it: it goes back to its sender with the reason, and is not sent later. Returns whether it is still in the queue.
+   */
+  async function hold(q: QueuedSend[], i: QueuedSend): Promise<boolean> {
+    const stored = markWaited(i);
+    if (stored) await stored;
+    if (!kept.has(i.clientId)) await save();
+    if (!kept.has(i.clientId) && waiters.has(i.clientId)) {
+      await take(q, i);
+      refused(i, new MiniApiError("internal", "This message could not be sent now, and Mini could not keep it to send later. Check that this computer's storage is not full, then send it again.", 507));
+      return false;
+    }
+    waiting(i);
+    return true;
+  }
+
   function schedule() {
     if (timer) return;
     timer = setTimeout(() => { timer = null; void flush(); }, Math.min(60_000, 5_000 * 2 ** retries++));
@@ -410,11 +450,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
             refused(item, new MiniApiError("request_expired", `This message could not be sent for ${QUEUE_TTL_MS / 86_400_000} days and was dropped.`, 410));
             continue;
           }
-          if (blocked.has(key)) {
-            const stored = markWaited(item);
-            if (stored) await stored;
-            waiting(item); at++; continue;
-          }
+          if (blocked.has(key)) { if (await hold(q, item)) at++; continue; }
           let m: Message;
           try {
             if (shouldRetain(item) && await checkedRefusal(item)) {
@@ -426,9 +462,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           } catch (e) {
             if (isRetryable(e)) {
               blocked.add(key);
-              const stored = markWaited(item);
-              if (stored) await stored;
-              waiting(item); at++; continue;
+              if (await hold(q, item)) at++;
+              continue;
             }
             if (shouldRetain(item) && item.waited === true && readOnlyError(e)) await storeRefusal(item);
             await take(q, item);
@@ -440,9 +475,10 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           confirmed(item, m);
         }
         offline.clear();
-        blocked.forEach((k) => offline.add(k));
+        for (const k of blocked) offline.add(k);
         if (offline.size) schedule();
         else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
+        tell();
       } finally { flushing = null; }
     })());
   }
@@ -457,11 +493,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
     const answer = new Promise<ChatMessage>((resolve, reject) => waiters.set(item.clientId, { resolve, reject }));
     // Already known to be offline: do not knock on every send, the retry timer and reconnect events will.
-    if (offline.has(targetKey(item.target)) && timer) {
-      const stored = markWaited(item);
-      if (stored) await stored;
-      waiting(item);
-    } else void flush();
+    if (offline.has(targetKey(item.target)) && timer) { await hold(q, item); tell(); }
+    else void flush();
     return answer;
   }
 
@@ -524,6 +557,11 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         host.hostEvent("portal.resync", catchUpOpenChats),
         host.hostEvent("hello", catchUpOpenChats),
         host.hostEvent("events.lagged", catchUpOpenChats),
+        // The portal answers again: what waits goes out now, not when the back-off ends. The feed itself brings what was missed.
+        host.hostEvent("portal.feed", (e) => {
+          const d = isRecord(e.data) ? e.data : (e as unknown as Record<string, unknown>);
+          if (d.open === true) { retries = 0; void reconnect(); }
+        }),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }

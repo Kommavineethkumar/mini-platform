@@ -19,6 +19,7 @@
 // then asked again; and two large imports at once can together pass the limit.
 import { defineWorker, type WorkerActions, type WorkerCtx } from "@mini/sdk/worker";
 import { agentAsks, callerOf, cannotOpen, failed, notAsked, problem, refused, turnedOff } from "./access";
+import { besideOf } from "./beside-client";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
@@ -27,7 +28,7 @@ import { cleanAsked, cleanFields, lookUp } from "./core/lookup";
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { idsToRead, keepGlance } from "./glance";
-import { findScreen, namesFor, reachOf } from "./launcherScreen";
+import { findScreen, namesFor, pickRows, reachOf } from "./launcherScreen";
 import { freePhotos, holdPhotos, keepPhotos, looseIds, photosOff, readPhotos, withPhotos } from "./photoStore";
 import { BEFORE, erase, keysOf, pool, read, readMany, write } from "./store";
 import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
@@ -599,7 +600,8 @@ const actions: WorkerActions<Actions> = {
     const [a, b] = [await contactOf(ctx, input.a), await contactOf(ctx, input.b)];
     const pair = pairKey(a.id, b.id);
     const pairs = await pairsOf(ctx);
-    if (!pairs.includes(pair)) await write(ctx, NOTSAME, [...pairs, pair].slice(-PAIRS_MAX));
+    if (input.again === true) { if (pairs.includes(pair)) await write(ctx, NOTSAME, pairs.filter((p) => p !== pair)); }
+    else if (!pairs.includes(pair)) await write(ctx, NOTSAME, [...pairs, pair].slice(-PAIRS_MAX));
     return { ok: true };
   },
 
@@ -639,7 +641,8 @@ const actions: WorkerActions<Actions> = {
     try {
       if (ctx.actor.kind === "agent" && !(await agentMay(ctx))) throw turnedOff();
       const asked = { name, fields, now: Date.now(), here: new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
-      return await lookUp(await everyone(ctx), asked, (id) => connectedTo(ctx, id));
+      const people = await everyone(ctx);
+      return await lookUp(people, asked, (id) => connectedTo(ctx, id), (c, field) => besideOf(ctx, c, field, { ...asked, people }));
     } catch (e) {
       const { code, detail } = e as { code?: unknown; detail?: { reason?: unknown } };
       if (detail?.reason === "turned_off") throw e;
@@ -661,6 +664,12 @@ const actions: WorkerActions<Actions> = {
     return { ...findScreen(findPeople(all, query), all.length > 0) };
   },
 
+  async "people.pick.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query : "";
+    const [all, mine] = await Promise.all([everyone(ctx), mineOf(ctx)]);
+    return pickRows(findPeople(all.filter((p) => p.id !== mine?.id), query), all.length > (mine ? 1 : 0));
+  },
+
   async "people.launcher.names.v1"(input, ctx) {
     const [all, me] = await Promise.all([everyone(ctx), mineOf(ctx)]);
     return namesFor(all, typeof input?.query === "string" ? input.query.slice(0, 200) : "", Array.isArray(input?.emails) ? input.emails : [], me?.id);
@@ -678,7 +687,7 @@ const actions: WorkerActions<Actions> = {
   async "people.star.v1"(input, ctx) {
     const old = await contactOf(ctx, input?.id);
     if (typeof input.starred !== "boolean") throw problem("invalid_input", "The star is either on or off.");
-    if ((old.starred ?? false) === input.starred) return { changed: false };
+    if ((old.starred ?? false) === input.starred) return { changed: false, undo: null };
     const { starred: _was, ...rest } = old;
     const next: Contact = { ...rest, ...(input.starred ? { starred: true } : {}), updatedAt: timeAfter(old) };
     await commit(ctx, Date.now(), `${input.starred ? "Starred" : "Took the star off"} ${nameOf(old)}`, [{ id: old.id, before: old, next }], NOT_SAVED);

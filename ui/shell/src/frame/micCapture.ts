@@ -44,7 +44,7 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
       level() {
         an.getByteTimeDomainData(buf);
         let s = 0;
-        for (let i = 0; i < buf.length; i++) { const v = (buf[i]! - 128) / 128; s += v * v; }
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
         return Math.sqrt(s / buf.length);
       },
       async finish() {

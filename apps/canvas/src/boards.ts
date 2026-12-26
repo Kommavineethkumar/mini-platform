@@ -5,6 +5,7 @@
 import type { SidebarEntry } from "@mini/sdk";
 import { boardOf } from "./duplicate";
 import type { BoardEntry, PlacesKv } from "./place";
+import { leftOut, listIn } from "./stored";
 
 export const boardsKey = (workspace: string): string => `mini.canvas.boards.v1:${encodeURIComponent(workspace)}`;
 /** How the room of a team board starts (teamBoards.ts), and its row's id with it. */
@@ -28,10 +29,11 @@ export const isOwnBoard = (id: unknown): id is string => boardOf({ board: id }) 
 /** One line of at most TITLE_MAX; a cut leaves no half of an emoji and no space at the end, so cleaning twice changes nothing. */
 export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trim();
 
+const isRow = (v: unknown): v is OwnBoard => { const b = v as Partial<OwnBoard> | null; return !!b && isOwnBoard(b.id) && typeof b.title === "string" && typeof b.at === "number" && Number.isFinite(b.at); };
 function readList(v: unknown): OwnBoard[] {
   const out: OwnBoard[] = [];
-  for (const b of Array.isArray(v) ? (v as Partial<OwnBoard>[]) : []) {
-    if (!b || !isOwnBoard(b.id) || typeof b.title !== "string" || typeof b.at !== "number" || !Number.isFinite(b.at) || out.some((o) => o.id === b.id)) continue;
+  for (const b of Array.isArray(v) ? (v as unknown[]) : []) {
+    if (!isRow(b) || out.some((o) => o.id === b.id)) continue;
     out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at });
   }
   return out.slice(0, MAX_BOARDS);
@@ -76,8 +78,10 @@ export async function updateBoards(kv: PlacesKv, workspace: string, change: (b: 
   for (let i = 0; i < 4; i++) {
     const raw = await kv.get(key, workspace), was = readBoards(raw), next = change(was);
     if (next === was) return was;
-    if (!kv.compareExchange) { await kv.set(key, next, workspace); return next; }
-    if (await kv.compareExchange(key, raw, next, workspace)) return next;
+    // Without its row a board cannot be opened again: one that could not be read stays on the list.
+    const all = { ...next, boards: [...next.boards, ...leftOut(listIn(raw, "boards"), isRow, "Your boards")] };
+    if (!kv.compareExchange) { await kv.set(key, all, workspace); return next; }
+    if (await kv.compareExchange(key, raw, all, workspace)) return next;
   }
   throw new Error("Another Canvas pane kept changing the boards. Try again.");
 }
@@ -109,11 +113,13 @@ export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoar
   };
   const pinned = o.shared && o.pins.find((p) => p.id === o.shared?.key);
   const first = pinned ?? (o.shared ? { id: o.shared.key, kind: "item" as const, title: o.shared.title, subtitle: o.shared.subtitle, actions: [] } : null);
+  // The sidebar shows only names. A board shared as a copy, and a "Board 2" of each kind, would be two rows nobody can tell apart.
+  const theirs = new Set((o.team?.boards ?? []).map((b) => b.title));
   const list = [
     ...(first ? [first] : []),
     ...(o.team?.boards ?? []).map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.team, actions: o.team?.canWrite ? teamBoardActions() : [] })),
     ...o.pins.filter((p) => p !== pinned),
-    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
+    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: theirs.has(b.title) ? `${b.title} (only you)` : b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
   ];
   return list.map((r, i) => ({ ...r, order: i, ...own(r.id) }));
 }

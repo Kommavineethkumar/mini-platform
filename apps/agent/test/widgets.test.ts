@@ -21,7 +21,7 @@ function kvCtx(kv: Map<string, unknown>) {
       if (cap === "storage.kv" && op === "set") { kv.set(args.key, args.value); return {}; }
       throw new Error(`unexpected ${cap}/${op}`);
     },
-  } as any;
+  } as unknown;
 }
 
 describe("Agent widgets and intent", () => {
@@ -38,7 +38,7 @@ describe("Agent widgets and intent", () => {
     expect(manifest.widgets.find((w) => w.id === "bots")).toMatchObject({ title: "Bots", action: "agent.widget.bots.v1", refreshSec: 30 });
     for (const id of ["agent.conversations.search.v1", "agent.bots.list.v1", "agent.widget.bots.v1"]) expect(manifest.actions.find((a) => a.id === id)).toMatchObject({ sideEffect: "none", handler: "worker" });
     expect(manifest.intents.map((i) => [i.intent, i.view])).toEqual([["ask.agent", "panel"], ["share.url", "panel"], ["share.text", "panel"]]);
-    for (const a of manifest.actions.filter((x) => x.handler === "worker")) expect(typeof (worker as any)[a.id]).toBe("function");
+    for (const a of manifest.actions.filter((x) => x.handler === "worker")) expect(typeof (worker as never)[a.id]).toBe("function");
   });
 
   const actionIds = new Set(manifest.actions.map((a) => a.id));
@@ -159,7 +159,7 @@ describe("Agent widgets and intent", () => {
       ["archived", "Archived", "accent"],
     ]);
     expect(w.items!.find((i) => i.id === "open")!.subtitle).toBe("Stopped after repeated failures");
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "open" } });
+    expect(w.items![0].open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "open" } });
     expect(w.items!.find((i) => i.id === "calm")!.subtitle).toBe("Helper · Runs by itself");
     expect([w.value, w.subtitle]).toEqual([3, "need a look"]);
     expect(w.glance).toEqual({ text: "3 need a look", icon: "agent", tint: "danger" });
@@ -269,11 +269,11 @@ describe("Agent widgets and intent", () => {
       kv.set("conversations", [{ id: "bw", title: "Watcher", updatedAt: NOW, bot: true }, { id: "chat", title: "Chat", updatedAt: NOW }]);
       kv.set("runs", [{ ...sum("r1", "done", NOW - 5), conversationId: "bw" }, { ...sum("r2", "done", NOW - 9), conversationId: "chat" }]);
       const runs = await call("agent.widget.runs.v1", ctx);
-      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       const plain = rows(runs)[1];
       expect(plain && "avatar" in plain).toBe(false);
       const bots = await call("agent.widget.bots.v1", ctx);
-      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       expect(checkWidgetData(runs)).toBeNull();
       expect(checkWidgetData(bots)).toBeNull();
     });

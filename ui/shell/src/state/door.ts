@@ -62,7 +62,8 @@ export function previewUrl(portalUrl: string, token: string): string {
   return `${portalUrl.replace(/\/+$/, "")}/portal/v1/invites/${encodeURIComponent(token)}/preview`;
 }
 
-export type PreviewResult = { ok: true; preview: InvitePreview } | { ok: false; reason: string };
+/** `why`: nothing answered, the portal knows no such invite, it asked to wait, or it said something Mini cannot use. */
+export type PreviewResult = { ok: true; preview: InvitePreview } | { ok: false; reason: string; why?: "unreachable" | "unknown" | "busy" | "odd" };
 
 /**
  * Ask the portal for the invite's preview. Read only: a GET with no credentials and no body, sending nothing but the token
@@ -71,14 +72,14 @@ export type PreviewResult = { ok: true; preview: InvitePreview } | { ok: false; 
 export async function fetchInvitePreview(portalUrl: string, token: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<PreviewResult> {
   let r: Response;
   try { r = await f(previewUrl(portalUrl, token), { method: "GET", credentials: "omit", ...(signal ? { signal } : {}) }); }
-  catch { return { ok: false, reason: "Mini could not reach the portal to read this invite." }; }
-  if (r.status === 404) return { ok: false, reason: "The portal does not know this invite link." };
-  if (r.status === 429) return { ok: false, reason: "The portal asked Mini to slow down, so it could not read this invite just now." };
-  if (!r.ok) return { ok: false, reason: `The portal could not show this invite (${r.status}).` };
+  catch { return { ok: false, why: "unreachable", reason: "Mini could not reach the portal to read this invite." }; }
+  if (r.status === 404) return { ok: false, why: "unknown", reason: "The portal does not know this invite link." };
+  if (r.status === 429) return { ok: false, why: "busy", reason: "The portal asked Mini to slow down, so it could not read this invite just now." };
+  if (!r.ok) return { ok: false, why: "odd", reason: `The portal could not show this invite (${r.status}).` };
   let body: unknown;
-  try { body = await r.json(); } catch { return { ok: false, reason: "The portal's answer about this invite could not be read." }; }
+  try { body = await r.json(); } catch { return { ok: false, why: "odd", reason: "The portal's answer about this invite could not be read." }; }
   const preview = parsePreview(body);
-  return preview ? { ok: true, preview } : { ok: false, reason: "The portal's answer about this invite could not be read." };
+  return preview ? { ok: true, preview } : { ok: false, why: "odd", reason: "The portal's answer about this invite could not be read." };
 }
 
 // ---------------------------------------------------------------- the three lists
@@ -133,11 +134,11 @@ export function whoCan(permissionId: string): string {
   const roles = ROLE_ORDER.filter((r) => p.who[r] === "yes").map((r) => plural(ROLE_LABEL[r]));
   if (!roles.length) return "No role";
   const s = listWords(roles);
-  return s[0]!.toUpperCase() + s.slice(1).toLowerCase();
+  return s[0].toUpperCase() + s.slice(1).toLowerCase();
 }
 
 const host = (portalUrl: string): string => { try { return new URL(portalUrl).host; } catch { return portalUrl; } };
-const lowerFirst = (s: string) => s ? s[0]!.toLowerCase() + s.slice(1) : s;
+const lowerFirst = (s: string) => s ? s[0].toLowerCase() + s.slice(1) : s;
 
 function whereYouWork(p: InvitePreview | undefined): string | undefined {
   if (!p) return undefined;
@@ -256,7 +257,7 @@ function inOrg(a: LobbyApp, org: { id: string; workspaces: { id: string; project
 export function lobbyModel(input: { preview?: InvitePreview; portalUrl: string; accountId?: string; tree?: ContextsTree; apps: LobbyApp[]; policy?: OrgPolicyInfo | null }): LobbyModel {
   const p = input.preview;
   const found = joinedOrg(input.tree, p?.org.id, input.accountId);
-  const role = isOrgRole(found?.org.role) ? found!.org.role as OrgRole : p && isOrgRole(p.role) ? p.role : undefined;
+  const role = isOrgRole(found?.org.role) ? found.org.role as OrgRole : p && isOrgRole(p.role) ? p.role : undefined;
   const mine = found?.org.workspaces.map((w) => w.name) ?? [];
   const invited = p?.workspaces.map((w) => w.name) ?? [];
   const orgName = found?.org.name ?? p?.org.name ?? host(input.portalUrl);

@@ -97,13 +97,17 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>` | Save app settings (validated by the host against manifest `settings`). |
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
 | `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
+| `mini.db: Db` | `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. |
+| `mini.webData: WebData` | Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". |
-| `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". |
+| `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there; with `{ rows: "any" }` or some apps' ids it takes the sidebar's other rows too. CONTRACT § 5, "Pages dropped on a view". |
+| `mini.files: MiniFiles` | Files the person drags out of Files onto this view (Labs): `mini.files.take({ says: "note", accept, onFiles })`. CONTRACT § 5, "Files dropped on a view". |
 | `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
+| `mini.words: MiniWords` | The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". |
 | `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
@@ -183,7 +187,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | Member | What it does |
 | --- | --- |
 | `mini.actions.did(action: string, input?: Record<string, unknown>): boolean` | Call it after the person's own press in your screen did what one of your declared actions does (a "Create" button that makes a note, a "Start" that starts a session), with that action's id and the same input you would pass to `invoke`: `mini.actions.did("notes.create.v1", { text })`. Only the id and the input go to the shell; it runs nothing. The shell keeps it only while the person is recording a recipe (the Recipes by doing lab), only from this app's own visible frame, only for an action this app declares, and only when the input passes that action's schema; otherwise it is dropped. Returns whether the message was sent (false before `ready()` or for an id or input that is not plain JSON data). |
-| `mini.actions.list(): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
+| `mini.actions.list(only?: ActionsWanted): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
 <!-- sdk:end -->
 
 ## mini.kv
@@ -345,7 +349,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Devices and remote access › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -369,7 +373,7 @@ Send the owner a message through the chat channels they connected in Settings �
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
-if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+if (sent === 0) showHint("Connect a chat in Settings › Devices and remote access › Channels to get this on your phone.");
 ```
 
 ## mini.pty
@@ -432,6 +436,8 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `project?` | `string` | The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. |
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 | `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
+| `startHold?` | `string[]` | Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). |
+| `pageMenu?` | `boolean` | The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -455,14 +461,15 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
-| `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages and notes open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. The text of a page or a note is not here: read it with that app's own read action. |
+| `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. No thing's words are here: read them with its app's own read action. |
+| `mini.ui.besideItem(item: BesideItem \| null): () => void` | Say which one thing of this app's own the view has open (a task, an event, a PDF, a file, an app being made), or null for none, so that an Agent beside it can offer it (`beside.item`, CONTRACT § 5). Its kind, its ids and its title go, never its words. Leave out what only the person may see. A repeat is not sent again, and an older shell ignores it. It answers a function that takes it back, for an effect: `useEffect(() => mini.ui.besideItem(item), [item?.id, item?.title])`. |
 | `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
 | `mini.ui.liveOverlays(): boolean` | Whether this shell can keep a page live under your menu: when true, report the menu's boxes with `overlayRects` before `occlude(true)` and skip hiding your own page. False (or before the handshake): nothing changes, the pages are swapped for pictures as `occlude` says. The shell can take it back later (a window that cannot lift a page): see `onLiveOverlays`. |
 | `mini.ui.onLiveOverlays(cb: (live: boolean) => void): () => void` | `cb(live)` when `liveOverlays()` changes after the handshake (the shell says `overlay.live`). When it turns false while your menu is open, put your own page away and use `occlude(true)` as before. Returns the stop function. |
 | `mini.ui.overlayRects(report: OverlayReport \| null): void` | Where your open menu or pop-up is, in this frame's CSS pixels (`rects`, at most 16; `r` is a corner radius), and `modal`: a press outside the menu is yours to handle, so close it. Send it before `occlude(true)`, again whenever the boxes move or grow, and `null` (or no rectangles) when the menu closes. The shell clamps every box to this frame; a malformed report is ignored whole. Nothing outside your own frame can be shielded or uncovered. |
 | `mini.ui.keepClear(rects: readonly { x: number; y: number; w: number; h: number; }[] \| null): void` | Where the person types and the buttons beside it (a message box with its Send), in this frame's CSS pixels: at most 4 boxes. Mini's own notices, requests for approval included, then show above them instead of on top. Send it again when the boxes move or grow, and `null` when they are gone. It only asks: every notice is still shown. |
 | `mini.ui.reportSelection(sel: SelectionReport \| null): void` | Tell the shell what is selected in content the SDK cannot see (a native page, a canvas). `null` or empty `text` means cleared. With `private: true` the text is never sent. Selections in this document's own DOM are reported for you. |
-| `mini.ui.selectionFrom(fn: SelectionFrom): () => void` | Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and `{ private: true }` keeps the text here (only the fact is reported), and `whereFrom: true` says the app can show where the words come from. When `fn` throws the selection counts as private. One per app; returns a function that stops it. |
+| `mini.ui.selectionFrom(fn: SelectionFrom): () => void` | Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and `{ private: true }` keeps the text here (only the fact is reported), `whereFrom: true` says the app can show where the words come from, and `addTo` names the note they can go into. When `fn` throws the selection counts as private. One per app; returns a function that stops it. |
 | `mini.ui.onCaptureArea(handler: CaptureAreaHandler): () => void` | Answer "take a picture of this area" (the Lasso area picker, ⌘⇧2). Return `null` when this view cannot (private content, nothing on screen there). Replaces an earlier handler; returns an unsubscribe function. |
 <!-- sdk:end -->
 
@@ -477,6 +484,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `newInstance?` | `boolean` |  |
 | `popout?` | `boolean` | Compatibility alias for slot: "window". |
 | `context?` | `Context` | Open the view in another workspace the person has (for example a project board in an org workspace while they are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here. |
+| `beside?` | `boolean` | With a `context` that is not the window's (shell 2026-12-24 or later; an older one switches there as usual): show the view in a pane beside what is open, and leave the window where it is. For "look at this", such as a task on another project's board; leave it out when the person asked to go there. It never takes the place of an open pane, so `slot`, `instance` and `newInstance` do not count. With no room Mini says so and offers to go there instead. With this window's own context it changes nothing. The pane says which workspace or project it shows. |
 | `undoName?` | `string` | The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages. |
 | `ifOpen?` | `boolean` | Only hand `params` to this view where it is already open (keep a panel you opened beside you current as the person moves on): the shell never opens it and never moves the focus for it. Nothing happens when it is not open. Ignored with `context` or `newInstance`. Another app's view still needs `shell.views`. |
 | `arrive?` | `"glow"` | How a pane this adds arrives (shell 2026-12-24 or later; an older one opens it as usual). `"glow"`: a line of light sweeps from the pane's outer edge to the divider, over a pane that is already there and usable. For a pane the app opens by itself, so the person sees where it came from; leave it out for one they pressed for. Never for a view that is already open, and nothing extra under reduced motion. |
@@ -516,6 +524,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
+| `iconMotion?` | `string` | The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
 | `group?` | `{ id: string; title: string; color?: string; }` | Arc folder / Stacks pile. |
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
@@ -524,6 +533,8 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
+| `snoozeRepeat?` | `SnoozeRepeat` | The row comes back again and again at a time of the day (`at`, `HH:MM`), on `days` (0 is Sunday; none: every day) or once a month on `monthDay`. Never kept on a redacted row. Absent: it does not repeat. |
+| `snoozeChange?` | `{ latest: boolean; }` | The snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest, by the person's own choice. |
 | `time?` | `{ start: number; end: number; }` | When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out. Never kept on a redacted row. Absent: no set time. |
 | `about?` | `{ line?: string; points?: string[]; }` | What the thing came to, in the app's words: `line` is one short line ("3 decided, 5 actions", cut to 120 characters), `points` at most 12 of what was decided or is to be done, one line each (cut to 160). It is not drawn on the row: Mini's search finds a session by it and shows it, and the home page says the line, also while the app is closed. Never kept on a redacted row. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
@@ -690,7 +701,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"`
 <!-- sdk:end -->
 
 ## The Vite preset
@@ -718,12 +729,12 @@ export default defineMiniApp({ root: import.meta.dirname });
 | `hello` | `id?` (answered with `init`) |
 | `setTitle` | `title`, `subtitle?` |
 | `island` | `state`, `text`, `progress?` |
-| `openView` | `app?`, `view`, `slot?`, `params?` |
+| `openView` | `app?`, `view`, `slot?`, `params?`, `context?`, `beside?` |
 | `toast` | `text`, `action?` |
 | `contextMenu` | `id?`, `items`, `x?`, `y?` |
 | `requestRect` | `id?` |
 | `occlude` | `on` |
-| `intent.send` | `id`, `intent`, `data`, `choose?` (**New**) |
+| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?`, `to?` (**New**) |
 | `commandResult` | `re`, `output?`, `error?` |
 
 | Shell to app | Fields |

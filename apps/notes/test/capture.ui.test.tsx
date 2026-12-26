@@ -130,7 +130,11 @@ describe("the sheet", () => {
     await mount();
     await click(radio("Save as", "Bookmark"));
     await type(lineField(), "for the cache work");
+    const said = host.querySelector('.capture > [role="status"]');
+    expect(said?.textContent).toBe("");
     await click(button("Save"));
+    // Said by a line that was there before it had words.
+    expect(said?.textContent).toBe("Saved to Notes");
     expect(writes()).toEqual([["notes.create.v1", {
       text: "Ring buffers\n\nfor the cache work", kind: "bookmark", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", expectedWorkspace: "local:ws_1",
       kinSource: { appId: "dev.mini.browser", id: "t7" },
@@ -170,6 +174,7 @@ describe("the sheet", () => {
     await click(button("Cancel"));
     expect(sdk.close).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Nothing was saved");
+    expect(document.activeElement).toBe(button("Back to the capture"));
     expect(writes()).toHaveLength(0);
     await click(button("Back to the capture"));
     expect(button("Save")).toBeTruthy();
@@ -507,6 +512,19 @@ describe("adding to an existing note", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it("reads the notes again when they could not be read, with the keyboard in the search", async () => {
+    await mount();
+    sdk.call.mockImplementationOnce(async () => { throw new Error("Mini did not answer."); });
+    await click(radio("Add to", "Existing note")); await wait(5);
+    expect(host.querySelector(".capture-rows")?.textContent).toContain("Mini did not answer.");
+    expect(rows().map((r) => r.textContent)).toEqual(["Try again"]);
+    rows()[0]?.focus();
+    await click(rows()[0]); await wait(5);
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="Search notes"]'));
+    expect(rows()).toHaveLength(2);
+    expect(host.querySelector(".capture-rows")?.textContent).not.toContain("Mini did not answer.");
+  });
+
   it("searches, moves through the rows with the arrows, and appends with the guard", async () => {
     await pick();
     const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]'));
@@ -514,6 +532,11 @@ describe("adding to an existing note", () => {
     await wait(140);
     expect(sdk.call).toHaveBeenCalledWith("notes.search.v1", { query: "reading", limit: 20 });
     expect(rows()).toHaveLength(1);
+    const found = host.querySelector('.capture-picker > [role="status"]');
+    expect(found?.textContent).toBe("1 note found");
+    await type(search, "zebra"); await wait(140);
+    expect(found?.textContent).toBe("No note matches that.");
+    await type(search, "reading"); await wait(140);
     search.focus();
     await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows()[0]);

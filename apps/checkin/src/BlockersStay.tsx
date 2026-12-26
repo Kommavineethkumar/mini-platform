@@ -3,13 +3,15 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { Button, reducedMotion } from "@mini/kit";
 import type { Context, Update } from "./core";
-import { isCapped } from "./checkinBody";
+import { isCapped, sameWords } from "./checkinBody";
+import type { OpenBlocker } from "./openBlockers";
 import { asText, howLong, quietSince, standingBlockers } from "./standing";
 
-/** `brief`: another card is on the page too, so only the one that has stood longest shows until asked. `cleared`: what its writer took off the shared list since (openBlockers.ts). */
-export function BlockersStay({ feed, cleared, shared, brief, onOpen, onNotice }: { feed: Update[]; cleared: ReadonlySet<string>; shared: boolean; brief: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
+/** `brief`: another card is on the page too, so only the one that has stood longest shows until asked. `cleared`: what its writer took off the shared list since (openBlockers.ts). `above`: the shared list that shows just above this one. What was written only once is already there, so here only what stays is said again. */
+export function BlockersStay({ feed, cleared, above, shared, brief, onOpen, onNotice }: { feed: Update[]; cleared: ReadonlySet<string>; above?: { ready: boolean; open: readonly OpenBlocker[] }; shared: boolean; brief: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
   const [all, setAll] = useState(false);
-  const list = useMemo(() => standingBlockers(feed, shared).filter(s => !cleared.has(s.key)), [feed, shared, cleared]);
+  const listed = useMemo(() => new Set(above?.ready ? above.open.map(b => `${b.who}:${sameWords(b.text)}`) : []), [above?.ready, above?.open]);
+  const list = useMemo(() => standingBlockers(feed, shared).filter(s => !cleared.has(s.key) && (s.times > 1 || !listed.has(s.key))), [feed, shared, cleared, listed]);
   if (!list.length) return null;
   const now = Date.now(), fold = brief ? 1 : 3, rest = list.length - fold;
   const copy = async () => {

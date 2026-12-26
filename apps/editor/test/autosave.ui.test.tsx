@@ -146,3 +146,18 @@ it("says once when an autosave fails, keeps the text, and tries again only after
   await type("!");
   await onDisk("notes.txt", "one\nmine more!");
 });
+
+it("a save of the file in front is said by the status bar alone, so no notice lies over the buttons above it", async () => {
+  host.settings = {};
+  await open("notes.txt");
+  const save = async () => { await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true })); }); await flush(); };
+  const said = () => [...root.querySelectorAll('.status [role="status"]')].map((e) => e.textContent).filter((t) => t?.startsWith("Saved"));
+  await type("mine"); await save();
+  await onDisk("notes.txt", "one\nmine");
+  expect(root.querySelector(".sb.saved")).toBeTruthy();
+  expect(host.toasts).toEqual([]);
+  expect(said()).toEqual(["Saved notes.txt"]);
+  // A second save is news to a screen reader too.
+  await type("!"); await save();
+  expect(said()).toEqual(["Saved notes.txt\u00a0"]);
+});

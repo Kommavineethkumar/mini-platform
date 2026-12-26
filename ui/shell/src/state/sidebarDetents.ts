@@ -43,7 +43,7 @@ export function snapWidth(candidate: number, radius = SNAP_RADIUS): { width: num
 /** The next detent in a direction, from any width (keyboard, double-click). Includes the rail. Null past either end. */
 export function stepDetent(width: number, dir: -1 | 1): Detent | null {
   if (dir > 0) return DETENTS.find((d) => d.width > width) ?? null;
-  for (let i = DETENTS.length - 1; i >= 0; i--) if (DETENTS[i]!.width < width) return DETENTS[i]!;
+  for (let i = DETENTS.length - 1; i >= 0; i--) if (DETENTS[i].width < width) return DETENTS[i];
   return null;
 }
 

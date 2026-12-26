@@ -293,6 +293,8 @@ interface Frame { kids: ArrayLike<Node>; n: number; i: number; ctx: Ctx; leave?:
 export interface ReadOptions {
   /** Elements the walk passes by, with everything in them. */
   skip?: ReadonlySet<Element>;
+  /** Reads the text a `noscript` holds, where the page keeps it as text. A worker has none, and leaves such a page part out before (core/pageTree.ts). */
+  parse?: (html: string) => Document;
 }
 
 /** The blocks of an element. `blocksFromElement` with a set of elements to leave out, which core/extract.ts uses. */
@@ -463,8 +465,8 @@ export function readBlocks(root: Element, base: string, opts: ReadOptions = {}):
     const pictures: Ctx = { ...c, onlyPictures: true };
     const only = el.childNodes.length === 1 ? el.childNodes[0] : undefined;
     // Where scripting is on, a parser keeps what is inside as text. DOMParser does not, but the text costs nothing to understand.
-    if (only?.nodeType === 3 && only.nodeValue && only.nodeValue.length < 20_000 && /<img\b/i.test(only.nodeValue)) {
-      const body = new DOMParser().parseFromString(only.nodeValue, "text/html").body;
+    if (opts.parse && only?.nodeType === 3 && only.nodeValue && only.nodeValue.length < 20_000 && /<img\b/i.test(only.nodeValue)) {
+      const body = opts.parse(only.nodeValue).body;
       if (body) enter(body, pictures);
     } else enter(el, pictures);
   }
@@ -787,15 +789,18 @@ function tidy(blocks: Block[]): Block[] {
 
 // ------------------------------------------------------------------ what the rest of the app calls
 
-/** The blocks of an element of a document made by DOMParser. Addresses are read against `base`, never against a `<base>` of the page. */
+/** The blocks of an element of a page that was read already. Addresses are read against `base`, never against a `<base>` of the page. */
 export const blocksFromElement = (root: Element, base: string): Block[] => readBlocks(root, base);
+
+/** Only for a view: a worker has no DOMParser. */
+export const parseHtml = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
 
 /** The blocks of a post's HTML. Text without any markup is split where it has empty lines. */
 export function blocksFromHtml(html: string, base: string): Block[] {
   let s = html.length > CAPS.html ? html.slice(0, CAPS.html) : html;
   if (!/<[a-z!/]/i.test(s)) s = s.split("\n").map((l) => (l.trim() ? l : "<p>")).join("\n");
-  const doc = new DOMParser().parseFromString(s, "text/html");
-  return doc.body ? readBlocks(doc.body, base) : [];
+  const doc = parseHtml(s);
+  return doc.body ? readBlocks(doc.body, base, { parse: parseHtml }) : [];
 }
 
 /** The words of one block as a person reads them. */

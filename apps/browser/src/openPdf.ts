@@ -37,7 +37,7 @@ export async function lookForReader(maxAge = FRESH_MS): Promise<void> {
   const mine = { at: Date.now(), workspace };
   asked = mine;
   try {
-    const list: unknown = await mini.actions.list();
+    const list: unknown = await mini.actions.list({ apps: [READER_APP] });
     if (mine === asked) reader.value = { workspace, here: Array.isArray(list) && list.some((a) => (a as { appId?: unknown } | null)?.appId === READER_APP) };
   } catch { if (mine === asked) asked = undefined; }
 }

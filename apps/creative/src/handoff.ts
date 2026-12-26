@@ -57,6 +57,8 @@ export interface ToCanvas {
     v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack;
     /** New cards from the session (Trail, Labs): each note's card id on `work.cards`, group by group; only with the lab on. */
     cards?: string[][];
+    /** The selected cards as slides ("Send to", PickedBar.tsx): Canvas makes a frame of each. A Canvas that does not know it puts them on the board as notes. */
+    slides?: true;
   };
 }
 
@@ -82,6 +84,14 @@ export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: stri
   const tally = veiled ? tallyOf({ cards: board.cards, votes: 0 }) : tallyOf(board);
   const about = [KIND_LABEL[s.kind], tally || "No cards", veiled ? "Votes hidden" : "", cut_ ? `The first ${SEND_LIMITS.groupItems} cards of each lane` : ""].filter(Boolean).join(" · ");
   return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}) } };
+}
+
+/** The selected cards for a board, or for slides there: their lanes alone, in the order they are on the board. */
+export function pickedToCanvas(s: SessionBack, board: Board, ids: ReadonlySet<string>, veiled: boolean, id: string, at: number, slides = false, cardId?: (entry: string) => string): ToCanvas {
+  const lanes = board.lanes.map((l) => ({ ...l, cards: l.cards.filter((c) => ids.has(c.id)) })).filter((l) => l.cards.length > 0);
+  const cards = lanes.reduce((n, l) => n + l.cards.length, 0), votes = lanes.reduce((n, l) => n + l.cards.reduce((m, c) => m + c.votes, 0), 0);
+  const { handoff } = toCanvas(s, { lanes, cards, votes }, veiled, id, at, slides ? undefined : cardId);
+  return { handoff: { ...handoff, ...(slides ? { slides: true as const } : {}) } };
 }
 
 /** The lanes whose cards say most about what to build, first: what was decided, to build or to change. */
@@ -168,6 +178,18 @@ export function readSessionArrival(params: unknown, now: number): Read<SessionAr
   const cards = (raw as string[]).map((c) => cut(c.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), TAKE_LIMITS.card)).filter((c) => c !== "");
   const back = readBack(from, h.back);
   return { ok: true, value: { id: h.id, from, title, kind: isKind(h.kind) ? h.kind : "brainstorm", cards, ...(back ? { back } : {}) } };
+}
+
+// ------------------------------------------------------------------ a session to begin (the launcher's "New" rows)
+
+/** What the form of a new session is filled with. Nothing is started by it. */
+export interface Begin { title: string; kind?: Kind }
+/** `begin: { title?, kind? }` from view params: a title on one line, cut to its length, and one of the four kinds. Null when it holds neither. */
+export function readBegin(params: unknown): Begin | null {
+  const b = rec(rec(params)?.begin);
+  if (!b) return null;
+  const title = typeof b.title === "string" ? line(b.title).slice(0, LIMITS.title).trimEnd() : "";
+  return title || isKind(b.kind) ? { title, ...(isKind(b.kind) ? { kind: b.kind } : {}) } : null;
 }
 
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */

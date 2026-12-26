@@ -32,14 +32,14 @@ const HELD = "mini.canvas.sources.v1";
 const EXCERPT = 160;
 
 /** A board of this place: its room in storage, how the app names it in a link (null: the shared one), and its name. */
-interface Room { prefix: string; board: string | null; title: string; kind: BoardKind | "own" | "chat"; at?: number }
+export interface Room { prefix: string; board: string | null; title: string; kind: BoardKind | "own" | "chat"; at?: number }
 
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
 const keysOf = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? []).filter((k) => k.startsWith(prefix));
 
 /** The scope of the shared board here, as the board's own room is named (sdk collab.ts). */
-function scopeHere(ctx: WorkerCtx): { key: string; kind: BoardKind } {
+export function scopeHere(ctx: WorkerCtx): { key: string; kind: BoardKind } {
   const c = ctx.context;
   if (!c.account) return { kind: "personal", key: collabScopeKey("personal", { workspaceId: c.workspace }) };
   const kind = c.project ? "project" : "workspace";
@@ -47,7 +47,7 @@ function scopeHere(ctx: WorkerCtx): { key: string; kind: BoardKind } {
 }
 
 /** The boards here that may be read, the shared one first, then the person's own by when they were last opened, then chats'. */
-async function rooms(ctx: WorkerCtx): Promise<{ list: Room[]; partial: boolean }> {
+export async function rooms(ctx: WorkerCtx): Promise<{ list: Room[]; partial: boolean }> {
   const { key, kind } = scopeHere(ctx), list: Room[] = [];
   if (kind === "personal") list.push({ prefix: "collab/v1/p/canvas", board: null, title: BOARD_LABEL.personal, kind });
   else {

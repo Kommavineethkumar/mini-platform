@@ -81,7 +81,7 @@ describe("Capital worker", () => {
     expect(result.tasks[0]).toMatchObject({status:"running",future:42});
     expect(Number.isFinite(Date.parse(result.exportedAt))).toBe(true);
     await worker["capital.task.update.v1"]({id:"t",status:"completed"},ctx);
-    await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/Invalid status/);
+    await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/status must be one of/);
   });
   it("sends only explicitly approved promotion fields", async () => {
     const {ctx,calls} = fake();

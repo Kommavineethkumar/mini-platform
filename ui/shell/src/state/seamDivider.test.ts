@@ -114,7 +114,7 @@ describe("the ledger's words", () => {
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 1),
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 2),
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "file" }, 3),
-  ]), [left, right], [left, right])[0]!;
+  ]), [left, right], [left, right])[0];
   it("says which way, what kind and when", () => {
     expect(ledgerLine(d, "Browser", "Notes", "10:42")).toBe("Browser → Notes: 2 links, 1 file, last at 10:42");
     expect(kindsLine(d)).toBe("1 dropped, 2 sent");

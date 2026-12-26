@@ -1,12 +1,14 @@
 // Action items (Labs; actionItems.ts): what a card's words say about who and when, the days on offer, the entries the room
-// accepts, the order the line lists them in, and the task each one becomes on the Board.
+// accepts, the order the line lists them in, and what a card's task starts with (whoWhen.ts).
 import { describe, expect, it } from "vitest";
 import {
   actionItemsText,
-  actionId, actionItemsLab, actionsOf, byOwner, dueWords, guessDue, guessOwner, heldBy, inTasksText, looksLikeAction, newAction,
-  ownerChoices, quickDays, SENDING_HOLD_MS, sentText, taskInput, toSend, type ActionItem,
+  actionId, actionItemsLab, actionsOf, byOwner, heldBy, inTasksText, looksLikeAction, newAction,
+  ownerChoices, SENDING_HOLD_MS, sentText, toSend, type ActionItem,
 } from "../src/actionItems";
+import type { CardTask } from "../src/cardTaskItems";
 import { validEntry, type Card, type Entry, type Item } from "../src/model";
+import { boardPersonOf, cardSays, dayWords, dueOf, dueWords, guessDue, guessOwner, quickDays } from "../src/whoWhen";
 
 const ME = { id: "u1", name: "Vinny Kumar" };
 const PRIYA = { id: "u2", name: "Priya Shah" };
@@ -45,6 +47,22 @@ describe("when, from a card's words", () => {
     expect(guessDue("Ask legal about the logo", TODAY)).toBeNull();
     expect(guessDue("The sat nav is wrong", TODAY)).toBeNull();
     expect(guessDue("Mon dieu", TODAY)).toBeNull();
+    for (const text of ["Decide 3 options", "Market 5 cities", "Option 2 may work", "Today's flow is confusing"]) expect(guessDue(text, TODAY), text).toBeNull();
+    expect([guessDue("Review by 5 May", TODAY), guessDue("Review by September 3rd", TODAY)]).toEqual(["2027-05-05", null]);
+  });
+
+  it("is never a day that is past, nor one a year away that just was", () => {
+    for (const text of ["Shipped Dec 3", "Was due Dec 17", "Closed on 2026-12-01", "Agreed Dec 20, 2025"]) expect(guessDue(text, TODAY), text).toBeNull();
+    expect(guessDue("Launch Dec 20, 2027", TODAY)).toBe("2027-12-20");
+  });
+
+  it("counts from the day the card was written", () => {
+    const on = (day: number) => new Date(2026, 11, day, 15).getTime();
+    expect(dueOf({ text: "Send it tomorrow", at: on(18) }, TODAY)).toBe("2026-12-19");
+    // Read again two days later, "tomorrow" is over; "by Monday" is still that Monday.
+    expect(dueOf({ text: "Send it tomorrow", at: on(16) }, TODAY)).toBeNull();
+    expect(dueOf({ text: "Send it by Monday", at: on(16) }, TODAY)).toBe("2026-12-21");
+    expect(dueOf({ text: "Send it by Thursday", at: on(16) }, TODAY)).toBeNull();
   });
 });
 
@@ -60,8 +78,13 @@ describe("who, from a card's words", () => {
     expect(guessOwner("Book the room", PEOPLE, ME)).toBeNull();
     expect(guessOwner("Sam to book the room", [...PEOPLE, { id: "a", name: "Sam A" }, { id: "b", name: "Sam B" }], ME)).toBeNull();
   });
+  it("is no one when someone else is to do it, or two people are, or a word only starts like a name", () => {
+    for (const text of ["Ask Ben to join", "Hand over from Ben to the team", "Priya and Ben to draft it", "Bento to order"]) expect(guessOwner(text, PEOPLE, ME), text).toBeNull();
+    expect(guessOwner("I can't find the settings", PEOPLE, BEN)).toBeNull();
+    expect(guessOwner("I can send it", PEOPLE, BEN)).toEqual(BEN);
+  });
   it("makes a new item with both guesses", () => {
-    const item = newAction(card("Priya to send the deck tomorrow"), "c1", PEOPLE, ME, new Date(2026, 11, 18, 10).getTime());
+    const item = newAction(card("Priya to send the deck tomorrow", { at: new Date(2026, 11, 18, 9).getTime() }), "c1", PEOPLE, ME, new Date(2026, 11, 18, 10).getTime());
     expect(item).toMatchObject({ t: "todo", card: "c1", owner: PRIYA, due: "2026-12-19", by: ME });
   });
 });
@@ -81,6 +104,7 @@ describe("days on offer", () => {
     expect(dueWords("2026-12-22", TODAY, "en-US")).toBe("Tue");
     expect(dueWords("2027-01-02", TODAY, "en-US")).toBe("Jan 2");
     expect(dueWords("2026-12-15", TODAY, "en-US")).toBe("Was due Dec 15");
+    expect([dayWords("2027-01-01", TODAY, "en-US"), dayWords("2026-12-15", TODAY, "en-US")]).toEqual(["Fri, Jan 1", "Was due Dec 15"]);
   });
 });
 
@@ -124,6 +148,15 @@ describe("the line", () => {
     expect(c2 && heldBy(c2, ME.id, now)).toEqual(BEN);
     expect(c2 && heldBy(c2, ME.id, now + SENDING_HOLD_MS)).toBeNull();
   });
+  it("counts an item as in Tasks when its card has a task, and not when its own was deleted on the Board", () => {
+    const link = (card: string, over: object): CardTask => ({ t: "task", card, title: "x", by: BEN, at: 60, state: "made", task: "t9", ...over }) as CardTask;
+    const tasks = { task: (c: string) => (c === "c2" ? link("c2", {}) : c === "c3" ? link("c3", { state: "making", task: undefined }) : undefined), gone: (t: string) => t === "t1" };
+    const list = actionsOf(entries, cards, tasks);
+    expect(list.map((a) => [a.card, a.task?.id ?? null, a.sending?.by.name ?? null])).toEqual([["c2", "t9", null], ["c1", null, null], ["c3", null, "Ben Ode"]]);
+    expect(toSend(list, ME.id, 61).map((a) => a.card)).toEqual(["c1"]);
+    // An item sent before a card had one task keeps the one it has.
+    expect(actionsOf(entries, cards, { ...tasks, gone: () => false }).find((a) => a.card === "c1")?.task?.id).toBe("t1");
+  });
   it("offers Who's on it? for a card labelled Action or in a meeting's Actions lane", () => {
     expect(looksLikeAction(card("x", { label: "action" }), "brainstorm")).toBe(true);
     expect(looksLikeAction(card("x", { lane: "actions" }), "meeting")).toBe(true);
@@ -134,23 +167,31 @@ describe("the line", () => {
   });
 });
 
-describe("the task each item becomes", () => {
-  const from = { title: "Launch retro", day: TODAY };
-  it("is labelled, dated, assigned when the board knows the owner, and says where it came from", () => {
-    const input = taskInput({ text: "Priya to book the room", owner: PRIYA, due: "2026-12-19" }, from, [{ id: "user:u2", name: "Priya Shah" }], "en-US");
-    expect(input).toEqual({ title: "Priya to book the room", notes: 'From the Creative session "Launch retro", Dec 18, 2026.', labels: ["creative"], due: "2026-12-19", assignee: "user:u2" });
+describe("what a card's task starts with", () => {
+  const at = new Date(2026, 11, 18, 9).getTime(), board = [{ id: "u2", name: "Priya Shah" }, { id: "b9", name: "Ben Ode" }, { id: "s1", name: "Sam" }, { id: "s2", name: "Sam" }];
+  it("is who and when its words say, only for somebody on the Board", () => {
+    const of = (text: string, by = ME) => { const s = cardSays(card(text, { at, by }), undefined, TODAY); return [s.who(board)?.id ?? null, s.due]; };
+    expect(of("Priya to send the deck by Monday")).toEqual(["u2", "2026-12-21"]);
+    // Whoever wrote it, by the Board's own id for them; nobody when the Board does not list them, or lists two of that name.
+    expect([of("I'll send the deck", BEN), of("I'll send the deck", ME), of("I'll send the deck", { id: "x", name: "Sam" })]).toEqual([["b9", null], [null, null], [null, null]]);
   });
-  it("says who it is for when the board does not know them, and keeps long words whole in the notes", () => {
-    const long = "x".repeat(250);
-    const input = taskInput({ text: long, owner: BEN, due: null }, from, [], "en-US");
-    expect(input.assignee).toBeUndefined();
-    expect(input.title.length).toBe(200);
-    expect(input.notes).toContain("For Ben Ode.");
-    expect(input.notes).toContain(long);
+  it("is what its action item says instead, once it has one", () => {
+    const s = cardSays(card("Priya to send the deck by Monday", { at }), { owner: BEN, due: null }, TODAY);
+    expect([s.who(board)?.id, s.due]).toEqual(["b9", null]);
+    expect(cardSays(card("Priya to send it", { at }), { owner: null, due: "2026-12-15" }, TODAY)).toMatchObject({ due: "2026-12-15" });
+    expect(cardSays(card("Priya to send it", { at }), { owner: null, due: null }, TODAY).who(board)).toBeNull();
   });
+  it("finds a person by id before a name, however the Board writes it", () => {
+    expect(boardPersonOf(PRIYA, [{ id: "z", name: "Priya Shah" }, { id: "user:u2", name: "P. Shah" }])?.id).toBe("user:u2");
+    expect(boardPersonOf({ id: "q", name: "Priya" }, board)).toBeNull();
+  });
+});
+
+describe("the line after Send to Tasks", () => {
   it("is told in one line afterwards", () => {
     expect(sentText(3, 0, 0)).toBe("Sent 3 action items to Tasks.");
     expect(sentText(1, 1, 1)).toBe("Sent 1 action item to Tasks. 1 owner is not on the board, so the task says who it is for. 1 could not be sent. Try again.");
+    expect(sentText(0, 1, 0, 1, "Look on the Board before you try again.")).toBe("Someone else was first with 1 card. 1 could not be sent. Look on the Board before you try again.");
   });
 });
 

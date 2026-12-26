@@ -9,7 +9,7 @@
 // run its tests and typecheck, build, pack with tools/pack-apps.mjs, `mini app install --yes`, then call its actions with
 // `mini call` and check the answers. It needs the repo's node_modules (run `pnpm install` once) and a built `mini`.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -23,7 +23,7 @@ export function RecallBar({ api }: { api: RecallApi }) {
         </div>
       ) : (
         <div key={`rate/${e.id}`} class="recall-rate mini-settle-sm">
-          <blockquote class="recall-quote">{e.quote}</blockquote>
+          <blockquote class="recall-quote" aria-label="The passage" tabIndex={e.quote.length > 200 ? 0 : undefined /* long enough to scroll: the keyboard has to reach it */}>{e.quote}</blockquote>
           <fieldset class="recall-grades">
             <legend class="sr">How well did you recall it?</legend>
             {GRADES.map(({ grade, name }) => (

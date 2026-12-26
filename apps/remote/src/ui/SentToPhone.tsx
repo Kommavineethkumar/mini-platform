@@ -2,7 +2,7 @@
 // person picked "Send to my phone" to get here), and this says plainly where it is, takes it back, and with no phone paired leads to
 // pairing with the thing kept. The words and limits are ../tophone.ts; the shell holds the items (state/toPhoneStore.ts).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Icon } from "@mini/kit";
+import { Banner, Button, Icon, useListMotion } from "@mini/kit";
 import { parseIntentBack, type IntentDelivery, type Mini } from "@mini/sdk";
 import type { RemoteAppDescriptor, RemoteCommandResult } from "../protocol";
 import {
@@ -127,7 +127,7 @@ const cutLine = "Only the first part fits, so the rest stays here.";
 /** The mark of the app it came from, else what kind of thing it is. */
 function Mark({ s, app, kind }: { s: SentToPhoneApi; app?: string; kind: string }) {
   const from = app ? s.appNamed(app) : undefined;
-  return <span class="tp-ic">{from ? <AppGlyph app={from} size={20} via="mini" /> : <Icon name={kind === "link" ? "globe" : "doc"} size={15} />}</span>;
+  return <span class="tp-ic">{from ? <AppGlyph app={from} size={20} via="mini" /> : <Icon name={kind === "link" ? "globe" : "doc"} size={16} />}</span>;
 }
 
 function FromLine({ s, from, name }: { s: SentToPhoneApi; from: string; name?: string }) {
@@ -141,9 +141,9 @@ function FromLine({ s, from, name }: { s: SentToPhoneApi; from: string; name?: s
 /** The pair button that belongs to where the phone is: pair one, or see how it was paired. */
 function PairStep({ reach, onPair, size }: { reach: PhoneReach; onPair?: () => void; size?: "strip" }) {
   if (!onPair || (reach !== "none" && reach !== "cannot")) return null;
-  const label = reach === "none" ? "Pair a phone" : "Change how it is paired";
+  const label = reach === "none" ? "Connect a phone" : "Change what it may do";
   return size === "strip"
-    ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={13} />{label}</button>
+    ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={14} />{label}</button>
     : <Button size="sm" class="tp-go" kind={reach === "none" ? "primary" : undefined} icon="qr" onClick={onPair}>{label}</Button>;
 }
 
@@ -169,8 +169,8 @@ export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => voi
   const here = s.items.some((x) => x.id === a.id);
   return (
     <section ref={ref} class="tb sub tp-strip" tabIndex={-1} aria-label="Send to my phone" onKeyDown={(e) => { if (e.key === "Escape") s.dismiss(); }}>
-      <button type="button" class="tb-btn icon close" aria-label="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
-      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : s.doneOn ? "check" : "send"} size={15} /></span>
+      <button type="button" class="tb-btn icon close" aria-label="Close" title="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
+      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : s.doneOn ? "check" : "send"} size={16} /></span>
       <span class="tp-words">
         <strong title={a.item?.title}>{a.item?.title ?? "Not sent"}</strong>
         <span class="tp-sub"><span role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span> <FromLine s={s} from={a.from} /></span>
@@ -191,6 +191,9 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
   useArrivalFocus(ref, a);
   const sending = a?.state === "sending" && a.item && !s.items.some((x) => x.id === a.id) ? a : null;
   const done = a?.state === "sent" && s.doneOn && a.item ? a : null;
+  const list = useRef<HTMLUListElement>(null);
+  // One that is taken back leaves. The one just sent keeps its row while the computer takes it in.
+  useListMotion(list, [...(sending ? [sending.id] : []), ...(done ? [done.id] : []), ...s.items.map((x) => x.id)]);
   const trouble = a && (a.state === "refused" || a.state === "failed") ? a : null;
   if (!s.items.length && !sending && !done && !trouble) return null;
   return (
@@ -202,32 +205,32 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       )}
       {s.items.length > 0 && s.reach === "none" && (
         <div class="tp-pair tp-next">
-          <span class="tp-say">No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.</span>
+          <span class="tp-say">No phone is connected now. What you sent stays on this computer for up to three days, and goes to the next phone you connect.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       {s.items.length > 0 && s.reach === "cannot" && (
         <div class="tp-pair tp-next">
-          <span class="tp-say">Your phone was paired for less than full access, so it does not show what you send. Stop sharing, then pair it again with full access.</span>
+          <span class="tp-say">Your phone was connected for less than full access, so it does not show what you send. Stop sharing, then connect it again with full access.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       {s.reach === "yes" && s.until && s.items.some((x) => !x.seen) && (
-        <p>Your phone is paired until {s.until}. What it has not shown by then waits here for the next phone you pair.</p>
+        <p>Your phone is connected until {s.until}. What it has not shown by then waits here for the next phone you connect.</p>
       )}
-      <ul class="tp-list">
+      <ul ref={list} class="tp-list">
         {sending?.item && (
-          <li key={sending.id} class="tp-row new"><Mark s={s} app={s.nameOf(sending.from)} kind={sending.item.kind} />
+          <li key={sending.id} data-flip-key={sending.id} class="tp-row new"><Mark s={s} app={s.nameOf(sending.from)} kind={sending.item.kind} />
             <span class="tp-words"><strong>{sending.item.title}</strong><span class="tp-sub" role="status">Sending…</span></span></li>
         )}
         {done?.item && (
-          <li key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={15} /></span>
+          <li key={done.id} data-flip-key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={16} /></span>
             <span class="tp-words"><strong>{done.item.title}</strong><span class="tp-sub" role="status">Done on {s.doneOn}.</span></span></li>
         )}
         {s.items.map((x) => {
           const mine = a?.id === x.id;
           return (
-            <li key={x.id} class={`tp-row${mine ? " new" : ""}`}>
+            <li key={x.id} data-flip-key={x.id} class={`tp-row${mine ? " new" : ""}`}>
               <Mark s={s} app={x.from} kind={x.kind} />
               <span class="tp-words">
                 <strong title={x.title}>{x.title}</strong>

@@ -49,8 +49,10 @@ export function TabsSettings(props: PageProps) {
       </>
     );
   }
-  if (load.error && !saved) return <ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} title="Mini cannot read the tab settings" safe="Your tab settings were not changed." />;
-  if (!saved) return <Loading rows={3} />;
+  // The page's line stays over a failed or a slow read, so nothing moves down when the settings arrive.
+  const head = <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />;
+  if (load.error && !saved) return <>{head}<ErrorState error={load.error} cause={load.cause} onRetry={() => void load.reload()} title="Mini cannot read the tab settings" safe="Your tab settings were not changed." /></>;
+  if (!saved) return <>{head}<Loading rows={3} /></>;
 
   const v = tabValues({ ...saved, ...want });
 
@@ -76,7 +78,7 @@ export function TabsSettings(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
+      {head}
       <SettingGroup>
         <Setting id="tab-layout" title="Tab layout" sub={STRIP_HINTS[v.tabStrip]}
           control={<Select<TabStrip> width={220} ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />

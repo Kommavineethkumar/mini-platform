@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, IconButton, Pill } from "@mini/kit";
 import { api, type ModelProvider } from "../../api/client";
 import { useAction } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { ROUTING_TASKS, kindLabel, parseModels } from "./modelsLogic";
 import { clearRoutes, routesLost, saveModels } from "./providerUse";
 import "./providerModels.css";
@@ -28,6 +29,7 @@ export function ProviderModelsDialog({ provider: p, providers, routing, onClose,
     const all = box.current?.querySelectorAll<HTMLElement>(".pm-row .ib") ?? [];
     (all[Math.min(i, all.length - 1)] ?? box.current?.querySelector<HTMLElement>("input"))?.focus();
   }, [models]);
+  useRowStops(() => box.current, ".pm-row", models.length > STOPS_FROM);
   const name = kindLabel(p.kind);
   // Asking for the list needs the key, which the vault never gives back: only a provider without one can be asked from here.
   const canLook = !p.apiKeyItem && (p.kind === "ollama" || p.kind === "openai_compatible");

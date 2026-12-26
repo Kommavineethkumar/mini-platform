@@ -74,7 +74,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     if (agentInflight) return agentInflight;
     agentInflight = (async () => {
       try {
-        const list = await mini.actions.list();
+        const list = await mini.actions.list({ ids: ["agent.runs.list.v1", "agent.ask.v1"] });
         agent = list.some((a: { id?: string }) => a.id === "agent.runs.list.v1" || a.id === "agent.ask.v1");
       } catch { /* keep the last answer */ }
       return agent !== false;
@@ -188,7 +188,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       browser: browserTts,
       fetchClip: async (text, o) => {
         const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed });
-        if (!r?.audio) throw new Error("The voice provider sent no audio.");
+        if (!r?.audio) throw new Error("The voice service sent no audio.");
         return r;
       },
       play: createPlayer(),

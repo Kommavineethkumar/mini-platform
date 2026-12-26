@@ -10,12 +10,12 @@
 // and the host decides every run (approval, refusal), exactly as from the palette. It adds no command of its own.
 import type { ActionInfo } from "@mini/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, useOverlayHold } from "@mini/kit";
+import { Button, Icon, useOverlayHold, useLeaving } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, type ViewItem } from "../state/layout";
 import { layoutMode } from "../state/layoutMode";
-import { shellAppActions } from "../state/nativeAppMenu";
+import { runnable, usableAppActions } from "../state/teamWrites";
 import { usageCounts } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
@@ -26,6 +26,7 @@ import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
 import { confirmWhy, fullAction, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
+import { useFanLift } from "./toastLift";
 import "./phoneShell.css";
 
 // ---------------------------------------------------------------- the strip
@@ -39,6 +40,13 @@ import "./phoneShell.css";
 export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewItem[]; shown: ViewItem | null; away?: readonly ViewItem[] }) {
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
   const n = steps.length;
+  // The strip scrolls when the names need more room than it has: the one on screen is always the one in view.
+  const tabs = useRef<HTMLDivElement>(null);
+  const shownId = shown?.id;
+  useLayoutEffect(() => {
+    const box = tabs.current, tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && tab) box.scrollLeft = tab.offsetLeft - box.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
+  }, [shownId, n]);
   const step = (dir: 1 | -1, refocus: boolean) => {
     // As a swipe does: the pane that comes on screen eases in from that side.
     stepPaneTo(dir === 1 ? "next" : "prev");
@@ -56,7 +64,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
       <button type="button" class="ph-btn" aria-label="Previous pane" title="Previous pane" disabled={at <= 0} onClick={() => step(-1, false)}>
         <Icon name="left" size={16} />
       </button>
-      <div class="ph-tabs" role="tablist" aria-label="Panes">
+      <div ref={tabs} class="ph-tabs" role="tablist" aria-label="Panes">
         {steps.map((it, i) => {
           const on = i === at;
           const name = itemTitle(it).app;
@@ -71,7 +79,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
                 e.preventDefault();
                 step(d, true);
               }}>
-              <span class="ps-title">{on ? positionLine(name, i, n) : name}</span>
+              <span class="ps-title" dir="auto">{on ? <><span class="ph-on-name">{name}</span><span class="ph-on-at">{positionLine(name, i, n).slice(name.length)}</span></> : name}</span>
             </button>
           );
         })}
@@ -116,6 +124,8 @@ function PaneFan() {
   const appName = pane ? itemTitle(pane).app : null;
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving(box);
+  const scrim = useLeaving<HTMLDivElement>();
   const [view, setView] = useState<FanView>({ kind: "stops" });
   const [at, setAt] = useState(0);
   // The host's full list (input schemas), asked for once each time the fan opens; the slim rows show until it lands.
@@ -123,6 +133,7 @@ function PaneFan() {
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   // Native pages are drawn above the shell: while the fan is open they step aside, as for the palette.
   useOverlayHold("phone-fan", open);
+  useFanLift();
 
   useEffect(() => {
     if (!open) return;
@@ -133,7 +144,7 @@ function PaneFan() {
     return () => { fullList.current = null; };
   }, [open]);
 
-  const actions = full ?? shellAppActions.value;
+  const slim = usableAppActions.value, actions = useMemo(() => (full ? runnable(full) : slim), [full, slim]);
   const commands = useMemo(
     () => (appId ? paneActions(actions, appId, { usage: usageCounts(usageInfo.value), pins: palettePins.value }).map(toCommand) : []),
     [actions, appId, usageInfo.value, palettePins.value],
@@ -202,9 +213,9 @@ function PaneFan() {
   const label = fanButtonLabel(appName);
   return (
     <div class="phone-fan" data-hand={hand} data-open={open ? "" : undefined}>
-      {open && <div class="pf-scrim" aria-hidden="true" onClick={() => close()} />}
+      {open && <div ref={scrim} class="pf-scrim" aria-hidden="true" onClick={() => close()} />}
       {open && (
-        <div ref={box} id="phone-fan" class="pf-box">
+        <div ref={leaving} id="phone-fan" class="pf-box">
           {view.kind === "stops" && (
             <fieldset class="pf-stops" aria-label={label} onKeyDown={onKey}>
               {stops.map((s, i) => {

@@ -27,7 +27,7 @@ export function noAnswerWords(e: unknown): string {
   const said = (e instanceof Error ? e.message : String(e)).trim();
   const tries = triesMade(e);
   if (!tries) return said || "Your AI model didn't answer. Try again in a moment.";
-  const quote = said && said.length <= MOST ? ` It said: “${said}”` : "";
+  const quote = said && said.length <= MOST ? ` It said: “${said}”${/[.!?…]$/.test(said) ? "" : "."}` : "";
   const ms = detailOf(e).retryAfterMs;
   const minutes = typeof ms === "number" && ms > 60_000 ? Math.ceil(ms / 60_000) : 1;
   const wait = minutes === 1 ? "a minute" : minutes < 120 ? `${minutes} minutes` : `about ${Math.round(minutes / 60)} hours`;

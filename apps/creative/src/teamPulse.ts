@@ -107,7 +107,7 @@ export function agoText(at: number, now: number, locale?: string): string {
 export function namesText(names: readonly string[], max = 2): string {
   const n = [...new Set(names.map((x) => x.trim()).filter(Boolean))];
   if (n.length === 0) return "";
-  if (n.length === 1) return n[0]!;
+  if (n.length === 1) return n[0];
   if (n.length === 2) return `${n[0]} and ${n[1]}`;
   if (n.length <= max + 1) return `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
   const rest = n.length - max;
@@ -241,7 +241,7 @@ function activeDays(list: SessionList, reads: ReadonlyMap<string, SessionRead>, 
     mark(r.session, whenOf(r), false);
     const read = reads.get(r.session);
     // Oldest first, so a day's first moment is its earliest.
-    if (read) for (let i = read.marks.length - 1; i >= 0; i--) mark(r.session, read.marks[i]!.at, true);
+    if (read) for (let i = read.marks.length - 1; i >= 0; i--) mark(r.session, read.marks[i].at, true);
   }
   return { days, marks, times };
 }
@@ -252,13 +252,13 @@ export function rhythmOf(times: readonly number[]): Rhythm | null {
   const byDay = new Array<number>(7).fill(0);
   const byPart = new Map<Part, number>();
   for (const t of times) {
-    byDay[new Date(t).getDay()]!++;
+    byDay[new Date(t).getDay()]++;
     const p = partOf(t);
     byPart.set(p, (byPart.get(p) ?? 0) + 1);
   }
   let day = -1;
-  byDay.forEach((n, i) => { if (day < 0 || n > byDay[day]!) day = i; });
-  const dayOk = byDay[day]! >= 3 && byDay[day]! / times.length >= 0.4 && byDay.filter((n) => n === byDay[day]).length === 1;
+  byDay.forEach((n, i) => { if (day < 0 || n > byDay[day]) day = i; });
+  const dayOk = byDay[day] >= 3 && byDay[day] / times.length >= 0.4 && byDay.filter((n) => n === byDay[day]).length === 1;
   let part: Part | undefined;
   let best = 0;
   for (const [p, n] of byPart) if (n > best) { best = n; part = p; }
@@ -289,7 +289,7 @@ export function teamView({ list, reads, here, now, self, locale }: TeamInput): T
     const others = writers.filter((p) => p.id !== self);
     const line = others.length > 0
       ? `${namesText(others.map((p) => p.name))} ${others.length === 1 ? "is" : "are"} ${addingWords(r.kind)}`
-      : recent.length > 0 ? `You were ${addingWords(r.kind)} ${agoText(recent[0]!.at, now, locale)}`
+      : recent.length > 0 ? `You were ${addingWords(r.kind)} ${agoText(recent[0].at, now, locale)}`
       : r.ends !== undefined && r.ends > now ? `On now · ${minutesLeft(r.ends, now)}`
       : "On now";
     going.push({ row: r, writers, ...(lastAt !== undefined ? { lastAt } : {}), scheduled, ...(read ? { cards: read.cards } : {}), line });

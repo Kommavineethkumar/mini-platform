@@ -67,7 +67,7 @@ export function haltedBatch(run: Run): Batch | undefined {
   }
   const fan = [...run.steps].reverse().find((s) => s.virtualKind === "fanout" && s.children?.length);
   if (fan?.children) {
-    return { noun: ["sub-task", "sub-tasks"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
+    return { noun: ["part", "parts"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
   }
   return undefined;
 }
@@ -87,9 +87,14 @@ function reasonWords(run: Run): [why: string, lead: string] | undefined {
       ? [`Stopped at the token budget (${run.budget.toLocaleString("en-US")} tokens).`, `Reached the token budget (${run.budget.toLocaleString("en-US")} tokens).`]
       : ["Stopped at the token budget.", "Reached the token budget."];
     case "cost_budget":
-      if (run.costBudgetUsd) return [`Stopped at the $${run.costBudgetUsd.toFixed(2)} spending limit.`, `Reached the $${run.costBudgetUsd.toFixed(2)} spending limit.`];
-      return ["Stopped at the cost budget.", "Reached the cost budget."];
-    case "max_cost": return ["Stopped at the cost budget.", "Reached the cost budget."];
+      if (run.costBudgetUsd) {
+        const limit = `$${run.costBudgetUsd.toFixed(2)} spending limit`;
+        // It stops before the step that could pass the limit, so what it spent is often less: do not say it was reached then.
+        const under = run.cost !== undefined && run.cost.usd < run.costBudgetUsd * 0.99;
+        return [`Stopped at the ${limit}.`, under ? `The next step could go over the ${limit}.` : `Reached the ${limit}.`];
+      }
+      return ["Stopped at the spending limit.", "Reached the spending limit."];
+    case "max_cost": return ["Stopped at the goal's spending limit.", "Reached the goal's spending limit."];
     case "spend_limit": return ["Stopped at the spending limit you set on its board.", "Reached the spending limit you set on its board."];
     case "stop_point": return ["Ended at your stop point.", "You ended it at your stop point."];
     case "max_tokens": return ["Stopped at the goal's token limit.", "Reached the goal's token limit."];
@@ -115,8 +120,8 @@ export function haltedWhy(run: Run): string {
 }
 
 /** How far a run got, for the head line when no limit or refusal is the reason. */
-function progress(total: number, finished: number): string {
-  if (!total) return "It stopped before doing anything.";
+function progress(total: number, finished: number, wrote: boolean): string {
+  if (!total) return wrote ? "It stopped part way through its answer." : "It stopped before doing anything.";
   if (!finished) return "No step finished.";
   return `It finished ${finished} of ${total} ${total === 1 ? "step" : "steps"}.`;
 }
@@ -177,6 +182,8 @@ export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): Hal
   const at = last ? steps.indexOf(last) + 1 : 0;
   const before = paused ? "is holding before the next step" : "stopped before the next step";
   let where: string;
+  // Part of an answer is on screen above the card: saying that nothing was done would read as wrong.
+  const wrote = run.segments.some((x) => x.type === "text" && !!x.text.trim());
   if (!steps.length) where = paused ? "It is holding before its first step." : "It stopped before it took any step.";
   else if (unsettled) {
     where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(titleOf(last, mask))}.` : "No step was confirmed complete.";
@@ -201,7 +208,7 @@ export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): Hal
   const made = changesMade(run.steps).map(mask);
   const doubts = steps.map((s) => doubtOf(s, mask)).filter((d): d is Doubt => !!d);
   const unsure = doubts.filter((d) => d.kind !== "not-run");
-  const [why, lead] = paused ? pausedWords(run) : reasonWords(run) ?? ["Stopped before it finished.", progress(steps.length, finished.length)];
+  const [why, lead] = paused ? pausedWords(run) : reasonWords(run) ?? ["Stopped before it finished.", progress(steps.length, finished.length, wrote)];
   return {
     title: paused ? "Paused" : "Stopped",
     lead,

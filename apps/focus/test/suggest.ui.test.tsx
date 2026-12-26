@@ -28,7 +28,7 @@ beforeEach(() => {
     { id: "h1", status: "completed", date: "2026-06-03", startTime: "09:00", intention: "Mail" },
   ] }));
   host.state.actions.set(TASKS, () => ({ board: { columns }, tasks: [
-    { id: "tsk_a", title: "Explore the files in this workspace", columnId: "todo" },
+    { id: "tsk_a", title: "Move this card to Doing", columnId: "todo", starter: true },
     { id: "tsk_b", title: "Call the printer", columnId: "todo", due: "2026-06-03" },
   ] }));
 });
@@ -71,4 +71,13 @@ it("“Focus for an hour” sets an hour and waits in the intention, starts noth
   const session = host.store().get("focus.session");
   await act(async () => host.hand({ startWith: "hour" })); await flush();
   expect(host.store().get("focus.session")).toEqual(session);
+});
+
+it("leaves out what the card with today's plan offers already, so each thing is there once", async () => {
+  const at = (h: number) => new Date(2026, 5, 3, h).getTime();
+  host.state.settings = { labsPlannedNext: true };
+  host.state.actions.set("schedule.blocks.list.v1", () => ({ now: Date.now(), blocks: [{ id: "b", title: "Call the printer", start: at(11), end: at(12), day: "2026-06-03", taskId: "tsk_b" }] }));
+  await mount();
+  expect(root.querySelector(".planned")?.textContent).toContain("Call the printer");
+  expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Finish the pitch"]);
 });

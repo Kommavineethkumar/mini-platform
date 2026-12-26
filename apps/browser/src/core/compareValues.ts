@@ -6,17 +6,19 @@ export type ValueType = "price" | "number" | "rating" | "date" | "yesno" | "text
  * A value read from a page's words. `n` is there only for a plain number (no range, nothing else beside it), and `u` says what it
  * counts: two values are ranked against each other only when their `u` is the same.
  */
+export { moneyText } from "./amountWords";
 export interface Measured { type: ValueType; n?: number; u?: string }
 /** What helps to read a page's numbers: its language, the currency it states, and its site (for a sign many currencies share). */
 export interface PageWords { lang?: string; currency?: string; site?: string }
 
 /** Lower case, no accents, no marks: for finding the same words written another way. */
-export const plain = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export const plain = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 const SIGNS: Record<string, string> = { "€": "EUR", "£": "GBP", "₹": "INR", "₩": "KRW", "₺": "TRY", "₽": "RUB", "₪": "ILS", "₫": "VND", "฿": "THB", "₴": "UAH", "₦": "NGN", zł: "PLN", kč: "CZK", ft: "HUF", lei: "RON" };
 /** Signs several countries write: which one it is has to come from the page's own data. */
 const SHARED: Record<string, readonly string[]> = {
   $: ["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "ARS", "CLP", "COP", "TWD"], "¥": ["JPY", "CNY"], kr: ["SEK", "NOK", "DKK", "ISK"],
+  rs: ["INR", "PKR", "LKR", "NPR", "MUR"], "₨": ["PKR", "LKR", "NPR", "MUR"], taka: ["BDT", "INR"],
 };
 const DOLLARS: Record<string, string> = { us$: "USD", u$: "USD", ca$: "CAD", c$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", nt$: "TWD", mx$: "MXN", r$: "BRL" };
 const PER: Record<string, string> = { month: "month", mo: "month", monat: "month", mois: "month", mes: "month", pcm: "month", pm: "month", night: "night", nacht: "night", nuit: "night", day: "day", tag: "day", week: "week", pw: "week", year: "year", yr: "year", jahr: "year", an: "year", hour: "hour", hr: "hour", h: "hour", person: "person", pp: "person" };
@@ -59,7 +61,8 @@ const NUM = String.raw`\d[\d.,'’\s\u00a0\u202f]*`;
 const CUR = String.raw`(?:[A-Za-z]{1,2})?\$|[€£¥₹₩₺₽₪฿₫₴₦]|[A-Z]{3}|kr\.?|zł|Kč|Ft|lei`;
 const PRICE = new RegExp(String.raw`^(?:(${CUR})\s?(${NUM})|(${NUM})(${CUR}))(?:[.,]?[-–—]+)?\s*(?:(?:\/|per|a|an|pro)\s?([a-z]{1,8})|(pcm|p\.?m\.?|pw|pp))?\.?$`, "u");
 
-function currencyOf(sign: string, page: PageWords): string | null {
+/** The currency a sign or code stands for. A sign many countries share stays the site's own ("$ shop.example") unless the page says which. */
+export function currencyOf(sign: string, page: PageWords): string | null {
   const s = sign.toLowerCase().replace(/\.$/, "");
   if (SIGNS[s]) return SIGNS[s];
   if (DOLLARS[s]) return DOLLARS[s];
@@ -68,7 +71,7 @@ function currencyOf(sign: string, page: PageWords): string | null {
   if (many) return page.currency && many.includes(page.currency) ? page.currency : `${s} ${page.site ?? ""}`;
   return /^[A-Z]{3}$/.test(sign) && isCurrency(sign) ? sign : null;
 }
-const isCurrency = (code: string): boolean => {
+export const isCurrency = (code: string): boolean => {
   const known = (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
   try { return known ? known("currency").includes(code) : new Intl.NumberFormat("en", { style: "currency", currency: code }) !== null; } catch { return false; }
 };
@@ -133,10 +136,6 @@ export function sameValue(a: { text: string } & Measured, b: { text: string } & 
   return a.text === b.text || (loose(a.text) !== "" && loose(a.text) === loose(b.text));
 }
 
-/** An amount in words, as this computer writes money. The page's own code is kept when it is not one the computer knows. */
-export function moneyText(n: number, currency: string): string {
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n); } catch { return `${n} ${currency}`.trim(); }
-}
 /** A day, as this computer writes one; the page's words when it is not a date. */
 export function dayText(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);

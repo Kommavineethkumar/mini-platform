@@ -1,2 +1,2 @@
 /* AsideTime (parts/asideTime.tsx): one button on a line of its own, as wide as its words, which may take two lines in a narrow pane. */
-.btn.mini-aside { align-self: flex-start; justify-self: start; max-width: 100%; white-space: normal; text-align: start; font-variant-numeric: tabular-nums; }
+.btn.mini-aside { margin-inline-start: calc(-1 * var(--sp-2)); align-self: flex-start; justify-self: start; max-width: 100%; white-space: normal; text-align: start; font-variant-numeric: tabular-nums; }

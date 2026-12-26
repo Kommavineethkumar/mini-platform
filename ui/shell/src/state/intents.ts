@@ -1,6 +1,8 @@
 // Intents (CONTRACT § 3.8), the shell's side: pure helpers for the chooser (frame/IntentChooser.tsx).
 // Which handlers fit the data, the remembered "Always use this" choice (core setting `intents.defaults`,
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "./headOf";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
@@ -108,9 +110,11 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 /** What a remembered app is remembered for, as "Always use this for {this}" and "You chose it for {this}" say it. */
 export const choiceDoing = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? wordsOf(intent).doing;
 
+/** What only shows one thing where it lives (`@mini/sdk/showItem`), as "No app here {opens notes} yet" says it. */
+const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
+  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "create.bill" ? "keeps bills" : intent === "pick.booking" ? "takes a booking from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -121,10 +125,11 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates", "create.bill", "pick.booking"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find and a link for a task, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, several links
+ * together, a link for a task, a thing to make an app from, the dates of a page and a bill or a booking read on one, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -203,22 +208,35 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
   "open.table": { verb: "Open with", noun: "tables", one: "a table", doing: "opening tables" },
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
+  "show.note": { verb: "Open in", noun: "notes to open", one: "a note to open", doing: "opening notes" },
+  "show.task": { verb: "Open in", noun: "tasks to open", one: "a task to open", doing: "opening tasks" },
+  "show.event": { verb: "Open in", noun: "events to open", one: "an event to open", doing: "opening events" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
   "find.text": { verb: "Find in", noun: "text to find", one: "text to find", doing: "finding text in files" },
+  "open.links": { verb: "Open together in", noun: "links to open together", one: "several links", doing: "opening links together" },
+  "pick.dates": { verb: "Add dates to", noun: "dates", one: "dates from a page", doing: "adding dates from a page" },
+  "pick.booking": { verb: "Add a booking to", noun: "bookings", one: "a booking from a page", doing: "adding a booking from a page" },
+  "commit.message": { verb: "Use in", noun: "commit messages", one: "a commit message", doing: "using commit messages" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
   "create.task": { verb: "New task", noun: "new tasks", one: "a task", doing: "adding a task" },
   "ask.agent": { verb: "Ask", noun: "questions", one: "a question", doing: "asking a question" },
   "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
+  "create.bill": { verb: "Add to", noun: "bills", one: "a bill", doing: "adding a bill" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
+  "builder.suggest": { verb: "Suggest a change in", noun: "changes to apps", one: "a change to an app", doing: "suggesting changes to apps" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
   // "Add to a task…" in any app (`@mini/sdk/taskLink`)
   "task.link": { verb: "Add to a task", noun: "links to tasks", one: "a link for a task", doing: "adding links to tasks" },
+  // Tables and Files open Canvas at a frame, or on what a table would look like there (`@mini/sdk/onBoards`)
+  "canvas.open": { verb: "Open the board in", noun: "boards", one: "a board", doing: "opening boards" },
+  // "Make an app from this…" in any app (sdk/js/src/makeApp.ts)
+  "make.app": { verb: "Make an app from this", noun: "making apps", one: "something to make an app from", doing: "making an app" },
 };
 /** An intent an app made up itself: its name is for apps, so a person never reads it. */
 const UNKNOWN: IntentWords = { verb: SEND_TO, noun: "this kind of request", one: "something", doing: "this kind of request" };
@@ -230,11 +248,11 @@ export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?
  * The words on the chooser's button. An app that opens a view for it only shows the person what came ("Ask the Agent" fills the
  * message box), so nothing is sent by this press and the word is Open.
  */
-export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (intent === "open.url" || intent === "open.file" || intent === "open.table" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : kind === "view" ? "Open" : "Send");
+export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (intent === "open.url" || intent === "open.file" || intent === "open.table" || intent === "open.terminal" || intent === "open.places" || intent === "open.links" || Object.hasOwn(SHOWS_ONE, intent) ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : kind === "view" ? "Open" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number) => (s.length > n ? `${headOf(s, n - 1)}…` : s);
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /** A path as a person reads it: from the workspace folder where it says so, and its end kept when it is long, since the name is there. */
@@ -247,6 +265,12 @@ const pathWords = (v: unknown, n = 90): string => {
 const changesWords = (data: Record<string, unknown>): string => {
   const paths = (Array.isArray(data.paths) ? data.paths : []).filter((p) => str(p));
   return paths.length === 1 ? pathWords(paths[0]) : paths.length ? `${paths.length} files` : "Everything changed since your last commit";
+};
+
+/** Several links sent together: what they are from, and how many. */
+const linksWords = (data: Record<string, unknown>): string => {
+  const n = Array.isArray(data.links) ? data.links.length : 0;
+  return [clip(str(data.title), 70), `${n} ${n === 1 ? "link" : "links"}`].filter(Boolean).join(" · ");
 };
 
 /** One line saying what is being sent. */
@@ -264,6 +288,7 @@ export function summarize(intent: string, data: Record<string, unknown>): string
     case "open.table": return clip(str(data.name), 90);
     case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
     case "show.changes": return changesWords(data);
+    case "open.links": return linksWords(data);
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);
     case "ask.agent": return clip(str(data.prompt), 90);
@@ -297,8 +322,14 @@ export function eventWhen(start: unknown, end: unknown): string {
   return `${first} to ${dayWords(b.at)}${b.allDay ? "" : `, ${clockTime(b.at.getTime())}`}`;
 }
 
+/** A picture as `share.file` carries it, ready for an image element; "" for any other file. Only the kinds an app's copy is drawn as. */
+const pictureSent = (data: Record<string, unknown>): string => {
+  const { mime, base64 } = data;
+  return typeof mime === "string" && /^image\/(?:png|jpeg|webp)$/.test(mime) && typeof base64 === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? `data:${mime};base64,${base64}` : "";
+};
+
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
-export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string }
+export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string; /** A picture, as the small copy that is sent (`@mini/sdk/picture`). */ picture?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
   const raw = (v: unknown) => (typeof v === "string" ? v : "");
   const title = clip(str(data.title), 120);
@@ -316,7 +347,12 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: "With words from the page" } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.table": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
+    case "share.file": {
+      const picture = pictureSent(data);
+      if (picture) { const page = linkKind(data.url) === "web" ? summarize("open.url", { url: data.url }) : ""; return { title: title || summarize(intent, data), picture, ...(page ? { also: `From ${page}` } : {}) }; }
+      return { title: summarize(intent, data) };
+    }
+    case "open.file": case "show.file": case "open.table": case "open.terminal": case "show.changes": case "open.links": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
     case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
     case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };
@@ -367,18 +403,27 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
 /** Whether something a handler depends on is there: `not-yet` when the person can still make it so, `no` when it cannot be here at all. */
 export type Fact = "yes" | "not-yet" | "no";
 /** What the shell knows about this computer that a handler can depend on. */
-export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: Fact }
+export interface ReadyFacts {
+  /** A phone is paired in Remote. */
+  phonePaired: Fact;
+  /** Files can share with a team: one is in front and Shared files (Labs) is on. */
+  teamFiles?: Fact;
+  /** Make an app from this (labs.makeapp) is on. */
+  makeApp?: Fact;
+}
 /** A handler as it is offered. `first`: the one step it still needs, which its own view leads to with what was sent kept. */
 export type Offered = IntentHandler & { first?: string };
 /** Handlers that need something to be there first, and what the person would do about it. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
-  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
+  { appId: MINI.remote, intents: ["share.url", "share.text"], fact: "phonePaired", first: "Connect a phone first" },
+  { appId: MINI.builder, intents: ["make.app"], fact: "makeApp", first: "" },
+  { appId: MINI.files, intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
 ];
 const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
-/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
-export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** Whether any of `handlers` depends on a fact (or on this one), so the shell only asks when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[], fact?: keyof ReadyFacts) => handlers.some((h) => { const n = needOf(h); return !!n && (!fact || n.fact === fact); });
 /** `handlers` as they can be offered now: one whose need can still be met says what comes first, one whose need cannot be is left out. */
 export const offered = (handlers: readonly IntentHandler[], facts: ReadyFacts): Offered[] => handlers.flatMap((h) => {
-  const n = needOf(h), fact = n ? facts[n.fact] : "yes";
+  const n = needOf(h), fact = (n && facts[n.fact]) || "yes";
   return fact === "no" ? [] : [n && fact === "not-yet" ? { ...h, first: n.first } : h];
 });

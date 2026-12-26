@@ -111,7 +111,7 @@ export interface BuildTogetherProps {
 /** Builder's answers, in plain words for the sheet. */
 const REFUSED: Record<"busy" | "off" | "refused", string> = {
   busy: "Your Builder is busy with another build. Try again when it is done.",
-  off: "Build together is off in your Builder. Turn it on in Settings › Labs, then try again.",
+  off: "Build together is off in your Builder. Turn it on in Settings › Advanced › Labs, then try again.",
   refused: "Builder could not take this ask. Nothing changed.",
 };
 
@@ -712,7 +712,8 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
       )}
       {repeated.size > 0 && <p id={groupedFeedbackId} class="tg-note muted">Feedback is grouped when parts have the same type and label.</p>}
       {rows.length > 0 && (
-        <ol class="tg-sketch" aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"} aria-describedby={repeated.size ? groupedFeedbackId : undefined}>
+        // With no part to press in it, the sketch itself takes focus so the keyboard can scroll it.
+        <ol class="tg-sketch" tabIndex={onPart ? undefined : 0} aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"} aria-describedby={repeated.size ? groupedFeedbackId : undefined}>
           {rows.map((r) => {
             // With reduced motion nothing is new or gone to the eye: parts are simply there, and gone ones are not drawn at all.
             if (!full && r.state === "gone") return null;
@@ -859,7 +860,7 @@ function Finished({ app, credits, canReopen, onReopen }: { app: string | undefin
     <div class="tg-stage tg-finished" data-phase="finished">
       <div class="tg-stage-head">
         {app && <strong class="tg-stage-app">{app}</strong>}
-        <span class="tg-finished-mark"><Icon name="check" size={10} />Finished</span>
+        <span class="tg-finished-mark"><Icon name="check" size={12} />Finished</span>
         <span class="grow" />
         {canReopen && <Button size="sm" kind="ghost" icon="edit" title="Open the app again for more turns" onClick={onReopen}>Keep building</Button>}
       </div>

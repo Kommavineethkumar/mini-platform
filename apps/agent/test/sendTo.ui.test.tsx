@@ -65,7 +65,7 @@ function stub(result: () => Promise<Sent>) {
     },
     capStream: async function* (...a: unknown[]) { calls.push(a); yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] }, activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast() {}, toastError(t: string) { failures.push(t); }, openView() {} },
+    ui: { setTitle() {}, island() {}, toast() {}, toastError(t: string) { failures.push(t); }, openView: vi.fn((_: unknown) => {}) },
     invoke: async (...a: unknown[]) => { calls.push(a); return { status: "ok", output: {} }; },
   };
   return { mini, failures, calls };
@@ -120,6 +120,17 @@ describe("Send to… in the Agent", () => {
     expect(calls).toEqual([]);
     await press(root.querySelector('[aria-label="More actions for this message"]'));
     expect(row()).toBeUndefined();
+  });
+
+  it("reads an answer aloud in Voice, beside the chat, without its steps or sources", async () => {
+    const { mini } = await open();
+    const aloud = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Read aloud");
+    await press(more());
+    await press(aloud());
+    expect(mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.voice", view: "main", slot: "pane", arrive: "glow", params: { intent: "share.text", from: "dev.mini.agent",
+      data: { text: ANSWER, title: "Before the offsite", back: { view: "main", params: { conversationId: "conv_1", seamItem: "i1", seam: true } }, play: expect.any(Number) } } });
+    await press(root.querySelector('[aria-label="More actions for this message"]'));
+    expect(aloud()).toBeUndefined();
   });
 
   it("sends only the part selected in the answer, and never selected steps", async () => {

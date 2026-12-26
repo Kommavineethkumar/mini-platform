@@ -26,10 +26,9 @@ mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
 #[cfg(test)]
-mod scale_bench;
-#[cfg(test)]
 mod stream_load;
 
+pub mod app_servers;
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
@@ -40,6 +39,7 @@ pub mod events;
 pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
+mod guest_view;
 pub mod http;
 pub mod joint_run;
 pub mod knowledge;
@@ -53,6 +53,7 @@ pub mod recovery;
 pub mod release_decision;
 pub mod release_decision_http;
 pub mod relay;
+mod data_folder;
 mod invite_page;
 pub mod review_page;
 pub mod scale;
@@ -134,6 +135,7 @@ impl RunningPortal {
         self.state.events().shutdown();
         let _ = self.stop.send(true);
         let _ = self.server.await;
+        self.state.app_servers().stop_all().await;
     }
     /// Runs until the server stops (Ctrl-C handling is up to the caller).
     pub async fn wait(self) {
@@ -180,13 +182,17 @@ fn invite_links_need_an_http_origin() {
 
 /// Opens the store and blob dir under `data_dir`.
 pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed: Option<bool>) -> anyhow::Result<PortalState> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
+    data_folder::prepare(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
     let blobs = data_dir.join("blobs");
     std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
     let readers = std::env::var("MINI_PORTAL_DB_READERS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or_else(|| {
+            #[cfg(debug_assertions)]
+            if crate::http::fast_test_mode() {
+                return 2;
+            }
             std::thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(8)
@@ -261,6 +267,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             Some(sim) => state.set_review_provider(Some(Arc::new(sim))),
             None => anyhow::bail!("MINI_PORTAL_REVIEW_SIMULATOR must be a loopback http(s) URL (localhost, 127.0.0.1 or ::1), not {url}"),
         }
+    }
+    // Apps' own servers for a whole team run on this machine only when whoever runs it says so.
+    if matches!(std::env::var("MINI_PORTAL_APP_SERVERS").as_deref(), Ok("1") | Ok("true")) {
+        state.app_servers().turn_on(&cfg.data_dir, app_servers::Limits::default())?;
     }
     // No operator yet: the first account needs a one-time code, shown here and nowhere else.
     if let Some(code) = setup_code::issue_if_needed(&state.store).await.map_err(|e| anyhow::anyhow!("setup code: {}", e.message))? {

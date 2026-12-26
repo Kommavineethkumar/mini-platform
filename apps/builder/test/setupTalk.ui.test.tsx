@@ -73,7 +73,7 @@ describe("Set up by talking in Builder", () => {
     expect(root.querySelector('[aria-label="Running now"]')).toBeNull();
 
     await type("#st-in", "Track our release checklist on the Dashboard");
-    expect(cardValue("Starts from")).toBe("Live widget app");
+    expect(cardValue("Starts from")).toBe("Checklist");
     // The app already runs beside the card, before anything is created.
     await vi.waitFor(() => expect(root.querySelector('[aria-label="Running now"] [aria-label="Live preview"] iframe')).toBeTruthy());
     expect(root.querySelector('[role="log"]')!.textContent).toContain("What should it be called?");
@@ -98,7 +98,7 @@ describe("Set up by talking in Builder", () => {
     await press("Create app");
     await vi.waitFor(() => expect(root.querySelector('[aria-label="Set up by talking"]')).toBeNull());
     expect(root.querySelector(".bd-org")!.textContent).toContain("Release board");
-    expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Live widget app");
+    expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Checklist");
     expect(root.textContent).toContain("Set up in the conversation");
     await press("Looks right");
     expect(root.textContent).not.toContain("Set up in the conversation");
@@ -110,7 +110,7 @@ describe("Set up by talking in Builder", () => {
     await press("Set up by talking");
     await vi.waitFor(() => expect(root.querySelector("#st-in")).toBeTruthy());
     await type("#st-in", "Watch our status page");
-    await vi.waitFor(() => expect(cardValue("Starts from")).toBe("Endpoint watchdog"));
+    await vi.waitFor(() => expect(cardValue("Starts from")).toBe("Website checker"));
     expect(ask).toHaveBeenCalledTimes(1);
     expect((ask.mock.calls[0] as unknown as string[])[0]).toContain("Do not call any tools");
     expect(root.querySelector(".st-card")!.textContent).toContain("Builder checked each one");

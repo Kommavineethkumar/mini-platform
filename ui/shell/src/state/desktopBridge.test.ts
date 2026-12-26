@@ -5,8 +5,8 @@ import { act } from "preact/test-utils";
 import {
   applyClipboardKeep, clearClipboardHistory, clipboardHeld, clipboardHistory, clipboardKeep, menubarSession, parseClipboard, shownClipboard, paletteSession, parseMenubarSnapshot,
   receiveAppMenuCommand, receiveClipboardHistory, receiveDownload, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps,
-  setAppMenuHandler, setPaletteDispatchHandler, systemApps,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemAppIcons, receiveSystemApps,
+  setAppMenuHandler, setPaletteDispatchHandler, systemAppIcons, systemApps,
 } from "./desktopBridge";
 import { buildNativeAppMenu } from "./nativeAppMenu";
 import { buildSystemItems, buildTilingItems, formatRelativeTime } from "../frame/palette/system";
@@ -17,6 +17,7 @@ afterEach(() => {
   clipboardKeep.value = null;
   clipboardHeld.value = 0;
   systemApps.value = [];
+  systemAppIcons.value = {};
   paletteSession.value = { shown: true, locked: false, seq: 0 };
   menubarSession.value = { shown: true, snapshot: { locked: false, services: 0, routines: 0, pendingApprovals: 0, pausedUntil: null } };
   vi.restoreAllMocks();
@@ -165,6 +166,32 @@ describe("desktopBridge lock redaction & receivers", () => {
 
     receiveDownload({ state: "failed", filename: "x".repeat(200) }, say);
     expect(say).toHaveBeenLastCalledWith(`Could not save ${"x".repeat(59)}….`);
+  });
+
+  it("asks for the pictures of installed apps once, after the list, and takes only pictures that are in the message", () => {
+    const sent = vi.fn();
+    const w = window as unknown as { __MINI__?: unknown; ipc?: { postMessage: (m: string) => void } };
+    const before = { mini: w.__MINI__, ipc: w.ipc };
+    w.__MINI__ = { desktop: true };
+    w.ipc = { postMessage: (m) => sent(JSON.parse(m).type) };
+    try {
+      const maps = { name: "Maps", path: "/Applications/Maps.app" }, plain = { name: "Plain", path: "/Applications/Plain.app" };
+      const png = "data:image/png;base64,eA==";
+      receiveSystemApps([maps, plain]);
+      expect(sent.mock.calls).toEqual([["system.appIcons"]]);
+      expect(systemApps.value).toHaveLength(2);
+      expect(receiveSystemAppIcons({ [maps.path]: png })).toBe(true);
+      expect(receiveSystemAppIcons({ [plain.path]: null })).toBe(true);
+      expect(systemAppIcons.value).toEqual({ [maps.path]: png, [plain.path]: null });
+      // The list comes again each time the bar opens: nothing is asked again, not even for the app without a picture.
+      receiveSystemApps([maps, plain]);
+      expect(sent).toHaveBeenCalledTimes(1);
+      receiveSystemApps([maps, plain, { name: "New", path: "/Applications/New.app" }]);
+      expect(sent).toHaveBeenCalledTimes(2);
+      receiveSystemAppIcons({ "/Applications/New.app": "https://a.example/x.png" });
+      expect(systemAppIcons.value["/Applications/New.app"]).toBeNull();
+      expect(receiveSystemAppIcons([png])).toBe(false);
+    } finally { w.ipc = before.ipc; w.__MINI__ = before.mini; }
   });
 
   it("receives system apps, palette dispatch, and app menu commands", () => {

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mini/kit": "workspace:*",
+    "@mini/past": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*",
@@ -23,5 +24,8 @@
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vitest": "3.2.7"
+  },
+  "mini": {
+    "runtime": "everyday"
   }
 }

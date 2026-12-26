@@ -73,7 +73,9 @@ describe("installed app connections", () => {
     const granted = root.querySelector('[data-app-section="granted"]');
     const grantBefore = granted?.textContent;
     const readsBefore = [...reads];
-    expect(grantBefore).toContain("storage.kv");
+    // The plain name is what shows; the id is its tip.
+    expect(granted?.querySelector('[title="storage.kv"]')?.textContent).toBe("Its own storage");
+    expect(grantBefore).not.toContain("storage.kv");
     expect(grantBefore).toContain("Allowed");
     showDetails();
     expect(connections()?.textContent ?? "").toContain("Offers to other apps");
@@ -98,7 +100,7 @@ describe("installed app connections", () => {
     expect(connections()?.querySelector("li")?.textContent).toBe("kept.items · Version range ^1.0.0 · Optional");
     expect(connections()?.textContent).toContain(UNVERIFIED);
     expect(connections()?.querySelector("button, a, input")).toBeNull();
-    expect(root.querySelector('[data-app-section="granted"]')?.textContent).toContain("No permission decisions to show");
+    expect(root.querySelector('[data-app-section="granted"]')?.textContent).toContain("It asks for nothing you need to allow.");
     expect(reads).toEqual(before);
     expect(reads.every(({ method, path }) => method === "GET" && !path.includes(BROWSER) && !path.startsWith("/api/v1/actions"))).toBe(true);
   });
@@ -107,7 +109,7 @@ describe("installed app connections", () => {
     const reads = mockInstalled({ ...notes, manifest: { ...notes.manifest, capabilities: [{ id: "storage.kv" }, { id: "shell.sidebar" }] } });
     await openSettings(NOTES, "Notes");
     const granted = root.querySelector('[data-app-section="granted"]');
-    expect(granted?.textContent).toContain("No permission decisions to show. Automatic access doesn’t appear in this table.");
+    expect(granted?.textContent).toContain("It asks for nothing you need to allow.");
     expect(granted?.textContent).not.toContain("It asks when it needs something.");
     expect(granted?.querySelectorAll("button")).toHaveLength(0);
     expect(reads.filter((r) => r.path === `/api/v1/apps/${NOTES}`)).toHaveLength(1);

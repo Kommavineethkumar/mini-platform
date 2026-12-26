@@ -2,6 +2,7 @@
  * Tell Recipes that something the person did just happened, so a routine that waits for it can run ("When a page is
  * bookmarked"). One small message through `recipes.trigger.event.v1`; what may be sent for each event is in
  * docs/design/cross-app-flow.md ("Apps to Recipes"): names, ids and addresses, never the text of a note or a page.
+ * The one exception is there too: what changed on a watched page, where the person ticked it.
  *
  * - Best effort: it never throws, and it never holds the action up for more than `WAIT_MS`. Recipes only takes the message
  *   and starts its runs afterwards. In a worker, `await` it: the host drops a call the worker did not wait for.

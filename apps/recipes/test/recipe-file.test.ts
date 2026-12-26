@@ -1,7 +1,7 @@
 // "Share a recipe as a file": what goes into a file and what never does, a file that can't be trusted, and what a review says.
 import { describe, expect, it } from "vitest";
 import { type Recipe, BUILTIN, BOT_TRIGGER, validateRecipe } from "../src/core";
-import { MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, stepRows } from "../src/recipeFile";
+import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, stepRows } from "../src/recipeFile";
 
 const RECIPE: Recipe = {
   id: "digest", title: "Digest", description: "Sums up", icon: "note", category: "notes",
@@ -94,7 +94,7 @@ describe("reading", () => {
     for (const t of ["", "{", "null", "[]", "{}", file({ format: "other" }), file({ version: "1" }), file({ version: 0 }), JSON.stringify(RECIPE), JSON.stringify({ format: "mini.recipe", version: 1, recipe: [] })]) {
       expect(() => readRecipeFile(t)).toThrow("This file isn’t a recipe saved from Mini.");
     }
-    expect(() => readRecipeFile(file({ version: 3 }))).toThrow("newer Mini");
+    expect(() => readRecipeFile(file({ version: FILE_VERSION + 1 }))).toThrow("newer Mini");
     expect(() => readRecipeFile(file({}, { title: "" }))).toThrow("title");
     expect(() => readRecipeFile(file({}, { steps: [{ action: "mail.send.v1" }] }))).toThrow("not in the recipe's list");
     expect(() => readRecipeFile(file({}, { steps: Array.from({ length: 11 }, () => ({ action: "notes.list.v1" })) }))).toThrow("at most 10 steps");
@@ -161,8 +161,8 @@ describe("looking it over", () => {
     const actions = ["notes.list.v1", "notes.create.v1", "notes.delete.v1", "mail.send.v1", "odd.go.v1", "gone.away.v1"];
     const r = review({ actions, steps: actions.map((action, i) => ({ action, ...(i === 2 ? { label: "List my notes", ask: true } : {}) })) });
     expect(r.steps.map((s) => s.does)).toEqual(["none", "local", "destructive", "external", "unknown", "missing"]);
-    expect(r.steps[2]).toMatchObject({ title: "Delete a note", called: "List my notes", notes: ["Asks you first, every run", "A run skips it in Ask mode"] });
-    expect(r.steps[4]?.notes).toEqual(["A run skips it in Ask mode"]);
+    expect(r.steps[2]).toMatchObject({ title: "Delete a note", called: "List my notes", notes: ["Asks you first, every run", "A run skips it with “Make changes in Mini”"] });
+    expect(r.steps[4]?.notes).toEqual(["A run skips it with “Make changes in Mini”"]);
     expect(r.steps[5]).toMatchObject({ title: "gone.away.v1", notes: [] }) // by its id: what the file calls it may say anything;
     expect(r.agent).toBeNull();
   });

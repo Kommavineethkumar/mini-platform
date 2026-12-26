@@ -1,0 +1,54 @@
+# Builder: look after many records at once
+
+A made app shows its records the way its owner asked for. Putting 40 of them right (another stage, a new owner, a stale list to
+delete, the same customer three times) is not what such a screen is for, and nobody thinks of asking for it before they need it. So
+Mini's own **Records** window (`builder-app-import.md`) has it, the same in every app that keeps records: "Open the table".
+
+| Part | Where |
+| --- | --- |
+| What an act comes to: search, sort, change, delete, the same one twice | `apps/builder/src/core/app/bulk.ts` (no screen, no saving) |
+| The two screens | `core/app/bulkPanel.ts` |
+| The window, the saving, the one Undo | `core/app/recordsPanel.ts` |
+| Many at once over what is stored by then | `batch` in `core/app/saving.ts` |
+
+## On the screen
+
+- **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
+  a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
+  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Delete**. Ticks stay when the search changes, and
+  the line says how many of them are out of sight, because an act is for all of them.
+- **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
+  field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
+- **Delete** first says what goes with it: links to them are emptied, and a record that another one must have (`link!`) stays, as with
+  Mini's Agent.
+- **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces.
+  One group at a time, side by side, up to five; the one with most in it is offered. Its empty fields are filled from the others, what
+  is lost is crossed out, links to the others point at it, the others go. Nothing is made one without a press. "Leave them" hides a
+  group until the app is closed.
+
+Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
+
+## Rules it keeps
+
+- The checks are `recordTools.make`: a value that is no good is said before anything is saved; a record it would not fit is left and
+  counted.
+- **Nothing stale is written back.** An act is worked out from the records as they are when it is pressed, and changes only its own
+  field. Before each part is saved the queue looks at what is stored: a field another window changed a moment ago stays, a record it
+  removed does not come back. Shared records go out with the record they started from, and the Portal merges the fields. Undo puts back
+  only the fields the act changed, and only where nobody changed that field again.
+- The same-one-twice screen is drawn again when one of its records changes, and a press on what is no longer true is refused.
+- While records are shared the acts need a connection and a role that may change them; else the table can only be looked at.
+
+## Size and speed
+
+The window is still one file beside the page (`ui/records.js`), loaded 3 seconds after the app is up: 74 KB instead of 51, 29 instead
+of 20 packed. The app's own page grows by under 1 KB.
+
+Measured with 20,000 records of eight fields in WebKit, with the computer busy with other work
+(load 25 to 30 on 4 cores): open the table 0.2 s, a letter in the search 30 to 70 ms (the first up to 0.3 s, when nothing is prepared
+yet), sort 0.2 to 0.4 s, the groups of the same one twice 0.1 to 0.3 s, a scroll's new rows 40 ms. Without a page, on the same
+computer when calmer: 3 ms a search, 22 ms a sort, 50 ms the groups. To change all 20,000 takes a debug host about 15 s, and the window
+says so meanwhile.
+
+Only the rows in sight are drawn. The searched text is prepared in the background after the table opens and kept per record, so a
+change prepares one again, not all.

@@ -15,11 +15,12 @@ const GONE = "removed";
 const DATE_WORDS: Readonly<Record<string, string>> = {
   today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now", time: "Time now",
   nowMs: "Time now, as a number", weekAgoMs: "A week ago, as a number",
-  tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", weekAhead: "The date six days from now", monthAgoMs: "A month ago, as a number",
+  date: "Today’s date in words", tomorrowDate: "Tomorrow’s date in words",
+  tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", weekAhead: "The date six days from now", monthAgo: "The date a month ago", monthAgoMs: "A month ago, as a number",
   dayStartMs: "Start of today, as a number", dayEndMs: "End of today, as a number", weekEndMs: "End of this week, as a number",
 };
 /** Dates added later: an input that is called like one of them is what a run fills in (`templateVars`, core.ts). */
-const LATER_DATES: ReadonlySet<string> = new Set(["tomorrow", "weekAgo", "weekAhead", "monthAgoMs", "dayStartMs", "dayEndMs", "weekEndMs", "time"]);
+const LATER_DATES: ReadonlySet<string> = new Set(["date", "tomorrowDate", "tomorrow", "weekAgo", "weekAhead", "monthAgo", "monthAgoMs", "dayStartMs", "dayEndMs", "weekEndMs", "time"]);
 /** What a step that goes through a list has for each thing in it (stepEach.ts). */
 const itemWords = (head: string, rest: readonly string[]): string | undefined =>
   head === "itemNumber" ? "Its number in the list" : head !== "item" ? undefined : rest.length ? `${rest.map((k, i) => (i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} of each one` : "Each one in the list";
@@ -47,6 +48,10 @@ export function pathWords(path: string, w: WordsFor): string {
     const from = at === GONE ? "a step that was removed" : /^\d+$/.test(at) ? `step ${Number(at) + 1}${w.steps[Number(at)] ? `: ${clip(w.steps[Number(at)] ?? "")}` : ""}` : "an earlier step";
     if (what !== "output") return `${what === "error" ? "Problem" : "Result"} of ${from}`;
     if (inside.length === 0) return `Everything from ${from}`;
+    // What the person answered (question.ts): "Answer to step 2: Which notebook?", and of a thing they picked, "ID of the answer to step 2: …".
+    if (inside[0] === "answer" && inside.length === 1) return `Answer to ${from}`;
+    if (inside[0] === "yes" && inside.length === 1) return `Yes or no to ${from}`;
+    if (inside[0] === "picked") return inside.length === 1 ? `Everything about the answer to ${from}` : `${inside.slice(1).map((k, i) => (i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} of the answer to ${from}`;
     if (inside.join(".") === "text") return `Result of ${from}`;
     return `${inside.map((k, i) => (/^\d+$/.test(k) ? `number ${Number(k) + 1}` : i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} from ${from}`;
   }

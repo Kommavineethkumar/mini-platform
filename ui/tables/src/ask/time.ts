@@ -33,8 +33,10 @@ export function shifted(today: number, unit: Step, by: number): Span {
 /** The span as it falls in a column: a month without a year is the one the table holds. In doubt when it holds several, or none. */
 export function placed(sheet: Sheet, col: number, span: Span, today: number, after?: number): { from: number; to: number; doubt: boolean } {
   if ("from" in span) return { from: span.from, to: span.to, doubt: !!span.doubt };
-  const at = (year: number): { from: number; to: number } => span.day
-    ? { from: monthStart(year, span.month, span.day), to: monthStart(year, span.month, (span.last ?? span.day) + 1) - 1 }
+  // 29 February in a year without one: its last day where a span ends there, and no day of March.
+  const { day } = span, last = (year: number): number => new Date(monthStart(year, span.month + 1, 0)).getUTCDate();
+  const at = (year: number): { from: number; to: number } => day
+    ? { from: monthStart(year, span.month, Math.min(day, last(year))), to: monthStart(year, span.month, Math.min(span.last ?? day, last(year)) + 1) - 1 }
     : { from: monthStart(year, span.month), to: monthStart(year, span.month + span.months) - 1 };
   if (after !== undefined) {
     const year = new Date(after).getUTCFullYear(), here = at(year);
@@ -43,13 +45,18 @@ export function placed(sheet: Sheet, col: number, span: Span, today: number, aft
   const { key, state } = keysOf(sheet, col), years = new Set<number>(), days = new Set<number>();
   for (let r = 0; r < sheet.rows; r++) {
     if (state[r] !== NUMBER) continue;
-    const day = Math.floor(key[r] / DAY);
-    if (days.has(day)) continue;
-    days.add(day);
+    const on = Math.floor(key[r] / DAY);
+    if (days.has(on)) continue;
+    days.add(on);
     const d = new Date(key[r]), m = d.getUTCMonth();
     if (m >= span.month && m < span.month + span.months) years.add(d.getUTCFullYear());
   }
-  const now = new Date(today).getUTCFullYear(), past = at(now).from <= today ? now : now - 1;
+  // Only a year that has the day at all can be the one that is meant.
+  const has = (year: number): boolean => !day || day <= last(year);
+  for (const y of years) if (!has(y)) years.delete(y);
+  const now = new Date(today).getUTCFullYear();
+  let past = at(now).from <= today ? now : now - 1;
+  while (!has(past)) past--;
   if (!years.size) return { ...at(past), doubt: true };
   const list = [...years].sort((a, b) => b - a);
   return { ...at(list.find((y) => at(y).from <= today) ?? list[list.length - 1]), doubt: years.size > 1 };

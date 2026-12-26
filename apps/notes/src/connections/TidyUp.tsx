@@ -2,7 +2,7 @@
 // with another. Each has a fix that is one press, or "Leave as it is", which is remembered on this device.
 import { useEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Empty, ago } from "@mini/kit";
+import { Button, Empty, ago, useListMotion } from "@mini/kit";
 import { Said } from "./AroundNote";
 import type { PageProps } from "./ConnectionsPage";
 import { canMake, leftKey, type Library, type Missing } from "./model";
@@ -18,7 +18,11 @@ export function TidyUp({ lib, about, missing, twins, left, fixes, busy, more, on
   const pairs = lone.list.filter((l) => !lib.into.has(l.note.id) && !lib.out.has(l.note.id) && lib.byId.has(l.with.id) && !left.has(leftKey.lone(l.note.id)));
   const list = useRef<HTMLDivElement>(null);
   const at = useRef(-1);
-  const items = () => [...(list.current?.querySelectorAll<HTMLElement>(".links-item") ?? [])];
+  const items = () => [...(list.current?.querySelectorAll<HTMLElement>(".links-item:not([data-exit])") ?? [])];
+  // What was dealt with leaves and the rest closes up. Notes on their own are looked for a moment longer: those are simply there.
+  const looked = useRef(false);
+  if (!lone.looking) looked.current = true;
+  useListMotion(list, [...missing.map(leftKey.missing), ...twins.map(leftKey.twins), ...pairs.map((l) => leftKey.lone(l.note.id))], { selector: ".links-item[data-flip-key]", ready: looked.current });
   // A thing that was dealt with takes its buttons with it: the keyboard goes on to the next one.
   useEffect(() => {
     if (at.current < 0 || (document.activeElement && document.activeElement !== document.body)) return;
@@ -31,7 +35,7 @@ export function TidyUp({ lib, about, missing, twins, left, fixes, busy, more, on
   const gone = (m: Missing) => {
     const inAll = m.places.length > 1 ? ` in ${m.places.length} notes` : "";
     return (
-      <li key={m.key} class="links-item" data-item={leftKey.missing(m)}>
+      <li key={m.key} class="links-item" data-flip-key={leftKey.missing(m)} data-item={leftKey.missing(m)}>
         <div class="links-head"><h4>{m.title}</h4>{leave(leftKey.missing(m), `“${m.title}”`)}</div>
         <ul class="links-places">
           {m.places.slice(0, PLACES).map((p) => { const first = p.links[0], land = `gone:${m.key}:${p.note.id}`; return first && (
@@ -68,7 +72,7 @@ export function TidyUp({ lib, about, missing, twins, left, fixes, busy, more, on
       {nothing && lone.looking && <p class="links-foot" role="status">Looking through your notes…</p>}
       {group("gone", "Links that lead nowhere", missing.length, "No note has these titles.", missing.map(gone))}
       {group("twins", "Notes with the same title", twins.length, "A link to a title like this opens the one edited last. Open one to give it another title.", twins.map((t) => (
-        <li key={t.key} class="links-item" data-item={leftKey.twins(t)}>
+        <li key={t.key} class="links-item" data-flip-key={leftKey.twins(t)} data-item={leftKey.twins(t)}>
           <div class="links-head"><h4>{t.title}</h4>{leave(leftKey.twins(t), `“${t.title}”`)}</div>
           <ul class="links-places">
             {t.notes.map((n, i) => { const land = `twin:${n.id}`; return (
@@ -81,7 +85,7 @@ export function TidyUp({ lib, about, missing, twins, left, fixes, busy, more, on
         </li>
       )))}
       {group("lone", "Notes on their own", pairs.length, "Nothing links these yet, and each clearly belongs with another note.", pairs.map((l) => { const land = `lone:${l.note.id}`; return (
-        <li key={l.note.id} class="links-item" data-item={leftKey.lone(l.note.id)}>
+        <li key={l.note.id} class="links-item" data-flip-key={leftKey.lone(l.note.id)} data-item={leftKey.lone(l.note.id)}>
           <div class="links-head"><h4><button type="button" class="links-name" data-land={land} title={`See what is around “${l.note.title}”`} onClick={() => go({ id: l.note.id })}>{l.note.title}</button></h4>{leave(leftKey.lone(l.note.id), `“${l.note.title}”`)}</div>
           <p class="links-why">{l.with.why}</p>
           {fixes && (

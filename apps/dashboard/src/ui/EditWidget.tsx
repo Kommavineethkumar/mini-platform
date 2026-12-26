@@ -6,11 +6,13 @@ import { useMemo } from "preact/hooks";
 import { Button, Disclosure, Popover, RadioGroup, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
+import { toTop } from "../core/doc";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
 import { PartField } from "./DayPartsLine";
+import { ProjectField } from "./ProjectTiles";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -44,6 +46,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
         {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
+        <ProjectField store={store} inst={inst} title={title} />
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
@@ -70,6 +73,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
+          {!store.fixed.value && toTop(store.doc.value?.items ?? [], inst.id) && <Button size="sm" kind="ghost" onClick={() => { onClose(); store.moveToTop(inst.id); }}>Move to top</Button>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>

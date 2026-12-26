@@ -85,6 +85,27 @@ it("creates one reviewed new file and keeps its name when the Host refuses", asy
   } finally { refuse(new Error("Fixture cleanup")); }
 });
 
+it("says that a new file's name is taken, and opens the file that has it", async () => {
+  mocks.cap.mockRejectedValueOnce(Object.assign(new Error("file: already exists"), { code: "conflict" }));
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const button = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
+  const type = (value: string) => act(() => { const f = dialog()?.querySelector("input"); if (f) { f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await click('[aria-label="New file"]');
+  await type("b.txt");
+  await act(async () => { button("Create")?.click(); });
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("b.txt is already here. Nothing was changed."));
+  // Another name takes the offer away, since it was for the first one.
+  await type("c.txt");
+  expect(button("Open b.txt")).toBeUndefined();
+  mocks.cap.mockRejectedValueOnce(Object.assign(new Error("file: already exists"), { code: "conflict" }));
+  await type("b.txt");
+  await act(async () => { button("Create")?.click(); });
+  await vi.waitFor(() => expect(button("Open b.txt")).toBeTruthy());
+  await act(async () => { button("Open b.txt")?.click(); });
+  await vi.waitFor(() => expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("b.txt"));
+  expect(dialog()).toBeNull();
+});
+
 it("keeps a new workspace's file name when an earlier creation is refused late", async () => {
   let refuse!: (error: Error) => void;
   const pending = new Promise<never>((_, reject) => { refuse = reject; });
@@ -253,7 +274,7 @@ it("leaves the tab picked meanwhile in front when a file's editor arrives late, 
 
 it("keeps the tab picked while the remembered tab is still restoring", async () => {
   act(() => render(null, root));
-  kv.get.mockResolvedValueOnce({ paths: ["a.txt"], active: "a.txt" });
+  kv.get.mockImplementation(async (key: string) => (key === "files.away" ? undefined : { paths: ["a.txt"], active: "a.txt" }));
   let release!: () => void;
   chunk.hold = new Promise<void>((resolve) => { release = resolve; });
   await act(async () => { render(<App />, root); });

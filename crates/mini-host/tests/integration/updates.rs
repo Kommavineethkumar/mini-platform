@@ -309,6 +309,36 @@ async fn nothing_installs_by_itself_and_one_click_updates_when_no_permission_is_
     assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("no_update")), "{r}");
 }
 
+/// The words an app says about its own actions decide what an agent asks about, so a version that softens them waits for the person,
+/// by a click, on its own and as a file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_whose_actions_would_be_asked_about_less_waits_for_the_person() {
+    let with = |version: &str, side: &str| {
+        let mut m = manifest(version, fetch_caps());
+        m["actions"] = json!([{ "id": "board.wipe.v1", "title": "Delete every card", "sideEffect": side, "handler": "worker" }]);
+        package_of(m, "export default {};", &[])
+    };
+    let t = T::start().await;
+    t.publish(with("1.0.1", "destructive"));
+    t.install("1.0.1").await;
+    // The same words are no news.
+    t.publish(with("1.0.2", "destructive"));
+    let (_, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    assert_eq!(r["status"], "updated", "{r}");
+
+    t.publish(with("1.0.3", "none"));
+    let offer = t.updates().await["updates"][0].clone();
+    assert_eq!((offer["permissionsAdded"][0]["id"].as_str(), offer["permissionsAdded"][0]["reason"].as_str()), (Some("agent.asks"), Some("Delete every card")), "{offer}");
+    assert!(t.host.run_auto_updates(now() + 100 * HOUR).await.is_empty());
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("review")), "{r}");
+    assert_eq!(r["review"]["asksLess"], json!(["Delete every card"]));
+    assert_eq!(t.version().await, "1.0.2", "the review installs nothing");
+    let (st, r) = t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({"reviewId": r["review"]["id"], "grants": ["net.fetch"]}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(t.version().await, "1.0.3");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_update_that_adds_a_permission_opens_the_review_and_installs_nothing_until_it_is_accepted() {
     let t = T::start().await;
@@ -564,6 +594,49 @@ async fn the_person_rolls_a_new_version_back_and_it_is_recorded_as_their_choice(
     t.publish(package("1.0.2", fetch_caps(), "export default {};", &[]));
     t.host.run_auto_updates(t0 + 101 * HOUR).await;
     assert_eq!(t.host.run_auto_updates(t0 + 114 * HOUR).await, vec![ID.to_string()]);
+}
+
+/// What the newer version scheduled stays on hold after a rollback, and works again with the next version that has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_schedule_of_the_version_rolled_back_waits_for_the_next_one_that_has_it() {
+    let with_reminder = |version: &str| {
+        let mut m = manifest(version, json!([{"id": "storage.kv"}, {"id": "schedule", "reason": "Remind you"}]));
+        m["actions"] = json!([{ "id": "devtestboard.remind.v1", "title": "Remind", "input": {"type": "object"}, "sideEffect": "local", "handler": "worker" }]);
+        package_of(m, "export default {};", &[])
+    };
+    let t = T::start_with(true).await;
+    t.install("1.0.0").await;
+    let (t, with_reminder) = (&t, &with_reminder);
+    let update = |version: &'static str| async move {
+        t.publish(with_reminder(version));
+        let (_, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+        if r["status"] == "review" {
+            t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({ "reviewId": r["review"]["id"], "grants": ["schedule"] }))).await;
+        }
+        assert_eq!(t.version().await, version, "{r}");
+    };
+    update("1.0.1").await;
+    let (_, tok) = t.sh("POST", &format!("/api/v1/apps/{ID}/token"), Some(json!({}))).await;
+    let set = json!({ "id": "remind", "action": "devtestboard.remind.v1", "label": "Morning reminder", "every": 60 });
+    let (st, r) = call("POST", format!("{}/api/v1/cap/schedule/set", t.host.url()), tok["token"].as_str().unwrap(), Some(set)).await;
+    assert_eq!(st, 200, "{r}");
+    let due = r["schedule"]["nextAt"].as_i64().unwrap();
+    let runs = || async {
+        let (_, log) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+        log.as_array().unwrap().iter().filter(|e| e["kind"] == "schedule.run").map(|e| e["result"].clone()).collect::<Vec<_>>()
+    };
+
+    let (st, r) = t.roll_back(t.rollback_body().await).await;
+    assert_eq!((st, t.version().await.as_str()), (200, "1.0.0"), "{r}");
+    t.host.run_schedules(due).await;
+    t.host.run_schedules(due + HOUR).await;
+    assert_eq!(runs().await, Vec::<Value>::new(), "no run, and no failure for each time it came due");
+    assert_eq!(t.host.background().glance().routines, 0);
+
+    update("1.0.2").await;
+    assert_eq!(t.host.background().glance().routines, 1);
+    t.host.run_schedules(due + 2 * HOUR).await;
+    assert_eq!(runs().await.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

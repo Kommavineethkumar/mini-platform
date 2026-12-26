@@ -39,19 +39,19 @@
 
 /* ---------------------------------------------------------------- the host's panel */
 
-.calm-panel { display: grid; gap: var(--sp-4); font-size: var(--fs-sm); }
+.calm-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); font-size: var(--fs-sm); }
 .calm-panel h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .calm-panel .calm-now { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); }
 .calm-panel .calm-failed { margin: 0; color: var(--danger-ink); }
 .calm-panel .calm-row { display: flex; align-items: center; gap: var(--sp-3); }
-.calm-panel .calm-row-words { flex: 1; display: grid; gap: var(--sp-05); }
+.calm-panel .calm-row-words { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 .calm-panel .calm-lanes { min-inline-size: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
 .calm-panel .calm-lane { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; transition: background var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
 .calm-panel .calm-lane .calm-lock-ic { animation: none; opacity: .5; }
 .calm-panel .calm-lane.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised)); color: var(--ink); }
 .calm-panel .calm-lane.on .calm-lock-ic { opacity: 1; animation: calm-lock-shut var(--dur-slow) var(--ease-pop) both; }
 .calm-panel .calm-lane:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.calm-panel .calm-people, .calm-panel .calm-cards { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.calm-panel .calm-people, .calm-panel .calm-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .calm-panel .calm-person, .calm-panel .calm-cards > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
 .calm-panel .calm-dot { inline-size: var(--sp-2); block-size: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--hair)); }
 .calm-panel .calm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

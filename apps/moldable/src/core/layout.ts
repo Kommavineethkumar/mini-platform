@@ -42,13 +42,14 @@ export function layeredLayout(ids: string[], edges: { from: string; to: string }
   const preds = new Map<string, string[]>(ids.map((id) => [id, []]));
   for (const [a, ts] of dag) for (const t of ts) preds.get(t)!.push(a);
   const index = new Map<string, number>();
-  const reindex = () => layers.forEach((l) => l.forEach((id, i) => index.set(id, i)));
+  const place = (l: readonly string[]) => { for (const [i, id] of l.entries()) index.set(id, i); };
+  const reindex = () => { for (const l of layers) place(l); };
   reindex();
   for (let sweep = 0; sweep < 4; sweep++) {
     for (const l of layers) {
       const bary = (id: string) => { const p = preds.get(id)!; return p.length ? p.reduce((s, x) => s + index.get(x)!, 0) / p.length : index.get(id)!; };
       l.sort((a, b) => bary(a) - bary(b));
-      l.forEach((id, i) => index.set(id, i));
+      place(l);
     }
   }
 

@@ -4,7 +4,7 @@ import { NOTEBOOK_STARTER, RECIPE_STARTER, type RunKind } from "@mini/sdk/runs";
 import type { NoteKind } from "../core";
 
 export const RUN_STARTERS: readonly { kind: RunKind & NoteKind; label: string; icon: string; text: string }[] = [
-  { kind: "recipe", label: "New recipe", icon: "list", text: RECIPE_STARTER },
+  { kind: "recipe", label: "New recipe", icon: "wand", text: RECIPE_STARTER },
   { kind: "notebook", label: "New notebook", icon: "book", text: NOTEBOOK_STARTER },
 ];
 

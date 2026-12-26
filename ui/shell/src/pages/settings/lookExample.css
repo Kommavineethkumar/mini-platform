@@ -1,0 +1,12 @@
+/* Settings › Appearance, the drawn window under the first rows (LookExample.tsx). Tokens only, all of them live. */
+.lx { margin: 0; padding: var(--sp-3) 0 var(--sp-35); border-top: 1px solid var(--hair-0); }
+.lx > figcaption { margin-bottom: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.lx-win { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); overflow: hidden; border-radius: var(--r-xl); background: var(--ground-solid); box-shadow: 0 0 0 1px var(--hair); pointer-events: none; }
+.lx-side { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2); background: var(--wash); }
+.lx-side > .row > svg { flex: none; color: var(--muted); }
+.lx-side > .lx-sel { background: var(--sel); font-weight: var(--fw-medium); }
+.lx-main { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-body); color: var(--ink2); }
+.lx-t { font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); }
+.lx-main > .btn { margin-top: var(--sp-2); }
+@container (max-width: 440px) { .lx-win { grid-template-columns: minmax(0, 1fr); } .lx-side { display: none; } }
+@media (forced-colors: active) { .lx-win { border: 1px solid CanvasText; } .lx-side > .lx-sel { outline: 1px solid Highlight; outline-offset: -1px; } }

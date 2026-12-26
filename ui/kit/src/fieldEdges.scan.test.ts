@@ -21,7 +21,7 @@ const BOXES: Record<string, string[]> = {
 };
 /** Every rule written for exactly this selector, joined. */
 function rules(css: string, selector: string): string {
-  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === selector).map((m) => m[2]).join(";");
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === selector).map((m) => m[2]).join(";");
 }
 
 describe("a box to type in has a visible edge", () => {
@@ -38,7 +38,7 @@ describe("a box to type in has a visible edge", () => {
   });
   it("and a focused one is never marked by a hairline", () => {
     for (const file of Object.keys(BOXES)) {
-      for (const m of readFileSync(join(root, file), "utf8").matchAll(/([^{}]*(?:composer|start-search)[^{}]*:focus-within[^{}]*)\{([^}]*)\}/g)) expect(m[2], m[1]!.trim()).not.toMatch(/var\(--hair/);
+      for (const m of readFileSync(join(root, file), "utf8").matchAll(/([^{}]*(?:composer|start-search)[^{}]*:focus-within[^{}]*)\{([^}]*)\}/g)) expect(m[2], m[1].trim()).not.toMatch(/var\(--hair/);
     }
   });
 });

@@ -1,11 +1,12 @@
 /* "Format the words you choose" (labs): a quiet bar that floats beside the chosen words. */
-.format-bar { position: fixed; z-index: 6; /* style-ok: over the note's text and a table's own bar, under the kit's menus and dialogs */ display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); max-width: calc(100vw - var(--sp-2)); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
+.format-bar { position: fixed; z-index: 6; /* style-ok: over the note's text and a table's own bar, under the kit's menus and dialogs */ display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); max-width: calc(100vw - var(--sp-2)); border: 1px solid transparent; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
 .format-mark.btn { padding-inline: 0; font-size: var(--fs-body); }
 .format-mark.bold { font-weight: var(--fw-bold, 700); }
 .format-mark.italic { font-style: italic; }
 .format-mark.strike { text-decoration: line-through; }
 .format-mark.btn[aria-pressed="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
 .format-turn.btn { padding-inline: var(--sp-2) var(--sp-15); gap: var(--sp-1); }
+.format-more.btn { padding-inline: var(--sp-15) var(--sp-2); gap: var(--sp-1); }
 .format-rule { width: 1px; height: var(--sp-4); margin-inline: var(--sp-05); background: var(--hair2); }
 .format-many { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 

@@ -6,7 +6,12 @@
 .tr-to { margin-inline-end: var(--sp-1); }
 .tr-busy { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); white-space: nowrap; }
 .tr-end { margin-inline-start: auto; display: inline-flex; gap: var(--sp-1); }
-.tr-end .ib { width: 24px; height: 24px; }
+.tr-end .ib { width: var(--hit-sm); height: var(--hit-sm); }
+/* A narrow pane: Close and the menu keep the first line, and the switch goes under it, instead of leaving them on a line alone. */
+@media (max-width: 480px) {
+  .tr-row > .mini-seg, .tr-busy { order: 1; }
+  .tr-row > .mini-seg { margin-bottom: var(--sp-1); }
+}
 .tr-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0; padding: var(--sp-1) 0; line-height: var(--lh); }
 .tr-news > span:first-child { flex: 0 1 auto; min-width: 0; }
 .tr-find { padding: var(--sp-1); }

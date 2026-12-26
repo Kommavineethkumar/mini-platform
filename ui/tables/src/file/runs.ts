@@ -20,6 +20,17 @@ export function runsOf(rows: Iterable<number>): RowRun[] {
   return out;
 }
 
+/** Whether a row is in one of the stretches. Thousands of single rows taken out leave thousands of them, so it does not go through all. */
+export function within(runs: readonly RowRun[]): (row: number) => boolean {
+  const list = [...runs].sort((a, b) => a[0] - b[0]);
+  return (row) => {
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid][0] <= row) lo = mid + 1; else hi = mid; }
+    const run = list[lo - 1];
+    return !!run && row < run[0] + run[1];
+  };
+}
+
 /** The rows of the file, 0 to `all`, that are in none of the stretches. */
 export function without(runs: readonly RowRun[], all: number): RowRun[] {
   const out: RowRun[] = [];

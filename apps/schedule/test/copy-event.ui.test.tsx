@@ -51,6 +51,32 @@ it("opens a new event with everything filled in, saves nothing until Create, and
   expect(card(made?.id ?? "")).toBeTruthy();
 });
 
+it("shows a copy that the search it was made in would leave out", async () => {
+  await start();
+  const search = () => need(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "the search");
+  await act(async () => { search().value = "Planning"; search().dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(card("plan"), "Planning");
+  await press("More", need(document.querySelector(".mini-dialog"), "the dialog"));
+  await press("Duplicate");
+  await type("Title", "Review");
+  await press("Create event");
+  const made = lab.shared.rows.find((r) => r.id !== "plan");
+  expect(card(made?.id ?? "")).toBeTruthy();
+  expect(search().value).toBe("");
+});
+
+it("says who sees an event once that changed", async () => {
+  const said: string[] = [];
+  lab.toast = (text) => { said.push(text); };
+  await start();
+  for (const [who, words] of [["Everyone here", /^Everyone in .+ sees “Dentist” now$/], ["Only me", /^Only you see “Dentist” now$/]] as const) {
+    await click(card("dentist"), "Dentist");
+    await press(who);
+    await press("Save");
+    await vi.waitFor(() => expect(said.at(-1)).toMatch(words));
+  }
+});
+
 it("keeps a copy of an Only me event for the person alone, and of one they can only look at too", async () => {
   await start();
   await click(card("dentist"), "Dentist");

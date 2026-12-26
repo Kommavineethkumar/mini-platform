@@ -240,10 +240,13 @@ const rowsOf = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElem
 /** The spot at the top of the thread's view now. */
 export const measureSpot = (scroller: HTMLElement): ChatSpot | null => spotFromView(scroller.scrollTop, rowsOf(scroller).map((r) => rowBox(scroller, r)));
 
+/** What a scroll event carries when the thread was taken to a spot on purpose (Chat.tsx `useStickToBottom`). */
+export const WENT_THERE = "went-there";
+
 /** Move the scroller and tell its stick-to-bottom listener at once, so the next render does not pull it back down. */
 function scrollTo(scroller: HTMLElement, top: number) {
   scroller.scrollTop = top;
-  scroller.dispatchEvent(new Event("scroll"));
+  scroller.dispatchEvent(new CustomEvent("scroll", { detail: WENT_THERE }));
 }
 
 export interface ThreadPlaceInput {

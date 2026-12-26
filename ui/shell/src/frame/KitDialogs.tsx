@@ -9,19 +9,22 @@ import { captureLayout, type SavedLayout } from "../state/savedLayouts";
 import { sameContext } from "../state/contextSwitch";
 import { activeContext, activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
 import {
-  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate,
+  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate, viewName,
   type KitSummary, type KitUpdate, type KitVersion,
 } from "../state/kitActions";
 import { kitBrowseOpen, kitPublishOpen, kitSlug, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
 import { describeKitLayout, exportKit, MAX_KIT_INSTRUCTIONS, type KitDeclined } from "../state/workspaceKit";
-import { focusFrontView } from "./focusReturn";
+import { focusFrontView, useDialogKeepsFocus } from "./focusReturn";
 
 const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
 const names = (ids: readonly string[]) => ids.map(appName).join(", ");
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What every kit leaves out, said once and the same way wherever a kit is published or previewed. */
 export const KIT_NEVER_CARRIES = "Never included: sessions and conversations, tab and file paths on this computer, view settings, secrets, commands.";
+
+/** A dialog's list: its long names and addresses wrap in the dialog's own width. A line that is a tick box has its box where the bullet would be. */
+const KIT_LIST = { margin: 0, paddingLeft: "18px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-1)", overflowWrap: "anywhere" } as const;
+const KIT_CHECK = { listStyle: "none", marginInlineStart: "-18px" } as const;
 
 const Section = ({ title, children }: { title: string; children: preact.ComponentChildren }) => (
   <section style={{ display: "grid", gap: "var(--sp-15)" }} aria-label={title}>
@@ -101,14 +104,14 @@ export function KitPublishDialog() {
       {kit && (
         <>
           <Section title="Included in the kit">
-            <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
+            <ul style={{ ...KIT_LIST, listStyle: "none", paddingLeft: 0 }}>
               {kit.apps.map((a) => (
                 <li key={a.appId}>
                   <Checkbox checked={optional.has(a.appId)} onChange={(v) => toggleOptional(a.appId, v)} label={`${appName(a.appId)}: teammates may leave it out`} sub={a.required === false ? "Optional" : "Required"} />
                 </li>
               ))}
             </ul>
-            <div>Arrangement: {describeKitLayout(kit.layout)}</div>
+            <div>Arrangement: {describeKitLayout(kit.layout, viewName)}</div>
             {kit.instructions && <div>Team instructions: {kit.instructions.length} characters</div>}
           </Section>
           <div role="note" style={{ fontSize: "var(--fs-sm)" }}>
@@ -163,14 +166,14 @@ export function KitBrowseDialog() {
         <ErrorNote error={err} />
         {err && <div><Button kind="ghost" onClick={load}>Try again</Button></div>}
         {!kits && !err && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Loading kits…</div>}
-        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the palette: “Publish this workspace as a team kit”.</div>}
+        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the command bar: “Publish this workspace as a team kit”.</div>}
         {kits && kits.length > 0 && (
-          <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "var(--sp-15)" }}>
+          <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-15)" }}>
             {kits.map((k) => (
               <li key={k.name}>
                 <Button kind="ghost" disabled={busy} onClick={() => pick(k.name)} label={`Preview kit ${k.name}, version ${k.version}`}
-                  style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "var(--sp-2) var(--sp-25)" }}>
-                  <span style={{ display: "grid" }}>
+                  style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "var(--sp-2) var(--sp-25)", whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                  <span style={{ display: "grid", minWidth: 0 }}>
                     <b>{k.name} <span class="muted">v{k.version}</span></b>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k.description || "No description"}{k.publishedBy?.name ? ` · by ${k.publishedBy.name}` : ""}</span>
                   </span>
@@ -203,12 +206,12 @@ export function KitBrowseDialog() {
         </Banner>
       )}
       <Section title="Apps">
-        <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
+        <ul style={KIT_LIST}>
           {kit.body.apps.map((a) => {
             const missing = !appById.value.get(a.appId) || appById.value.get(a.appId)?.enabled === false;
             if (a.required !== false) return <li key={a.appId}>{appName(a.appId)}: required{missing ? ", not installed here" : ""}</li>;
             return (
-              <li key={a.appId}>
+              <li key={a.appId} style={KIT_CHECK}>
                 <Checkbox checked={!missing && !declined.apps.has(a.appId)} disabled={missing} onChange={(v) => setDeclined((d) => ({ ...d, apps: flip(d.apps, a.appId, !v) }))}
                   label={`Include ${appName(a.appId)} (optional)`} sub={missing ? "Not installed here, so it is left out" : undefined} />
               </li>
@@ -216,13 +219,13 @@ export function KitBrowseDialog() {
           })}
         </ul>
         {plan.incompatibleHost && <div role="note">This kit needs Mini {kit.body.host?.minVersion} or newer; update Mini first.</div>}
-        <div>Arrangement: {describeKitLayout(kit.body.layout)}</div>
+        <div>Arrangement: {describeKitLayout(kit.body.layout, viewName)}</div>
       </Section>
       {links.length > 0 && (
         <Section title="Entry links">
-          <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
+          <ul style={KIT_LIST}>
             {links.map((l) => (
-              <li key={l.url}>
+              <li key={l.url} style={l.optional ? KIT_CHECK : undefined}>
                 {l.optional
                   ? <Checkbox checked={!declined.links.has(l.url)} onChange={(v) => setDeclined((d) => ({ ...d, links: flip(d.links, l.url, !v) }))} label={`Keep ${l.title} (optional)`} sub={l.url} />
                   : <span>{l.title} <span class="muted">{l.url}</span></span>}
@@ -234,7 +237,7 @@ export function KitBrowseDialog() {
       {kit.body.instructions && (
         <Section title="Team instructions">
           <Checkbox checked={!declined.instructions} onChange={(v) => setDeclined((d) => ({ ...d, instructions: !v }))} label="Keep the team's instructions" />
-          <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)" }} aria-label="The team's instructions">{kit.body.instructions}</pre>
+          <pre style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "var(--fs-sm)" }} aria-label="The team's instructions">{kit.body.instructions}</pre>
         </Section>
       )}
       <div role="note" style={{ fontSize: "var(--fs-sm)" }}>
@@ -299,6 +302,7 @@ export function KitUpdateDialog({ workspace }: { workspace: string }) {
     close();
   };
 
+  useDialogKeepsFocus(".kit-update", [load.state, !!live]);
   const title = adoption ? `Update “${adoption.kit}”` : "Kit update";
   const footer = live
     ? <>
@@ -309,7 +313,7 @@ export function KitUpdateDialog({ workspace }: { workspace: string }) {
     : <Button kind="primary" onClick={close}>Close</Button>;
 
   return (
-    <Dialog title={title} sub={adoption ? `This workspace was made from version ${adoption.version}.` : undefined} width={560} onClose={close} label={title} footer={footer}>
+    <Dialog class="kit-update" title={title} sub={adoption ? `This workspace was made from version ${adoption.version}.` : undefined} width={560} onClose={close} label={title} footer={footer}>
       {load.state === "loading" && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Checking for a newer version…</div>}
       {load.state === "error" && <><ErrorNote error={load.message} /><div><Button kind="ghost" onClick={run}>Try again</Button></div></>}
       {load.state === "done" && !update && <div role="status">This workspace was not made from a kit.</div>}
@@ -337,7 +341,7 @@ function UpdateBody({ update, workspace }: { update: KitUpdate; workspace: strin
       <div>Version {latest.version} is available (you have {adoption.version}). Your workspace stays exactly as it is until you adopt it.</div>
       <Section title="What would change">
         {diff && diff.summary.length > 0
-          ? <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>{diff.summary.map((l) => <li key={l}>{l}</li>)}</ul>
+          ? <ul style={KIT_LIST}>{diff.summary.map((l) => <li key={l}>{l}</li>)}</ul>
           : <div>No change to the apps, arrangement or links.</div>}
         {diff?.layout.changed && <div>Arrangement: {diff.layout.from ?? "unknown"} → {diff.layout.to}</div>}
         <div>{activeWorkspaceId.value === workspace ? "The panes on screen are rearranged in place." : "It is rearranged the next time you open it."}</div>

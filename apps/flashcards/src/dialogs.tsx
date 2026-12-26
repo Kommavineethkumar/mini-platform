@@ -3,12 +3,13 @@ import { Button, Dialog, ErrorNote, Field, NumberField, Select, TextArea, useFie
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { copyText, words } from "./api";
+import { counted } from "./days";
 import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, TEXT_MAX, tidy, tidyName } from "./decks";
 import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
 
 /** A dialog with one thing to do. `act` says a sentence when it cannot, or throws; the dialog then stays open with it. */
-export function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void, /** For the field that the problem is about. */ wrong: { invalid: boolean; describedBy: string }) => ComponentChildren }) {
+export function Ask({ title, sub, verb, typed, act, onClose, children }: { title: string; sub?: string; verb: string; /** What its form holds, if losing it would be a pity: the dialog then asks first. */ typed?: unknown[]; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void, /** For the field that the problem is about. */ wrong: { invalid: boolean; describedBy: string }) => ComponentChildren }) {
   const [error, setError] = useState(""), errorId = useFieldId("ask");
   const busy = useRef(false);
   const submit = async () => {
@@ -17,17 +18,20 @@ export function Ask({ title, sub, verb, act, onClose, children }: { title: strin
     try { const r = act(); if (typeof r === "string") setError(r); else await r; } catch (e) { setError(words(e)); } finally { busy.current = false; }
   };
   return (
-    <Dialog title={title} sub={sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
+    <Dialog title={title} sub={sub} width={420} typed={typed} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
       <div class="form">{children(submit, { invalid: !!error, describedBy: errorId })}<ErrorNote id={errorId} error={error} /></div>
     </Dialog>
   );
 }
 
-export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+/** Under the title, for a card that others have too. `who` wrote it last. */
+export const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
+
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
   const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (
-    <Ask title="Edit card" sub={sub} verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
       {(submit, wrong) => (
         <div class="form" ref={form}>
           <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
@@ -39,11 +43,25 @@ export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; su
   );
 }
 
-export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: DeckRow[]; onMove: (to: string) => Promise<void>; onClose: () => void }) {
-  const [to, setTo] = useState(decks[0]?.id ?? "");
+const NEW_DECK = "new";
+/** `create`: `to` is the name of a deck that is to be made. */
+export function MoveCards({ cards, decks, all, onMove, onClose }: { cards: readonly Card[]; /** Where they can go. */ decks: DeckRow[]; /** Also the deck they are in: its name is taken. */ all: readonly DeckRow[]; onMove: (to: string, create: boolean) => Promise<void>; onClose: () => void }) {
+  const [to, setTo] = useState(decks[0]?.id ?? NEW_DECK), [name, setName] = useState(""), making = to === NEW_DECK;
+  const what = cards.length === 1 ? "card" : counted(cards.length, "card"), form = useRef<HTMLDivElement>(null);
+  const act = () => {
+    if (!making) return onMove(to, false);
+    const wanted = tidyName(name), problem = nameProblem(wanted) ?? (all.some((d) => d.name.toLowerCase() === wanted.toLowerCase()) ? `You already have a deck called “${wanted}”.` : null);
+    if (problem) focusField(form.current, 0);
+    return problem ?? onMove(wanted, true);
+  };
   return (
-    <Ask title="Move card" sub={card.front} verb="Move card" onClose={onClose} act={() => onMove(to)}>
-      {() => <Select label="To" value={to} options={decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name }))} onChange={setTo} />}
+    <Ask title={`Move ${what}`} sub={cards.length === 1 ? cards[0]?.front : undefined} verb={`Move ${what}`} typed={[name]} onClose={onClose} act={act}>
+      {(submit, wrong) => (
+        <div class="form" ref={form}>
+          {decks.length > 0 && <Select label="To" value={to} options={[...decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name })), { value: NEW_DECK, label: "New deck" }]} onChange={(v) => { setTo(v); if (v === NEW_DECK) requestAnimationFrame(() => focusField(form.current, 0)); }} />}
+          {making && <Field label="Name of the new deck" {...wrong} value={name} onInput={(v) => setName(v.slice(0, NAME_MAX))} onEnter={submit} />}
+        </div>
+      )}
     </Ask>
   );
 }
@@ -51,7 +69,7 @@ export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: 
 export function RenameDeck({ name, onSave, onClose }: { name: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
   const [value, setValue] = useState(name);
   return (
-    <Ask title="Rename deck" verb="Rename deck" onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
+    <Ask title="Rename deck" verb="Rename deck" typed={[value]} onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
       {(submit, wrong) => <Field label="Name" {...wrong} value={value} onInput={(v) => setValue(v.slice(0, NAME_MAX))} onEnter={submit} />}
     </Ask>
   );

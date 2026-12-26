@@ -52,7 +52,16 @@ function fakeRoom(list: Row[], peers: unknown[]) {
     /** Rows arrive from someone else. */
     add(rows: Row[]) { list.push(...rows); for (const cb of watch.get("change") ?? []) cb(); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    patch: vi.fn(async () => {}),
+    batch: vi.fn(async (ops: { op: string; id: string; value?: unknown }[]) => {
+      for (const o of ops) {
+        const i = list.findIndex(e => e.id === o.id);
+        if (i >= 0) list.splice(i, 1);
+        if (o.op === "set") list.push({ id: o.id, value: o.value });
+      }
+      for (const cb of watch.get("change") ?? []) cb();
+    }),
+    update: vi.fn(async () => {}),
   };
 }
 
@@ -176,6 +185,24 @@ describe("find groups", () => {
     await click([...root.querySelectorAll<HTMLElement>("button")].find(b => b.textContent === "Undo"));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: stackId("c2") }, { op: "del", id: stackNameId("c1") }]);
+  });
+
+  it("Undo leaves a stack that someone else changed since, and says so", async () => {
+    const list = [...entries(), ...more()];
+    const room = await open({ labsSortTogether: true }, [], list);
+    await click(named("More"));
+    await click(row("Find groups"));
+    await click([...root.querySelectorAll<HTMLElement>(".find-groups button")].find(b => b.textContent === "Group all"));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // Amy puts one of the cards on another stack and gives the first one a name of her own.
+    const amys = [{ id: stackId("c2"), value: { t: "stack", card: "c2", onto: "c5", by: { id: "amy", name: "Amy" }, at: 60 } }, { id: stackNameId("c1"), value: { t: "stackname", card: "c1", name: "Hack days", by: { id: "amy", name: "Amy" }, at: 61 } }];
+    await act(async () => { for (const r of amys) list.splice(list.findIndex(e => e.id === r.id), 1); room.add(amys); });
+    await click([...root.querySelectorAll<HTMLElement>("button")].find(b => b.textContent === "Undo"));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(room.get(stackId("c2"))).toEqual(amys[0]);
+    expect(room.get(stackNameId("c1"))).toEqual(amys[1]);
+    expect([room.get(stackId("c4")), room.get(stackNameId("c3"))]).toEqual([undefined, undefined]);
+    expect(root.textContent).toContain("Someone changed part of these stacks after you grouped them, so that part stays as it is.");
   });
 
   it("groups everything at once with Group all, and closes with Escape", async () => {

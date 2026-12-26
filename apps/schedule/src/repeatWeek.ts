@@ -95,7 +95,7 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
     const to = addDays(into, daysBetween(from, day));
     const goes = o.private ? own : shared;
     const at = sameClock(o.value, to);
-    const { host: _host, attendees, repeat: _r, every: _e, until: _u, count: _c, skipped: _s, about, live, ...rest } = o.value;
+    const { host: _host, attendees, repeat: _r, every: _e, until: _u, count: _c, skipped: _s, about, plan: _p, live, ...rest } = o.value;
     // Whoever hosted the old one comes along as a guest, as with Duplicate (copyEvent.ts).
     const people = [o.value.host, ...attendees].filter((p, i, all) => !samePerson(p, me) && all.findIndex((q) => q.id === p.id) === i).slice(0, LIMITS.attendees);
     const quiet = goes === "me" || allMine;
@@ -159,10 +159,14 @@ export function weekWords(first: number, now: number): string {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(year ? {} : { year: "numeric" }) }).formatRange(first, last);
 }
 
-/** The same, saying when it is this week or the next. */
+/** The same, starting with which week it is where that has a name: then the year goes without saying. */
 export function weekOption(first: number, now: number): string {
   const inIt = (n: number) => { const d = addDays(startOfDay(now), n); return d >= first && d < addDays(first, 7); };
-  return `${weekWords(first, now)}${inIt(0) ? " (this week)" : inIt(7) ? " (next week)" : inIt(-7) ? " (last week)" : ""}`;
+  const named = inIt(0) ? "This week" : inIt(7) ? "Next week" : inIt(-7) ? "Last week" : "";
+  if (!named) return weekWords(first, now);
+  const last = addDays(first, 6), format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  // Over New Year a range would name both years.
+  return `${named}, ${new Date(first).getFullYear() === new Date(last).getFullYear() ? format.formatRange(first, last) : `${format.format(first)} – ${format.format(last)}`}`;
 }
 
 /** What the person should know about a copy before ticking it, the most important first. */

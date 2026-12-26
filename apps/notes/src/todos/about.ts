@@ -1,10 +1,11 @@
 // The open to-dos in the person's own notes that name someone they are about to meet (`notes.todos.about.v1`), for the event's
-// dialog in Schedule. Who a to-do is for is read as "Write a follow-up" reads it (followup/model.ts), and counts only where the
-// line starts with the name: "Asha: send the slides", "@Asha send the slides". Pure; worker.ts reads the notes.
+// dialog in Schedule. Who a to-do is for is read as "Write a follow-up" reads it (followup/model.ts) where the line starts with
+// the name: "Asha: send the slides", "@Asha send the slides". Further on only a name with an @ counts: "Send the slides to @Asha".
+// Pure; worker.ts reads the notes.
 //
 // The answer holds the words of to-dos and the titles of their notes, so only Schedule and the person get it.
 import { clampLimit, withoutPictures, type Note } from "../core";
-import { personOf } from "../followup/model";
+import { aName, personOf } from "../followup/model";
 import { meetingBook, meetingDay } from "../meeting/record";
 import { dayOf, openParam, plainWords, todosIn } from "./model";
 
@@ -17,7 +18,7 @@ export interface AboutTodo {
   noteId: string;
   /** The note's title. */
   note: string;
-  /** Its words as people read them, without the name; whole when it names more than one person. */
+  /** Its words as people read them, without the name it starts with; whole when it names more than one person, or the name is further on. */
   text: string;
   /** What opens its note at its line, as the view param `todo`. */
   open: string;
@@ -53,13 +54,46 @@ export function whoIs(people: readonly string[]): (written: string) => string | 
 
 const capital = (s: string): string => s.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase());
 
-/** The person a to-do starts with, when it is one of these, and what there is to do. */
+/** What follows a name when it goes on: "@Ashanti", "@Asha Rao-Smith", "@asha@example.com". */
+const LONGER = /^(?:[\p{L}\p{N}_@]|[-.][\p{L}\p{N}])/u;
+/** `rest` is what stands after an @: the one of these whose full name it starts with. */
+const fullAt = (rest: string, people: readonly string[]): string | undefined => {
+  const said = rest.toLocaleLowerCase();
+  return people.find((p) => fold(p).includes(" ") && said.startsWith(fold(p)) && !LONGER.test(rest.slice(fold(p).length)));
+};
+/** An @ that starts a name: not the one in a mail address or a web address. */
+const AT = /(?:^|[\s([{"'“‘*_~,;:&–—])@(?=\p{L})/gu;
+const AT_WORD = /^\p{L}(?:[\p{L}\p{N}_-]|\.(?=[\p{L}\p{N}]))*/u;
+
+/** The first of these people that the line names with an @, wherever it does. */
+function namedWithAt(text: string, people: readonly string[]): string | undefined {
+  const line = text.normalize("NFC"), find = whoIs(people);
+  for (const at of line.matchAll(AT)) {
+    const rest = line.slice(at.index + at[0].length), full = fullAt(rest, people);
+    if (full) return full;
+    const word = rest.match(AT_WORD)?.[0] ?? "", after = rest.slice(word.length);
+    // "@Asha Patel" is somebody else than Asha Rao; "@Asha Monday" is not.
+    const surname = after.match(/^ (\p{Lu}\p{Ll}[\p{L}'’-]*)/u)?.[1];
+    if (LONGER.test(after) || (surname && aName(surname))) continue;
+    const one = find(word.replace(/[._]/g, " "));
+    if (one) return one;
+  }
+  return undefined;
+}
+
+/** The person a to-do starts with, or names with an @ further on, when it is one of these, and what there is to do. */
 export function todoFor(text: string, people: readonly string[]): { person: string; text: string } | null {
+  const first = startsWith(text, people);
+  if (first) return first;
+  const person = namedWithAt(text, people);
+  return person === undefined ? null : { person, text };
+}
+
+function startsWith(text: string, people: readonly string[]): { person: string; text: string } | null {
   const bare = text.replace(/^[*_]+/, "");
   if (bare.startsWith("@")) {
     // "@Asha Rao send…": the follow-up takes one word after an @, so the full names here are looked for first.
-    const rest = bare.slice(1).normalize("NFC"), said = rest.toLocaleLowerCase();
-    const name = people.find((p) => fold(p).includes(" ") && said.startsWith(fold(p)) && !/^[\p{L}\p{N}]/u.test(rest.slice(fold(p).length)));
+    const rest = bare.slice(1).normalize("NFC"), name = fullAt(rest, people);
     if (name) return { person: name, text: capital(rest.slice(fold(name).length).replace(/^[\s*_:,–—-]+/, "")) || text };
   }
   const who = personOf(text);

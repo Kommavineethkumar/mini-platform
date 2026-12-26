@@ -49,18 +49,18 @@ describe("snooze", () => {
   it("offers Tonight, Tomorrow Morning, This Weekend and Next Week", () => {
     const c = snoozeChoices(NOW);
     expect(c.map((x) => x.id)).toEqual(["tonight", "tomorrow", "weekend", "nextweek"]);
-    expect(c[0]!.until).toBe(t(20));
-    expect(c[0]!.hint).toBe("8:00 PM");
-    expect(c[1]!.until).toBe(t(9, 0, 25));
-    expect(c[2]!.until).toBe(t(9, 0, 25)); // Saturday afternoon: the weekend's next morning is Sunday
-    expect(c[3]!.until).toBe(t(9, 0, 26)); // Monday
-    expect(c[3]!.hint).toBe("Mon");
+    expect(c[0].until).toBe(t(20));
+    expect(c[0].hint).toBe("8:00 PM");
+    expect(c[1].until).toBe(t(9, 0, 25));
+    expect(c[2].until).toBe(t(9, 0, 25)); // Saturday afternoon: the weekend's next morning is Sunday
+    expect(c[3].until).toBe(t(9, 0, 26)); // Monday
+    expect(c[3].hint).toBe("Mon");
     // On a Wednesday the weekend is Saturday.
     const wed = new Date(2026, 9, 21, 10).getTime();
-    expect(new Date(snoozeChoices(wed)[2]!.until).getDay()).toBe(6);
+    expect(new Date(snoozeChoices(wed)[2].until).getDay()).toBe(6);
     // Late in the evening "Tonight" is still in the future.
     const late = t(21, 30);
-    expect(snoozeChoices(late)[0]!.until).toBeGreaterThan(late);
+    expect(snoozeChoices(late)[0].until).toBeGreaterThan(late);
   });
   it("labels when an entry comes back", () => {
     expect(snoozeLabel(t(20), NOW)).toBe("Tonight");
@@ -82,7 +82,7 @@ describe("snooze", () => {
     const d = tab("Back already", { snoozedUntil: t(15), lastActiveAt: t(15, 30) });
     const day = buildDay([b, a, c, d], NOW);
     expect(day.later.map((l) => [l.entry.title, l.label])).toEqual([["Materials — HIG", "Tonight"], ["Pricing — Stripe", "Tomorrow"], ["Q4 planning", "Mon 9:00"]]);
-    expect(flatten(buildArc([a, b, c, d], NOW).tabs.map((r) => (r.type === "tab" ? r.node : r.folder.nodes[0]!)))).toHaveLength(1);
+    expect(flatten(buildArc([a, b, c, d], NOW).tabs.map((r) => (r.type === "tab" ? r.node : r.folder.nodes[0])))).toHaveLength(1);
     expect(buildStacks([a, b, c, d], NOW).loose.map((e) => e.title)).toEqual(["Back already"]);
   });
 });
@@ -165,7 +165,7 @@ describe("Arc-style", () => {
   it("keeps folders and lineage in the tab list", () => {
     const rows = m.tabs.map((r) => (r.type === "tab" ? r.node.entry.title : `[${r.folder.title} ${r.folder.count}]`));
     expect(rows).toEqual(["The quiet interface", "Sidebar v3 · Pull Request #482", "[Liquid Glass research 2]"]);
-    const q = m.tabs[0]!;
+    const q = m.tabs[0];
     expect(q.type === "tab" && q.node.children.map((c) => c.entry.title)).toEqual(["Figma (opened from the PR)"]);
   });
   it("folds tabs untouched since this part of the day into Earlier today", () => {
@@ -184,7 +184,7 @@ describe("Arc-style", () => {
     expect(m.sections.map((s) => [s.title, s.count])).toEqual([["Tasks", 1], ["Sessions", 1], ["Chats and runs", 4], ["Notes", 2]]);
     const chats = m.sections.find((s) => s.id === "chat")!;
     expect(chats.nodes.map((x) => x.entry.title)).toEqual(["Summarise PRs", "Find flights"]);
-    expect(chats.nodes[1]!.children.map((c) => c.entry.title)).toEqual(["Searching fares", "Flights to SFO"]);
+    expect(chats.nodes[1].children.map((c) => c.entry.title)).toEqual(["Searching fares", "Flights to SFO"]);
     expect(buildArc([tab("x", { lastActiveAt: t(15) })], NOW).sections).toEqual([]);
   });
 });
@@ -334,9 +334,9 @@ describe("Stacks", () => {
   it("shows thumbnails front first, falling back to a coloured page", () => {
     const s = buildStacks(entries, NOW);
     const rel = s.piles.find((p) => p.title === "Mini 0.9 release")!;
-    expect(rel.thumbs[0]!.thumbnail).toBe("data:image/png;base64,AAAA");
-    expect(rel.thumbs[1]!.thumbnail).toBeUndefined();
-    expect(rel.thumbs[1]!.color).toMatch(/^#/);
+    expect(rel.thumbs[0].thumbnail).toBe("data:image/png;base64,AAAA");
+    expect(rel.thumbs[1].thumbnail).toBeUndefined();
+    expect(rel.thumbs[1].color).toMatch(/^#/);
   });
   it("swaps in the pile the person picked", () => {
     const s = buildStacks(entries, NOW, "g:dev.mini.browser:trip");

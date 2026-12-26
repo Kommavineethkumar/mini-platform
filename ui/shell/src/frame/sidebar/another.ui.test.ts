@@ -152,3 +152,16 @@ it("closing a row asks its own hidden view, and shows that view when it has a qu
   expect(asked.at(-1)?.to).toBe(second);
   expect(front()?.id).toBe(first);
 });
+
+it("a row that names no view brings the one that asks to the front, and is listed again", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  sidebarEntries.value = [row("app:a", undefined, { kind: "session" })];
+  openView({ appId: "notes", placement: "replace" });
+  expect(front()?.appId).toBe("notes");
+  answer = () => ({ closed: false });
+  const shut = sidebarCommand(kept(0), "close");
+  expect(entries.value.some((e) => e.id === "app:a")).toBe(false);
+  await shut;
+  expect(front()?.id).toBe(first);
+  expect(entries.value.some((e) => e.id === "app:a")).toBe(true);
+});

@@ -140,6 +140,21 @@ describe("the panel's transcript, as words", () => {
 });
 
 describe("the panel's transcript, drawn", () => {
+  it("a long message of the person's can be scrolled with the keyboard; a short one is no Tab stop", async () => {
+    const all = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(120);
+    const seen = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
+    try {
+      const { c } = await setup();
+      await seed(c, chat(), [run("r1")]);
+      await show(c);
+      expect(one(".pn-prompt").hasAttribute("tabindex")).toBe(false);
+      all.mockReturnValue(900);
+      await seed(c, chat({ id: "conv_2", items: [user("m2", "Read this\n".repeat(60)), runItem("i2", "r2")], lastRunId: "r2" }), [run("r2")]);
+      const words = one(".pn-prompt");
+      expect([words.tabIndex, words.getAttribute("aria-label")]).toEqual([0, "Your message"]);
+    } finally { all.mockRestore(); seen.mockRestore(); }
+  });
+
   it("a finished run: its steps fold under one summary line that opens to the steps", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { steps: seven })]);
@@ -332,11 +347,11 @@ describe("the panel's transcript, drawn", () => {
     })]);
     await show(c);
     const lines = all(".pn-run .ask-answered");
-    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?"]);
+    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail", "No answer in time, so not done: Send the mail", "You cancelled: Which note should I use?"]);
     expect(lines[0]?.getAttribute("title")).toBe("You answered: Shopping");
     // In the run's order: the lead-in, what was answered, then the words after it.
     const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
-    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?", "All done."]);
+    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "No answer in time, so not done: Send the mail", "You cancelled: Which note should I use?", "All done."]);
     expect(maybe(".pn-handoff")).toBeNull();
     expect(getDecision).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
@@ -481,7 +496,7 @@ describe("the panel's transcript, drawn", () => {
     await click(trigger);
     const list = one(".ag-switch-list");
     expect(list.querySelector('[role="alert"]')?.textContent).toBe("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (rows: typeof listed) => void;
@@ -501,21 +516,32 @@ describe("the panel's transcript, drawn", () => {
     trigger.focus();
     await act(() => { key("ArrowUp"); });
     expect(document.activeElement).toBe(menuRows.at(-1));
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     if (mode === "next workspace") {
       await act(() => {
         mini.context = { workspace: "new-fixture-workspace" };
         for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
       });
-      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     }
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet");
     expect(list.querySelector('[role="menuitemradio"]')?.textContent?.includes("Saved fixture chat") ?? false).toBe(mode === "saved chat");
     expect(list.textContent).not.toContain("Retry chat list");
     expect(opened).not.toHaveBeenCalled();
     expect(newChat).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("the button for earlier turns goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ items: Array.from({ length: 15 }, (_, i) => user(`m${i}`, `Question ${i}`)) }), []);
+    await show(c);
+    const more = must(all<HTMLButtonElement>(".pn-earlier button").find((b) => b.textContent?.startsWith("Show earlier turns")), "earlier turns");
+    more.focus(); await click(more);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(all(".pn-past-row")[0]);
   });
 
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
@@ -586,9 +612,9 @@ describe("what a run left, as words", () => {
   });
 
   it("says who helped in one line, and splits a reply around the step that handed work off", () => {
-    expect(agentsUsedLine(1, "1 done")).toBe("1 sub-agent · 1 done");
-    expect(agentsUsedLine(3, "1 working · 2 done")).toBe("3 sub-agents · 1 working · 2 done");
-    expect(agentsUsedLine(2, "")).toBe("2 sub-agents");
+    expect(agentsUsedLine(1, "1 done")).toBe("1 helper · 1 done");
+    expect(agentsUsedLine(3, "1 working · 2 done")).toBe("3 helpers · 1 working · 2 done");
+    expect(agentsUsedLine(2, "")).toBe("2 helpers");
     // Other projects that answered are named instead, once all are done.
     const by = (role: string, state = "done") => ({ role, state }) as never;
     expect(askedProjectsLine([by("project:Budget"), by("project:Budget")])).toBe("Asked Budget");
@@ -641,7 +667,7 @@ describe("what a run left, drawn", () => {
     expect(one(".pn-card-t", must(sources)).textContent).toBe("2 sites cited");
     expect(one(".pn-card-s", must(sources)).textContent).toBe("example.com, docs.example.org");
     expect(one(".pn-card-s", must(sources)).textContent?.split(", ")).toHaveLength(2);
-    expect(one(".pn-agents-t", agents).textContent).toBe("1 sub-agent · 1 done");
+    expect(one(".pn-agents-t", agents).textContent).toBe("1 helper · 1 done");
     expect(maybe(".ag-face-stack", agents)).not.toBeNull();
     // Who helped is said once for an ended run, on that card: not on the activity line, and not on a strip over the composer.
     expect(one(".pn-act-line").textContent).toContain("Worked for 2m 05s · 6 steps");
@@ -752,7 +778,7 @@ describe("what a run left, drawn", () => {
     expect(maybe(".pn-results")).toBeNull();
     // Only the card with something to show is drawn.
     await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { sources: cited.slice(0, 1) }) } }));
-    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. Open the run inspector"]);
+    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. See the steps"]);
   });
 
   it("an expanded earlier turn shows its cards, and its row says how long it took and who helped", async () => {
@@ -764,11 +790,11 @@ describe("what a run left, drawn", () => {
     expect(one(".pn-past-dur", row).textContent).toBe("Took 2m 05s");
     expect(one("time", row).textContent).toBe("3 h ago");
     expect(maybe(".ag-face-stack", row)).not.toBeNull();
-    expect(row.textContent).toContain("Used 1 sub-agent");
+    expect(row.textContent).toContain("Used 1 helper");
     expect(maybe(".pn-results")).toBeNull();
     await click(row);
     expect(all(".pn-past-body .pn-card").map((b) => b.getAttribute("data-result"))).toEqual(["files"]);
-    expect(one(".pn-past-body .pn-agents-t").textContent).toBe("1 sub-agent · 1 done");
+    expect(one(".pn-past-body .pn-agents-t").textContent).toBe("1 helper · 1 done");
   });
 
   it("a run that is writing shows the reply as it comes under the activity line, with the caret", async () => {

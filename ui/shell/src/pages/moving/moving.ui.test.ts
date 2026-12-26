@@ -49,7 +49,7 @@ async function pick(html = FILE, name = "bookmarks.html") {
 }
 
 describe("Moving day", () => {
-  it("is a lab: off, the page points to Settings, Labs", async () => {
+  it("is a lab: off, the page points to Settings › Advanced › Labs", async () => {
     act(() => render(h(MovingPage, props), root));
     expect(root.textContent).toContain("“Move in from another browser” is a lab");
     act(() => { button("Open Labs")!.click(); });
@@ -67,7 +67,7 @@ describe("Moving day", () => {
 
     await pick();
     expect(invoke).toHaveBeenCalledTimes(1);
-    const dry = invoke.mock.calls[0]![0] as { action: string; input: Record<string, unknown> };
+    const dry = invoke.mock.calls[0][0] as { action: string; input: Record<string, unknown> };
     expect(dry).toMatchObject({ action: IMPORT_ACTION, input: { dryRun: true, source: "Bookmarks file" } });
     expect(String(dry.input.html)).not.toContain("ICON");
     expect(box("bookmarks").textContent).toContain("203 bookmarks");
@@ -77,8 +77,8 @@ describe("Moving day", () => {
     await act(async () => { button("Move in")!.click(); });
     await settle();
     expect(invoke).toHaveBeenCalledTimes(2);
-    expect(invoke.mock.calls[1]![0]).toMatchObject({ action: IMPORT_ACTION, input: { source: "Bookmarks file" } });
-    expect((invoke.mock.calls[1]![0] as { input: Record<string, unknown> }).input.dryRun).toBeUndefined();
+    expect(invoke.mock.calls[1][0]).toMatchObject({ action: IMPORT_ACTION, input: { source: "Bookmarks file" } });
+    expect((invoke.mock.calls[1][0] as { input: Record<string, unknown> }).input.dryRun).toBeUndefined();
     expect(box("bookmarks").dataset.state).toBe("unpacked");
     expect(box("bookmarks").textContent).toContain("Moved 203 bookmarks into 3 new folders.");
     expect(root.textContent).toContain("203 bookmarks unpacked.");
@@ -86,7 +86,7 @@ describe("Moving day", () => {
 
     await act(async () => { button("Undo")!.click(); });
     await settle();
-    expect(invoke.mock.calls[2]![0]).toEqual({ action: UNDO_ACTION, input: { batch: "imp_1" } });
+    expect(invoke.mock.calls[2][0]).toEqual({ action: UNDO_ACTION, input: { batch: "imp_1" } });
     expect(box("bookmarks").dataset.state).toBe("packed");
     expect(box("bookmarks").textContent).toContain("Took back 203 bookmarks.");
     expect(button("Choose a file…")).toBeTruthy();

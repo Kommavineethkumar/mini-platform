@@ -6,6 +6,7 @@ import { finds, formsOf, watchedFirst } from "../core/chosen";
 import type { MarkedArticle } from "../core/highlights";
 import type { Block, Post, SavedPage, Site, Word, WordSeen } from "../core/types";
 import { needleOf } from "../core/wordMatch";
+import { keptOf } from "./article";
 import { finishPending, offlineKeeper, savePage } from "../view/savePage";
 import type { WordsPlace } from "./WordsPage";
 import { plural } from "./words";
@@ -85,6 +86,9 @@ export class Store {
   /** Another window of Articles may have changed them. */
   async renewMarked(): Promise<void> { if (this.state.ready) this.set({ marked: await this.marked() }); }
 
+  /** The Browser may have saved one since. The ones on screen stay when they cannot be read. */
+  async renewSaved(): Promise<void> { if (this.state.ready) await call("articles.saved.list.v1", {}).then(({ pages }) => this.set({ saved: pages }), () => {}); }
+
   async load(): Promise<void> {
     try {
       const [{ sites }, news, { pages }, { words }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {}), this.marked()]);
@@ -118,9 +122,34 @@ export class Store {
     }
   }
   showWaiting(): void { if (this.state.waiting) this.set({ news: this.state.waiting, waiting: null }); }
-  /** The view came back on screen after a while: posts that the hourly look brought are shown or offered. */
-  async back(settled: () => boolean): Promise<void> {
-    if (!this.state.ready || Date.now() - this.loadedAt < AGAIN_AFTER) return;
+  /**
+   * What is kept, read again without asking any site: the hourly look, the Browser's Save and another window change it while this
+   * view is away. Nothing moves under the person: unless `settled`, the rows of New stay where they are and more posts are offered.
+   */
+  private async kept(settled: () => boolean, hold: () => void): Promise<void> {
+    for (let turn = 0; turn < 3; turn++) {
+      const was = this.state;
+      const [{ sites }, { posts, left = [] }, { pages }, { words }] = await Promise.all([call("articles.sites.list.v1", {}), call("articles.posts.list.v1", { scope: "new", keep: [...this.keep] }), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {})]);
+      const now = this.state;
+      if (now.looking) return; // it brings the same, and newer
+      // A press since then is newer than what was read.
+      if (now.news !== was.news || now.saved !== was.saved || now.sites !== was.sites || now.words !== was.words) continue;
+      const had = new Map(now.news.map((p) => [p.id, p])), here = new Map(posts.map((p) => [p.id, p])), follows = new Set(sites.map((s) => s.id));
+      const more = posts.some((p) => !had.has(p.id));
+      // Read in another window: it stays in its place, dimmed, as one read here does.
+      const stay = now.news.filter((p) => follows.has(p.siteId)).map((p) => here.get(p.id) ?? { ...p, readAt: p.readAt ?? Date.now() });
+      if (more || now.sites.some((s, i) => s.checkedAt !== sites[i]?.checkedAt)) this.forgetSitePosts();
+      if (!settled()) hold();
+      this.set({ sites, left, saved: pages, words, ...(settled() ? { news: posts, waiting: null } : { news: stay, waiting: more ? posts : null }) });
+      this.copy();
+      return;
+    }
+  }
+  /** The view came back on screen: what changed meanwhile is shown or offered, and after a while the sites are asked too. `hold`: called right before rows may come above what is in sight. */
+  async back(settled: () => boolean, hold: () => void = () => {}): Promise<void> {
+    if (!this.state.ready) return;
+    try { await this.kept(settled, hold); } catch { /* the lists of before stay */ }
+    if (Date.now() - this.loadedAt < AGAIN_AFTER) return;
     if (settled()) this.keep.clear();
     await this.look(true, settled);
   }
@@ -176,7 +205,10 @@ export class Store {
     const step = (now: { pictures: number; of: number } | null) => this.set({ saving: { ...this.state.saving, [url]: now } });
     step(null);
     try {
-      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(input.blocks ? { blocks: input.blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
+      const blocks = post?.plays ? await keptOf(post, input.blocks) : input.blocks;
+      // Its address is that of a service or a file, which says nothing about whose it is.
+      const site = post?.plays && this.state.sites.find((s) => s.id === post.siteId)?.title;
+      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(site ? { site } : {}), ...(blocks ? { blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
       this.keepPage(page);
       if (post) this.change(new Set([post.id]), (p) => ({ ...p, savedId: page.id }));
       this.say(`Saved ${page.title}`);
@@ -201,6 +233,33 @@ export class Store {
       try { this.keepPage((await call("articles.saved.restore.v1", { id: page.id })).page); this.change(linked, (p) => ({ ...p, savedId: page.id })); }
       catch (e) { this.failed("Could not put the page back.", e); }
     } }] });
+  }
+  /** S, and the row's own menu: a post is saved, or goes from Saved again. */
+  keepOrRemove(post: Post): void {
+    const saved = post.savedId ? this.state.saved.find((p) => p.id === post.savedId) : undefined;
+    if (saved) void (saved.auto ? this.keepAuto(saved) : this.remove(saved));
+    else void this.save({ url: post.url, title: post.title, post });
+  }
+  /** Several at once, with one way back for all of them. */
+  async removeAll(pages: readonly SavedPage[]): Promise<void> {
+    const gone: SavedPage[] = [], ids = new Set(pages.map((p) => p.id));
+    const posts = new Map([...this.state.news, ...Object.values(this.state.bySite).flat()].flatMap((p) => (p.savedId && ids.has(p.savedId) ? [[p.id, p.savedId] as const] : [])));
+    this.set({ saved: this.state.saved.filter((p) => !ids.has(p.id)) });
+    const link = (list: readonly SavedPage[], on: boolean) => { const those = new Set(list.map((p) => p.id)), of = new Set([...posts].filter(([, page]) => those.has(page)).map(([post]) => post)); this.change(of, ({ savedId: _was, ...p }) => (on ? { ...p, savedId: posts.get(p.id) as string } : p)); };
+    try { for (const p of pages) { await call("articles.saved.remove.v1", { id: p.id }); gone.push(p); } }
+    catch (e) { for (const p of pages) if (!gone.includes(p)) this.keepPage(p); this.failed(gone.length ? "Could not remove all of them." : "Could not remove the pages.", e); }
+    if (!gone.length) return;
+    link(gone, false);
+    this.toast({ text: `Removed ${plural(gone.length, "page")} from this device.`, duration: 8000, actions: [{ label: "Undo", run: async () => {
+      try { for (const p of gone) this.keepPage((await call("articles.saved.restore.v1", { id: p.id })).page); link(gone, true); }
+      catch (e) { this.failed("Could not put the pages back.", e); }
+    } }] });
+  }
+  /** Finished, or as if it was never opened. The place it had comes back with Undo. */
+  async setFinished(page: SavedPage, done: boolean): Promise<void> {
+    const tell = async (progress: number, finished: boolean) => { const { page: now } = await call("articles.saved.progress.v1", { id: page.id, progress, finished }); this.set({ saved: this.state.saved.map((p) => (p.id === page.id ? now : p)) }); };
+    try { await tell(done ? page.progress ?? 0 : 0, done); } catch (e) { this.failed("Could not change the page.", e); return; }
+    this.toast({ text: done ? "Marked as finished." : "Marked as not started.", sub: page.title, duration: 8000, actions: [{ label: "Undo", run: () => tell(page.progress ?? 0, !!page.finishedAt).catch((e) => this.failed("Could not change it back.", e)) }] });
   }
   async progress(id: string, progress: number, finished: boolean): Promise<void> {
     try { const { page } = await call("articles.saved.progress.v1", { id, progress, ...(finished ? { finished } : {}) }); this.set({ saved: this.state.saved.map((p) => (p.id === id ? page : p)) }); }

@@ -126,7 +126,8 @@ try {
   assert(!existsSync(copyFile), "no copy of the skill in the profile yet");
   await openSkillsSheet();
   const row = frame.getByRole("dialog", { name: "Agent skills" });
-  await row.getByRole("button", { name: `Edit /${NAME}` }).click();
+  const more = async (what) => { await row.getByRole("button", { name: `More for /${NAME}` }).click(); await frame.getByRole("menuitem", { name: what }).click(); };
+  await more("Edit");
   const editor = row.getByRole("group", { name: `Change /${NAME}` });
   await editor.getByText("This is one of Mini's starter skills").waitFor({ timeout: 10_000 });
   const steps = editor.getByLabel("Steps");
@@ -142,7 +143,7 @@ try {
   log("saved: the copy is on disk and the host reads it");
 
   // Going back: the folder goes, the starter's text returns, and the starter itself was never touched.
-  await row.getByRole("button", { name: `Reset /${NAME} to original` }).click();
+  await more("Reset to original");
   await row.getByRole("button", { name: "Go back to Mini's version" }).click();
   await until("the copy to be gone", () => !existsSync(join(profile, "skills", NAME)));
   const reset = await bodyOf();

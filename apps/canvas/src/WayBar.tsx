@@ -74,7 +74,7 @@ export function WayBar({ host, at }: { host: WayHost; /** When the board on show
         : <small>It has summed up its memory since, so it can't start again from here.</small>}
       {doing.open && writing && <form onSubmit={(e) => { e.preventDefault(); void start(); }} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); setWriting(false); shown.current = true; } }}>
         <input ref={box} value={words} maxLength={4000} disabled={busy} aria-label="What it should do differently from here" placeholder="What should it do differently?" autocomplete="off" onInput={(e) => setWords(e.currentTarget.value)} />
-        <button type="submit" class="dock-send" aria-label="Start from here" disabled={busy || !words.trim()}><Icon name="send" size={16} /></button>
+        <button type="submit" class="dock-send" aria-label="Start from here" title="Start from here" disabled={busy || !words.trim()}><Icon name="send" size={16} /></button>
         <small>It starts in a new chat with the board as it was. Files stay as they are now.</small>
       </form>}
       {trouble && <p class="way-trouble" role="alert">{trouble}</p>}

@@ -32,7 +32,8 @@ describe("vault.login.save.v1", () => {
     const calls: Call[] = [];
     const logs: unknown[][] = [];
     const out = await worker[ACTION]({ site: " Example.com ", username: " ava ", password: PASSWORD }, ctx({ status: "created", item }, calls, logs));
-    expect(calls).toEqual([{ capability: "vault", op: "saveLogin", args: { site: "example.com", username: "ava", password: PASSWORD } }]);
+    // An open Vault is told that something was saved, by a time and nothing else.
+    expect(calls).toEqual([{ capability: "vault", op: "saveLogin", args: { site: "example.com", username: "ava", password: PASSWORD } }, { capability: "storage.kv", op: "set", args: { key: "login-saved", value: expect.any(Number) } }]);
     expect(out).toEqual({ status: "created", id: "vit_1", name: "example.com", site: "example.com", username: "ava" });
     expect(JSON.stringify(out)).not.toContain(PASSWORD);
     expect(logs).toEqual([]);
@@ -43,6 +44,14 @@ describe("vault.login.save.v1", () => {
       const out = await worker[ACTION]({ site: "example.com", username: "ava", password: PASSWORD }, ctx({ status, item }));
       expect(out.status).toBe(status);
     }
+  });
+
+  it("still says it is saved when an open Vault can't be told, and tells it nothing when nothing changed", async () => {
+    const calls: Call[] = [], c = ctx({ status: "created", item }, calls), cap = c.cap.bind(c);
+    c.cap = async (capability: string, op: string, args?: unknown) => { if (capability === "storage.kv") throw new Error("full"); return cap(capability, op, args); };
+    expect((await worker[ACTION]({ site: "example.com", password: PASSWORD }, c)).status).toBe("created");
+    await worker[ACTION]({ site: "example.com", password: PASSWORD }, ctx({ status: "unchanged", item }, calls));
+    expect(calls.map((x) => x.capability)).toEqual(["vault", "vault"]);
   });
 
   it("keeps a password as typed: spaces at its ends are part of it", async () => {

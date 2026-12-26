@@ -128,14 +128,16 @@ it("warns in one line of an event or a plan at that time, and asks Schedule once
   const LIST = "schedule.events.list.v1";
   host.state.actions.set(LIST, (i) => ({ events: i.from === "2026-06-03" ? [{ title: "Design review", start: "2026-06-03T14:45", end: "2026-06-03T15:15", yours: true }] : [{ title: "All hands", start: "2026-06-04T15:00", end: "2026-06-04T16:00" }] }));
   await mount();
-  const before = host.callsTo(LIST).length;
+  // The times that suit are asked for apart from this, once for both days (keepFree.ui.test.tsx).
+  const oneDay = () => host.callsTo(LIST).filter((c) => c.input.from === c.input.to), before = oneDay().length;
   await open();
   expect(clash()).toBe(`You have Design review at ${t(at(14, 45))}.`);
   await put(time(), "15:30");
   expect(clash()).toBe("");
   await put(time(), "15:00");
   expect(clash()).toBe(`You have Design review at ${t(at(14, 45))}.`);
-  expect(host.callsTo(LIST)).toHaveLength(before + 1);
+  expect(oneDay()).toHaveLength(before + 1);
+  expect(host.callsTo(LIST)).toHaveLength(before + 2);
   await put(day(), "1");
   expect(clash()).toBe(`All hands is on the team schedule at ${t(at(15, 0, 0, 4))}.`);
   await put(day(), "0");
@@ -394,4 +396,81 @@ it("hands the worker the times they are in, so that the island can say when one 
   expect(kept()).toEqual([{ start: THREE, end: THREE + 45 * MIN, words: "Writing hour", others: 1, place: KEY }]);
   await press(inside("I’m in") ?? inside("You’re in"));
   expect(kept()).toEqual([]);
+});
+
+const changing = () => root.querySelector<HTMLElement>("fieldset[aria-label='Change your plan']");
+const inForm = (sel: string) => { const f = changing()?.querySelector<HTMLInputElement>(sel); if (!f) throw new Error(`No ${sel}`); return f; };
+const change = () => press(inside("Change"));
+const alert = () => plain(root.querySelector(".coming > [role=alert]")?.textContent);
+
+it("whoever proposed a time moves it in place, and it is still one plan while nobody else is in", async () => {
+  await plan("me1", "Ben", { words: "Writing" });
+  await mount();
+  await change();
+  expect(document.activeElement).toBe(inForm("input[type=time]"));
+  expect([inForm("input[type=time]").value, inForm("label:nth-child(2) select").value, inForm("label:nth-child(3) select").value, inForm(".note-field input").value]).toEqual(["15:00", "0", "45", "Writing"]);
+  // It cannot become one that repeats, and nobody can be handed it.
+  expect(changing()?.querySelectorAll("select")).toHaveLength(2);
+  expect(plain(changing()?.textContent)).toContain("Everyone in Studio sees it as you save it.");
+  await put(inForm("input[type=time]"), "16:00"); await put(inForm("label:nth-child(3) select"), "60");
+  await press(inside("Save"));
+  expect(entries()).toEqual([{ id: "p1:me1", by: "me1", start: at(16), minutes: 60, words: "Writing", name: "Ben" }]);
+  expect(lines()).toEqual([`${t(at(16))}, 60 min | Writing | Only you are in`]);
+  expect(said()).toBe("Your plan is saved.");
+  expect(document.activeElement).toBe(inside("Change"));
+  // Saved as it is, nothing is written; Escape closes it.
+  const before = team.state.writes.length;
+  await change(); await press(inside("Save"));
+  await change(); await key("Escape", inForm("input[type=time]"));
+  expect(changing()).toBeNull();
+  expect(team.state.writes).toHaveLength(before);
+  expect(document.activeElement).toBe(inside("Change"));
+});
+
+it("a moved plan takes nobody along: the others stay in for the old time, are told, and go along with one press", async () => {
+  await plan("a", "Asha"); await plan("me1", "Ben"); await plan("c", "Cara");
+  await mount();
+  // Only whoever was in it first can move it.
+  expect(inside("Change")).toBeUndefined();
+  await act(async () => { team.entry("a", "p1:a", { start: at(16), minutes: 45, words: "", name: "Asha", was: [{ start: THREE, minutes: 45, words: "" }] }); });
+  expect(said()).toBe(`Asha moved it to ${t(at(16))}.`);
+  expect(lines()).toEqual([`${t(THREE)}, 45 min | You and Cara are in | Asha moved it to ${t(at(16))}. Change mine too`, `${t(at(16))}, 45 min | Asha is in`]);
+  await press(inside("Change mine too"));
+  expect(entries().find((e) => e.by === "me1")).toEqual({ id: "p1:me1", by: "me1", start: at(16), minutes: 45, words: "", name: "Ben" });
+  expect(lines()).toEqual([`${t(THREE)}, 45 min | Cara is in`, `${t(at(16))}, 45 min | You and Asha are in`]);
+  expect(said()).toBe(`You are in for ${t(at(16))}.`);
+  expect(document.activeElement?.closest("li")?.textContent).toContain("You and Asha are in");
+});
+
+it("says what happens to the others before it is saved, and leaves them in what they said", async () => {
+  await act(async () => { team.plan("me1", "p1", { start: THREE, name: "Ben" }, { at: NOW - MIN }); });
+  await plan("a", "Asha");
+  await mount();
+  await change();
+  expect(plain(changing()?.textContent)).toContain(`You are in for what you save here. Asha stays in for ${t(THREE)}, reads what you changed, and can change theirs with one press.`);
+  await put(inForm("input[type=time]"), "15:30");
+  await press(inside("Save"));
+  expect(entries()).toMatchObject([{ id: "p1:me1", start: at(15, 30), was: [{ start: THREE, minutes: 45, words: "" }] }, { id: "p1:a", start: THREE }]);
+  expect(lines()).toEqual([`${t(THREE)}, 45 min | Asha is in`, `${t(at(15, 30))}, 45 min | Only you are in`]);
+});
+
+it("a plan that began, was left in another window, or could not be saved while the form was open", async () => {
+  await plan("me1", "Ben");
+  await mount();
+  await change();
+  team.state.refuse = new Error("down");
+  await put(inForm("input[type=time]"), "16:00");
+  await press(inside("Save"));
+  expect(root.querySelector(".note-problem")?.textContent).toBe("That was not saved. Try again.");
+  expect(inForm("input[type=time]").value).toBe("16:00");
+  team.state.refuse = undefined;
+  await act(async () => { team.drop("p1:me1", KEY, "focus-plans"); });
+  expect(changing()).toBeNull();
+  expect(alert()).toBe("You are not in that plan any more, so nothing was changed.");
+  await plan("me1", "Ben");
+  await change();
+  await goTo(THREE + 100);
+  expect(changing()).toBeNull();
+  expect(alert()).toBe("That time has begun, so nothing was changed.");
+  expect(due()).toContain("Your block starts now");
 });

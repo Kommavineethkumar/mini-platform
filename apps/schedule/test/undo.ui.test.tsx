@@ -77,6 +77,23 @@ it("never puts an Only me event back where others see it", async () => {
   expect(lab.shared.get("dentist")).toBeUndefined();
 });
 
+it("tells Mini to let go of an event's name once it is moved to Only me, and not the other way round", async () => {
+  await start();
+  const move = async (id: string, to: string) => {
+    await click(card(id), id);
+    await press(to);
+    await press("Save");
+  };
+  await move("plan", "Only me");
+  await vi.waitFor(() => expect(kept(lab.mine, "plan")?.title).toBe("Planning"));
+  await vi.waitFor(() => expect(lab.sharedGone).toEqual(["plan"]));
+  expect(lab.shared.get("plan")).toBeUndefined();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await move("dentist", "Everyone here");
+  await vi.waitFor(() => expect(kept(lab.shared, "dentist")?.title).toBe("Dentist"));
+  expect(lab.sharedGone).toEqual(["plan"]);
+});
+
 it("puts back the one date of a series that was deleted", async () => {
   await start();
   await remove("daily", "This one");
@@ -120,4 +137,59 @@ it("says so when the undo fails, and can try again", async () => {
   await keys(document.body, { key: "z", metaKey: true });
   expect(card("plan")).toBeTruthy();
   expect(root.querySelector(".notice")).toBeNull();
+});
+
+const typeIn = (el: HTMLInputElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const input = (selector: string, at = 0) => need(document.querySelectorAll<HTMLInputElement>(`[role="dialog"] ${selector}`)[at], selector);
+const tell = (action: string) => act(async () => { need(lab.onCommand, "command listener")({ name: "toast.action", args: { action } }); await new Promise((r) => setTimeout(r, 0)); });
+
+it("takes back a change that was saved in the form", async () => {
+  await start();
+  const was = kept(lab.shared, "plan");
+  await click(card("plan"), "plan");
+  await typeIn(input('input[type="time"]'), "14:00");
+  await press("Save");
+  await vi.waitFor(() => expect(kept(lab.shared, "plan")?.start).toBe(on(6, 14)));
+  expect(kept(lab.shared, "plan")?.end).toBe(on(6, 15));
+  expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Moved to /), "Undo");
+  await tellUndo();
+  expect(kept(lab.shared, "plan")).toEqual(was);
+});
+
+it("says that words were saved, not that anything moved", async () => {
+  await start();
+  await click(card("plan"), "plan");
+  await typeIn(input('input[name="schedule-title"]'), "Planning, part two");
+  await press("Save");
+  await vi.waitFor(() => expect(said()).toEqual(["Changes saved"]));
+  await tellUndo();
+  expect(kept(lab.shared, "plan")?.title).toBe("Planning");
+});
+
+it("says where a new event went when its day is not on screen, and goes there", async () => {
+  await start();
+  await press("New event");
+  await typeIn(input('input[name="schedule-title"]'), "Vet");
+  await typeIn(input('input[type="date"]'), "2024-02-20");
+  await press("Create event");
+  await vi.waitFor(() => expect(said()).toHaveLength(1));
+  expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Added to .*20/), "Show");
+  const vet = () => [...root.querySelectorAll<HTMLElement>("button[data-event]")].find((b) => b.textContent?.includes("Vet"));
+  expect(vet()).toBeUndefined();
+  await tell("Show");
+  expect(vet()).toBeTruthy();
+  expect(document.activeElement).toBe(vet());
+});
+
+it("adds an event on a day that is on screen without a message", async () => {
+  const seen = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  await start();
+  await press("New event");
+  await typeIn(input('input[name="schedule-title"]'), "Vet");
+  await press("Create event");
+  await vi.waitFor(() => expect(root.textContent).toContain("Vet"));
+  expect(said()).toEqual([]);
+  // Nothing is said, so it is brought into sight, whatever its hour.
+  await vi.waitFor(() => expect(seen).toHaveBeenCalledWith({ block: "nearest" }));
+  expect((seen.mock.contexts[0] as HTMLElement).textContent).toContain("Vet");
 });

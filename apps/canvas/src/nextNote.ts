@@ -31,6 +31,6 @@ export function nextNoteOps(w: World, from: ShapeId, id: ShapeId): DocOp[] | nul
     if (!hit) break;
     x = hit.x + hit.w + gap;
   }
-  const shape: BoxShape = { kind: "sticky", parent: { id: parent, pos: edgePos(w.doc, w.tree, parent, "front") }, x: Math.round(s.x + x - own.x), y: Math.round(s.y + y - own.y), w: s.w, h, rot: s.rot, fill: s.fill, stroke: s.stroke };
+  const shape: BoxShape = { kind: "sticky", parent: { id: parent, pos: edgePos(w.doc, w.tree, parent, "front") }, x: Math.round(s.x + x - own.x), y: Math.round(s.y + y - own.y), w: s.w, h, rot: s.rot, fill: s.fill, stroke: s.stroke, ...(s.textSize ? { textSize: s.textSize } : {}) };
   return [{ op: "create", id, shape }];
 }

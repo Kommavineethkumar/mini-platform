@@ -5,6 +5,7 @@
 // Tab is a list's key and a table's too. At a blank, or in what was just typed over one, it goes on to the next blank; anywhere
 // else lists and tables have it first. With no blank left, or after Escape, it is not touched at all.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
 import { Button, IconButton, Kbd } from "@mini/kit";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
@@ -30,6 +31,8 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
 }) {
   const [stopped, setStopped] = useState(-1);
   const [said, setSaid] = useState("");
+  /** The opening of a note for which the way out was said: Tab goes round the blanks, so it is told once. */
+  const told = useRef(-1);
   const left = useMemo(() => leftIn(text, known), [text, known]);
   const names = useMemo(() => left.filter((b, i) => left.findIndex((o) => sameBlank(o.name, b.name)) === i).map((b) => b.name), [left]);
   const on = shown && !blocked && stopped !== visit;
@@ -70,7 +73,8 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
       reveal(ta);
       filling = here.name ? beginFilling(ta.value, here, live.current.known) : null;
       const n = leftIn(ta.value, live.current.known).length;
-      setSaid(here.name ? `${here.name}. ${n} ${n === 1 ? "blank" : "blanks"} left.` : "An empty to-do.");
+      setSaid(`${here.name ? `${here.name}. ${n} ${n === 1 ? "blank" : "blanks"} left.` : "An empty to-do."}${told.current === live.current.visit ? "" : " Escape, then Tab, leaves the text."}`);
+      told.current = live.current.visit;
     };
     const next = (back: boolean): boolean => {
       settle();
@@ -158,6 +162,12 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
     };
   }, [taRef, filler, shown, visit]);
   useEffect(() => { setSaid(""); }, [visit]);
+  // A blank is selected to be typed over, not to be asked about: Mini's card for selected text does not stand over the note then.
+  useEffect(() => mini.ui?.selectionFrom?.(() => {
+    const ta = taRef.current;
+    if (!ta || !live.current.on || document.activeElement !== ta) return null;
+    return leftIn(ta.value, live.current.known).some((b) => b.name && b.from === ta.selectionStart && b.to === ta.selectionEnd) ? { private: true } : null;
+  }), []);
 
   return (
     <>

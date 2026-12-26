@@ -1,4 +1,4 @@
 /* ImportPreview: a pill search over the folders in a bookmarks file, above the tree. Tokens only. */
-.imp-find { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.imp-find { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 .imp-none { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
 .imp-find > .lff { flex: 1; min-width: 0; }

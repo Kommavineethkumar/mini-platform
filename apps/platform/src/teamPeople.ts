@@ -6,7 +6,8 @@ import { CORE_APP } from "@mini/types/coreRoom";
 import { ID } from "@mini/types/discussionIndex";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { bounded } from "./core";
-import { TEAM_WORDS, linkTo, placeOf, portal, type Place, type Untrusted } from "./team";
+import { abouts, type Wrote } from "./teamAbout";
+import { TEAM_WORDS, linkTo, membersOf, placeOf, type Member, type Place, type Untrusted } from "./team";
 import { statuses, type Says } from "./teamStatus";
 
 export interface TeamPerson {
@@ -23,6 +24,8 @@ export interface TeamPerson {
   item?: { app: string; key: string; title: string; link?: string };
   /** What they say of themselves, like "Back on Monday", also while they are away. Never what Mini worked out. */
   status?: Says;
+  /** What they wrote about themselves: what they do, how to reach them, their usual hours. */
+  about?: Wrote;
 }
 export interface TeamPeople { place: { kind: Place["kind"]; name: string }; people: TeamPerson[]; total: number; hereNow?: number; gaps: string[]; untrusted: Untrusted }
 
@@ -58,12 +61,6 @@ export function heardFrom(raw: unknown, at: Place, now: number): Map<string, Win
   return best;
 }
 
-interface Member { id: string; name: string; email: string; role: string }
-export async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
-  const r = await portal<{ members?: unknown }>(ctx, "GET", `${path}/members`);
-  return list(r?.members).flatMap((m) => (ID.test(str(m.userId)) ? [{ id: str(m.userId), name: str(m.name) || str(m.email) || "A teammate", email: str(m.email), role: str(m.role) }] : []));
-}
-
 export async function teamPeople(ctx: WorkerCtx, input: { limit?: unknown }): Promise<TeamPeople> {
   const at = await placeOf(ctx), now = Date.now(), gaps: string[] = [];
   const here = ctx.cap<{ listeningSince?: number | null; windows?: unknown }>("portal.api", "peopleHere", {}).catch(() => null);
@@ -71,7 +68,8 @@ export async function teamPeople(ctx: WorkerCtx, input: { limit?: unknown }): Pr
   // Everyone in a workspace can open its projects too.
   const around = at.kind === "project" ? membersOf(ctx, `workspaces/${enc(at.workspace)}`).catch(() => { gaps.push("Only the project's own members are listed: this person cannot see who else is in the workspace."); return []; }) : [];
   const said = statuses(ctx, at, now).catch(() => { gaps.push("What people say of themselves could not be read just now."); return new Map<string, Says>(); });
-  const [heard, members, more, says] = await Promise.all([here, own, around, said]);
+  const wrote = abouts(ctx, at, now).catch(() => { gaps.push("What people wrote about themselves could not be read just now."); return new Map<string, { wrote: Wrote }>(); });
+  const [heard, members, more, says, about] = await Promise.all([here, own, around, said, wrote]);
 
   const people = new Map<string, Member>();
   for (const m of [...members, ...more]) if (!people.has(m.id)) people.set(m.id, m);
@@ -86,11 +84,11 @@ export async function teamPeople(ctx: WorkerCtx, input: { limit?: unknown }): Pr
   const names = new Map<string, number>();
   for (const p of people.values()) names.set(p.name.toLowerCase(), (names.get(p.name.toLowerCase()) ?? 0) + 1);
   const rows = [...people.values()].map((p): TeamPerson => {
-    const you = p.id === at.me.id, w = windows.get(p.id), status = says.get(p.id);
+    const you = p.id === at.me.id, w = windows.get(p.id), status = says.get(p.id), self = about.get(p.id)?.wrote;
     return {
       name: p.name, ...(p.email && (names.get(p.name.toLowerCase()) ?? 0) > 1 ? { email: p.email } : {}), ...(p.role ? { role: p.role } : {}),
       ...(you ? { you: true as const } : w ? { here: true } : sure ? { here: false } : {}),
-      ...(w?.app ? { app: w.app } : {}), ...(w?.item ? { item: w.item } : {}), ...(status ? { status } : {}),
+      ...(w?.app ? { app: w.app } : {}), ...(w?.item ? { item: w.item } : {}), ...(status ? { status } : {}), ...(self ? { about: self } : {}),
     };
   });
   const rank = (p: TeamPerson) => (p.here ? 0 : p.you ? 1 : 2);

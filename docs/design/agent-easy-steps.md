@@ -1,7 +1,7 @@
 # Easy steps on a cheaper model
 
 A run used one model for everything, so a summary cost as much a token as the answer. Now three kinds of step may run on a
-cheaper one. The switch is **Use a cheaper model for easy steps** in the Agent's settings, on by default. **Model for easy
+cheaper one. The switch is **Use a cheaper model for easy steps** in Settings › Agent › Models, on by default. **Model for easy
 steps** names a model; empty lets Mini pick.
 
 | Step | Model | Why |

@@ -98,7 +98,7 @@ const row = (id: string) => root.querySelector<HTMLElement>(`.sb-item[data-entry
 const PASCAL: Record<string, string> = { dragstart: "DragStart", dragover: "DragOver", dragleave: "DragLeave", dragend: "DragEnd", drop: "Drop" };
 /** happy-dom has no `ondragstart` properties, so Preact listens for "DragStart" there (browsers get "dragstart"). */
 function drag(type: string, el: Element, clientY = 0) {
-  const ev = new Event(`on${type}` in el ? type : PASCAL[type]!, { bubbles: true, cancelable: true }) as DragEvent;
+  const ev = new Event(`on${type}` in el ? type : PASCAL[type], { bubbles: true, cancelable: true }) as DragEvent;
   const data = new Map<string, string>();
   Object.defineProperty(ev, "clientY", { value: clientY });
   Object.defineProperty(ev, "dataTransfer", { value: { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", effectAllowed: "", dropEffect: "" } });

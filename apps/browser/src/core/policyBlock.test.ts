@@ -1,4 +1,4 @@
-// Pre-mended in the Browser, STA-08 (settings.html#premended): a tab the organisation's policy stopped says whose policy and
+// Pre-mended in the Browser, STA-08 (settings.html#premended): a tab the organization's policy stopped says whose policy and
 // its area, claims "nothing was sent" only when Mini stopped it before asking for the address, and offers no way around it.
 import { afterEach, describe, expect, it } from "vitest";
 import { blockFor, blockedTabs, enforceTab, NO_POLICY, type BrowserPolicy } from "../orgPolicy";
@@ -52,6 +52,13 @@ describe("the words", () => {
     expect(c.todo).toBe("The agent was told. If the agent needs shop.example, ask your organisation.");
     expect(c.action).toBeUndefined();
     expect(c.details).toContain("agent.domains");
+  });
+
+  it("says that the list has the site only over https, and names the entries Mini can't read behind Details", () => {
+    const c = policyBlockCard(must(blockFor("http://shop.example/", { agent: true }, { ...P, httpsOnly: false, agentDomains: ["https://shop.example"], agentUnread: ["docs.example:8443"] })), { agent: true });
+    expect(c.happened).toContain("its list has shop.example only as https://shop.example. ");
+    expect(c.happened).not.toContain("8443");
+    expect(c.details).toContain("Entries Mini can't read, so they allow nothing: docs.example:8443");
   });
 
   it("an agent tab stopped by a blocked site says the agent was told", () => {

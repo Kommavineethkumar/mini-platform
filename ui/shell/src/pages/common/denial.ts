@@ -62,7 +62,7 @@ const DECLINED_SAID = /^The request was declined\.$/;
 const EXPIRED_SAID = /^(?:The request expired before anyone (?:answered it|answered|decided)|That request expired|Nobody answered the (?:approval )?request in time)\b/;
 const NOTE_SAID = /^(?:The person denied it|Denied): (.+)$/;
 const MODE_SAID = /^Agents are in read-only mode, so (\S+) was not run\.$/;
-const PRIVATE_SAID = /^Mini does not hand your private content to (.+?) \(Settings, Privacy and data\)\.$/;
+const PRIVATE_SAID = /^Mini does not hand your private content to (.+?) \(Settings(?:, | › Privacy and security › )Privacy and data\)\.$/;
 const ORG_OWN_SAID = /^Your organi[sz]ation\b/;
 
 /** The refusal in `e` (a HostError, an `{ code, message, detail }` such as an activity event's `detail.error`, or the
@@ -81,6 +81,9 @@ export function readDenial(e: unknown): Denial | undefined {
   // STA-08: the agent's mode, your own Privacy and data choice, or an organisation's policy key. None is a ledger line.
   const mode = MODE_SAID.exec(msg);
   if (mode && (code === "denied_by_rule" || !code)) return { kind: "mode", action: mode[1] };
+  // Your own limit on the app (Settings › Agent). The host's sentence names the app and what was not done.
+  const limited = detail?.reason === "app_limit" ? /^(Agents may (?:only read|not use) .+ \(Settings › Agent\)), so (\S+)/.exec(msg) : null;
+  if (limited) return { kind: "rule", said: limited[1]?.replace(/ \(Settings › Agent\)$/, ""), action: limited[2] };
   const policy = typeof detail?.policy === "string" && detail.policy ? detail.policy : undefined;
   const via = typeof detail?.via === "string" && detail.via ? detail.via : undefined;
   if (code === "denied_by_rule" && (policy?.startsWith("privacy.release.") || (!policy && via && PRIVATE_SAID.test(msg)))) {
@@ -155,6 +158,14 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
   const details = d.action ? `Blocked action: ${d.action}` : undefined;
   switch (d.kind) {
     case "rule": {
+      if (d.said) {
+        return {
+          kind: "rule", safe: SAFE, details,
+          happened: `${withStop(d.said)} You chose that.`,
+          todo: "Change it if you meant to allow this.",
+          open: { label: "Open agent access" },
+        };
+      }
       const r = o.rule && (!d.ruleId || o.rule.id === d.ruleId) ? o.rule : undefined;
       if (r) {
         const line = lineFromRule(r, now, { orgNameOf: o.orgNameOf });
@@ -179,7 +190,7 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
         // The rules were read and this one is gone: changed or struck since. The rules as they are now may let it through.
         return {
           kind: "rule", safe: SAFE, details,
-          happened: "A rule stopped it, and that rule is no longer in Agent and access.",
+          happened: "A rule stopped it, and that rule is no longer in Settings › Agent › Access.",
           todo: o.canRetry ? "Try again if you still want it done." : "It may work if you do it again.",
           ...(o.canRetry ? { again: { label: "Try again" } } : {}),
         };
@@ -188,7 +199,7 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
         kind: "rule", safe: SAFE, details,
         happened: d.org ? "A rule your organisation set stopped it." : "A rule you set stopped it.",
         todo: d.org ? "If you think it’s wrong, ask your organisation." : "Change the rule if you meant to allow it.",
-        open: d.ruleId ? { label: d.org ? "See the rule" : "Open the rule", line: `rule:${d.ruleId}` } : { label: "Open Agent and access" },
+        open: d.ruleId ? { label: d.org ? "See the rule" : "Open the rule", line: `rule:${d.ruleId}` } : { label: "Open agent access" },
       };
     }
     case "declined": return {
@@ -241,21 +252,21 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
       }
       if (yours === "read") return {
         kind: "mode", safe: SAFE, details,
-        happened: `The agent is in Read mode, which you chose in Agent and access, ${what}`,
-        todo: "Choose another mode if you meant to let it act.",
-        open: { label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } },
+        happened: `The agent may only look, which you chose in Settings › Agent › Access, ${what}`,
+        todo: "Choose something else if you meant to let it act.",
+        open: { label: "See what it may do", to: { section: "agent", row: "agent-mode" } },
       };
       // "This task ran in Read" only once the policy where it ran was read and does not keep the agent to Read.
       if (yours && o.orgPolicy) return {
         kind: "mode", safe: SAFE, details,
-        happened: `This task ran in Read mode, ${what}`,
-        todo: "Start it again in Ask mode if you meant to let it act.",
+        happened: `This task was set to only look, ${what}`,
+        todo: "Start it again with “Ask first” if you meant to let it act.",
       };
       return {
         kind: "mode", safe: SAFE, details,
-        happened: `The agent was in Read mode, ${what}`,
-        todo: "You can see the agent’s mode in Agent and access.",
-        open: { label: "Open the agent’s mode", to: { section: "agent", row: "agent-mode" } },
+        happened: `The agent was set to only look, ${what}`,
+        todo: "You can see what the agent may do in Settings › Agent › Access.",
+        open: { label: "See what it may do", to: { section: "agent", row: "agent-mode" } },
       };
     }
   }

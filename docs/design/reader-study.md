@@ -44,6 +44,8 @@ with a team or send it on to Builder or Creative.
   everything found, and send them on as one set. A PDF that is not where it was says so. *Find it* looks through the
   workspace folder, offers the very same file first, and puts the excerpts with the one you choose; until then they can still be
   copied and sent.
+- **In a project** (Labs: Projects). The project's excerpts are a choice of their own, "In Trip", and open from the Reader's start screen;
+  the whole of it goes to Notes as one note, or is copied. See [projects](projects.md).
 - **In Notes.** Notes lists them under Excerpts, and "Kept about this" shows a PDF's own, each opening at its passage.
 
 ## Choices

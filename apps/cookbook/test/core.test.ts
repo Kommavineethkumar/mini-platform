@@ -57,6 +57,8 @@ describe("food words", () => {
     };
     for (const [group, names] of Object.entries(groups)) for (const n of names.split(",")) expect(guessGroup(n), n).toBe(group);
     expect(guessGroup("tomatoes", true)).toBe("spice");
+    for (const n of ["tinned tomatoes", "Tinned black beans", "canned tuna", "chopped tinned tomatoes", "chickpeas in a tin"]) expect(guessGroup(n), n).toBe("spice");
+    expect(guessGroup("tin foil")).toBe("home"); expect(guessGroup("cherry tomatoes")).toBe("veg");
   });
   it("knows the basics and plain kinds of them, and nothing more", () => {
     const basics = ["Salt", "Water", "Oil"];
@@ -259,7 +261,7 @@ describe("the plan", () => {
 });
 
 it("has sample dishes that every rule accepts and every line of which is understood", () => {
-  expect(SAMPLES).toHaveLength(3);
+  expect(SAMPLES).toHaveLength(8);
   for (const s of SAMPLES) {
     expect(dishProblem(tidyFields(s)), s.name).toBeNull();
     const list = ingredientsFor({ ingredients: s.ingredients ?? [], serves: s.serves ?? 4 }, 7);

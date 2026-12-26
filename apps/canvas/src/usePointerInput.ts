@@ -12,7 +12,7 @@ import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
-import { LINE } from "./textLayout";
+import { LINE, textPx } from "./textLayout";
 import type { PresentState } from "./slides";
 import { snapModeFor, type createSnapper } from "./snap";
 import { sproutAt, sproutFor } from "./sprout";
@@ -25,11 +25,13 @@ import type { LiveTimer } from "./timer";
 import { votable, type LiveBallot, type LiveVote } from "./vote";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
-import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
+import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { turnOf } from "./transform";
-import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
+import { checkAt, finishedList, tickWords, toggled } from "./checklist";
+import { apply as through, invert, turnOf } from "./transform";
+import { pictureOf } from "./pictures";
+import { aimCaret, fontOf, grownFor, grows, heightFor, measureFor, shapeHeightFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 import { restAtActual } from "./wheelZoom";
@@ -125,7 +127,7 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitText?(id: ShapeId, patch: { text: string; h?: number; labelAt?: number | undefined }, extend: boolean): void;
+  commitText?(id: ShapeId, patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
@@ -366,6 +368,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "copy": hostRef.current.copyBy?.(e.ids, e.dx, e.dy); break;
       case "resize": resizeTo(e.id, e.rect, e.final, ...(e.group ? [e.group] as const : [])); break;
       case "turn": hostRef.current.turn?.(e.id, e.rot, e.final); break;
+      case "label": {
+        const s = store.current.doc.get(e.id);
+        if (isConnector(s) && s.labelAt !== e.at) hostRef.current.commit([{ op: "update", id: e.id, patch: { labelAt: e.at } }]);
+        break;
+      }
     }
   };
   /** Fingers on the board, where each is on the stage. Two of them pinch to zoom and pull the board along together. */
@@ -406,6 +413,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
       invalidate();
       return;
     }
+    // The line went, or lost its words, while its label was in hand.
+    if (before.kind === "labelling" && !textOf(layout.doc.get(before.id))) {
+      mode.current = { kind: "idle" };
+      activePointer.current = null;
+      invalidate();
+      return;
+    }
     if (before.kind === "resizing") {
       const reviewed = resizeStart.current;
       // The same board as at the last look has the same shapes in it.
@@ -426,6 +440,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       rectOf: (id) => layout.turned(id),
       within: (rect) => within(layout, rect),
       group: (ids) => groupNow(layout, ids),
+      labelSpot: (id, p) => { const line = layout.path(id); return line && labelSpot(line.points, p); },
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
     // A mind map node is dragged with its branch.
@@ -489,7 +504,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const s = store.current.doc.get(id);
     const latest = textOf(s) ?? "";
     // A frame's name is one line, whatever was pasted into it.
-    const text = s?.kind === "frame" && typed !== was ? frameNameOf(typed) : typed;
+    const text = typed === was ? typed : s?.kind === "frame" ? frameNameOf(typed) : s?.kind === "sticky" ? finishedList(typed) : typed;
     if (isKnown(s) && text !== was && latest !== was && latest !== text) { keepConflictingText?.(text, "changed"); return; }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
@@ -499,21 +514,24 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
+        const px = isBox(s) ? textPx(s) : TEXT_SIZE;
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
-        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        const saveText = (patch: { text: string; h?: number; labelAt?: number | undefined }, extend = false) => {
+        const saveText = (patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
+          // Any other shape makes room over and under alike, so what is joined to its middle stays straight.
+          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
           // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
           const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
-          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text, ...label });
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : isBox(s) && round > s.h ? { text, y: s.y - (round - s.h) / 2, h: round } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * px * LINE) + 8, tall()) }, fresh.current === id);
       }
     }
   };
@@ -592,9 +610,29 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const named = frameNameAt(layout, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
     return named && !isLocked(layout.doc.get(named)) && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
   };
-  /** What a press at a canvas point takes hold of: the topmost shape there, or a frame by its name. */
+  /** The line whose label is under a canvas point. */
+  const labelAt = (at: Pt): ShapeId | null => {
+    const { store, vpRef, canvasRef } = hostRef.current;
+    return labelUnder(store.current, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
+  };
+  /** The box of a checklist (checklist.ts) under a canvas point: its note, and which line it is on. Only where a press may tick it. */
+  const checkUnder = (at: Pt): { id: ShapeId; line: number } | null => {
+    const { store, vpRef, canvasRef, toolRef, annotating, roomRef, readOnly } = hostRef.current, layout = store.current;
+    if (readOnly || roomRef.current?.readOnly || toolRef.current !== "select" || annotating.current.picking) return null;
+    const id = hitTest(layout, at.x, at.y, 0, true), s = id ? layout.doc.get(id) : undefined, m = id ? layout.transform(id) : undefined;
+    if (!id || !m || isLocked(s)) return null;
+    const line = checkAt(s, through(invert(m), at), vpRef.current.zoom, (px) => measureFor(fontOf(canvasRef.current), px));
+    return line === null ? null : { id, line };
+  };
+  /** The box a press went down on, ticked when it is let go without having moved. */
+  const checking = useRef<{ id: ShapeId; line: number } | null>(null);
+  const tick = ({ id, line }: { id: ShapeId; line: number }) => {
+    const s = hostRef.current.store.current.doc.get(id), next = isBox(s) && s.text ? toggled(s.text, line) : null;
+    if (next && hostRef.current.commit([{ op: "update", id, patch: { text: next.text } }])) hostRef.current.sayMeasure?.(tickWords(next));
+  };
+  /** What a press at a canvas point takes hold of: a line by its label, the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {
-    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
+    const hit = labelAt(at) ?? hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
   const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
@@ -603,6 +641,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const at = toWorld(local(e));
     const { store, vpRef } = hostRef.current, hit = hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom), named = nameAt(at, hit);
     return { at, shape: shapeAt(at), locked: !named && hit && isLocked(store.current.doc.get(hit)) ? hit : null };
+  };
+  /** One selected connector has an end to drag at each tip instead of resize handles: the one under a canvas point. */
+  const endUnder = (at: Pt, wide = false): "from" | "to" | null => {
+    const { store, selRef, readOnly, vpRef } = hostRef.current, only = selRef.current.length === 1 ? selRef.current[0] : undefined;
+    const line = only === undefined || readOnly || isLocked(store.current.doc.get(only)) ? undefined : store.current.path(only);
+    return line ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / vpRef.current.zoom) : null;
   };
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
   const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
@@ -729,7 +773,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   }, []);
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchDown(e)) return;
-    const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
+    const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, setComposeFor } = hostRef.current;
     if (e.button === 2 || (activePointer.current !== null && mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     // A press takes the keyboard to the board without the focus ring: the ring is for arriving by keyboard, and a ring
@@ -757,14 +801,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Sprout (Labs): a press on a "+" round the one selected shape grows a joined copy that way, and nothing else.
     const grow = sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen");
     if (grow && e.button === 0 && !spaceDown.current) { e.preventDefault(); setSproutHot(null); hostRef.current.sprout?.(grow); return; }
-    const only = sel.length === 1 ? sel[0] : undefined;
-    // One selected connector has an end to drag at each tip instead of resize handles.
-    const line = only === undefined ? undefined : layout.path(only);
     // A finger or a pen takes hold of a handle or an end from further away; a handle only off the shape itself, so a small selected shape can still be moved.
     const hit = shapeAt(at);
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
     const handle = handleUnder(at)?.handle ?? (wide && !(hit && sel.includes(hit)) ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
-    const end = line && !readOnly && !(only && isLocked(layout.doc.get(only))) ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
+    const end = endUnder(at, wide);
     const { over, side } = toolRef.current === "connector" ? aimAt(layout, at, null) : { over: null, side: null };
     activePointer.current = e.pointerId;
     lastPoint.current = { at, screen };
@@ -774,7 +815,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     touchSelection.current = finger ? selRef.current : null;
     const turn = !handle && !end && e.button === 0 && !!turnUnder(at, wide);
     setTurnHot(null);
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}) });
+    const label = hit && hit === labelAt(at) ? layout.path(hit) : undefined;
+    checking.current = e.button === 0 && !e.shiftKey && !e.altKey && !spaceDown.current && !handle && !end && !turn ? checkUnder(at) : null;
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}), ...(hit && label ? { label: { id: hit, mid: label.mid } } : {}) });
+    // The hand closes as it takes hold of the board or of a line's end, not only once it moves.
+    const m = mode.current, held = m.kind === "panning" || (m.kind === "connecting" && m.id !== null);
+    if (held && canvasRef.current) canvasRef.current.style.cursor = "grabbing";
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
@@ -787,23 +833,27 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; four arrows while
     // shapes are moved, a closed hand while the board is pulled along; elsewhere the stylesheet's cursor for the tool.
-    const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
+    // It says what a press would do: with Space held that is moving the board, and with a drawing tool it is drawing, whatever is under it.
+    const now = mode.current, free = now.kind === "idle" && !spaceDown.current && toolRef.current === "select", grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : free ? handleUnder(at) : null;
+    const pulls = (now.kind === "connecting" && now.id !== null) || (free && !!endUnder(at)), sprouting = free && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setSproutHot(sprouting);
     hoverAt.current = at;
-    const borrowing = now.kind === "idle" ? borrowUnder(at, e.altKey) : null;
+    const borrowing = free ? borrowUnder(at, e.altKey) : null;
     setBorrowHot(borrowing);
     setMeasureHot(at, e.altKey);
-    const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
+    const turning = free && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
+    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" || (now.kind === "labelling" && now.moved) || (pulls && now.kind === "connecting") ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || pulls || spaceDown.current ? "grab" : "";
+    // The shape a press would select is outlined faintly; not for a finger, nor while something else is under the pointer.
+    const bare = free && !cursor && e.pointerType !== "touch" && !annotating.current.picking;
+    const over = bare ? shapeAt(at) : null;
+    // An open hand over a line's label: it slides along its line.
+    const shows = over && !hostRef.current.readOnly && over === labelAt(at) ? "grab" : over && checkUnder(at) ? "pointer" : cursor;
     const el = canvasRef.current;
-    if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+    if (el && el.style.cursor !== shows) el.style.cursor = shows;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
     if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
-    // The shape a press would select is outlined faintly; not for a finger, nor while something else is under the pointer.
-    const free = now.kind === "idle" && !cursor && toolRef.current === "select" && e.pointerType !== "touch" && !annotating.current.picking;
-    overShape(free ? shapeAt(at) : null);
+    overShape(over);
   };
   /** Sprout (Labs): the "+" under canvas point `at`, when the switch is on and the select tool is idle on one shape. */
   const sproutUnder = (at: { x: number; y: number }, wide: boolean): Dir | null => {
@@ -898,8 +948,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
       dispatch({ type: "up", release: { at, ...aimAt(store.current, at, startOf(store.current, mode.current)) } });
-    } else dispatch({ type: "up" });
-    if (canvasRef.current) canvasRef.current.style.cursor = "";
+    } else {
+      const m = mode.current, box = checking.current;
+      dispatch({ type: "up" });
+      if (box && (m.kind === "idle" || (m.kind === "dragging" && !m.moved))) tick(box);
+    }
+    checking.current = null;
+    if (canvasRef.current) canvasRef.current.style.cursor = hostRef.current.spaceDown.current ? "grab" : "";
     hover(null);
   };
   const onPointerCancel = (e: PointerEvent) => {
@@ -915,10 +970,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef, toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
     const at = toWorld(local(e)), layout = store.current;
-    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
+    const hit = labelAt(at) ?? hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
     const free = toolRef.current === "select" && mode.current.kind === "idle" && !annotating.current.picking && !laserRef?.current && !voteRef?.current;
     if (hit && free && hostRef.current.openThing?.(hit)) return;
     if (readOnly) return;
+    // Two quick presses on a checklist's box are two presses, not a way into the words.
+    if (free && checkUnder(at)) return;
     // On a frame's name: name the frame.
     const named = nameAt(at, hit);
     if (named) { dispatch({ type: "edit", id: named }); return; }

@@ -14,6 +14,8 @@ describe("a step's line", () => {
     expect(summarize({ ok: true, tabId: "t1", prompts: [] })).toBe("Done");
     expect(summarize({ prompts: [{}] })).toBe("1 prompt");
     expect(summarize({ notes: [] })).toBe("No notes");
+    expect(summarize({ skipped: [], ids: ["a"] })).toBe("1 id");
+    expect(summarize({ added: 1, skipped: [] })).toBe("Done");
     expect(summarize([])).toBe("No items");
   });
   it("reads a field's name as words, and never lists names", () => {
@@ -50,7 +52,7 @@ describe("what did not happen", () => {
   it("leaves out the loop's own upkeep and says a repeated one once", () => {
     const steps = [step(virtualActionId("activate_tools"), "Look up more tools", "1"), step(virtualActionId("todo"), "Update the checklist", "2")];
     expect(unresolvedSteps(steps, () => false)).toEqual([]);
-    expect(unresolvedNotice(["Send mail (denied)", "Send mail (denied)"])).toBe("Did not happen in this run: Send mail (denied), 2 times. Check the reply against this.");
+    expect(unresolvedNotice(["Send mail (denied)", "Send mail (denied)"])).toBe("This was not done: Send mail (not allowed), 2 times. If the answer says otherwise, go by this.");
   });
   it("says a known failure in plain words and keeps any other", () => {
     expect(plainFailure('This view does not handle "browser.navigate.v1".')).toBe("The app was not ready for this. It may still have been opening.");

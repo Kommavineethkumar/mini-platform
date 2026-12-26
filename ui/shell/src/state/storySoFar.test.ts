@@ -1,6 +1,8 @@
 // The story so far: what is told, in which week, and in which words.
 import { describe, expect, it } from "vitest";
-import { hasPast, nextDay, storyOf, weekName, weekOf, type Entry, type Sources } from "./storySoFar";
+import { sessionId } from "../../../../apps/schedule/src/sessionId";
+import { KINDS, KIND_LABEL, sessionProblem, SESSION_ID } from "../../../../apps/creative/src/model";
+import { hasPast, nextDay, sessionOf, storyOf, weekName, weekOf, type Entry, type Sources } from "./storySoFar";
 
 // A Wednesday at noon.
 const NOW = new Date(2026, 11, 16, 12).getTime(), DAY = 864e5;
@@ -10,7 +12,10 @@ const person = (id: string, name: string) => ({ id, name });
 const entry = (id: string, value: unknown, by = "u_a"): Entry => ({ id, value, by, at: 1 });
 const board = (...tasks: object[]) => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: tasks.map((t, i) => ({ id: `t${i}`, title: `Task ${i}`, column: "todo", ...t })) });
 const event = (start: number, o: object = {}) => ({ title: "Kickoff", kind: "meeting", start, end: start + 36e5, host: person("u_a", "Asha"), attendees: [person("u_a", "Asha"), person("u_b", "Ben")], ...o });
-const src = (o: Partial<Sources> = {}): Sources => ({ board: board(), milestones: null, updates: null, notes: [], events: [], shelf: [], started: null, names: new Map([["u_a", "Asha"], ["u_b", "Ben"]]), ...o });
+const session = (days: number, o: object = {}) => ({ title: "Pricing ideas", kind: "brainstorm", by: person("u_a", "Asha"), at: at(days), ...o });
+/** One listed with the time of an event. */
+const planned = (start: number, o: object = {}) => session(-12, { title: "Kickoff", kind: "meeting", starts: start, ends: start + 36e5, ...o });
+const src = (o: Partial<Sources> = {}): Sources => ({ board: board(), milestones: null, updates: null, notes: [], events: [], sessions: [], shelf: [], started: null, names: new Map([["u_a", "Asha"], ["u_b", "Ben"]]), ...o });
 const rows = (s: Sources) => storyOf(s, NOW).weeks.map((w) => [w.name, ...w.moments.map((m) => `${m.title}: ${m.sub}`)]);
 
 describe("the story so far", () => {
@@ -76,5 +81,58 @@ describe("the story so far", () => {
     expect(bad).toEqual({ stands: null, done: 0, open: 0, next: [], moreNext: 0, weeks: [] });
     expect(hasPast(bad)).toBe(false);
     expect(hasPast(storyOf(src({ started: { name: "Launch", by: "Asha", at: at(-1) } }), NOW))).toBe(false);
+  });
+
+  it("tells a Creative session by its kind and title, when it took place, and opens it", () => {
+    const s = src({ sessions: [entry("c1", session(-1)), entry("ev", planned(at(-9), { title: "Which name", kind: "review" })), entry("c2", session(-1, { title: "Build session · Dec 15", kind: "build", at: at(-1, 9) }))] });
+    expect(rows(s)).toEqual([["This week", "Brainstorm: Pricing ideas: Session, yesterday", "Build session · Dec 15: Session, yesterday"], ["Last week", expect.stringMatching(/^Review: Which name: Session, /)]]);
+    const [week] = storyOf(s, NOW).weeks;
+    expect(week.moments[0]).toMatchObject({ kind: "session", at: at(-1), goes: { app: "dev.mini.creative", key: "c1" } });
+    expect(week.said).toBe("2 sessions in Creative");
+  });
+
+  it("tells a session once when it is on the team shelf too", () => {
+    const shelf = [{ app: "dev.mini.creative", key: "c1", title: "Pricing ideas", at: at(-1), by: "Ben" }];
+    expect(rows(src({ sessions: [entry("c1", session(-1))], shelf }))).toEqual([["This week", "Brainstorm: Pricing ideas: Session, yesterday, on the team shelf"]]);
+  });
+
+  it("leaves out a session that is on now or still to come: its event is under what is next", () => {
+    const start = NOW - 6e5, s = storyOf(src({ events: [entry("on", event(start)), entry("soon", event(at(2)))], sessions: [entry("on", planned(start)), entry("soon", planned(at(2)))] }), NOW);
+    expect([s.weeks, s.next.map((n) => n.key)]).toEqual([[], ["event:on", "event:soon"]]);
+  });
+
+  it("tells an event that was held as a session once, by the session", () => {
+    const s = src({ events: [entry("Ev_1", event(at(-1))), entry("e2", event(at(-1, 9), { title: "Lunch" }))], sessions: [entry("ev_1", planned(at(-1)))] });
+    expect(storyOf(s, NOW).weeks.map((w) => w.moments.map((m) => m.key))).toEqual([["session:ev_1", `event:e2@${weekOf(NOW)}`]]);
+  });
+
+  it("takes only the days of a series that were held as sessions out of it", () => {
+    const daily = entry("e", event(at(-9), { title: "Standup", repeat: "weekdays" })), day = (d: number) => entry(sessionId("e", true, at(d)), planned(at(d), { title: "Standup" }));
+    const weeks = storyOf(src({ events: [daily], sessions: [day(0), day(-7)] }), NOW).weeks.map((w) => w.moments.map((m) => [m.kind, m.at, m.sub]));
+    expect(weeks).toEqual([[["session", at(0), "Session, today"], ["meeting", at(-1), "2 times, Asha and Ben"]], [["meeting", at(-5), "4 times, Asha and Ben"], ["session", at(-7), expect.any(String)]]]);
+  });
+
+  it("knows the session of a day opened by someone whose clock said another day", () => {
+    const s = src({ events: [entry("e", event(at(-1), { repeat: "weekly" }))], sessions: [entry(sessionId("e", true, at(-2)), planned(at(-1)))] });
+    expect(storyOf(s, NOW).weeks.map((w) => w.moments.map((m) => m.kind))).toEqual([["session"]]);
+  });
+
+  it("keeps both when the event and the session are not surely the same", () => {
+    const kinds = (events: Entry[], sessions: Entry[]) => storyOf(src({ events, sessions }), NOW).weeks.flatMap((w) => w.moments.map((m) => m.kind)).sort();
+    // Moved to another day since; a session that does not say when it was; one with only the same title; two events with one id between them.
+    expect(kinds([entry("e", event(at(-1)))], [entry("e", planned(at(-2)))])).toEqual(["meeting", "session"]);
+    expect(kinds([entry("e", event(at(-1)))], [entry("e", session(-1))])).toEqual(["meeting", "session"]);
+    expect(kinds([entry("e", event(at(-1)))], [entry("c1", planned(at(-1)))])).toEqual(["meeting", "session"]);
+    expect(kinds([entry("E#1", event(at(-1))), entry("e-1", event(at(-1)))], [entry("e-1", planned(at(-1)))])).toEqual(["meeting", "meeting", "session"]);
+  });
+
+  it("reads a listed session as Creative does", () => {
+    const by = person("u_a", "Asha"), from = { session: "c0", title: "First", kind: "review", makers: [by], people: 2, cards: 400 }, ok = [...KINDS.map((kind) => session(-1, { kind })), planned(at(-1)), session(-1, { from }), session(-1, { title: "x".repeat(120) })];
+    const bad = [null, 4, [], {}, session(-1, { title: " " }), session(-1, { title: "x".repeat(121) }), session(-1, { title: 3 }), session(-1, { kind: "party" }), session(-1, { by: null }), session(-1, { by: { ...by, name: "" } }), session(-1, { by: { ...by, name: "x".repeat(121) } }), session(-1, { by: { ...by, id: "x".repeat(257) } }), session(-1, { at: "now" }), session(-1, { at: -1 }), session(-1, { starts: 5 }), session(-1, { ends: 5 }), session(-1, { starts: 5, ends: 5 }), ...[3, { ...from, session: "C" }, { ...from, title: "" }, { ...from, kind: "party" }, { ...from, makers: Array(9).fill(by), people: 9 }, { ...from, makers: [{}] }, { ...from, people: 0 }, { ...from, people: 10_001 }, { ...from, cards: 401 }].map((x) => session(-1, { from: x }))];
+    for (const value of [...ok, ...bad]) expect(sessionOf({ id: "c1", value }) === null, JSON.stringify(value)?.slice(0, 80)).toBe(sessionProblem(value) !== null);
+    expect(ok.filter((value) => !sessionOf({ id: "c1", value }))).toEqual([]);
+    expect(KINDS.map((kind) => sessionOf({ id: "c1", value: session(-1, { kind }) })?.kind)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
+    for (const id of ["c1", "a.b_c-1", "", "C1", "../x", "-a", "x".repeat(61), "x".repeat(62)]) expect(sessionOf({ id, value: session(-1) }) !== null, id).toBe(SESSION_ID.test(id));
+    expect(storyOf(src({ sessions: bad.map((v, i) => entry(`c${i}`, v)) }), NOW).weeks).toEqual([]);
   });
 });

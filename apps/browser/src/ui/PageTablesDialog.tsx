@@ -1,7 +1,7 @@
 // "Get a table from this page": the tables the page shows, each with its first rows; untick columns, then copy it or save it as a file.
 // The panel is about the page as it was read. When that page changes or closes, it says so and offers nothing from it any more.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, EmptyPanel, Radio, useFieldId } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, EmptyPanel, Radio, useFieldId, useMakesRoom } from "@mini/kit";
 import { TABLE_LIMITS, cutLine, sizeLine, tableInSight, type PageTable } from "../core/pageTables";
 import { csvFileName, pickColumns, toCsv, toHtml, toMarkdown, toTsv, type TablePick } from "../core/tableExport";
 import { copyText } from "../clipboard";
@@ -10,8 +10,10 @@ import { quietToast } from "../live";
 import { openInTables } from "../openInTables";
 import { copyTable, readPageTables, tablesTab, type TablesRead } from "../pageTables";
 import { saveBlob } from "../saveText";
+import { canKeep, keepTable, keptAlready } from "../keepTable";
 import { activeTab } from "../state";
 import { useOcclusion } from "../tabActions";
+import { KeepButton, KeepTable, useKeeping } from "./KeepTable";
 import "./PageTablesDialog.css";
 
 const TITLE = "Get a table from this page";
@@ -61,7 +63,8 @@ function Panel({ tabId }: { tabId: string }) {
   const says = SAYS[now.state === "ready" ? "none" : now.state];
   return (
     <Dialog title={TITLE} width={640} onClose={close} footer={<Button onClick={close}>Close</Button>}>
-      <EmptyPanel key={now.state} size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
+      {/* One panel for every state: it keeps the keyboard when its own button goes with the press, and puts it on the next one there is. */}
+      <EmptyPanel size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
         action={"again" in says ? { label: says.again, onClick: start } : undefined} />
     </Dialog>
   );
@@ -78,16 +81,21 @@ function Tables({ tables, more, page }: { tables: PageTable[]; more: number; pag
   const on = ticks[at] ?? table.columns.map(() => true);
   const pick = pickColumns(table, on);
   const none = pick.columns.length === 0;
+  const [keeping, setKeeping] = useKeeping();
+  const kept = keptAlready(page.url, table, at), may = !page.private && canKeep(page.url);
 
   // The panel opens on the table the person was looking at, with focus on it.
   useEffect(() => {
     const first = list.current?.querySelector<HTMLElement>('[data-chosen] input[type="radio"], [data-chosen] input, [data-chosen] [tabindex]');
     first?.focus({ preventScroll: true });
   }, []);
-  // The chosen card opens up, so it may need more room than it had.
-  useEffect(() => { list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" }); }, [at]);
+  // The chosen card opens up, so it may need more room than it had. The list is scrolled before the cards slide, so they come to where they stay.
+  useLayoutEffect(() => { list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" }); }, [at]);
 
-  const choose = (i: number) => { setAt(i); setSaid(""); };
+  // Another table chosen: its card opens and the others make room.
+  useMakesRoom(list, String(at), ":scope > [data-chosen] > :not(:first-child)");
+
+  const choose = (i: number) => { if (keeping.state === "busy") return; setAt(i); setSaid(""); setKeeping({ ...keeping, state: "asked" }); };
   const tick = (next: boolean[]) => { setTicks((all) => ({ ...all, [at]: next })); setSaid(""); };
   const what = sizeLine(pick.rows.length, pick.columns.length).replace(",", " and");
   const tell = (ok: boolean, done: string, failed: string) => setSaid(ok ? done : failed);
@@ -102,15 +110,29 @@ function Tables({ tables, more, page }: { tables: PageTable[]; more: number; pag
     tell(saveBlob(name, toCsv(pick), "text/csv;charset=utf-8"), `Saving ${name} to your downloads.`, "Mini couldn't save the file. Try again.");
   };
 
+  // The panel may be closed while Mini looks: what comes of it is then said by a toast (keepTable.ts).
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const keep = async () => {
+    setSaid(""); setKeeping({ ...keeping, state: "busy" });
+    const no = await keepTable({ url: page.url, title: activeTab.value?.title ?? "", ...(activeTab.value ? { tabId: activeTab.value.id } : {}) }, table, at, on.flatMap((yes, i) => (yes ? [i] : [])), Number(keeping.every));
+    if (no === "") { if (alive.current) close(); return; }
+    if (!alive.current) { if (no) quietToast(no); return; }
+    setKeeping({ ...keeping, state: no === null ? "folder" : "asked" });
+    setSaid(no ?? "This workspace has no folder to keep the file in yet.");
+  };
+
   return (
     <Dialog title={TITLE} width={640} onClose={close} class="pt-dialog"
       sub={tables.length === 1 && !more ? "Mini found one table." : `Mini found ${tables.length + more} tables. Choose one.`}
       footer={<>
         <span class="pt-said" role="status">{none ? "Tick at least one column." : said}</span>
-        <Button onClick={() => void copyMarkdown()} disabled={none}>Copy as Markdown</Button>
-        <Button onClick={save} disabled={none}>Save as CSV</Button>
-        {!page.private && <Button onClick={() => void openTable()} disabled={none}>Open in Tables</Button>}
-        <Button kind="primary" onClick={() => void copySheet()} disabled={none}>Copy for a spreadsheet</Button>
+        {may && keeping.on && !kept ? <KeepButton keeping={keeping} disabled={none} onStart={() => void keep()} onChange={setKeeping} /> : <>
+          <Button onClick={() => void copyMarkdown()} disabled={none}>Copy as Markdown</Button>
+          <Button onClick={save} disabled={none}>Save as CSV</Button>
+          {!page.private && <Button onClick={() => void openTable()} disabled={none}>Open in Tables</Button>}
+          <Button kind="primary" onClick={() => void copySheet()} disabled={none}>Copy for a spreadsheet</Button>
+        </>}
       </>}>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "radiogroup" wherever there is a label */}
       <div ref={list} class="pt-list" role={tables.length > 1 ? "radiogroup" : undefined} aria-label={tables.length > 1 ? "Tables on this page" : undefined}>
@@ -132,6 +154,7 @@ function Tables({ tables, more, page }: { tables: PageTable[]; more: number; pag
           );
         })}
       </div>
+      {may && <KeepTable keeping={keeping} onChange={(k) => { setKeeping(k); setSaid(""); }} {...(kept ? { kept } : {})} part={table.cut.rows || table.total !== undefined} />}
       {more > 0 && <p class="pt-note">{`Only the first ${tables.length} are listed. The page has more than Mini reads at once (up to ${TABLE_LIMITS.tables}).`}</p>}
     </Dialog>
   );

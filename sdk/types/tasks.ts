@@ -27,11 +27,11 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "task"; taskId: string; commentId: string }
   /**
    * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
-   * latest one of a direct message to them (`direct`, one row for each conversation).
+   * latest one of a direct message to them (`direct`, one row for each conversation). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
    */
-  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct" }
-  /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
-  | { kind: "task_assigned"; taskId: string; assignee: Address }
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct"; question?: true }
+  /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). `via`: the agent, or the team's rule, that did it for `sender`. */
+  | { kind: "task_assigned"; taskId: string; assignee: Address; via?: string }
   /**
    * Bot work the reader asked for came to `state`: a bot they gave a task to finished it, failed, or waits for its owner; or
    * the part of a task they gave someone, which that person handed to their own bot, finished or failed. `sender` is the

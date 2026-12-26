@@ -1,15 +1,16 @@
 // The shell's activity registry (docs/INTEGRATION.md, CONTRACT § 3.11). The host validates `notify/activity` calls and emits
 // `island.activity` events; this module is the single owner of what is live. A presenter (the Island app, or the shell's built-in
 // one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
-import { batch, computed, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import {
   activityKey, applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
   type ActivityAction, type ActivityEventBody, type ActivityState, type LiveActivity,
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { topbarActivities as ta, type AudienceContext } from "@mini/types";
+import { runEnding } from "./agentAttentionLogic";
 import type { IslandEntry } from "./island";
-import { applyKept, forgetClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
+import { applyKept, forgetClosed, parseClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
 
 export const activityState = signal<ActivityState>(emptyActivities());
 /**
@@ -86,6 +87,16 @@ export async function catchUp(read: () => Promise<unknown>, clock: () => number 
   } catch { return false; } finally { if (heard === mine) heard = null; }
 }
 
+/**
+ * The person closed an entry in another window of Mini (`raw`: the list that window wrote): it closes here too, when it is the same life
+ * of it. That window has told the app already. An entry kept closed there is not opened by the list getting shorter.
+ */
+export function closedElsewhere(raw: string | null): void {
+  const st = activityState.peek();
+  const next = Object.entries(parseClosed(raw)).reduce((s, [key, at]) => (s.items[key] && known.get(key) === at ? dismissActivity(s, key) : s), st);
+  if (next !== st) activityState.value = next;
+}
+
 /** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */
 const CALM: AudienceContext = { locked: false, presenting: false, widgetsWhenLocked: "redact", policy: {} };
 
@@ -109,6 +120,13 @@ export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity
   return ta.present(a as never, { ...ctx, surface: undefined }) as unknown as LiveActivity | null;
 }
 
+/** A run that ended without getting to its end has its own mark (as on the shell's own island and its notice), never the tick
+ *  and the green a presenter gives an ended entry that names neither. */
+function endMark(e: IslandEntry): { icon: string; tint: "danger" | "accent" } | null {
+  const how = e.kind === "done" ? runEnding(e.text ?? "").how : "done";
+  return how === "done" ? null : how === "failed" ? { icon: "warn", tint: "danger" } : { icon: "stop", tint: "accent" };
+}
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
@@ -118,7 +136,7 @@ export function buildPresented(
   ctx: AudienceContext = CALM,
 ): PresentedActivity[] {
   const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
-  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)));
+  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => ({ ...legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)), ...endMark(e) }));
   return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
 }
 
@@ -182,7 +200,7 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
     if (a.proactive) {
       // A redacted card, or any card while Mini is locked, has inactive buttons (the same function that drew them says so).
       const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
-      if (!shown || shown.interactive !== true) return "ignored";
+      if (shown?.interactive !== true) return "ignored";
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
       if (def.action && env.invoke) { runButton(env, a, { ...def, action: def.action }); return "ok"; }
     } else if (def.action) {
@@ -228,6 +246,19 @@ export function sweepNow(now = Date.now()): boolean {
     if (changed || Object.values(next.items).some((a) => showsTime(a, before) !== showsTime(a, now))) activityNow.value = now;
   });
   return changed;
+}
+/**
+ * Drop each entry when its time is up: one that ended, or that says itself when it is over. The sweep of once a second rests while this window is hidden, but the notch island and the
+ * menu bar are shown from here all the same, and a finished one would stay on them. One timer, and only while there is such a time.
+ */
+export function sweepEnded(): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const stop = effect(() => {
+    clearTimeout(t);
+    const due = Object.values(activityState.value.items).flatMap((a) => a.dismissAt ?? (a.endedAt ? [] : a.expiresAt ?? []));
+    if (due.length) t = setTimeout(() => sweepNow(), Math.max(0, Math.min(...due) - Date.now()) + 20);
+  });
+  return () => { stop(); clearTimeout(t); };
 }
 export function forgetApp(appId: string) {
   activityState.value = dropApp(activityState.value, appId);

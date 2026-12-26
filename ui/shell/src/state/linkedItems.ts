@@ -1,0 +1,126 @@
+// Linked items (docs/design/item-links.md): what the item a view shows is linked to in other apps, so that a bill, its note and its
+// event lead to each other. An app says which item its view shows (`shared.linkable`); Platform tools keeps which two belong together
+// and asks each app what its item is called. These links are this person's own: nothing here goes to a teammate.
+import { effect, signal, untracked } from "@preact/signals";
+import type { Context, MiniEvent } from "@mini/types";
+import { ITEMS_FIND, ITEMS_LINK, ITEMS_LINKED, ITEMS_UNLINK, LINKS_APP, parseLinkedRows, type LinkedRow } from "@mini/types/linkedItem";
+import type { SharedItem } from "@mini/types/sharedItem";
+import { api, explain } from "../api/client";
+import { openShared } from "./sharedItems";
+import { appById, eventTaps, toast } from "./store";
+
+/** An item that can be linked, as the view that shows it named it. */
+export interface Linkable extends SharedItem { appId: string; context: Context | undefined }
+
+const said = signal<ReadonlyMap<string, Linkable>>(new Map());
+/** View `itemId` said which item it shows; null for none, or when its document is gone. */
+export function linkableSaid(itemId: string, item: Linkable | null): void {
+  const cur = said.peek().get(itemId);
+  if (item ? cur && cur.appId === item.appId && cur.key === item.key && cur.title === item.title && cur.context === item.context : !cur) return;
+  const next = new Map(said.peek());
+  if (item) next.set(itemId, item); else next.delete(itemId);
+  said.value = next;
+}
+/** What the view shows, when it can be linked here: the app that keeps the links must be on. */
+export function linkableOf(itemId: string | undefined): Linkable | null {
+  return (itemId !== undefined && appById.value.get(LINKS_APP)?.enabled && said.value.get(itemId)) || null;
+}
+
+const refOf = (v: Linkable): string => JSON.stringify([v.context?.account, v.context?.org, v.context?.workspace, v.context?.project, v.appId, v.key]);
+
+export interface LinkedState { rows: LinkedRow[]; /** Why the newest look failed, in words. */ failed?: string }
+const states = signal<ReadonlyMap<string, LinkedState>>(new Map());
+/** What it is linked to; undefined until it was read once. */
+export const linkedOf = (v: Linkable): LinkedState | undefined => states.value.get(refOf(v));
+
+async function call(action: string, input: Record<string, unknown>, context: Context | undefined): Promise<Record<string, unknown>> {
+  const r = await api.invoke({ action, input, ...(context ? { context } : {}) });
+  if (r.status === "ok") return (r.output ?? {}) as Record<string, unknown>;
+  throw r.status === "denied" ? r.error : new Error("Mini waits for your answer in Requests.");
+}
+const named = (v: Pick<Linkable, "appId" | "key">) => ({ app: v.appId, id: v.key });
+
+const reading = new Map<string, number>();
+let turn = 0;
+export async function loadLinked(v: Linkable): Promise<void> {
+  const ref = refOf(v), mine = ++turn;
+  reading.set(ref, mine);
+  let next: LinkedState;
+  try { next = { rows: parseLinkedRows((await call(ITEMS_LINKED, named(v), v.context)).linked) }; }
+  catch (e) { next = { rows: untracked(() => linkedOf(v)?.rows) ?? [], failed: explain(e) }; }
+  // Only the newest look counts, and only for an item that is still on screen or in the sheet.
+  if (reading.get(ref) !== mine) return;
+  reading.delete(ref);
+  const keep = new Set([...said.peek().values(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])].map(refOf));
+  states.value = new Map([...states.peek(), [ref, next] as const].filter(([k]) => keep.has(k)));
+}
+
+/** Items by a word or two of their names, without the item itself and what it is linked to already. */
+export async function findToLink(v: Linkable, query: string): Promise<LinkedRow[]> {
+  const have = new Set([`${v.appId} ${v.key}`, ...(linkedOf(v)?.rows ?? []).map((r) => `${r.app} ${r.key}`)]);
+  return parseLinkedRows((await call(ITEMS_FIND, { query, limit: 12 }, v.context)).items).filter((r) => r.there && !have.has(`${r.app} ${r.key}`));
+}
+
+type Undo = { action?: unknown; input?: unknown } | undefined;
+/** Runs the way back an answer gave, which only ever names one of these two actions. */
+function takeBack(undo: Undo, v: Linkable): (() => void) | undefined {
+  const action = undo?.action;
+  if ((action !== ITEMS_LINK && action !== ITEMS_UNLINK) || !undo?.input) return undefined;
+  return () => void call(action, undo.input as Record<string, unknown>, v.context).then(() => loadLinked(v), (e) => { toast(explain(e), { icon: "warn" }); });
+}
+function told(text: string, undo: Undo, v: Linkable): void {
+  const back = takeBack(undo, v);
+  toast(text, { icon: "check", ...(back ? { action: "Undo", undo: true, onAction: back } : {}) });
+}
+
+/** Links two items. The words of what went wrong, or null. */
+export async function linkTo(v: Linkable, to: LinkedRow): Promise<string | null> {
+  if (!to.key) return "That item can’t be linked.";
+  try {
+    const r = await call(ITEMS_LINK, { item: named(v), to: [{ app: to.app, id: to.key }] }, v.context);
+    await loadLinked(v);
+    told(`Linked to ${to.title}`, r.undo as Undo, v);
+    return null;
+  } catch (e) { return explain(e); }
+}
+export async function unlink(v: Linkable, row: LinkedRow): Promise<void> {
+  if (!row.id) return;
+  try {
+    const r = await call(ITEMS_UNLINK, { ids: [row.id] }, v.context);
+    await loadLinked(v);
+    told(row.title ? `No longer linked to ${row.title}` : "Link removed", r.undo as Undo, v);
+  } catch (e) { toast(explain(e), { icon: "warn" }); }
+}
+
+/** Opens a linked item in its own app, which gets the key and nothing else. */
+export const openLinked = (v: Linkable, row: LinkedRow): boolean => !!row.key && openShared(row.app, row.key, undefined, v.context) !== null;
+
+/** The item whose linked items are on show, in the sheet at the window's edge (frame/LinkedItems.tsx). */
+export const linkedSheet = signal<Linkable | null>(null);
+export function openLinkedSheet(v: Linkable): void { linkedSheet.value = v; void loadLinked(v); }
+export const closeLinkedSheet = (): void => { linkedSheet.value = null; };
+
+/** An agent, another window or this one linked something, or took a link away. */
+export function linksChanged(ev: MiniEvent): boolean {
+  const a = ev.type === "activity.appended" ? (ev as { activity?: { kind?: unknown; action?: unknown } }).activity : undefined;
+  return a?.kind === "action.invoke" && (a.action === ITEMS_LINK || a.action === ITEMS_UNLINK);
+}
+
+let wired = false;
+/** Idempotent. An item is looked up when a view shows it, and again when a link was made or taken away anywhere. */
+export function wireLinkedItems(): void {
+  if (wired) return;
+  wired = true;
+  effect(() => {
+    if (!appById.value.get(LINKS_APP)?.enabled) return;
+    const shown = [...said.value.values()];
+    untracked(() => { for (const v of shown) if (!states.peek().has(refOf(v)) && !reading.has(refOf(v))) void loadLinked(v); });
+  });
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  eventTaps.add((ev) => {
+    if (!linksChanged(ev)) return;
+    clearTimeout(soon);
+    soon = setTimeout(() => { for (const v of new Map([...said.peek().values(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])].map((x) => [refOf(x), x])).values()) void loadLinked(v); }, 150);
+  });
+}
+export function resetLinkedForTests(): void { said.value = new Map(); states.value = new Map(); reading.clear(); linkedSheet.value = null; }

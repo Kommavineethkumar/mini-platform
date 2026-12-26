@@ -5,11 +5,12 @@ import { useEffect, useRef } from "preact/hooks";
 import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
-import { selectable } from "./layerFlags";
-import type { ShapeId } from "./model";
+import { isLocked, selectable, type LayerFlag } from "./layerFlags";
+import { isKnown, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
+import { SIZE_KEYS } from "./textSize";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -30,7 +31,9 @@ export interface KeyActs {
   duplicateSelection(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
-  /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
+  /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
+  textStep?(by: 1 | -1): boolean;
+  /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;
@@ -49,10 +52,16 @@ export interface KeyActs {
   /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
    * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
   hopKey?(e: KeyboardEvent): boolean;
+  /** Page Down and Page Up select the next shape and the one before, as the board is read (shapeWalk.ts). */
+  walk?(dir: 1 | -1): void;
+  /** Dot vote (Labs): . gives the selected shape a dot or takes it back; false when no vote takes them. `held` is the key kept down. */
+  voteKey?(held: boolean): boolean;
   /** Arrow keys with nothing selected move the view (a step, or further with Shift): the keyboard's pan. */
   pan?(dir: Dir, far: boolean): void;
   /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
   resize?(dir: Dir): void;
+  /** Mod+Left and Mod+Right move what stands on a timeline a day, a week or a month earlier or later; false when nothing selected does. */
+  dateStep?(by: -1 | 1): boolean;
   /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
    * the Connector tool. False when the tool is Select. */
   place?(): boolean;
@@ -60,6 +69,10 @@ export interface KeyActs {
   openThing?(id: ShapeId): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
+  /** Shift+L locks the selection in place or lets it go; Shift+H hides it, or shows what is hidden of it. */
+  flag?(flag: LayerFlag): void;
+  /** A key that would change a locked shape was pressed on it: says that it stays as it is. */
+  stays?(): void;
   /** Escape: puts a drawing tool down and goes back to Select; false when Select is in hand already. */
   putToolDown?(): boolean;
 }
@@ -96,6 +109,16 @@ export interface KeyHost {
   annotating: { current: { allowed: boolean; picking: boolean } };
   /** The toolbar's tools, each with the key that picks it. */
   tools: readonly ToolEntry[];
+}
+
+/**
+ * For the mousedown of a bar beside the board: a press on one of its buttons leaves the keyboard on the board, so the arrows, Delete and
+ * the tool letters go on right after Undo, a colour or a menu. Only when the board has the keyboard: words being written are finished as
+ * the field loses it, and somebody who came to the bar with Tab stays there.
+ */
+export function keepBoardKeys(e: MouseEvent, canvas: HTMLElement | null): void {
+  const button = (e.target as Element | null)?.closest?.("button"), doc = button?.ownerDocument;
+  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body)) e.preventDefault();
 }
 
 /** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */
@@ -138,6 +161,12 @@ export function useBoardKeys(host: KeyHost): void {
       const zk = a.zoom ? zoomKeyFor(e) : null;
       if (zk) { e.preventDefault(); a.zoom!(zk); return; }
       if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
+      // From shape to shape, on a board I can only read too. In Layers the keys go through its rows.
+      if (onStage && !mod && !e.altKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp") && a.walk) { e.preventDefault(); a.walk(e.key === "PageDown" ? 1 : -1); return; }
+      // Dot vote (Labs): before the mind map's keys, since a press on a node gives it a dot too.
+      if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
+      // Larger or smaller words, before the mind map's keys, which would type the sign into the node.
+      if ((e.key === SIZE_KEYS.larger || e.key === SIZE_KEYS.smaller) && !mod && !e.altKey && !e.isComposing && selRef.current.length && !roomRef.current?.readOnly && a.textStep?.(e.key === SIZE_KEYS.larger ? 1 : -1)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }
@@ -160,15 +189,16 @@ export function useBoardKeys(host: KeyHost): void {
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
+      if (mod && !e.shiftKey && !e.altKey && (dir === "left" || dir === "right") && a.dateStep?.(dir === "left" ? -1 : 1)) { e.preventDefault(); return; }
       if (mod || e.altKey) return;
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
       const [one, more] = selRef.current;
       if (e.key === "Enter" && !e.shiftKey && onStage && one && !more && a.openThing?.(one)) { e.preventDefault(); return; }
-      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
-      // its words; on a frame it types the frame's name.
+      // Enter on one selected shape types into it, as a double-click does, with the caret after its words: a line's label, a
+      // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
-        const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        const id = selRef.current[0], s = store.current.doc.get(id);
+        if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
@@ -181,6 +211,9 @@ export function useBoardKeys(host: KeyHost): void {
       // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
       // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
       if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }
+      // Shift+L and Shift+H act on the selection: the shell keeps ⇧⌘L and ⇧⌘H for itself. With nothing selected they are the tools L and H are.
+      const flag = !e.shiftKey || !selRef.current.length ? null : k === "l" ? "locked" : k === "h" ? "hidden" : null;
+      if (flag && a.flag) { e.preventDefault(); if (writes && !e.repeat) a.flag(flag); return; }
       const found = tools.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
@@ -233,7 +266,7 @@ export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | 
   }, []);
 }
 
-/** Find on the board (Labs): Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
+/** Find on the board: Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
 export function useFindKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
   const live = useRef({ onKey, accepts });
   live.current = { onKey, accepts };

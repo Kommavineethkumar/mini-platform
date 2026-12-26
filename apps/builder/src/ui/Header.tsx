@@ -28,6 +28,10 @@ export interface MoreScope {
   team?: "show" | "shown";
   /** The app is a copy of one that this teammate shows, and can be suggested to them. */
   suggestTo?: string;
+  /** What the app was made from ("note"), when it can be opened again (core/seed.ts). */
+  from?: string;
+  /** Labs, Copy to another workspace: the lab is on and the person has another one. */
+  carry?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -35,11 +39,11 @@ export interface MoreScope {
 /** Where "Send to…" sends the open app (core/handoff.ts), with the same words and icons Canvas and Creative use. */
 export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; icon: string }[] = [
   { label: "Get feedback in a session", to: "creative", icon: "users" },
-  { label: "Put on a board", to: "canvas", icon: "note" },
+  { label: "Put on a board", to: "canvas", icon: "grid" },
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -51,9 +55,11 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
+      scope.from !== undefined && { label: `Open the ${scope.from} it came from`, to: "origin", icon: "link" },
       scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : scope.suggestTo ? `Suggest to ${scope.suggestTo}…` : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
+      scope.carry === true && { label: "Copy to another workspace…", to: "carry", icon: "layers" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
       { label: "Export the project", to: "ship", icon: "download", dev: true },
@@ -99,6 +105,8 @@ export interface HeaderProps {
   publish: ComponentChildren;
   /** The Share button (ShareButton.tsx). Absent where Mini cannot share: Builder open on its own. */
   share?: ComponentChildren;
+  /** The Vibe check button (Styles.tsx `VibeButton`), once there is an app. */
+  vibe?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
   /** Put a link to the open app on a Board task. Absent where Mini is not there, and for an app that is not kept yet. */
@@ -107,7 +115,7 @@ export interface HeaderProps {
 
 /**
  * The working screen's header: Apps (back to Start, where the other apps and a new one are), the app name with its version,
- * Undo, Redo, More, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
+ * Undo, Redo, More, Vibe check, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
  * forward, and the kit's curved arrows are the Reload glyph. Undo, Redo and Publish wait for an app to use them on.
  */
 export function Header(p: HeaderProps) {
@@ -142,6 +150,7 @@ export function Header(p: HeaderProps) {
           setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
+      {!p.scope.empty && p.vibe}
       {!p.scope.empty && p.share}
       {!p.scope.empty && p.publish}
       {menu && (

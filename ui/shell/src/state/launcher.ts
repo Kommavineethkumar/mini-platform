@@ -161,20 +161,25 @@ export function togglePin(app: ShellApp) {
  * the person just asked for is never out of sight. The toast says what moved out of the row, and Undo puts the pins back.
  */
 export function pinInSight(ids: readonly string[], first = false): void {
+  const kept = keepInSight(ids, first);
+  if (!kept) return;
+  const said = `${listOf(kept.added)} ${kept.added.length === 1 ? "is" : "are"} in the sidebar.${kept.moved.length ? ` ${listOf(kept.moved)} moved to All apps.` : ""}`;
+  toast(said, { icon: "check", action: "Undo", undo: true, onAction: kept.undo });
+}
+/** The same without the toast, for a caller that says it itself: the names it pinned, those it moved out of the row, and the way back. */
+export function keepInSight(ids: readonly string[], first = false): { added: string[]; moved: string[]; undo: () => void } | null {
   const before = pinnedNow.peek(), shown = sidebarAppSet.peek().shown.map((a) => a.id);
   const add = ids.filter((id) => launcherApps.peek().some((a) => a.id === id));
-  if (!add.length) return;
+  if (!add.length) return null;
   const rest = before.filter((id) => !add.includes(id));
   const at = first ? 0 : Math.max(0, Math.min(rest.length, appSlots.peek() - add.length));
   setPins([...rest.slice(0, at), ...add, ...rest.slice(at)]);
   const name = (id: string) => appById.peek().get(id)?.manifest.name ?? "";
   const now = sidebarAppSet.peek().shown.map((a) => a.id);
-  const out = shown.filter((id) => !now.includes(id));
-  const said = `${listOf(add.map(name))} ${add.length === 1 ? "is" : "are"} in the sidebar.${out.length ? ` ${listOf(out.map(name))} moved to All apps.` : ""}`;
-  toast(said, { icon: "check", action: "Undo", undo: true, onAction: () => setPins(before) });
+  return { added: add.map(name), moved: shown.filter((id) => !now.includes(id)).map(name), undo: () => setPins(before) };
 }
 /** "Notes", "Notes and Reader", "Notes, Reader and Files". */
-const listOf = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export const listOf = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 function setPins(ids: string[]): void { launcher.replacePinned(ids); storage.savePinned(ids); }
 
 /** The launcher's groups for a query. */

@@ -98,12 +98,12 @@ export async function refreshInbox(): Promise<void> {
 /**
  * `POST /orgs/{org}/notifications/{id}/read` for every unread notification about the same work as `key` (one row of the
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
- * across reopen, reconnect and other devices.
+ * across reopen, reconnect and other devices. `which`: only these of them.
  */
-export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY, which: (n: InboxNote) => boolean = () => true): Promise<void> {
   const it = inboxItems.peek().find((i) => i.key === key);
   if (it) void unsnooze(workKey(it));
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo);
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo && which(i.note));
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
@@ -123,9 +123,13 @@ export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
  * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
  */
-export function openInboxItem(key: string, { conversation = false } = {}): void {
+export function openInboxItem(key: string, how: { conversation?: boolean } = {}): void {
   const it = inboxItems.peek().find((i) => i.key === key);
-  if (!it) return;
+  if (it) openItem(it, how);
+}
+/** The same for something that is no notification, such as a question the reader asked. */
+export function openItem(it: InboxItem, { conversation = false }: { conversation?: boolean } = {}): void {
+  const { key } = it;
   // Letting someone share an app is one yes or no, asked where the person is.
   if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
   // Already added since: open it.
@@ -152,10 +156,13 @@ export function openInboxItem(key: string, { conversation = false } = {}): void 
   if (link?.workspace && own?.enabled) {
     const at = resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${link.workspace}`, ...(link.project ? { project: link.project } : {}) });
     if (at && (!link.project || at.project)) {
-      inboxOpen.value = false;
-      openShared(link.app, link.key, link.view, at);
-      void markInboxRead(key);
-      return;
+      const switching = !sameContext(at, contexts.peek()?.active);
+      if (openShared(link.app, link.key, link.view, at) !== null || switching) {
+        inboxOpen.value = false;
+        // Only this place was seen: what the same conversation says of others stays unread.
+        void markInboxRead(key, undefined, (n) => { const l = leadsTo(n, noteWords); return l?.app === link.app && l.key === link.key && l.workspace === link.workspace; });
+        return;
+      }
     }
   }
   // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is

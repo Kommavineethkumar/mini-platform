@@ -6,7 +6,7 @@
   padding: var(--sp-2) var(--sp-25) var(--sp-25); color: var(--ink); background: var(--desk);
 }
 .cm-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
-.cm-title { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.cm-title { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .cm-place { color: var(--muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-grow { flex: 1; }
 .cm-seg { min-width: 0; margin: 0; border: 0; display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill)); }
@@ -24,6 +24,7 @@
 .cm-btn:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .cm-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .cm-btn.primary:hover { filter: brightness(1.07); }
+.cm :is(.cm-btn, .cm-seg-btn):active { background-image: linear-gradient(var(--press), var(--press)); }
 .cm-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--ink2); }
 .cm-who-word { color: var(--muted); }
 .cm-chip {
@@ -66,7 +67,7 @@
 .cm-card-text { display: grid; min-width: 0; }
 .cm-card-app { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-card-tab, .cm-card-where { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cm-card-where { margin-left: auto; font-size: var(--fs-micro); }
+.cm-card-where { margin-left: auto; font-size: var(--fs-meta); }
 
 .cm-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-25); }
 .cm-turn { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); }

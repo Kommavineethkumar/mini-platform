@@ -124,6 +124,14 @@ describe("bridge message validation", () => {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
   });
+  it("openView beside: only true or false, and only with a place to open in", () => {
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: true })).toMatchObject({ context, beside: true });
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: false })).not.toHaveProperty("beside");
+    expect(ok({ mini: 1, type: "openView", view: "main", beside: true })).not.toHaveProperty("beside");
+    for (const bad of ["true", 1, null, {}, [], "right"]) expect(ok({ mini: 1, type: "openView", view: "main", context, beside: bad })).toBeNull();
+    expect(ok({ mini: 1, type: "openView", view: "main", context: { workspace: "" }, beside: true })).toBeNull();
+  });
   it("openView ifOpen and closeView", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
     expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: false })).not.toHaveProperty("ifOpen");
@@ -133,6 +141,10 @@ describe("bridge message validation", () => {
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    // Words that nobody else has any more, for a button that copies them. An app's own button comes first.
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", tone: "error", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", tone: "error", copy: "My words" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", copy: "  " })).toEqual({ type: "toast", text: "Not sent" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", action: "Open", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", action: "Open" });
     expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
@@ -439,6 +451,9 @@ describe("collab and announce messages", () => {
     });
     const base = { room: "main", status: "offline", readOnly: true, peers: [] };
     expect(m("collab.status", base)).toMatchObject({ status: "offline", readOnly: true, peers: [] });
+    expect(m("collab.status", { ...base, waiting: 3 })).toMatchObject({ waiting: 3 });
+    expect(m("collab.status", { ...base, waiting: 0 })).not.toHaveProperty("waiting");
+    for (const waiting of [-1, 1.5, "3", null]) expect(m("collab.status", { ...base, waiting })).toBeNull();
     expect(m("collab.status", { ...base, room: undefined })).toBeNull();
     expect(m("collab.status", { ...base, status: "busy" })).toBeNull();
     expect(m("collab.status", { ...base, readOnly: "yes" })).toBeNull();
@@ -456,6 +471,19 @@ describe("collab and announce messages", () => {
     expect(m("collab.mode", { mode: "team" })).toEqual({ type: "collab.mode", mode: "team" });
     expect(m("collab.mode", { mode: "solo" })).toBeNull();
     expect(m("collab.mode")).toBeNull();
+  });
+  it("collab.keeps counts whole changes under a name", () => {
+    expect(m("collab.keeps", { room: "tasks", waiting: 2 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 2 });
+    expect(m("collab.keeps", { room: "tasks", waiting: 0 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 0 });
+    for (const bad of [{ waiting: 1 }, { room: "", waiting: 1 }, { room: "tasks" }, { room: "tasks", waiting: -1 }, { room: "tasks", waiting: 1.5 }, { room: "x".repeat(65), waiting: 1 }]) expect(m("collab.keeps", bad)).toBeNull();
+  });
+
+  it("collab.who keeps one plain line for the name and asks only on `true`", () => {
+    expect(m("collab.who")).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: " Price\n\u202elist ", ask: true })).toEqual({ type: "collab.who", item: "Price list", ask: true });
+    expect(m("collab.who", { item: "\u200b", ask: "yes" })).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: "x".repeat(400) })).toEqual({ type: "collab.who", item: "x".repeat(120) });
+    expect(m("collab.who", { item: 7 })).toEqual({ type: "collab.who" });
   });
 
   it("announce takes up to 200 characters and a known priority", () => {
@@ -498,6 +526,12 @@ describe("selection", () => {
   it("keeps editable only when boolean", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("keeps the note words can go into as one short line, with words that are not private", () => {
+    expect(sel({ addTo: { name: "Harbour\u202e notes", shared: true, id: "n_1" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "Harbour notes", shared: true } });
+    expect(sel({ addTo: { name: "x".repeat(500), shared: "yes" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "x".repeat(80) } });
+    for (const bad of ["Harbour", { name: "" }, { name: 3 }, null]) expect(sel({ addTo: bad })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ addTo: { name: "Harbour" }, private: true })).toEqual({ type: "selection", text: "", private: true });
   });
   it("keeps whereFrom only as true, with words that are not private", () => {
     expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });
