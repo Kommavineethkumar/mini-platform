@@ -197,7 +197,7 @@ describe("after a planned block", () => {
     expect(starts()[1]).toEqual({ title: "Write the launch announcement", minutes: 50, linkedTaskId: "tsk_1", expectedWorkspace: "local:one" });
     host.state.settings = { labsFocusTasks: true };
     vi.setSystemTime(at(11, 20)); act(() => render(null, root)); await mount();
-    await press("Book the venue"); await press("Start another 25m"); await press("Finish early");
+    await press("Book the venue"); await press("Start another 50m"); await press("Finish early");
     expect(button("Mark done in Board")).toBeTruthy();
     expect(button("Keep going")).toBeUndefined();
   });

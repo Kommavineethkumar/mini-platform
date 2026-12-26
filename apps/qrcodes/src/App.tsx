@@ -1,9 +1,10 @@
 import { mini } from "@mini/sdk";
 import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { banknoteGlyph, wifiGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
-import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, search } from "./core";
+import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, partToCopy, scanLine, search } from "./core";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons } from "./Picture";
 import { useCodes } from "./useCodes";
@@ -15,7 +16,7 @@ const TOAST_MS = 8000;
 const SEARCH_FROM = 8;
 
 /** `saved` is there for a saved code: what was filled in, so that it can be changed. */
-interface Large { name: string; detail: string; qr: QrCode; saved?: Editing & { draft: Draft } }
+interface Large { name: string; detail: string; qr: QrCode; /** What was filled in. */ of?: Draft; saved?: Editing & { draft: Draft } }
 interface Editing { id: string; name: string }
 interface Params { code?: unknown; new?: unknown }
 
@@ -43,7 +44,7 @@ export function App() {
   async function open(id: string): Promise<void> {
     try {
       const { text, name = "", kind, fields } = await codes.call("qrcodes.make.v1", { id });
-      setLarge({ name, detail: rows?.find((r) => r.id === id)?.detail ?? "", qr: encodeQr(text), ...(kind && fields ? { saved: { id, name, draft: { kind, fields } } } : {}) });
+      setLarge({ name, detail: rows?.find((r) => r.id === id)?.detail ?? "", qr: encodeQr(text), ...(kind && fields ? { of: { kind, fields }, saved: { id, name, draft: { kind, fields } } } : {}) });
     } catch (e) { fail(explain(e)); void reload(); }
   }
   function change({ id, name, draft: held }: NonNullable<Large["saved"]>): void {
@@ -90,6 +91,16 @@ export function App() {
     had.current = count;
   }, [count]);
   const { qr } = make(draft);
+  /** Down from the search goes into the list, Up from its first row comes back. */
+  const byArrows = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+    const box = list.current?.querySelector<HTMLElement>(".qr-search input"), rowsNow = [...(list.current?.querySelectorAll<HTMLElement>("li[data-id]") ?? [])], at = rowsNow.findIndex((li) => li.contains(e.target as Node));
+    if (at < 0 && e.target !== box) return;
+    const to = e.key === "ArrowDown" ? rowsNow[at + 1]?.querySelector("button") : at === 0 ? box : rowsNow[at - 1]?.querySelector("button");
+    if (to) { e.preventDefault(); to.focus(); }
+  };
+  const part = large?.of ? partToCopy(large.of.kind, large.of.fields) : null;
+  const copyPart = async (what: string) => { if (await copyText(what)) say("Copied."); else fail("This window could not copy."); };
 
   return (
     <main ref={page} class="mini-root qrcodes" data-page-scroll>
@@ -98,11 +109,12 @@ export function App() {
           <h1 class="qr-title mini-home-figure">{editing ? `Change “${editing.name}”` : "Make a QR code"}</h1>
           {editing && <Button onClick={() => { stopEditing(); requestAnimationFrame(focusForm); }}>Cancel</Button>}
         </header>
-        <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr }); }} onSay={say} onFail={fail} />
+        <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onKind={() => requestAnimationFrame(focusForm)} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr, of: { kind: draft.kind, fields: fieldsFor(draft.kind, draft.fields) } }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
-        <section ref={list} aria-labelledby="qr-saved" hidden={!count}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
+        <section ref={list} onKeyDown={byArrows} aria-labelledby="qr-saved" hidden={!count}>
           <h2 id="qr-saved" class="qr-group mini-home-label">Saved</h2>
-          {(count >= SEARCH_FROM || query) && <div class="qr-search"><SearchField label="Search your codes" placeholder="Search" value={query} onInput={setQuery} /></div>}
+          {(count >= SEARCH_FROM || query) && <div class="qr-search"><SearchField label="Search your codes" placeholder="Search" value={query} onInput={setQuery} onEnter={() => { const first = shown[0]; if (query.trim() && first) void open(first.id); }} /></div>}
           <p class="sr-only" role="status">{!query ? "" : shown.length ? countText(shown.length) : "Nothing fits."}</p>
           {shown.length === 0 && <p class="qr-note">Nothing fits. <Button size="sm" kind="ghost" onClick={() => setQuery("")}>Show all codes</Button></p>}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
@@ -115,7 +127,7 @@ export function App() {
       </div>
       {saving && <SaveDialog title={editing ? "Save your changes" : "Save this code"} start={editing?.name ?? nameFor(draft.kind, fieldsFor(draft.kind, draft.fields))} secret={draft.kind === "wifi" && draft.fields.security !== "none"} onSave={save} onClose={() => setSaving(false)} />}
       {large && <Dialog title={large.name || "Your QR code"} width={520} onClose={() => setLarge(null)} footer={<div class="qr-acts">{large.saved && <Button icon="edit" onClick={() => { if (large.saved) change(large.saved); }}>Change</Button>}<PictureButtons qr={large.qr} name={large.name} onSay={say} onFail={fail} /></div>}>
-        <div class="qr-large"><Picture qr={large.qr} label={`QR code: ${large.name}`} /><p>{large.detail ? `${large.detail}. ` : ""}Point a phone's camera at it.</p></div>
+        <div class="qr-large"><Picture qr={large.qr} label={`QR code: ${large.name}`} /><p>{large.detail ? `${large.detail}. ` : ""}{large.of ? scanLine(large.of.kind, large.of.fields) : "Point a phone's camera at it."}</p>{part && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyPart(part.text)}>{part.label}</Button>}</div>
       </Dialog>}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

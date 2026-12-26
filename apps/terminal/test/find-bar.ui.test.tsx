@@ -45,7 +45,7 @@ it("does not search unfinished composition or let its keypresses move or close F
   expect(close).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(input);
   await act(() => { press("Enter", { shiftKey: true }); press("Escape"); });
-  expect(step).toHaveBeenCalledExactlyOnceWith(-1);
+  expect(step).toHaveBeenCalledExactlyOnceWith(1); // Shift goes down, to newer output
   expect(close).toHaveBeenCalledTimes(1);
 });
 
@@ -148,7 +148,7 @@ it("steps according to the Terminal Find options just chosen", async () => {
   expect(step).not.toHaveBeenCalled();
   expect(input.getAttribute("aria-invalid")).toBe("true");
   await act(() => { regex.click(); enter(); });
-  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+  expect(step).toHaveBeenCalledExactlyOnceWith(-1); // up, to older output
   expect(change.mock.calls).toEqual([[{ regex: true }], [{ regex: false }]]);
 });
 
