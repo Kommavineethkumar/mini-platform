@@ -2,8 +2,8 @@
 // the pure arithmetic of both.
 import { rect } from "./fixtures/boards";
 import { describe, expect, it } from "vitest";
-import { movedOnly } from "../src/glideSignal";
-import type { Doc, ShapeId } from "../src/model";
+import { movedBy, movedOnly } from "../src/glideSignal";
+import type { Doc, DocOp, ShapeId } from "../src/model";
 import { GLIDE_MS, GROW_MS, glideOffset, growth, partLine } from "../src/motion";
 
 describe("glideOffset", () => {
@@ -72,5 +72,16 @@ describe("movedOnly", () => {
 
   it("leaves out a shape that came or went", () => {
     expect(movedOnly(doc([1, rect()]), doc([2, rect({ x: 9 })]), [id(1), id(2)])).toEqual([]);
+  });
+});
+
+describe("movedBy", () => {
+  it("takes what a change only puts somewhere else, not what it makes, resizes, colours or takes away", () => {
+    const id = (n: number) => `a:${n}` as ShapeId;
+    const ops = [
+      { op: "update", id: id(1), patch: { x: 4 } }, { op: "update", id: id(2), patch: { y: 9 } }, { op: "update", id: id(3), patch: { x: 1, w: 80 } },
+      { op: "update", id: id(4), patch: { fill: "ok" } }, { op: "create", id: id(5), shape: rect() }, { op: "delete", id: id(6) },
+    ] as DocOp[];
+    expect(movedBy(ops)).toEqual([id(1), id(2)]);
   });
 });

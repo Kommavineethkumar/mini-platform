@@ -20,6 +20,7 @@ import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSea
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
 import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
 import { TaskStand } from "./TaskMark";
+import { usePanelLeaves } from "./panelLeaves";
 import type { CollabScope } from "@mini/types";
 export { useWorkshopRoom, type WorkshopRoom };
 
@@ -87,7 +88,7 @@ function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
   const accessEnded = state.status === "access-removed" || state.status === "closed";
   const workshopVisible = !!room && !p.error && room.capabilities.canRead && (state.status === "live" || state.status === "offline");
-  const visibleNow = useRef(false);
+  const visibleNow = useRef(false), leaves = usePanelLeaves<HTMLElement>();
   visibleNow.current = workshopVisible;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
@@ -268,7 +269,7 @@ function WorkshopPane(p: WorkshopProps) {
   const closeLabel = closeReview?.kind === "decision" ? "decision draft" : closeReview?.kind === "title" ? "title" : "idea";
 
   return (
-    <aside class="chat workshop" aria-label="Workshop" onFocusIn={(e) => { movedFrom.current = e.target instanceof Element ? e.target.closest(".wk-facilitate button, .wk-form, .wk-retry") && e.target : null; }}
+    <aside ref={leaves} class="chat workshop" aria-label="Workshop" onFocusIn={(e) => { movedFrom.current = e.target instanceof Element ? e.target.closest(".wk-facilitate button, .wk-form, .wk-retry") && e.target : null; }}
       data-mini-region="inspector" data-mini-region-label="Workshop">
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
