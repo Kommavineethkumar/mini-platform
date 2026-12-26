@@ -8,6 +8,7 @@ import { zip } from "@mini/deck/zip";
 import { WIKI_LINK } from "../core";
 import { exportFileName } from "../portable";
 import { headed } from "../print/paper";
+import { columnLines, widthsOf } from "../columns/model";
 import { boxName, boxTitle } from "../rich/box";
 import { drawDiagram } from "../rich/diagram";
 import { CannotDraw } from "../rich/el";
@@ -95,6 +96,14 @@ export function wordFile(title: string, t: Turned, pictures?: Pictures): Uint8Ar
   // A list that starts over is numbered on its own: one numbering each, beside the bullets (number 1).
   const starts: number[] = [];
   let last: number | null = null, at = 0;
+  /** Side by side in a table without lines: the one thing every program that reads the format sets that way. */
+  const columns = ({ head, body }: BoxLines) => {
+    const cells = columnLines(body), widths = widthsOf(head, cells.length), sum = widths.reduce((a, b) => a + b, 0), wide = widths.map((w) => Math.floor((9000 * w) / sum));
+    if (head.title) out.push(text.para("", [{ text: head.title, bold: true }], "<w:keepNext/>"));
+    const drawn = cells.map((c, i) => { const from = out.length; last = null; emit(c.join("\n")); const inside = out.splice(from).join(""); return `<w:tc><w:tcPr><w:tcW w:w="${wide[i]}" w:type="dxa"/></w:tcPr>${inside}${!inside || inside.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`; });
+    last = null;
+    out.push(`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${wide.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid><w:tr>${drawn.join("")}</w:tr></w:tbl>`, '<w:p><w:pPr><w:spacing w:after="80" w:line="160" w:lineRule="exact"/></w:pPr></w:p>');
+  };
   const box = ({ head, body }: BoxLines) => {
     const plain = head.look === "details", [ink, ground] = BOXES[head.look] ?? ["666666", plain ? "" : "F3F3F3"], from = out.length;
     out.push(text.para("", [{ text: plain || !head.title ? boxTitle(head) : `${boxName(head)}: ${head.title}`, bold: true }], '<w:keepNext/><w:spacing w:after="60"/>').replace(/<w:b\/><w:bCs\/>/g, `<w:b/><w:bCs/>${plain ? "" : `<w:color w:val="${ink}"/>`}`));
@@ -118,7 +127,7 @@ export function wordFile(title: string, t: Turned, pictures?: Pictures): Uint8Ar
   const emit = (source: string): void => {
     for (const piece of partsOf(source, formulas)) {
       if (piece.k !== "md") last = null;
-      if (piece.k === "box") box(piece.box);
+      if (piece.k === "box") (piece.box.head.look === "columns" ? columns : box)(piece.box);
       else if (piece.k === "diagram") diagram(piece.source);
       else if (piece.k === "formula") formula(piece.tex);
       else ordinary(piece.md);

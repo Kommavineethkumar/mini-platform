@@ -2,9 +2,10 @@
 // the edit a choice makes; and what a paste becomes (spreadsheet cells as a table, a web address over words as a link).
 // Every edit is one stretch of the text replaced by another, so one Undo takes it back.
 
+import { newColumns } from "../columns/model";
 import { OFFERED } from "../rich/box";
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "box" | "fold" | "formula" | "diagram" | "inline" | "messages" | "pie" | `box-${string}`;
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "box" | "fold" | "columns" | "columns3" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
 export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
@@ -17,25 +18,29 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation" },
   { id: "box", label: "Box", icon: "info", hint: "> [!note]", words: "callout note coloured colored highlight admonition panel" },
   { id: "fold", label: "Part that folds", icon: "right", hint: "> [!details]", words: "toggle details collapse accordion hide open close" },
+  { id: "columns", label: "Two columns", icon: "columns", hint: "> [!columns]", words: "side by side beside split layout" },
   { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
+  { id: "drawing", label: "Drawing", icon: "edit", words: "draw sketch pen highlighter diagram picture shape arrow handwriting ink" },
   { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
   { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex" },
   { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid" },
   { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
   { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
+  { id: "part", label: "Part of another note", icon: "layers", hint: "![[", words: "embed transclude show live include section synced" },
 ];
 
 /** Offered once a word is typed that asks for them: the menu before that stays short. */
 export const MORE_CHOICES: readonly AddChoice[] = [
   ...OFFERED.filter((k) => k.id !== "note").map((k): AddChoice => ({ id: `box-${k.id}`, label: `${k.label} box`, icon: "info", hint: `> [!${k.id}]`, words: k.words })),
+  { id: "columns3", label: "Three columns", icon: "columns", words: "side by side beside split layout" },
   { id: "inline", label: "Formula in the line", glyph: "x²", hint: "$ $", words: "math maths equation tex latex inline" },
   { id: "messages", label: "Diagram of messages", icon: "chat", hint: "```mermaid", words: "sequence mermaid conversation" },
   { id: "pie", label: "Pie chart", icon: "chart", hint: "```mermaid", words: "diagram mermaid share parts" },
 ];
 
 /** `at`: where the "/", "[[" or "@" starts. The token runs from there to the caret. */
-export interface Asked { kind: "add" | "note" | "who"; at: number; query: string }
+export interface Asked { kind: "add" | "note" | "who" | "part"; at: number; query: string; /** A part of a note is asked for ("[[Title#…"): the note, as it is written. `query` is what follows the "#". */ title?: string }
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
@@ -92,6 +97,17 @@ export function asked(text: string, caret: number): Asked | null {
   const query = hit[1] ?? "";
   return { kind: link ? "note" : "add", at: caret - query.length - (link ? 2 : 1), query };
 }
+
+/** Whether the "[[" at `at` is to show the note ("![[") and not only to lead to it. */
+export const showsNote = (text: string, at: number): boolean => text[at - 1] === "!";
+/** "[[Title#words" with a note's title before the "#": its parts are what is asked for now. A title may hold a "#" of its own. */
+export function askedPart(now: Asked | null, isTitle: (title: string) => boolean): Asked | null {
+  if (now?.kind !== "note") return null;
+  const cut = now.query.lastIndexOf("#"), title = now.query.slice(0, cut).trim();
+  return cut > 0 && title && isTitle(title) ? { kind: "part", at: now.at, query: now.query.slice(cut + 1), title } : null;
+}
+/** The parts whose heading a typed word is in, in the note's own order. */
+export const matchParts = <T extends { heading: string }>(query: string, parts: readonly T[]): T[] => { const q = query.trim().toLowerCase(); return q ? parts.filter((p) => p.heading.toLowerCase().includes(q)) : [...parts]; };
 
 /** The choices a typed word leaves, best first: the label's own start, then a later word of it, then its other names. */
 export function matchChoices(query: string, choices: readonly AddChoice[] = ADD_CHOICES): AddChoice[] {
@@ -182,9 +198,17 @@ function boxFor(id: AddId, text: string, ls: number, le: number, head: string, t
 export function editFor(id: AddId, text: string, at: number, caret: number, today: string): Edit {
   if (id === "date") return edit(at, caret, today);
   if (id === "note") return edit(at, caret, "[[");
+  if (id === "part") {
+    // On a line of its own, clear of the words around it, or it would be read as one of them. In a quote it stays in it.
+    const ls = lineFrom(text, at), head = text.slice(ls, at), quote = /^(?:\s{0,3}>\s?)*/.exec(head)?.[0] ?? "", words = head.slice(quote.length).trim();
+    if (quote) return edit(at, caret, `${words ? `\n${quote.trimEnd()}\n${quote}` : ""}![[`);
+    const from = words ? ls + head.trimEnd().length : ls, rest = text.slice(caret), [before, after] = gaps(text.slice(0, from), rest.trimStart() === rest ? rest : rest.replace(/^[ \t]+/, "")), start = from + before.length + 3;
+    return edit(from, caret + (/^[ \t]*/.exec(rest)?.[0].length ?? 0), `${before}![[${after}`, start);
+  }
   if (id === "inline") return edit(at, caret, "$x$", at + 1, at + 2);
   // Only the "/" goes: the list of sources (gather/) puts the quote in.
-  if (id === "source") return edit(at, caret, "");
+  // So with a drawing: its picture comes once it is made.
+  if (id === "source" || id === "drawing") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
   const head = text.slice(ls, at), tail = text.slice(caret, le);
   const indent = /^[ \t]*/.exec(head)?.[0] ?? "";
@@ -195,6 +219,11 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
     const words = tail ? kept : kept.replace(/\s+$/, "");
     const start = indent + mark + words;
     return edit(ls, le, start + tail, ls + start.length);
+  }
+  if (id === "columns" || id === "columns3") {
+    const quote = /^(?:\s{0,3}>\s?)*/.exec(head)?.[0] ?? "", words = `${head.slice(quote.length).trimStart()}${tail}`.trim();
+    const made = newColumns(id === "columns" ? 2 : 3, words, quote && `${quote.trimEnd()} `), [before, after] = quote ? ["", ""] : gaps(text.slice(0, ls), text.slice(le));
+    return edit(ls, le, before + made.text + after, ls + before.length + made.at);
   }
   if (id === "box" || id === "fold" || id.startsWith("box-")) return boxFor(id, text, ls, le, head, tail);
   // In a quote or a box a block of its own is quoted too, or it would end it.
@@ -218,6 +247,13 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
   const block = blockOf(id);
   const start = from + before.length;
   return edit(from, to, before + block.text + after, start + block.sel[0], start + block.sel[1]);
+}
+
+/** The edit that finishes "![[Title#…" with the part that was picked, or the whole note; the caret goes on under a line that shows one. */
+export function showPart(text: string, at: number, caret: number, title: string, heading?: string): Edit {
+  const e = linkNote(text, at, caret, heading ? `${title}#${heading}` : title), end = e.from + e.insert.length;
+  if (!showsNote(text, at) || text.slice(e.to).trim() || />/.test(text.slice(lineFrom(text, at), at))) return e;
+  return { ...e, to: text.length, insert: `${e.insert}\n\n`, selFrom: end + 2, selTo: end + 2 };
 }
 
 /** The edit that finishes "[[" with a note's title; a closing "]]" already after the caret is taken in, not doubled. */
