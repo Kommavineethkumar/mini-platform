@@ -113,9 +113,6 @@ export class Quotes {
   count(q: Quote): void { this.book.next = nextAfter(q.number, this.book.next, this.rows().every((r) => r.id === q.id)); this.settleNext(); }
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
-  /** The client of a quote that this change took away. */
-  lost(id: string): string { return this.now.get(id) === null ? this.was.get(id)?.client.name ?? "" : ""; }
-
   /** Takes a quote away and says what becomes of its number, by the same rule as for an invoice. */
   remove(q: Quote): string {
     this.unlist(q.id);

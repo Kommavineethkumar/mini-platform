@@ -33,6 +33,8 @@ This page says what you can do in Mini after the changes that reached `main` on 
 
 ### Inbox
 
+- **Go through your inbox one at a time:** Press "Go through them" for one large card after another, answer, mark read or snooze with a key, and take any of it back.
+- **Find a row and handle several at once:** Search your inbox by person, title, place or words, and mark read, snooze or mute the rows you tick.
 - **What waits on you comes first:** Tasks and work given to you stand at the top of the inbox under "Waiting on you", with the due date, and what is late or due today leads.
 - **Snooze or mute a row:** Put a row away for an hour, until tonight, tomorrow or next week, or mute a whole conversation, task or project.
 - **Answer in the row:** Press "Looks good", "On track", "Stuck…", "I have this" or a question's answer right in the inbox, without opening the task.
@@ -334,6 +336,7 @@ In Labs, off until you turn them on:
 
 ### Dashboard
 
+- **Several dashboards:** Keep one for work, one for home and one for a course, each with its own name, colour and widgets. Start empty, from a ready-made one or with a copy, go between them with tabs, and move a widget by dropping it on a tab.
 - **Team today:** In a team workspace, write one line on what you are doing today and see what everyone else is on. You also see who is away, who covers and who has their work.
 - **Ask the team:** Put a short question with two to six answers at the top of everyone's Dashboard, and see the counts come in.
 - **Put up a notice:** Show a message to the whole team until the day you pick. When it is your notice, you see who pressed Got it.
@@ -763,6 +766,7 @@ New app. Add it from the Library.
 
 - **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
 - **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
+- **Remind me:** Be reminded a month, a week or a day before, on the day, or for a step or the next round number. Birthdays come again every year.
 - **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
@@ -770,6 +774,7 @@ New app. Add it from the Library.
 
 New app. Add it from the Library.
 
+- **Add to Watch and read:** Send a page about a film or a book, or words you marked, from another app. The form opens with the title, year and link filled in.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.

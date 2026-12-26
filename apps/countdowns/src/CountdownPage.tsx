@@ -7,6 +7,7 @@ import { CoverDialog, StepDialog, type CoverPick } from "./PageDialogs";
 import { TONES, type Fields, type Row, type Step } from "./core";
 import { dateText, localDay } from "./days";
 import { AgainDialog, RunsPart } from "./EachTime";
+import { momentText, RemindDialog } from "./RemindDialog";
 import { standingOf } from "./runs";
 import { alongOf, clockParts, inOtherWords, marksOf, momentFor, type Mark } from "./way";
 
@@ -26,9 +27,9 @@ function Clock({ to }: { to: number }) {
   return <div class="cd-clock" aria-hidden="true">{days > 0 && cell(String(days), days === 1 ? "day" : "days")}{cell(pad(hours), "hours")}{cell(pad(minutes), "minutes")}{cell(pad(seconds), "seconds")}</div>;
 }
 
-export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCopy, onSave, onAgain }: { row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
+export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCopy, onSave, onAgain, onSay }: { row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Says that something is done. */ onSay: (text: string) => void; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
   const today = localDay(Date.now()), moment = momentFor(row), along = alongOf(row, today, Date.now()), marks = marksOf(row, today), words = inOtherWords(row, today), here = row.day === today && row.group !== "passed";
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [open, setOpen] = useState<"cover" | "again" | { step?: Step } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [open, setOpen] = useState<"cover" | "again" | "remind" | { step?: Step } | null>(null);
   /** Steps that were ticked and are still on their way to the store. */
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map());
   useEffect(() => setTicked(new Map()), [row]);
@@ -67,7 +68,7 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCop
           <p><span>{row.group === "since" ? `${Math.round(along.part * 100)}% of the way to ${along.next}` : `${Math.round(along.part * 100)}% of the way`}</span><span>{row.group === "since" ? dateText(along.to, today) : `Since ${dateText(along.from, today)}`}</span></p>
         </div>}
         {words.length > 0 && <ul class="cd-words" aria-label="In other words">{words.map((w) => <li key={w}>{w}</li>)}</ul>}
-        {(again || standing) && <div class="cd-again">{again && <Button icon="refresh" haspopup="dialog" onClick={() => setOpen("again")}>Start again</Button>}{standing && <span class="muted">{standing.line}</span>}</div>}
+        {row.group !== "passed" && <div class="cd-again"><Button icon="bell" haspopup="dialog" onClick={() => setOpen("remind")}>Remind me</Button>{again && <Button icon="refresh" haspopup="dialog" onClick={() => setOpen("again")}>Start again</Button>}{standing && <span class="muted">{standing.line}</span>}</div>}
         {row.note && <p class="cd-full-note">{row.note}</p>}
       </section>
       <section aria-labelledby="cd-way">
@@ -83,7 +84,8 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCop
       </Popover>}
       {open === "cover" && <CoverDialog row={row} onClose={() => setOpen(null)} onPick={async (p: CoverPick) => { await onSave(p, "Changed the cover"); setOpen(null); }} />}
       {open === "again" && <AgainDialog row={row} onClose={() => setOpen(null)} onAgain={async (on, note) => { await onAgain(on, note); setOpen(null); }} />}
-      {open && open !== "cover" && open !== "again" && <StepDialog step={open.step} last={row.group === "coming" ? row.day : undefined} onClose={() => setOpen(null)}
+      {open === "remind" && <RemindDialog row={row} onClose={() => setOpen(null)} onSet={({ at, count }) => { setOpen(null); onSay(count === 1 ? `Reminder set for ${momentText(at, today)}` : `${count} reminders set, the first for ${momentText(at, today)}`); }} />}
+      {open && open !== "cover" && open !== "again" && open !== "remind" && <StepDialog step={open.step} last={row.group === "coming" ? row.day : undefined} onClose={() => setOpen(null)}
         onSave={async (s) => { const was = open.step; await onSave({ steps: was ? steps.map((x) => (x.id === was.id ? { ...x, ...s } : x)) : [...steps, { id: `s${Date.now().toString(36)}`, ...s }] }, `${was ? "Saved" : "Added"}: ${s.text}`); setOpen(null); }}
         {...(open.step ? { onDelete: async () => { const was = open.step as Step; await onSave({ steps: steps.filter((x) => x.id !== was.id) }, `Deleted: ${was.text}`); setOpen(null); } } : {})} />}
     </article>

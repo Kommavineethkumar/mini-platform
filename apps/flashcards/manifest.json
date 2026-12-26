@@ -35,7 +35,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Add a live round or a time to review to your Schedule when you ask for it, start a focus block with a review, and read a note or a PDF again to check that cards made from it say what it says",
+      "reason": "Add a live round or a time to review to your Schedule when you ask for it, start a focus block with a review, and read a note or a PDF again to check that cards made from it say what it says, and set a reminder that opens a deck again, only when you press Remind me about it",
       "actions": [
         "schedule.event.create.v1",
         "schedule.event.undo.v1",
@@ -43,7 +43,8 @@
         "schedule.about.list.v1",
         "focus.session.start.v1",
         "notes.get.v1",
-        "reader.text.v1"
+        "reader.text.v1",
+        "platform.reminder.set.v1"
       ]
     },
     {

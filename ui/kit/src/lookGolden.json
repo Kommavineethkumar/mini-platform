@@ -1022,6 +1022,21 @@
   "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) :is(.pour-sheet, .pour-tile){animation-name: mini-fade;}}",
   "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) .pour-tile:active{transform: none;}}"
  ],
+ "remindMe.css": [
+  ".mini-remind{display: grid;gap: var(--sp-3);}",
+  ".mini-remind-times{display: grid;gap: var(--sp-05);}",
+  ".mini-remind-row{display: flex;align-items: center;gap: var(--sp-3);min-height: 40px;padding: var(--sp-15) var(--sp-3);border: 1px solid transparent;border-radius: var(--r-md);background: transparent;color: var(--ink);font: inherit;text-align: start;transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);}",
+  ".mini-remind-row:hover{background: var(--hover);}",
+  ".mini-remind-row[aria-checked=\"true\"]{background: var(--sel);border-color: var(--hair2);}",
+  ".mini-remind-row:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
+  ".mini-remind-dot{flex: none;box-sizing: border-box;width: 16px;height: 16px;border-radius: var(--r-round);border: 1.5px solid var(--ctl-line, var(--hair3));transition: border-width var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);}",
+  ".mini-remind-row[aria-checked=\"true\"] .mini-remind-dot{border: 5px solid var(--accent-fill);}",
+  ".mini-remind-label{flex: 1;min-width: 0;font-weight: var(--fw-medium);}",
+  ".mini-remind-sub{flex: none;color: var(--muted);font-size: var(--fs-sm);}",
+  ".mini-remind-own{display: flex;flex-wrap: wrap;gap: var(--sp-2);padding-inline-start: calc(16px + var(--sp-3) * 2);}",
+  ".mini-remind-own > .inp{flex: 1 1 130px;min-width: 0;}",
+  "@media (forced-colors: active){.mini-remind-row[aria-checked=\"true\"]{outline: 2px solid Highlight;outline-offset: -2px;}}"
+ ],
  "shellBlock.css": [
   ".mk-shell{display: flex;flex-wrap: wrap;align-items: flex-start;margin: 0 0 var(--sp-3);border-radius: var(--r-md);background: var(--fill2);}",
   ".mk-shell.mk-shell.mk-shell > pre{flex: 1;min-width: 0;margin: 0;background: none;}",

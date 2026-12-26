@@ -53,3 +53,15 @@ it("stays away for a finger, and while the event is open", async () => {
   expect(card()).toBeNull();
   await press("Close");
 });
+
+it("shows the label, the place, when to leave and the reminder of the event, which are nowhere else in the block", async () => {
+  await act(async () => render(null, root));
+  lab.shared.rows = [row("a", { title: "Planning", start: on(7, 12), end: on(7, 13), where: "Room 4" })];
+  lab.kv.set("schedule.labels.v1", { v: 1, labels: [{ id: "w", name: "Deep work", color: "teal" }], on: { a: "w" } });
+  lab.kv.set("schedule.travel.v1", [["a", 25, 0]]);
+  await act(async () => render(<App />, root));
+  await vi.waitFor(() => expect(block()).toBeTruthy());
+  await over(block());
+  await vi.waitFor(() => expect(card()?.textContent).toContain("Deep work"), { timeout: 2000 });
+  expect(card()?.textContent).toMatch(/Room 4 · Leave by 11:35/);
+});
