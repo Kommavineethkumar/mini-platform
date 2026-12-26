@@ -3,7 +3,7 @@
 import { Button, Chip, ChipGroup, Icon, IconButton, MenuItem, MenuSep, NumberField, Popover, RollingFigures, Segmented, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HowFar } from "./Continue";
-import { dateText, fullDate } from "./days";
+import { dateText, fullDate, untilText } from "./days";
 import { stepWord } from "./glances";
 import { KIND_WORD, LENGTH_WORD, linksIn, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
 import { type State, VERDICTS } from "./title";
@@ -16,7 +16,7 @@ const SAVE_MS = 600;
 
 export interface TitlePageProps {
   row: Row; today: string;
-  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; onSchedule: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
 }
@@ -72,22 +72,23 @@ function NotesBox({ notes, onKeep }: { notes: string; onKeep: (notes: string) =>
 
 /** Where it stands, in one sentence. */
 function stateText(r: Row, today: string): string {
+  if (r.soon && r.out) return `Comes out ${untilText(r.out, today)}`;
   if (r.state === "waiting") return `Added ${dateText(r.added, today)}`;
   if (r.state === "underway") return r.at ?? (r.began ? `Started ${dateText(r.began, today)}` : STATE_WORD.underway);
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onKeep }: TitlePageProps) {
+export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onSchedule, onKeep }: TitlePageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
   // Started, finished or put back: what is asked then drops in, what stands under it makes room, and the buttons trade places.
   useMakesRoom(page, row.state === "finished" ? "verdict" : row.state === "underway" && row.kind !== "film" && row.kind !== "game" ? "place" : "", ":scope > :is(.wr-place, section)");
-  useListMotion(acts, [...(step ? ["step"] : []), ...(row.state === "waiting" ? ["start"] : []), row.state === "finished" ? "again" : "finished", "more"], { selector: ":scope > *" });
+  useListMotion(acts, [...(step ? ["step"] : []), ...(row.soon ? ["schedule"] : []), ...(row.state === "waiting" ? ["start"] : []), ...(row.soon ? [] : [row.state === "finished" ? "again" : "finished"]), "more"], { selector: ":scope > *" });
   const links = linksIn(row.notes);
   const facts = [
     ["Told by", row.from], ["Where", row.where], ["By", row.by], ["Length", row.length && LENGTH_WORD[row.length]],
-    ["Added", row.state !== "waiting" && dateText(row.added, today)], ["Started", row.state !== "waiting" && row.began && (row.at || row.state === "finished") && dateText(row.began, today)],
+    ["Comes out", row.soon && row.out && fullDate(row.out)], ["Came out", !row.soon && row.out && fullDate(row.out)], ["Added", (row.state !== "waiting" || row.soon) && dateText(row.added, today)], ["Started", row.state !== "waiting" && row.began && (row.at || row.state === "finished") && dateText(row.began, today)],
     ["Finished before", row.before?.map((d) => dateText(d, today)).join(", ")],
   ].filter((f): f is [string, string] => !!f[1]);
   return (
@@ -95,8 +96,9 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy
       <div class="wr-top"><Tile row={row} large /><div><p class="wr-state"><RollingFigures text={stateText(row, today)} /></p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p><HowFar row={row} today={today} /></div></div>
       <div ref={acts} class="wr-acts">
         {step && <Button kind="primary" onClick={() => onNext(row)}>{step}</Button>}
-        {row.state === "waiting" && <Button kind="primary" onClick={() => onMove(row, "underway")}>Start</Button>}
-        {row.state !== "finished" ? <Button kind={row.state === "underway" && !step ? "primary" : ""} icon="check" onClick={() => onMove(row, "finished")}>Finished</Button>
+        {row.soon && <Button kind="primary" icon="cal" onClick={() => onSchedule(row)}>Add to Schedule</Button>}
+        {row.state === "waiting" && <Button kind={row.soon ? "" : "primary"} onClick={() => onMove(row, "underway")}>Start</Button>}
+        {row.soon ? null : row.state !== "finished" ? <Button kind={row.state === "underway" && !step ? "primary" : ""} icon="check" onClick={() => onMove(row, "finished")}>Finished</Button>
           : <Button onClick={() => onMove(row, "underway")}>{row.stopped ? "Go on with it" : row.kind === "series" && row.season ? "Next season" : "Start again"}</Button>}
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU), y: r.bottom + 4 }); }} />
       </div>

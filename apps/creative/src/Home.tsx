@@ -7,7 +7,7 @@ import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { carryShape, takeCarry, TAKE_SHAPE, type Told } from "./carry";
 import { useCarryLab } from "./CarrySheet";
-import { copySettings, copyTitle, rulesIn } from "./duplicate";
+import { copySettings, copyTitle, setupIn } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Person, type SessionList, type Opening, type SessionInfo } from "./model";
 import { kindFromWords } from "./kindFromWords";
 import type { Begin } from "./handoff";
@@ -888,7 +888,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   };
   const dragging = useCallback((session: string | null) => { setDrag(session); if (session === null) setOver(null); }, []);
 
-  // Use this shape in another project (Labs, carry.ts): the kind and the voting rules go, never a card. Nothing changes here.
+  // Use this shape in another project (Labs, carry.ts): the kind, the voting rules and the lanes go, never a card. Nothing changes here.
   const carryOn = useCarryLab();
   const [told, setTold] = useState<Told | null>(null);
   useLayoutEffect(() => { setTold(null); }, [room]);
@@ -899,7 +899,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     taking.current = true;
     setTold(null);
     const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
-    void rulesIn(collab, row.session).then((rules) => (roomNow.current === room ? takeCarry(carryShape(row.kind, rules), row.title) : null))
+    void setupIn(collab, row.session, row.kind).then((is) => (roomNow.current === room ? takeCarry(carryShape(row.kind, is?.rules ?? null, undefined, undefined, is?.lanes), row.title) : null))
       .then((said) => { if (roomNow.current === room) setTold(said); }).finally(() => { taking.current = false; });
   };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };

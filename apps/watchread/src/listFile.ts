@@ -49,7 +49,7 @@ const toCsv = (rows: readonly (readonly (string | number | undefined)[])[]): str
 
 const COLUMNS: [string, (r: Row) => string | number | undefined][] = [
   ["Title", (r) => r.name], ["Kind", (r) => r.kind], ["List", (r) => STATE_WORD[r.state]], ["By", (r) => r.by], ["Told by", (r) => r.from], ["Where", (r) => r.where], ["Year", (r) => r.year],
-  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
+  ["Comes out", (r) => r.out],  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
   ["Added", (r) => r.added], ["Started", (r) => r.began], ["Finished on", (r) => r.ended], ["Stopped halfway", (r) => r.stopped && "yes"], ["How it was", (r) => r.verdict && VERDICT_WORD[r.verdict]],
   ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes],
 ];
@@ -57,14 +57,14 @@ export const listCsv = (rows: readonly Row[]): string => toCsv([COLUMNS.map(([na
 
 // ---------------------------------------------------------------- in
 
-type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes";
+type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out";
 /** The names a column can have, the best first, as `keyOf` makes them. */
 const NAMES: Record<Column, string[]> = {
   name: ["title", "name", "film", "movie", "book", "booktitle", "originaltitle"], kind: ["kind", "type", "titletype", "mediatype", "category"], state: ["list", "exclusiveshelf", "status", "state", "shelf"],
   by: ["by", "author", "authors", "director", "directors", "creator"], from: ["toldby", "recommendedby", "from"], where: ["where", "service", "platform"], year: ["originalpublicationyear", "year", "releaseyear", "yearpublished"],
   length: ["length"], season: ["season"], episode: ["episode"], episodes: ["episodes", "numberofepisodes", "episodecount"], chapter: ["chapter"], chapters: ["chapters", "numberofchapters"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
   ended: ["finishedon", "watcheddate", "dateread", "datewatched", "datefinished", "finished", "enddate"], stopped: ["stoppedhalfway"], rating: ["myrating", "yourrating", "rating", "stars"], verdict: ["howitwas"],
-  before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
+  out: ["comesout", "releasedate"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
 };
 const keyOf = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -130,6 +130,8 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     if (g.page && g.pages && g.page > g.pages) delete g.pages;
     if (g.episode && g.episodes && g.episode > g.episodes) delete g.episodes;
     if (g.chapter && g.chapters && g.chapter > g.chapters) delete g.chapters;
+    const comes = readDay(cell("out"));
+    if (comes && comes !== "unclear" && Number(comes.slice(0, 4)) <= Number(today.slice(0, 4)) + 10) g.out = comes;
     const length = LENGTHS.find((l) => keyOf(LENGTH_WORD[l]) === keyOf(cell("length")));
     if (length) g.length = length;
 

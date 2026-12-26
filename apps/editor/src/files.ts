@@ -10,6 +10,9 @@ export const fsx = {
   read: (rel: string) => mini.fs.read(toHostPath(rel)),
   write: async (rel: string, text: string, createDirs = false) => { await mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined); noteSaved(rel); },
   create: (rel: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: "", createDirs: true }),
+  /** A new file from its bytes, never over one that is there (`conflict`). */
+  createBytes: (rel: string, base64: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: base64, encoding: "base64", createDirs: true }),
+  readBytes: (rel: string) => mini.fs.read(toHostPath(rel), { encoding: "base64" }),
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
 
