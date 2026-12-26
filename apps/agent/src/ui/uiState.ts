@@ -723,6 +723,8 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Export…" window (takeout/ExportChat.tsx): the chat, and the answer it starts from. */
+  exportChat?: { id: string; item?: string } | undefined;
   /** The "Import or export chats" window is open. */
   importChats?: boolean;
   /** The export it was opened with, from Mini's "Bring something in". */

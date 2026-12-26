@@ -4,12 +4,12 @@ import { readText } from "@mini/bring/text";
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, type Backup, type Row } from "./core";
-import { BACKUP_BYTES_MAX, countWords, LISTS, none, partsOf, planBackup, readBackup, total, type BackupPlan, type Counts, type LastSaid, type List } from "./backupImport";
+import { BACKUP_BYTES_MAX, count, countWords, LISTS, none, partsOf, planBackup, readBackup, total, type BackupPlan, type Counts, type LastSaid, type ByList } from "./backupImport";
 import "./importBackup.css";
 
 const LEFT_SHOWN = 50;
 const said = (e: unknown): string => (e instanceof Error && e.message ? e.message : explain(e));
-const counts = (rows: Record<List, readonly Row[]>): Counts => { const n = none(); for (const l of LISTS) n[l] = rows[l].length; return n; };
+const counts = (rows: ByList<readonly Row[]>): Counts => { const n = none(); for (const l of LISTS) count(n, l, rows[l]?.length ?? 0); return n; };
 
 export function ImportBackup({ call, add, onDone, onClose }: {
   call: <T>(action: string, input?: object) => Promise<T>;
@@ -35,7 +35,7 @@ export function ImportBackup({ call, add, onDone, onClose }: {
     setName(file.name); setPlan(null); setError("");
     try {
       const backup = readBackup(await readText(file, BACKUP_BYTES_MAX));
-      const here = await call<Record<List, Row[]>>("backup.export");
+      const here = await call<ByList<Row[]>>("backup.export");
       if (mine === asked.current) setPlan({ file: backup, plan: planBackup(backup, here) });
     } catch (e) { if (mine === asked.current) setError(said(e)); }
   }
