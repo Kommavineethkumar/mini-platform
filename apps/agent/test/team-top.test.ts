@@ -17,7 +17,8 @@ async function seat(who: Person) {
   return { desk, top, seen: () => [...topOf(top.entries() as Row[], chatRows(list.entries() as Row[])).keys()] };
 }
 const calm = () => new Promise((resolve) => setTimeout(resolve, 40));
-const share = (s: Awaited<ReturnType<typeof seat>>, title = "Launch plan") => shareChat(s.desk, { title, note: "", turns: [{ who: "person", text: "Is Tuesday right?" }], mine: { chat: "c1", sent: ["t0"], kept: [] } });
+let chats = 0;
+const share = (s: Awaited<ReturnType<typeof seat>>, title = "Launch plan") => shareChat(s.desk, { title, note: "", turns: [{ who: "person", text: "Is Tuesday right?" }], mine: { chat: `c${++chats}`, sent: ["t0"], kept: [] } });
 
 beforeEach(() => { team = teamRooms(); amy = team.person("usr_amy", "Amy"); ben = team.person("usr_ben", "Ben"); });
 afterEach(() => { for (const room of rooms.splice(0)) room.close(); });

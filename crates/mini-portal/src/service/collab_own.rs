@@ -144,6 +144,16 @@ static OWN: &[Own] = &[
     own(app_ids::CHECKIN, "handover", "h:", Rest),
     own(app_ids::CHECKIN, "handover", "a:", Last('~')),
     own(app_ids::CHECKIN, "replies", "r:", Writer),
+    own(app_ids::CHECKIN, "highlights", "x:", Last('~')),
+    own(app_ids::CHECKIN, "highlights", "t:", Last('~')),
+    // Whoever wrote the line may take it off the highlights again.
+    or(
+        app_ids::CHECKIN,
+        "highlights",
+        "h:",
+        Last('~'),
+        &[Named("who", '~')],
+    ),
     // Schedule
     own(app_ids::SCHEDULE, "schedule-replies", "", Last('~')),
     own(app_ids::SCHEDULE, "schedule-which-time", "q~", Last('~')),
@@ -577,6 +587,9 @@ mod tests {
             ("core", "about", "about-usr_ben"),
             (app_ids::CHECKIN, "blockers", "h:2026-12-24~usr_ben"),
             (app_ids::CHECKIN, "handover", "h:usr_ben"),
+            (app_ids::CHECKIN, "highlights", "x:u1~usr_ben"),
+            (app_ids::CHECKIN, "highlights", "t:u1:k1~usr_ben"),
+            (app_ids::CHECKIN, "highlights", "h:u1:k1~usr_ben"),
             (app_ids::SCHEDULE, "schedule-away", "0f1e~usr_ben"),
             (app_ids::SCHEDULE, "schedule-which-time", "a~k1~2~usr_ben"),
             (app_ids::FOCUS, "in-focus", "usr_ben"),
