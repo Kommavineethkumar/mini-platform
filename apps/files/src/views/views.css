@@ -52,6 +52,9 @@
 .tile-look .start-paper { inset: var(--sp-3) var(--sp-4) 0; padding: var(--sp-2) var(--sp-25); text-align: start; }
 .tile-look .is-table .start-paper { padding: 0; }
 .tile:hover .start-peek, .tile:active .start-peek { transform: none; }
+/* Too small to read: the kind alone. */
+.tile-look[data-small] .mini-kind { width: 34px; height: 34px; }
+.tile-look[data-small] .start-peek > em, .tile-look[data-small] .start-peek > i { display: none; }
 .tile-plain { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); }
 .tile.blocked .tile-plain { background: color-mix(in srgb, var(--warn-ink) 10%, transparent); color: var(--warn-ink); }
 .tile-folder { display: grid; place-items: center; width: 100%; height: 100%; }
@@ -62,6 +65,8 @@
 .tile.add-over .tile-folder .front { fill: var(--peer-1); }
 .tile-name { display: -webkit-box; flex: none; width: 100%; max-height: 34px; margin-top: var(--sp-15); overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 17px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tile-foot { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); width: 100%; min-width: 0; margin-top: var(--sp-05); overflow: hidden; font-weight: var(--fw-regular); white-space: nowrap; }
+.tile-foot > * { flex: 0 1 auto; margin: 0; }
+.tile-foot > :not(.row-meta) { flex: none; }
 .tile-foot .row-meta { overflow: hidden; margin: 0; text-overflow: ellipsis; }
 .views-icons .tile .pick-box { left: 0; top: 0; bottom: auto; width: 28px; height: 28px; }
 .views-icons.picking .file-row.tile { padding-left: var(--sp-15); }
@@ -84,7 +89,8 @@
 .views-with-columns .file-column { flex: 0 0 256px; }
 .views-with-columns .preview-column { flex: 1 1 0; min-width: 0; }
 /* The preview says when a file changed and how large it is; the column is for its name. */
-.views-with-columns .file-list .file-row > .row-meta { display: none; }
+.views-with-columns .file-list .file-row > :is(.row-date, .row-size) { display: none; }
+.views-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; /* style-ok: a dot */ background: var(--accent); }
 .views-column.ahead { flex: 1 1 240px; border-inline-end: 0; background: var(--ground); }
 .views-ahead .preview-column { display: none; }
 

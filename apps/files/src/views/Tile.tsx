@@ -18,10 +18,10 @@ const READABLE = 120;
 export function Tile({ item, name, size, blocked, gone, marks, box, words }: { item: Item; name: string; size: number; blocked: boolean; gone?: boolean; marks?: ComponentChildren; box?: ComponentChildren; /** In place of the date and the size. */ words?: ComponentChildren }) {
   const when = relativeTime(item.mtime);
   return <>
-    <span class="tile-look">
+    <span class="tile-look" data-small={size < READABLE ? "" : undefined}>
       {blocked ? <span class="tile-plain" aria-hidden="true"><Icon name="lock" size={22} /></span>
         : item.kind === "dir" ? <Folder /> : gone ? <span class="tile-plain" aria-hidden="true"><Icon name="trash" size={22} /></span>
-        : <Peek file={{ path: item.path, size: item.size, mtime: item.mtime ?? 0 }} plain={size < READABLE} />}
+        : <Peek key={size < READABLE ? "small" : "large"} file={{ path: item.path, size: item.size, mtime: item.mtime ?? 0 }} plain={size < READABLE} />}
       {box}
     </span>
     <span class="tile-name" title={name}><bdi>{twoLines(name, size)}</bdi></span>
