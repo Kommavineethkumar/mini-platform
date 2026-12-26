@@ -1,7 +1,7 @@
 // An Excalidraw drawing (.excalidraw, or what it copies): JSON with a list of `elements` and the pictures in `files`. Field names are from
 // Excalidraw's own element types, written from memory. Every field may be missing or anything at all. Pure.
 import { FileRefusal } from "@mini/bring/text";
-import type { End, Head, ParentId, ShapeId } from "../model";
+import type { End, Head, Mark, ParentId, ShapeId } from "../model";
 import { fillFor, plainColour, strokeFor } from "./colours";
 import { amount, Making, num, plainWords, type ReadBoard, said, sizeFor } from "./making";
 import { drawingsOf, drawingSvg, POINTS_MAX, type Stroke } from "./strokes";
@@ -12,6 +12,10 @@ const own = (o: unknown, key: string): unknown => (isObj(o) && Object.hasOwn(o, 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export const isExcalidraw = (v: unknown): boolean => isObj(v) && Array.isArray(own(v, "elements")) && (/^excalidraw/.test(str(own(v, "type"))) || (own(v, "elements") as unknown[]).some((e) => typeof own(e, "versionNonce") === "number" && typeof own(e, "strokeColor") === "string"));
+
+/** What Excalidraw puts at the end of a line, by its name for it. Any other it draws is an arrow here. */
+const MARK_OF: Readonly<Record<string, Mark>> = { arrow: "open", triangle_outline: "hollow", dot: "dot", circle: "dot", circle_outline: "dot", diamond: "diamond", diamond_outline: "diamond", bar: "bar" };
+const markIn = (v: unknown): Mark | undefined => (typeof v === "string" && Object.hasOwn(MARK_OF, v) ? MARK_OF[v] : undefined);
 
 /** Most elements looked at, drawn or not. */
 const ELEMENTS_MAX = 50_000;
@@ -125,6 +129,7 @@ export function readExcalidraw(v: unknown): ReadBoard {
     m.line(from, to, place.parent, {
       route: elbow ? "elbow" : "straight", fromHead: head(own(e, "startArrowhead")), toHead: arrow && own(e, "endArrowhead") === undefined ? "arrow" : head(own(e, "endArrowhead")),
       stroke: strokeFor(own(e, "strokeColor")), line: style === "dashed" || style === "dotted" ? "dashed" : num(own(e, "strokeWidth"), 1) >= 4 ? "thick" : undefined, text: wordsOf(inside.get(key)),
+      dotted: style === "dotted", fromMark: markIn(own(e, "startArrowhead")), toMark: markIn(own(e, "endArrowhead")),
     });
   }
 

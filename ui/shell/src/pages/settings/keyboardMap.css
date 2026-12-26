@@ -1,0 +1,35 @@
+/* The keyboard on Settings › Shortcuts (KeyboardMap.tsx). Thirty half keys to a row, so it keeps its shape at any width. */
+.kbm { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 var(--sp-3); container-type: inline-size; }
+.kbm-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.kbm-mods { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.kbm-mod { min-height: var(--hit-sm); padding: 0 var(--sp-25); display: inline-flex; align-items: center; gap: var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.kbm-mod:hover { color: var(--ink); }
+.kbm-mod[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
+.kbm-line { flex: 1; min-width: 180px; font-size: var(--fs-sm); color: var(--muted); }
+.kbm-board { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); grid-auto-rows: 44px; gap: var(--sp-1); padding: var(--sp-25); border-radius: var(--r-xl); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-0); }
+.kbm-cap { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0; padding: var(--sp-1) var(--sp-15) var(--sp-05); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair), inset 0 -2px 0 var(--hair-0); color: var(--ink); font: inherit; text-align: start; overflow: hidden; } /* style-ok: a drawn key cap: its edge is part of the drawing */
+button.kbm-cap { cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+button.kbm-cap:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+.kbm-key { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1.25; white-space: nowrap; }
+.kbm-does { width: 100%; font-size: 9px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; } /* style-ok: the name on a key cap, repeated in full in its label and in the list */
+.kbm-still { justify-content: flex-end; color: var(--muted); font-size: var(--fs-meta); background: transparent; box-shadow: inset 0 0 0 1px var(--hair-0); }
+.kbm-still[data-held] { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.kbm-cap[data-state="used"] { background: color-mix(in srgb, var(--sys-accent) 16%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sys-accent) 45%, transparent), inset 0 -2px 0 color-mix(in srgb, var(--sys-accent) 22%, transparent); } /* style-ok: a drawn key cap */
+.kbm-cap[data-state="kept"] { color: var(--muted); background: repeating-linear-gradient(-45deg, var(--raised) 0 4px, var(--fill2) 4px 8px); }
+.kbm-cap[data-state="typing"] { color: var(--muted); }
+.kbm-cap[data-picked] { box-shadow: inset 0 0 0 2px var(--sys-accent); } /* style-ok: a ring, like focus */
+.kbm-cap:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; z-index: 1; } /* style-ok: over the caps beside it */
+.kbm-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-meta); color: var(--muted); }
+.kbm-legend > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.kbm-legend > span::before { content: ""; width: 12px; height: 12px; border-radius: var(--r-2xs); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }
+.kbm-legend > [data-state="used"]::before { background: color-mix(in srgb, var(--sys-accent) 16%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sys-accent) 45%, transparent); }
+.kbm-legend > [data-state="kept"]::before { background: repeating-linear-gradient(-45deg, var(--raised) 0 2px, var(--hair2) 2px 4px); }
+/* A narrow Settings: the caps shrink to their letters, and what each does is in its name and in the list. */
+@container (max-width: 560px) {
+  .kbm-board { grid-auto-rows: 32px; gap: var(--sp-05); padding: var(--sp-15); }
+  .kbm-cap { align-items: center; justify-content: center; padding: 0; }
+  .kbm-does { display: none; }
+  .kbm-still { font-size: 9px; } /* style-ok: a cap label at its smallest */
+  .kbm-key { font-size: var(--fs-meta); }
+}
+@media (prefers-reduced-motion: reduce) { .kbm-mod, button.kbm-cap { transition: none; } }

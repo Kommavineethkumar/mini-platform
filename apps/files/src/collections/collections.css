@@ -13,7 +13,7 @@
 .coll-back, .coll-front, .coll-sheets, .coll-sheet { position: absolute; }
 .coll-back { inset: 20% 0 0; border-radius: var(--r-xl); background: color-mix(in oklab, var(--coll) 74%, var(--ink)); }
 .coll-back::before { content: ""; position: absolute; inset: -8% auto auto 0; width: 42%; height: 24%; border-radius: var(--r-lg) var(--r-xl) 0 0; background: inherit; }
-.coll-front { inset: 50% 0 0; display: flex; align-items: flex-end; padding: var(--sp-3); border-radius: var(--r-lg) var(--r-lg) var(--r-xl) var(--r-xl); background: linear-gradient(165deg, color-mix(in oklab, var(--coll-face) 82%, var(--ground-solid)), var(--coll-face) 55%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ground-solid) 45%, transparent), var(--card-shadow); color: var(--ground-solid); transform-origin: 50% 100%; }
+.coll-front { inset: 55% 0 0; display: flex; align-items: flex-end; padding: var(--sp-3); border-radius: var(--r-lg) var(--r-lg) var(--r-xl) var(--r-xl); background: linear-gradient(165deg, color-mix(in oklab, var(--coll-face) 82%, var(--ground-solid)), var(--coll-face) 55%); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ground-solid) 45%, transparent), var(--card-shadow); color: var(--ground-solid); transform-origin: 50% 100%; }
 .coll-sheets { inset: 0; }
 .coll-sheet { top: 5%; left: 23%; width: 54%; aspect-ratio: 4 / 5; transform: rotate(-3deg); }
 .coll-sheets[data-n="2"] > :nth-child(1) { left: 8%; transform: rotate(-7deg); }
@@ -92,6 +92,7 @@
 .coll-hero { min-height: 340px; padding-block: var(--sp-6); }
 .coll-hero .mini-empty-panel-art, .coll-hero-art { overflow: visible; }
 .coll-hero-art { display: flex; align-items: flex-end; justify-content: center; width: 340px; max-width: 80cqi; }
+.coll-empty-art { display: block; width: 132px; margin: var(--sp-6) auto var(--sp-2); }
 .coll-hero-art > .coll-cover { width: 32%; }
 .coll-hero-art > .coll-cover:nth-child(1) { transform: translateX(18%) rotate(-6deg); }
 .coll-hero-art > .coll-cover:nth-child(2) { z-index: 1; /* style-ok: the middle pocket stands before its two neighbours, inside this picture only */ width: 44%; }
@@ -112,6 +113,7 @@
 .coll-head { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-15); background: linear-gradient(color-mix(in srgb, var(--coll) 9%, transparent), transparent); }
 .coll-title { flex: 1; min-width: 0; }
 .coll-title h2 { overflow: hidden; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.coll-title p > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .coll-title p { display: flex; align-items: center; gap: var(--sp-15); overflow: hidden; margin: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; line-height: 1.4; white-space: nowrap; }
 .coll-about { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); flex: none; padding: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); line-height: 1.45; }
 .coll-about p { margin: 0; color: var(--ink2); overflow-wrap: anywhere; }
@@ -124,15 +126,18 @@
 .coll-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.4; }
 .coll-page > .coll-body { padding: 0 var(--sp-15) var(--sp-6); }
 .coll-row { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--c-row-r, var(--r-sm)); }
-.coll-rows:not(.coll-tiles) > .coll-row { content-visibility: auto; contain-intrinsic-size: auto 44px; }
 .coll-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .coll-row:is(.open, .picked) { background: var(--c-row-sel-c, var(--sel)); }
-.coll-open { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; min-height: 44px; padding: var(--sp-15) 0; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.coll-open { display: flex; align-items: center; gap: var(--sp-25); flex: 1; min-width: 0; min-height: 44px; padding: var(--sp-15) 0; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .coll-open:focus-visible { outline: 0; }
 .coll-row:has(> .coll-open:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .coll-pick { display: grid; place-items: center; flex: none; width: var(--icon-hit); min-height: var(--hit-lg); padding: 0; border: 0; background: transparent; cursor: pointer; }
 .coll-tick { display: grid; place-items: center; flex: none; width: 15px; height: 15px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3, var(--hair)); color: var(--on-ink); }
 .coll-tick[data-on] { background: var(--ink-fill); box-shadow: none; }
+/* What it is, small: a picture itself, or the icon of its kind on a sheet. */
+.coll-thumb { flex: none; width: 32px; height: 32px; }
+.coll-thumb > * { width: 100%; height: 100%; box-sizing: border-box; border-radius: var(--r-sm); box-shadow: var(--card-shadow); }
+.coll-mark { align-items: center; justify-content: center; padding: 0; color: var(--tone); }
 .coll-row-what { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .coll-name { align-self: flex-start; max-width: 100%; overflow: hidden; font-size: var(--fs-body); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .open .coll-name { font-weight: var(--fw-medium); }
@@ -146,10 +151,10 @@
 .coll-row[data-drop]::before, .coll-rows[data-drop-end]::after { content: ""; position: absolute; inset: -1px var(--sp-1) auto; height: 2px; border-radius: var(--r-pill); background: var(--ink); }
 .coll-rows[data-drop-end]::after { position: static; display: block; }
 .coll-tiles > .coll-row[data-drop]::before { inset: var(--sp-2) auto var(--sp-2) calc(-1 * var(--sp-1)); width: 2px; height: auto; }
-.coll-lost { align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-25) var(--sp-3); }
+.coll-lost { align-items: flex-start; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-2) var(--icon-hit); }
 .coll-lost .coll-name { color: var(--muted); }
 .coll-away { display: block; white-space: normal; }
-.coll-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-15); }
+.coll-acts { display: flex; align-items: center; flex: none; gap: var(--sp-1); }
 .coll-leads { display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-1); }
 .coll-leads li { display: flex; align-items: center; gap: var(--sp-2); }
 .coll-leads li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; }
@@ -168,11 +173,11 @@
 .coll-tile-face > * { width: 100%; height: 100%; box-sizing: border-box; border-radius: var(--r-md); box-shadow: var(--card-shadow); }
 .coll-tile-face > .coll-paper { padding: var(--sp-25); gap: var(--sp-2); }
 .coll-tiles .coll-paper-name { display: none; }
-.coll-tiles .coll-row-what { flex: none; }
+.coll-tiles .coll-open > .coll-row-what { flex: none; }
 .coll-tiles .coll-pick { position: absolute; inset: var(--sp-25) auto auto var(--sp-25); z-index: 1; /* style-ok: over its own picture only */ min-height: var(--icon-hit); }
 .coll-tiles .coll-tick:not([data-on]) { background: var(--ground-solid); }
 .coll-tiles .coll-row-more { position: absolute; inset: var(--sp-25) var(--sp-25) auto auto; padding: 0; border-radius: var(--r-sm); background: var(--ground-solid); }
-.coll-tiles > .coll-lost { grid-column: 1 / -1; }
+.coll-tiles > .coll-lost { grid-column: 1 / -1; padding-inline-start: var(--sp-2); }
 
 @media (hover: hover) {
   .coll-row:not(:hover, :focus-within, .picked) > :is(.coll-row-more, .coll-pick), .coll-card:not(:hover, :focus-within) > .coll-card-more { opacity: 0; }
@@ -189,6 +194,7 @@
 .coll-in-out { display: none; }
 .coll-choice:is(:hover, :focus-visible) .coll-in-out { display: inline; }
 .coll-choice:is(:hover, :focus-visible) .coll-in-is { display: none; }
+.coll-find { min-height: 320px; }
 .coll-find button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .coll-find button:disabled { color: var(--muted); cursor: default; }
 .coll-find button[aria-pressed="true"]:not(:disabled) { background: var(--sel); }
@@ -196,21 +202,21 @@
 
 /* ---- how one looks and what fills it */
 .coll-form { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
-.coll-looks { position: sticky; top: 0; display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
-.coll-stage { width: 100%; box-sizing: border-box; margin-bottom: var(--sp-3); padding: var(--sp-6) var(--sp-6) var(--sp-5); border-radius: var(--r-2xl); background: radial-gradient(120% 90% at 50% 0, color-mix(in srgb, var(--coll) 20%, transparent), color-mix(in srgb, var(--coll) 6%, transparent)); }
+.coll-looks { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.coll-stage { width: 100%; box-sizing: border-box; margin-bottom: var(--sp-3); padding: var(--sp-5) var(--sp-6) var(--sp-4); border-radius: var(--r-2xl); background: radial-gradient(120% 90% at 50% 0, color-mix(in srgb, var(--coll) 20%, transparent), color-mix(in srgb, var(--coll) 6%, transparent)); }
 .coll-looks strong { max-width: 100%; overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .coll-looks > span { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .coll-fields { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.coll-fields fieldset { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
-.coll-fields legend { padding: 0; }
-.coll-fields fieldset label { position: relative; display: grid; cursor: pointer; }
-.coll-fields fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.coll-fields fieldset i { display: grid; place-items: center; width: var(--hit); height: var(--hit); }
+.coll-looks fieldset { display: flex; flex-wrap: wrap; gap: var(--sp-15); width: 100%; min-width: 0; box-sizing: border-box; margin: var(--sp-3) 0 0; text-align: start; padding: 0; border: 0; }
+.coll-looks legend { padding: 0; }
+.coll-looks fieldset label { position: relative; display: grid; cursor: pointer; }
+.coll-looks fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.coll-looks fieldset i { display: grid; place-items: center; width: var(--hit); height: var(--hit); }
 .coll-swatches i { border-radius: var(--r-round); background: var(--coll); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ground-solid) 40%, transparent); color: var(--ground-solid); }
 .coll-icons i { border-radius: var(--r-md); color: var(--ink2); }
 .coll-icons label:hover i { background: var(--hover); }
 .coll-icons input:checked ~ i { background: var(--coll); color: var(--ground-solid); }
-.coll-fields fieldset input:focus-visible ~ i { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.coll-looks fieldset input:focus-visible ~ i { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .coll-how { display: flex; flex-direction: column; align-items: flex-start; }
 .coll-rules { display: flex; flex-direction: column; gap: var(--sp-3); }
 .coll-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
@@ -242,8 +248,7 @@
 }
 @media (max-width: 640px) {
   .coll-form { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
-  .coll-looks { position: static; }
-  .coll-stage { max-width: 220px; }
+  .coll-stage { max-width: 176px; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
   .coll-home > .coll-body { padding-inline: var(--sp-2); }
   .coll-top { padding-inline-start: var(--sp-4); }
   .coll-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--sp-3) var(--sp-1); }

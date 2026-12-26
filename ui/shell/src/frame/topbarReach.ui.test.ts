@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The calm top bar (declutter WP-1): fewer things show at rest, and every one of them stays reachable. Inbox, the pane count,
 // Edit layout, View options (now the title ▾), More actions, Controls and the agent are in the DOM and take focus at rest, even
-// those that rest quiet until the band is hovered; the Layout picker has Panes and Edit layout rows; the status slot shows one
-// item and "N more", which opens Controls at Now with the rest; the Controls name says what is on.
+// those that rest quiet until the band is hovered; the Layout picker has Panes and Edit layout rows; the status items are few, and
+// the button beside them opens all of them (now.ui.test.ts has the rest); the Controls name says what is on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -11,7 +11,8 @@ import { apps, focusedId, layout, peerWindows, sidebarCollapsed, sidebarSheet, w
 import { presenting } from "../state/audience";
 import { statusItems, type ShownStatus } from "../state/status";
 import { savedLayouts, type SavedLayout } from "../state/savedLayouts";
-import { controlsTip, rankStatus, slotStatus } from "./TopBand";
+import { controlsTip } from "./TopBand";
+import { closeNow } from "../state/now";
 import { must } from "../testSupport";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, startSoloMove: () => {} }));
@@ -236,28 +237,28 @@ describe("saved layouts in the Layout picker", () => {
   });
 });
 
-describe("the status slot", () => {
-  it("shows one item and opens Controls at Now with the rest", () => {
+describe("the status items", () => {
+  it("shows the first ones, and the button beside them opens the rest", () => {
     statusItems.value = { [APP]: status(APP, 3, "Synced"), "dev.test.timer": status("dev.test.timer", 2, "04:12"), "dev.test.music": status("dev.test.music", 1, "Playing") };
     mount();
-    const slot = must(band().querySelector<HTMLElement>(".tb-status"), "status slot");
-    expect(slot.querySelectorAll(".tb-st-t")).toHaveLength(1);
-    expect(slot.textContent).toContain("Synced");
-    const more = must(slot.querySelector<HTMLButtonElement>('button[aria-label="2 more status items"]'), "2 more");
-    expect(more.querySelector(".quiet-n")?.textContent).toBe("2 more");
+    const items = must(band().querySelector<HTMLElement>('[role="group"][aria-label="Status"]'), "status items");
+    expect([...items.querySelectorAll(".tb-st-t")].map((t) => t.textContent)).toEqual(["Synced", "04:12"]);
+    const more = must(items.querySelector<HTMLButtonElement>('[data-testid="now-button"]'), "Right now");
+    expect(more.querySelector(".quiet-n")?.textContent).toBe("1");
     act(() => more.click());
-    const now = must(document.querySelector<HTMLElement>('[aria-label="Controls"] [role="group"][aria-label="Now"]'), "Controls › Now");
-    expect([...now.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent)).toEqual([expect.stringContaining("Timer"), expect.stringContaining("Music")]);
+    const now = must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Right now"] [aria-label="App status"]'), "App status");
+    expect([...now.querySelectorAll(".now-t")].map((r) => r.textContent)).toEqual(["Notes", "Timer", "Music"]);
+    act(() => closeNow());
   });
 
-  it("ranks what the band already shows above an app's status", () => {
-    const items = [status("a", 2, "A"), status("b", 1, "B")];
-    expect(slotStatus(items, []).slot?.appId).toBe("a");
-    expect(slotStatus(items, []).now.map((i) => i.appId)).toEqual(["b"]);
-    expect(slotStatus(items, ["collab"]).slot).toBeNull();
-    expect(slotStatus(items, ["collab"]).now.map((i) => i.appId)).toEqual(["a", "b"]);
-    expect(rankStatus([{ kind: "app" }, { kind: "relay" }, { kind: "offline" }, { kind: "update" }, { kind: "collab" }, { kind: "presenting" }, { kind: "asks" }]).map((x) => x.kind))
-      .toEqual(["offline", "presenting", "asks", "update", "relay", "collab", "app"]);
+  it("with nothing to say, the button rests and Controls has the way in", () => {
+    mount();
+    reachable(band().querySelector('[data-testid="now-button"]'), "Right now");
+    act(() => band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')?.click());
+    const row = must([...document.querySelectorAll<HTMLElement>('[aria-label="Controls"] [role="menuitem"]')].find((r) => r.textContent?.startsWith("Right now…")), "Right now…");
+    act(() => row.click());
+    expect(document.querySelector('[role="dialog"][aria-label="Right now"]')?.textContent).toContain("All quiet");
+    act(() => closeNow());
   });
 });
 

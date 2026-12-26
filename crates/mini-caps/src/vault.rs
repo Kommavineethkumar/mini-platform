@@ -36,6 +36,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use zeroize::{Zeroize, Zeroizing};
 
+mod bin;
+mod order;
+pub use order::Organise;
+pub(crate) use order::tag_of;
+pub use bin::{DeletedMeta, EarlierMeta, EarlierPassword, KEEP_DAYS, MAX_EARLIER};
+
 const FILE_NAME: &str = "vault.json.enc";
 const KEY_FILE: &str = "master.key";
 /// The vault with the items of a backup in it, until what else that backup holds is written ([`Vault::import_items`]).
@@ -204,6 +210,21 @@ pub struct VaultItem {
     pub name: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// A login's password is at least this old: when it was put there, or for one saved by an older Mini, the last change of anything
+    /// on the item before Mini wrote this down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_changed_at: Option<i64>,
+    /// The passwords a login had before, the oldest first (vault/bin.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<EarlierPassword>,
+    /// Set while the item is in Recently deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<i64>,
+    /// How the person keeps order among their items (vault/order.rs). No change of the item itself: `updated_at` stays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(flatten)]
     pub data: VaultData,
 }
@@ -253,6 +274,24 @@ pub struct VaultItemMeta {
     pub has_totp: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// [`VaultItem::password_changed_at`]. Absent while only `updated_at` is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_changed_at: Option<i64>,
+    /// How many earlier passwords are kept with it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub earlier_passwords: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl VaultItem {
@@ -269,6 +308,10 @@ impl VaultItem {
             has_totp: matches!(&self.data, VaultData::Login { totp_secret: Some(t), .. } if !t.is_empty()),
             created_at: self.created_at,
             updated_at: self.updated_at,
+            password_changed_at: self.password_changed_at,
+            earlier_passwords: self.earlier.len(),
+            favourite: self.favourite,
+            tags: self.tags.clone(),
         }
     }
 }
@@ -447,6 +490,9 @@ struct VaultFile {
     #[serde(rename = "wrappedKey")]
     wrapped_key: Option<Sealed>,
     items: Vec<EncItem>,
+    /// Recently deleted (vault/bin.rs). A Mini from before it leaves these out when it writes the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deleted: Vec<EncItem>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -469,7 +515,7 @@ fn mode_of(f: &VaultFile) -> Mode {
 }
 
 fn new_file(mode: &str) -> VaultFile {
-    VaultFile { version: 2, cipher: "xchacha20poly1305".into(), mode: Some(mode.into()), kdf: None, wrapped_key: None, items: vec![] }
+    VaultFile { version: 2, cipher: "xchacha20poly1305".into(), mode: Some(mode.into()), kdf: None, wrapped_key: None, items: vec![], deleted: vec![] }
 }
 
 type Key = Zeroizing<[u8; 32]>;
@@ -488,6 +534,8 @@ struct Inner {
     cleaned: bool,
     /// What [`VaultKeySource::holds`] was told last.
     told: Option<usize>,
+    /// When the first deleted item goes for good.
+    purge_at: Option<i64>,
 }
 
 struct Shared {
@@ -818,10 +866,13 @@ impl Inner {
         Ok(EncItem { id: item.id.clone(), sealed: Some(sealed), nonce: String::new(), ct: String::new() })
     }
 
-    /// Every item opened with `from` and sealed again with `to` (the active key of `to`).
-    fn reseal_items(&self, from: &Arc<dyn Sealer>, to: &Arc<dyn Sealer>) -> MiniResult<Vec<EncItem>> {
+    /// Every item opened with `from` and sealed again with `to` (the active key of `to`): the vault's own, and the deleted ones.
+    /// A deleted one that does not open is left out: it could never be brought back, and nobody can see it to take it away.
+    fn reseal_items(&self, from: &Arc<dyn Sealer>, to: &Arc<dyn Sealer>) -> MiniResult<(Vec<EncItem>, Vec<EncItem>)> {
         let file = self.file.as_ref().ok_or_else(|| MiniError::internal("vault not initialized"))?;
-        file.items.iter().map(|e| self.seal_item(to, &self.open_item(from, e)?)).collect()
+        let items = file.items.iter().map(|e| self.seal_item(to, &self.open_item(from, e)?)).collect::<MiniResult<_>>()?;
+        let deleted = file.deleted.iter().filter_map(|e| self.open_item(from, e).ok()).map(|item| self.seal_item(to, &item)).collect::<MiniResult<_>>()?;
+        Ok((items, deleted))
     }
 
     fn rebuild_meta(&mut self, s: &Arc<dyn Sealer>) {
@@ -844,6 +895,7 @@ impl Inner {
         });
         self.meta = meta;
         self.meta_ready = true;
+        self.plan_purge(s);
         self.tell();
     }
 
@@ -896,6 +948,7 @@ impl Inner {
         if !self.meta_ready {
             self.rebuild_meta(&cur);
         }
+        self.purge_due(&cur);
         if !self.cleaned && self.file.as_ref().is_some_and(|f| mode_of(f) == Mode::Keyring) && !source_for(&self.dir).is_file() {
             // A `master.key` or Keychain item next to a vault that no longer uses it is a leftover of an interrupted migration.
             // Almost always there is nothing to remove, so the Keychain half runs off the caller's path.
@@ -1114,6 +1167,7 @@ impl Vault {
             stuck: None,
             cleaned: false,
             told: None,
+            purge_at: None,
         };
         inner.sync();
         let shared = Arc::new(Shared {
@@ -1273,12 +1327,13 @@ impl Vault {
                 let k = random_key();
                 let new_sealer = single_sealer(&k);
                 let wrapped = seal(&dk[..], &wrap_aad(&kdf), &k[..])?;
-                let items = i.reseal_items(&cur, &new_sealer)?;
+                let (items, deleted) = i.reseal_items(&cur, &new_sealer)?;
                 let f = i.file.as_mut().expect("checked");
                 f.mode = Some("passphrase".into());
                 f.kdf = Some(kdf);
                 f.wrapped_key = Some(wrapped);
                 f.items = items;
+                f.deleted = deleted;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
@@ -1292,12 +1347,13 @@ impl Vault {
                     return Ok(());
                 }
                 let to = source_for(&i.dir).new_sealer().map_err(key_error)?;
-                let items = i.reseal_items(&cur, &to)?;
+                let (items, deleted) = i.reseal_items(&cur, &to)?;
                 let f = i.file.as_mut().expect("checked");
                 f.mode = Some("keyring".into());
                 f.kdf = None;
                 f.wrapped_key = None;
                 f.items = items;
+                f.deleted = deleted;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
@@ -1322,10 +1378,12 @@ impl Vault {
             Some(Mode::Keyring) => source_for(&i.dir).sealer().map_err(key_error)?,
             _ => i.sealer()?,
         };
-        let items = i.reseal_items(&s, &s)?;
+        let (items, deleted) = i.reseal_items(&s, &s)?;
         let n = items.len();
         let old = i.file.clone().expect("checked");
-        i.file.as_mut().expect("checked").items = items;
+        let f = i.file.as_mut().expect("checked");
+        f.items = items;
+        f.deleted = deleted;
         if let Err(e) = i.save() {
             i.file = Some(old);
             return Err(e);
@@ -1388,6 +1446,11 @@ impl Vault {
             name,
             created_at: now,
             updated_at: now,
+            password_changed_at: matches!(item.data, VaultData::Login { .. }).then_some(now),
+            earlier: vec![],
+            deleted_at: None,
+            favourite: false,
+            tags: vec![],
             data: item.data,
         };
         let enc = i.seal_item(&s, &full)?;
@@ -1410,7 +1473,7 @@ impl Vault {
 
     pub fn update(&self, id: &str, patch: VaultItemPatch) -> MiniResult<VaultItemMeta> {
         let mut i = self.inner();
-        let (idx, item) = i.find(id)?;
+        let (idx, mut item) = i.find(id)?;
         let s = i.sealer()?;
         let mut fields = patch.fields;
         for banned in ["kind", "id", "createdAt", "updatedAt"] {
@@ -1439,13 +1502,19 @@ impl Vault {
             Some(n) => n.trim().to_string(),
             None => item.name.clone(),
         };
-        let updated = VaultItem {
+        let mut updated = VaultItem {
             id: item.id.clone(),
             name,
             created_at: item.created_at,
             updated_at: now_ms().max(item.updated_at),
+            password_changed_at: item.password_changed_at,
+            earlier: std::mem::take(&mut item.earlier),
+            deleted_at: None,
+            favourite: item.favourite,
+            tags: std::mem::take(&mut item.tags),
             data,
         };
+        bin::keep_earlier(&mut updated, &item);
         let enc = i.seal_item(&s, &updated)?;
         let prev = std::mem::replace(&mut i.file.as_mut().expect("initialized").items[idx], enc);
         if let Err(e) = i.save() {
@@ -1458,6 +1527,7 @@ impl Vault {
         Ok(meta)
     }
 
+    /// Take an item away for good. For what Mini keeps for itself; a person's delete is [`Vault::trash`].
     pub fn delete(&self, id: &str) -> MiniResult<()> {
         let mut i = self.inner();
         let (idx, _) = i.find(id)?;
@@ -1515,6 +1585,12 @@ impl Vault {
             if item.data.validate().is_err() || file.items.len() >= MAX_ITEMS || file.items.iter().any(|e| e.id == item.id) {
                 continue;
             }
+            let mut item = item;
+            item.deleted_at = None;
+            bin::trim(&mut item.earlier);
+            order::tidy(&mut item.tags);
+            // It is back: the one in Recently deleted would be the same thing twice.
+            file.deleted.retain(|e| e.id != item.id);
             file.items.push(i.seal_item(&s, &item)?);
         }
         let added = file.items.len() - before;

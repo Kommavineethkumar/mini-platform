@@ -13,7 +13,8 @@ import { COLLAB_ROOM_NAME } from "@mini/types";
 import { isChatBoard } from "./chatBoard";
 import { COORDS, readRoom, type CanvasOp, type CanvasRoom } from "./collab";
 import { withoutMadeIn } from "./madeIn";
-import type { Shape, ShapeId } from "./model";
+import { buildTree, type Shape, type ShapeId } from "./model";
+import { marked } from "./parts";
 
 /** Every copy's room name starts so; nothing else opens as a copy. */
 export const COPY_PREFIX = "canvas.copy.";
@@ -81,7 +82,9 @@ export function makeCanvasDuplicate(depsNow: () => DuplicateDeps, newName: () =>
       const src = deps.source();
       if (!src || src.doc.size === 0) return null;
       // A copy board's frames are not what an app was made from: none carries the made mark (madeIn.ts).
-      const doc = new Map([...src.doc].map(([id, s]) => [id, withoutMadeIn(s)] as const));
+      // The original of a part (parts.ts) stays on its own board: on the copy it is a linked copy.
+      const w = { doc: src.doc, tree: buildTree(src.doc) }, all = new Set(src.doc.keys());
+      const doc = new Map([...src.doc].map(([id, s]) => [id, marked(w, id, withoutMadeIn(s), all)] as const));
       const expected = fingerprint(doc);
       const board = newName();
       const room = await deps.open(board);

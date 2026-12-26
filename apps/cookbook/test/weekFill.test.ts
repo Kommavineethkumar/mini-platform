@@ -62,7 +62,7 @@ describe("a week in one step", () => {
     expect(await week()).toEqual(["24 Biryani", "25 Dal", "26 Omelette", "27 Eating out"]);
     expect(r.kept.map((k) => k.name)).toEqual(["Dal", "Eating out"]);
     expect(await list()).toEqual(["Onion, 4", "Cilantro, 1 bunch + 1 tbsp", "Eggs, 3", "Rice, 1.5 kg", "Red lentils, 250 g"]);
-    expect(r.shopping).toEqual({ added: expect.arrayContaining(["Rice, 1.5 kg", "Onion, 4", "Cilantro, 1 bunch + 1 tbsp", "Red lentils, 250 g", "Eggs, 3"]), already: [], leftOut: ["salt"], notAdded: [], left: 5 });
+    expect(r.shopping).toEqual({ added: expect.arrayContaining(["Rice, 1.5 kg", "Onion, 4", "Cilantro, 1 bunch + 1 tbsp", "Red lentils, 250 g", "Eggs, 3"]), already: [], leftOut: ["salt"], atHome: [], notAdded: [], left: 5 });
     expect(r.message).toBe("Planned Biryani (today), Omelette (Saturday). Kept what was there: Dal (tomorrow) and Eating out (Sunday). Added 5 things for 3 dishes. Left out, because you always have it: salt.");
     await back(r);
     expect(JSON.stringify([await week(), await list()])).toBe(before);

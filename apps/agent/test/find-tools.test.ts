@@ -99,6 +99,8 @@ const HELD_OUT: [string, string[]][] = [
   ["next meeting", ["schedule.meetings.next.v1", "schedule.live.upcoming.v1"]],
   ["mark a bill as paid", ["bills.paid.v1"]],
   ["set a monthly spending limit", ["spending.limit.set.v1"]],
+  ["set a budget for food", ["spending.limit.set.v1"]],
+  ["how are my budgets going", ["spending.budgets.v1"]],
   ["split a restaurant cost with friends", ["sharedcosts.cost.add.v1"]],
   ["what can I cook tonight", ["cookbook.dishes.search.v1", "cookbook.week.get.v1"]],
   ["create a new habit", ["habits.add.v1"]],

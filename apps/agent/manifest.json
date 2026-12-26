@@ -5782,6 +5782,11 @@
       ]
     },
     {
+      "id": "voice.words",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
       "id": "coding.lastrun",
       "range": "^1.1.0",
       "optional": true

@@ -1,0 +1,64 @@
+/* Favourites, tags and several at once. A tag has a colour of the kit's eight (data-tone), taken from its name, tinted for its ground and
+   mixed with the ink for its words, so it reads in light and dark. */
+.tag { --tag-ink: color-mix(in oklab, var(--home-tone) 52%, var(--ink)); display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 16ch; min-height: 18px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: color-mix(in oklab, var(--home-tone) 14%, var(--raised)); color: var(--tag-ink); font-size: var(--fs-meta); line-height: var(--lh); }
+.dark .tag { background: color-mix(in oklab, var(--home-tone) 24%, var(--raised)); }
+.tag > svg { flex: none; }
+.tag-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-more { background: var(--fill2); color: var(--muted); }
+.tag-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: var(--sp-2); border-radius: var(--r-round); background: var(--home-tone); }
+.tag-press, .tag-set { min-height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-sm); max-width: 24ch; }
+.tag-press { position: relative; }
+.tag-press:hover, .tag-set:hover { background: color-mix(in oklab, var(--home-tone) 24%, var(--raised)); }
+.dark :is(.tag-press, .tag-set):hover { background: color-mix(in oklab, var(--home-tone) 34%, var(--raised)); }
+.tag-press[data-on="all"] { background: color-mix(in oklab, var(--home-tone) 30%, var(--raised)); font-weight: var(--fw-medium); }
+.tag-set { padding-right: var(--sp-05); }
+.tag-set button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; }
+.tag-set .tag-t:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tag-x { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-round); }
+.tag-x:hover { background: color-mix(in oklab, var(--home-tone) 24%, transparent); }
+.item-tags + .changed-note { margin-top: var(--sp-2); }
+.tag-filter { display: inline-flex; align-items: center; }
+.pick-line > .pick-n:first-child { padding-left: var(--sp-2); }
+.item-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-25); }
+.item-tags .tag-add:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.tag-box { flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tag-line { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.tag-input { flex: 1 1 14ch; min-width: 0; width: 100%; height: 28px; padding: 0 var(--sp-2); border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); }
+.tag-offers, .pick-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.tag-offers:not(:empty) { margin-top: var(--sp-2); }
+
+/* The star stands where a row's arrow is. It is there for a favourite, and for the row that is looked at. */
+.item-row { position: relative; }
+.item-star { position: absolute; top: 50%; right: var(--sp-05); width: 32px; height: 32px; transform: translateY(-50%); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); opacity: 0; }
+.item-row:is(:hover, :focus-within) .item-star, .item-star[aria-pressed="true"] { opacity: 1; }
+.item-row:is(:hover, :focus-within, .starred) .item > svg:last-child { visibility: hidden; }
+.item-star:hover { background: var(--fill2); color: var(--ink); }
+.item-star[aria-pressed="true"] { color: var(--warn-ink); }
+.item-star[aria-pressed="true"] svg { fill: currentColor; }
+.shell.picking .item-star { display: none; }
+.shell.picking .item > svg:last-child { visibility: hidden; }
+.star-on .ib svg { fill: currentColor; }
+@media (hover: none) { .item-star { opacity: .7; } .item > svg:last-child { visibility: hidden; } }
+.item-group { padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.item-group:not(:first-child) { border-top: 1px solid var(--hair-0); }
+.item-group + .item-row { border-top: 0; }
+.detail-star { margin-left: auto; flex: none; }
+
+/* Selected: the picture of a row becomes a tick. */
+.item-row.picked { background: var(--c-row-sel-c, var(--sel)); }
+.item-tick { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
+.item-tick > span { width: 20px; height: 20px; display: grid; place-items: center; box-sizing: border-box; border: var(--bw-strong) solid var(--ctl-line); border-radius: var(--r-round); background: var(--raised); color: transparent; }
+.picked .item-tick > span { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.pick-room { position: sticky; top: var(--sp-2); z-index: 2; /* style-ok: over the rows that go under it */ }
+.pick-bar { min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--raised); box-shadow: var(--card-lift); }
+.pick-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.pick-n { flex: 1 1 auto; min-width: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; line-height: var(--lh); }
+.pick-tags { padding: var(--sp-2) 0 var(--sp-1); margin-top: var(--sp-1); border-top: 1px solid var(--hair); }
+
+.tag-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
+.tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 44px; padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.tag-row:first-child { border-top: 0; }
+.tag-count { flex: 1 1 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tag-rename { flex: 1 1 26ch; }
+.tag-note { flex: 1 1 100%; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+@media (forced-colors: active) { .tag, .pick-bar, .item-tick > span { border: 1px solid ButtonText; } .item-row.picked { outline: 2px solid Highlight; outline-offset: -2px; } .tag-dot { forced-color-adjust: none; } }

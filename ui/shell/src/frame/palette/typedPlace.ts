@@ -21,6 +21,8 @@ export interface TypedPlace {
   asks?: readonly RegExp[];
   /** The app whose rows in the sidebar are looked in: the place is offered while that app is on. */
   app?: string;
+  /** The app whose own things are looked in (picker/appThings.ts). `kinds` is empty then: none of Mini's own searches is asked. */
+  things?: string;
   /** A place Mini has a tab for: that tab is what comes on. */
   scope?: "apps" | "settings";
 }

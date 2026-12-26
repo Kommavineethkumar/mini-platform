@@ -1,4 +1,5 @@
 // The days and squares of the calendar, a person's story, and the text of a range.
+import { carried } from "../src/useOlderCheckins";
 import { expect, it } from "vitest";
 import { agreedDays, byPerson, cellsOf, dayFrom, dayIn, NO_FILTER, pageOf, rowsOf, shownDays, stepDay, type Look } from "../src/calendar";
 import { stoodWords, storyOf } from "../src/calendarStory";
@@ -86,4 +87,12 @@ it("writes a range as text, by day and in the order it was written", () => {
   expect(md.match(/^#+ .*$/gm)?.slice(2)).toEqual(["### Ben, at risk", "#### Completed", "#### Up next", "#### Blockers", "### Asha, on track", "#### Completed", "#### Up next", "#### Blockers"]);
   expect(pickedText(pick, "text")).toContain("Ben, at risk\nCompleted\n- Two");
   expect(pickedText({ ...pick, filter: { ...NO_FILTER, health: "at_risk" } }, "text")).not.toContain("Asha");
+});
+
+it("keeps the ones that leave the newest when they are read again, and starts over after a gap", () => {
+  const u = (n: number) => ({ id: `u${n}`, body: "", health: "on_track" as const, createdAt: n }), older = { list: [u(2), u(1)], end: true };
+  expect(carried(older, [u(4), u(3)], [u(5), u(4)])).toEqual({ list: [u(3), u(2), u(1)], end: true });
+  // 4 was taken back: it is newer than the oldest one, so it is gone and not an earlier one.
+  expect(carried(older, [u(5), u(4), u(3)], [u(6), u(5), u(3)])).toBe(older);
+  expect(carried(older, [u(4), u(3)], [u(9), u(8)])).toEqual({ list: [] });
 });
