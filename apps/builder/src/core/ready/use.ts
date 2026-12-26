@@ -75,7 +75,7 @@ export async function useStarter(kv: KvLike, raw: unknown): Promise<StarterUseOu
   const input = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof StarterUseInput, unknown>>;
   const wanted = oneLine(input.starter, 200), said = oneLine(input.name, MAX_NAME), colour = input.colour ?? undefined;
   if (!wanted) throw invalid("Say which starter to use.");
-  if (colour !== undefined && !isHex(colour)) throw invalid('A colour is written like "#0d7c74".');
+  if (colour !== undefined && !isHex(colour)) throw invalid('A colour is written like "#0d7c74".'); // style-ok: words of an example
   const entry = await starterNamed(kv, wanted), own = ownId(entry.id);
   const { plan, ...made }: StarterKept = await (own === null ? makeReady(entry.id) : openStarters(kv).read(own).catch((e: unknown) => { throw invalid(e instanceof Error ? e.message : String(e)); }));
   if (colour && !readStyle(made.html)) throw invalid(`The colour of "${entry.name}" cannot be chosen before it is made. Leave colour out; the person can change it in Builder afterwards.`);
