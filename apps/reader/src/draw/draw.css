@@ -1,0 +1,103 @@
+/* Draw on the pages: what lies over the pages, and the bar at their foot. The colours are those of the saved copy (marks.ts COLOURS);
+   a dark page has lighter ones, so what was drawn is seen on it. */
+:root {
+  --draw-ink-black: #1a1a1a; --draw-ink-red: #d6303a; --draw-ink-orange: #d9660a; --draw-ink-yellow: #b98a00; --draw-ink-green: #1d8a4a; --draw-ink-blue: #1f5fd1; --draw-ink-violet: #7a3fd0; /* style-ok: the inks a person picks from, the same in every theme and in the saved copy */
+  --draw-wash-black: #c4c4ca; --draw-wash-red: #ff9d9d; --draw-wash-orange: #ffc078; --draw-wash-yellow: #ffe34d; --draw-wash-green: #9be88f; --draw-wash-blue: #8fd0ff; --draw-wash-violet: #cfb2ff; /* style-ok: the inks a person picks from, the same in every theme and in the saved copy */
+}
+.reader { --draw-blend: multiply; --draw-thick: .85; --draw-tint: 38%; }
+.reader[data-reading="dark"] {
+  --draw-ink-black: var(--ink-read); --draw-ink-red: #ff7a80; --draw-ink-orange: #ffa057; --draw-ink-yellow: #f2cb4a; --draw-ink-green: #63d18c; --draw-ink-blue: #7aa7ff; --draw-ink-violet: #bd97ff; /* style-ok: the same inks, light enough to be seen on a dark page */
+  --draw-blend: screen; --draw-thick: .38; --draw-tint: 24%;
+}
+.reader[data-view="page"]:has(.draw-bar) .stage { scroll-padding-bottom: 76px; }
+.reader:has(.draw-bar) :is(.readleft, .jump-back, .excerpt-chip) { display: none; }
+
+/* ---- over a page */
+.draw-wash { position: absolute; z-index: 2; pointer-events: none; mix-blend-mode: var(--draw-blend); opacity: var(--draw-thick); overflow: clip; /* style-ok: over the page's text, blended with it as ink is with paper */ }
+.draw-wash svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; forced-color-adjust: none; }
+.draw-page { position: absolute; z-index: 3; pointer-events: none; font-family: Helvetica, Arial, "Liberation Sans", sans-serif; /* style-ok: over the page's links, under the floating bars; the letters are those of the saved copy */ }
+.draw-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.draw-ink { position: absolute; left: 0; top: 0; overflow: clip; pointer-events: none; forced-color-adjust: none; }
+.draw-line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.draw-paper { fill: color-mix(in srgb, var(--draw-paper) var(--draw-tint), var(--page-bg)); stroke: var(--draw-paper); stroke-width: .8; }
+.draw-words { fill: var(--ink-read); }
+.draw-words text { white-space: pre; }
+.draw-catch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.draw-page:is([data-tool="pen"], [data-tool="marker"], [data-tool="eraser"]) .draw-catch { cursor: none; }
+.draw-page[data-tool="note"] .draw-catch { cursor: text; }
+.draw-page[data-tool="select"] .draw-catch { cursor: default; }
+/* The end of the pen, the highlighter or the eraser, as wide as what it leaves. */
+.draw-tip { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: var(--r-round); background: var(--draw-tip); box-shadow: 0 0 0 1px var(--page-bg), 0 0 0 2px var(--ink-soft); pointer-events: none; visibility: hidden; /* style-ok: a ring in two tones, seen on light and dark parts of a page */ }
+.draw-tip[data-seen] { visibility: visible; }
+.draw-tip[data-tool="marker"] { opacity: .7; }
+@media (pointer: coarse) { .draw-tip { display: none; } }
+.draw-frame { fill: color-mix(in srgb, var(--link-read) 10%, transparent); stroke: var(--link-read); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.draw-around { fill: none; stroke: var(--link-read); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.draw-around[data-each] { stroke-width: 1; stroke-dasharray: 3 3; }
+.draw-stop { position: absolute; min-width: 12px; min-height: 12px; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; pointer-events: none; outline: none; }
+.draw-stop:focus-visible { box-shadow: 0 0 0 5px var(--page-bg), 0 0 0 7px var(--link-read); /* style-ok: the focus ring, in the page's own link colour, clear of the line round what is picked up */ }
+.draw-writing { position: absolute; box-sizing: border-box; margin: 0; border: 0; border-radius: var(--r-xs); background: color-mix(in srgb, var(--draw-paper) var(--draw-tint), var(--page-bg)); color: var(--ink-read); caret-color: var(--link-read); font-family: inherit; line-height: 1.15; white-space: pre-wrap; overflow-wrap: anywhere; resize: none; overflow: hidden; pointer-events: auto; outline: 2px solid var(--link-read); outline-offset: 1px; }
+.draw-writing::placeholder { color: var(--ink-soft); opacity: 1; }
+.draw-acts { position: absolute; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--font); pointer-events: auto; transform: translateY(calc(-100% - 10px)); }
+.draw-acts[data-below] { transform: translateY(10px); }
+.draw-act { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); cursor: pointer; }
+.draw-act:hover { background: var(--hover); }
+
+/* ---- the bar */
+.draw-bar { --exit: on; --exit-y: var(--sp-1); position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.draw-tools, .draw-end { display: flex; align-items: center; gap: var(--sp-1); }
+.draw-status { min-width: 0; padding-left: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.draw-tool { display: inline-flex; align-items: center; gap: var(--sp-15); height: 30px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.draw-tool:hover { background: var(--hover); }
+.draw-tool:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--sel); }
+.draw-tool[aria-pressed="true"] { font-weight: var(--fw-medium); }
+.draw-style { gap: var(--sp-1); color: var(--muted); }
+.draw-dot { width: 18px; height: 18px; box-sizing: border-box; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair2); forced-color-adjust: none; }
+.draw-end .btn { margin-left: var(--sp-1); }
+.draw-styles { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15); }
+.draw-swatches { display: flex; justify-content: space-between; }
+.draw-swatch { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; cursor: pointer; }
+.draw-swatch > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair2); color: #fff; forced-color-adjust: none; /* style-ok: the tick on an ink that is the same in every theme */ }
+.draw-swatch > span[style*="wash"] { color: #1a1a1a; /* style-ok: the tick on an ink that is the same in every theme */ }
+.draw-swatch:hover { background: var(--hover); }
+.draw-swatch[aria-pressed="true"] { background: var(--sel); }
+.draw-widths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
+.draw-width { display: grid; grid-template-rows: 24px auto; place-items: center; gap: var(--sp-05); padding: var(--sp-1) 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.draw-width > i { width: 34px; border-radius: var(--r-round); forced-color-adjust: none; }
+.draw-width > b { line-height: 1; font-weight: var(--fw-medium); }
+.draw-width:hover { background: var(--hover); }
+.draw-width[aria-pressed="true"] { background: var(--sel); font-weight: var(--fw-medium); }
+:is(.draw-tool, .draw-act, .draw-swatch, .draw-width, .draw-pages button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+:root[data-pointer="coarse"] :is(.draw-tool, .draw-act) { min-height: 40px; min-width: 40px; }
+@media (max-width: 640px) {
+  .draw-bar { flex-wrap: wrap; justify-content: space-between; width: calc(100% - 16px); max-width: none; gap: var(--sp-1) var(--sp-2); }
+  .draw-status { flex: 1; }
+  .draw-end { margin-left: auto; }
+  .draw-tools { order: 3; width: 100%; justify-content: space-between; padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+  .draw-tool { flex: 1; justify-content: center; padding: 0 var(--sp-1); }
+  .reader[data-view="page"]:has(.draw-bar) .stage { scroll-padding-bottom: 116px; }
+}
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .draw-bar { animation: jump-back-in var(--dur-base) var(--ease) both; } }
+@media (forced-colors: active) {
+  .draw-bar, .draw-acts { border: var(--bw) solid CanvasText; }
+  :is(.draw-tool, .draw-swatch, .draw-width)[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media print { .draw-bar, .draw-page, .draw-wash { display: none; } }
+
+/* ---- dialogs */
+.draw-dialog p { margin: 0; }
+.draw-dialog .db { display: flex; flex-direction: column; gap: var(--sp-3); }
+.draw-note { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.draw-none { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.draw-warn { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); font-size: var(--fs-sm); line-height: 1.45; }
+.draw-saved { display: flex; align-items: flex-start; gap: var(--sp-25); font-size: var(--fs-sm); line-height: 1.45; }
+.draw-saved b { display: block; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.draw-pages { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.draw-pages li + li { border-top: 1px solid var(--hair); }
+.draw-pages button { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-2) var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: start; cursor: pointer; }
+.draw-pages button:hover { background: var(--hover); }
+.draw-pages button[aria-current] { background: var(--sel); }
+.draw-pages b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.draw-pages span { min-width: 0; }
+.draw-quote { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draw-pages svg { color: var(--muted); }
