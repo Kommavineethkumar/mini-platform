@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colour palettes</title>
+<style>
+body { --c0: #1f3d46; --c1: #2f7f86; --c2: #e07a5f; --c3: #f2c48d; --c4: #fbf3e6; --frame: #ffffff; }
+:root.dark body, :root[data-theme="dark"] body { --frame: #24242b; }
+@media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --frame: #24242b; } }
+
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Five sheets of colour, side by side. The chosen one stands a little wider. */
+.sheets { display: flex; height: min(46vh, 380px); min-height: 280px; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 26px; background: var(--frame); box-shadow: 0 20px 44px -30px rgba(0,0,0,.5); list-style: none; }
+.sheets li { position: relative; flex: 1 1 0; min-width: 0; background: var(--c); color: var(--on); transition: flex-grow 220ms, background-color 160ms; }
+.sheets li:first-child { border-radius: 18px 0 0 18px; } .sheets li:last-child { border-radius: 0 18px 18px 0; }
+.sheets li[data-on] { flex-grow: 1.45; }
+.pick { display: grid; align-content: end; gap: 2px; width: 100%; height: 100%; padding: 16px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.pick b { font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; } .pick span { font-size: 13px; }
+.pick::before { content: ""; width: 22px; height: 4px; margin-bottom: 8px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity 160ms; }
+li[data-on] .pick::before { opacity: 1; }
+.pick:focus-visible, .lock:focus-visible { outline: 3px solid var(--on); outline-offset: -6px; }
+.lock { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.lock:hover, .lock[aria-pressed="true"] { background: color-mix(in srgb, var(--on) 18%, transparent); }
+.lock:not([aria-pressed="true"]) svg { opacity: .65; }
+
+.doing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.doing .primary { min-width: 150px; min-height: 46px; border-radius: 999px; font-size: 16px; }
+.under { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.change, .from { display: grid; gap: 16px; }
+.now { display: flex; align-items: center; gap: 12px; }
+.now i { flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
+.now h2 { overflow-wrap: anywhere; }
+.slide { display: grid; gap: 8px; color: var(--muted); font-size: 13px; }
+.slide span { display: flex; justify-content: space-between; } .slide b { color: var(--text); font-weight: 600; }
+.slide input { width: 100%; height: 16px; margin: 6px 0; border-radius: 8px; background: var(--track); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); appearance: none; -webkit-appearance: none; cursor: pointer; }
+.slide input::-webkit-slider-thumb { width: 28px; height: 28px; border: 4px solid var(--card); border-radius: 50%; background: var(--c); box-shadow: 0 1px 5px rgba(0,0,0,.45); -webkit-appearance: none; }
+.slide input::-moz-range-thumb { width: 20px; height: 20px; border: 4px solid var(--card); border-radius: 50%; background: var(--c); box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+.code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.code .field { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; }
+.moods { display: flex; flex-wrap: wrap; gap: 6px; }
+.moods .button { border-radius: 999px; }
+.button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.seed { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.seed input[type="color"] { width: 48px; height: var(--field, 40px); padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); cursor: pointer; }
+
+/* The set in use. */
+.wall { display: grid; justify-items: center; gap: 16px; padding: 28px; border-radius: 26px; background: color-mix(in srgb, var(--text) 6%, var(--page)); }
+.wall svg { display: block; width: min(100%, 330px); height: auto; border-radius: 4px; box-shadow: 0 24px 40px -22px rgba(0,0,0,.55); }
+.wall svg[data-page] { width: min(100%, 620px); border-radius: 12px; }
+.ink { fill: var(--ink); } .paper { fill: var(--paper); } .a { fill: var(--a); } .b { fill: var(--b); } .d { fill: var(--d); } .on-a { fill: var(--on-a); } .on-b { fill: var(--on-b); }
+.wall text { font-family: system-ui, sans-serif; } .wall .big { font-weight: 800; letter-spacing: -.03em; }
+.lead-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.reads { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.reads > li { overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+.reads header { padding: 16px; background: var(--c); color: var(--on); } .reads header b { display: block; font-size: 17px; }
+.reads ul { margin: 0; padding: 6px 16px 10px; list-style: none; }
+.reads ul li { display: flex; align-items: center; gap: 12px; min-height: 42px; }
+.reads ul span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.reads i { display: grid; place-items: center; flex: none; width: 42px; height: 30px; border-radius: 7px; background: var(--c); color: var(--t); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); font-style: normal; font-weight: 700; }
+.reads small { font-size: 13px; text-align: end; } .reads [data-reads="0"] small { color: var(--muted); } .reads [data-reads="2"] small { font-weight: 650; }
+
+/* What is kept. */
+.kept { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.kept > li { display: grid; gap: 12px; }
+.strip { display: flex; height: 92px; border-radius: 12px; overflow: hidden; }
+.strip i { flex: 1; background: var(--c); }
+.kept .field { font-weight: 600; }
+.search { flex: 1 1 220px; max-width: 360px; }
+
+@media (max-width: 720px) {
+  .under { grid-template-columns: minmax(0, 1fr); }
+  .sheets { flex-direction: column; height: auto; min-height: 0; border-radius: 22px; }
+  .sheets li { flex: none; } .sheets li:first-child { border-radius: 15px 15px 0 0; } .sheets li:last-child { border-radius: 0 0 15px 15px; }
+  .pick { min-height: 72px; padding: 12px 64px 12px 16px; align-content: center; transition: min-height 220ms; } li[data-on] .pick { min-height: 104px; }
+  .pick::before { display: none; } li[data-on] .pick::before { display: block; }
+  .lock { top: 50%; margin-top: -22px; }
+}
+@media (max-width: 480px) { .wall { padding: 18px; border-radius: 20px; } .doing .primary { flex: 1 1 100%; } }
+@media (pointer: coarse) { .keys { display: none; } .button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Colour palettes</h1><p class="sub">Five colours that go together, and how they look in use</p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-make" data-view="make" aria-controls="make" aria-selected="true">Make</button>
+    <button type="button" role="tab" id="tab-try" data-view="try" aria-controls="try" aria-selected="false">In use</button>
+    <button type="button" role="tab" id="tab-saved" data-view="saved" aria-controls="saved" aria-selected="false">Saved</button>
+  </nav>
+
+  <section data-tab="make" id="make" role="tabpanel" aria-labelledby="tab-make">
+    <ul class="sheets" id="sheets" aria-label="The five colours"></ul>
+    <div class="doing">
+      <button class="button primary" type="button" id="again">New colours</button>
+      <button class="button" type="button" id="keep">Save this set</button>
+      <span class="menu-anchor"><button class="button" type="button" id="copy" aria-haspopup="true" aria-expanded="false">Copy the set</button>
+        <span class="menu-list" id="copies" hidden><button type="button" id="copy-text">As text</button><button type="button" id="copy-css">As CSS</button></span></span>
+      <button class="button quiet" type="button" id="undo">Undo</button>
+    </div>
+    <div class="under">
+      <div class="panel change" id="change">
+        <div class="now"><i id="now" aria-hidden="true"></i><div><h2 id="now-is"></h2><p class="sub" id="now-about"></p></div></div>
+        <label class="slide"><span>Light or dark<b id="s-l-is"></b></span><input type="range" id="s-l" min="4" max="99" step="0.5"></label>
+        <label class="slide"><span>Grey or strong<b id="s-c-is"></b></span><input type="range" id="s-c" min="0" max="30" step="0.25"></label>
+        <label class="slide"><span>Kind of colour<b id="s-h-is"></b></span><input type="range" id="s-h" min="0" max="359" step="1"></label>
+        <form class="code" id="code" novalidate><label class="label">Colour code<input class="field" id="hex" maxlength="9" autocomplete="off" spellcheck="false"></label><button class="button" type="button" id="copy-one">Copy code</button></form>
+        <p class="form-error" id="hex-error" role="alert" hidden></p>
+      </div>
+      <div class="panel from">
+        <h2 id="mood-is">Start from a mood</h2>
+        <div class="moods" id="moods" role="group" aria-labelledby="mood-is"></div>
+        <form class="seed" id="seed" novalidate>
+          <input type="color" id="seed-pick" aria-label="Pick the colour to start from">
+          <label class="label">Or from one colour<input class="field" id="seed-code" maxlength="9" autocomplete="off" spellcheck="false" placeholder="#2f7f86"></label>
+          <button class="button">Use it</button>
+        </form>
+        <p class="form-error" id="seed-error" role="alert" hidden></p>
+        <label class="label">How they go together<select class="field" id="fit"></select></label>
+      </div>
+    </div>
+    <p class="sub keys">Space makes new colours. 1 to 5 choose one, L locks it, and C copies its code.</p>
+  </section>
+
+  <section data-tab="try" id="try" role="tabpanel" aria-labelledby="tab-try" hidden>
+    <div class="wall" id="wall">
+      <div id="sample"></div>
+      <div class="doing"><button class="button" type="button" id="as-poster">Poster</button><button class="button" type="button" id="as-page">Web page</button><button class="button" type="button" id="swap">Swap colours round</button></div>
+    </div>
+    <div><h2>Text on each colour</h2><p class="sub">Which of the others can be read on it, and at what size.</p></div>
+    <ul class="reads" id="reads"></ul>
+  </section>
+
+  <section data-tab="saved" id="saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+    <div class="lead-in" id="find-row"><input class="field search" id="find" type="search" aria-label="Search saved sets" placeholder="Search by name or colour, such as teal"><p class="sub" id="found" aria-live="polite"></p></div>
+    <ul class="kept" id="kept"></ul>
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM7.2 5v14M10.4 5v14M13.6 5v14M16.8 5v14"></path></svg>
+      <h2 id="none-is"></h2><p id="none-why"></p><button class="button primary" type="button" id="none-do"></button>
+    </div>
+  </section>
+  <p class="unseen" id="said" aria-live="polite"></p>
+</main>
+
+<dialog class="dialog" id="by-hand" aria-labelledby="by-hand-is">
+  <h2 id="by-hand-is">Copy it from here</h2>
+  <textarea class="field" id="by-hand-text" rows="8" readonly aria-label="The text to copy"></textarea>
+  <div class="toolbar"><span class="grow"></span><button class="button primary" type="button" id="by-hand-close">Close</button></div>
+</dialog>
+
+<script>
+// ---- What it starts with ----
+// A mood says which kinds of colour, how strong, and how light each of the five is.
+const MOODS = {
+  calm: ["Calm", [175, 260], 0.07, [0.32, 0.5, 0.68, 0.83, 0.95]], warm: ["Warm", [25, 75], 0.14, [0.33, 0.55, 0.69, 0.83, 0.95]], fresh: ["Fresh", [115, 200], 0.14, [0.34, 0.56, 0.74, 0.86, 0.97]],
+  bold: ["Bold", [0, 360], 0.21, [0.28, 0.5, 0.63, 0.78, 0.95]], earthy: ["Earthy", [35, 115], 0.075, [0.31, 0.46, 0.6, 0.76, 0.92]], soft: ["Soft", [0, 360], 0.06, [0.48, 0.69, 0.8, 0.88, 0.96]], night: ["Night", [235, 330], 0.13, [0.19, 0.3, 0.46, 0.66, 0.88]],
+};
+const FITS = { near: ["Neighbours: close and quiet", [0, 14, -26, 30, -12]], across: ["Opposites: two sides that lift each other", [0, 12, 180, 192, 24]], three: ["Three kinds, spread evenly", [0, 120, 240, 126, 8]], one: ["One colour, from dark to light", [0, 0, 0, 0, 0]] };
+const FIRST = ["#1f3d46", "#2f7f86", "#e07a5f", "#f2c48d", "#fbf3e6"];
+
+// ---- Colour maths ----
+// OKLCH: how light, how strong, which hue. Equal steps look equal, which is why sets made in it sit well together.
+const toLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toScreen = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+function linearOf(l, c, h) {
+  const a = c * Math.cos((h * Math.PI) / 180), b = c * Math.sin((h * Math.PI) / 180);
+  const x = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3, y = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3, z = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z];
+}
+const shows = (rgb) => rgb.every((v) => v > -0.0005 && v < 1.0005);
+/** A colour a screen can show: when it is too strong for one, only its strength gives way. */
+function colour(l, c, h) {
+  let low = 0, high = c;
+  if (!shows(linearOf(l, c, h))) { for (let i = 0; i < 18; i++) { const mid = (low + high) / 2; if (shows(linearOf(l, mid, h))) low = mid; else high = mid; } } else low = c;
+  const hex = linearOf(l, low, h).map((v) => Math.round(Math.min(1, Math.max(0, toScreen(Math.max(0, v)))) * 255).toString(16).padStart(2, "0")).join("");
+  return { hex: `#${hex}`, l, c: low, h };
+}
+const rgbOf = (hex) => [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
+function fromHex(hex) {
+  const [r, g, b] = rgbOf(hex), x = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), y = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), z = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * x - 2.428592205 * y + 0.4505937099 * z, k = 0.0259040371 * x + 0.7827717662 * y - 0.808675766 * z;
+  return { hex, l: 0.2104542553 * x + 0.793617785 * y - 0.0040720468 * z, c: Math.hypot(a, k), h: ((Math.atan2(k, a) * 180) / Math.PI + 360) % 360 };
+}
+/** #2f7f86, 2f7f86 or #abc as typed; "" when it is no colour. */
+function readHex(text) {
+  const s = String(text).trim().replace(/^#/, "").toLowerCase();
+  return /^[0-9a-f]{6}$/.test(s) ? `#${s}` : /^[0-9a-f]{3}$/.test(s) ? `#${[...s].map((x) => x + x).join("")}` : "";
+}
+const lightOf = (hex) => { const [r, g, b] = rgbOf(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+function contrast(one, other) { const a = lightOf(one), b = lightOf(other); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+const reads = (n) => (n >= 4.5 ? 2 : n >= 3 ? 1 : 0), READS = ["Hard to read", "Only for large text", "Reads well"];
+const BLACK = "#16161a", WHITE = "#ffffff"; // The two that text is written in on a colour.
+const textOn = (hex) => (contrast(hex, WHITE) >= contrast(hex, BLACK) ? WHITE : BLACK);
+const KINDS = [[12, "pink"], [42, "red"], [72, "orange"], [112, "yellow"], [158, "green"], [205, "teal"], [240, "sky blue"], [280, "blue"], [328, "violet"], [345, "magenta"], [361, "pink"]];
+const kindOf = (h) => KINDS.find(([to]) => h < to)[1];
+/** A name anyone would say: Deep teal, Sand, Pale pink. */
+function nameOf({ l, c, h }) {
+  if (c < 0.022) return l > 0.985 ? "White" : l > 0.9 ? "Off white" : l > 0.75 ? "Light grey" : l > 0.5 ? "Grey" : l > 0.27 ? "Dark grey" : "Near black";
+  const kind = h >= 205 && h < 240 && l < 0.62 ? (l < 0.5 ? "teal" : "blue") : kindOf(h), warm = kind === "orange" || kind === "yellow";
+  if (warm && c < 0.09 && l > 0.66) return l > 0.92 ? "Cream" : l > 0.8 ? "Sand" : "Dark sand";
+  if (kind === "yellow" && l < 0.66) return l < 0.42 ? "Dark olive" : "Olive";
+  if ((kind === "orange" || (kind === "red" && c < 0.11)) && l < 0.58) return l < 0.4 ? "Dark brown" : "Brown";
+  if (kind === "orange" && l > 0.78) return "Peach";
+  if (kind === "red" && l > 0.62) return l > 0.8 ? "Pale coral" : "Coral";
+  if (kind === "blue" && l < 0.36) return "Navy";
+  const how = l < 0.36 ? "Deep" : l < 0.52 ? "Dark" : l > 0.9 ? "Pale" : l > 0.76 ? "Light" : c < 0.07 ? "Dusty" : c > 0.17 ? "Bright" : "";
+  return how ? `${how} ${kind}` : kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+// ---- What is kept ----
+const isSet = (list) => Array.isArray(list) && list.length === 5 && list.every((c) => c && readHex(c.hex) && Number.isFinite(c.l) && Number.isFinite(c.c) && Number.isFinite(c.h));
+let set = load("set", null);
+if (!isSet(set)) set = FIRST.map(fromHex);
+let saved = load("saved", []);
+saved = (Array.isArray(saved) ? saved : []).filter((s) => s && isSet(s.colours));
+let mood = MOODS[load("mood", "calm")] ? load("mood", "calm") : "calm", fit = FITS[load("fit", "near")] ? load("fit", "near") : "near";
+let view = load("view", "make"), sample = load("sample", "poster"), turned = Number(load("turned", 0)) || 0;
+let on = 1, back = [], sliding = false, strong = 0;
+
+// ---- Small parts ----
+const $ = (id) => document.getElementById(id);
+function make(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "text") node.textContent = v;
+    else if (k === "press") node.addEventListener("click", v);
+    else if (k.startsWith("--")) node.style.setProperty(k, v);
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+const tap = (id, press) => $(id).addEventListener("click", press);
+const between = (a, b) => a + Math.random() * (b - a);
+const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+const LOCKS = { true: "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z", false: "M7 11V8a5 5 0 0 1 9.6-2M5.5 11h13v9h-13z" };
+
+// ---- Making a set ----
+/** New colours for the ones that are not locked, around the first locked one, or in the mood. */
+function newSet(seed) {
+  const [, hues, strong, lights] = MOODS[mood], turns = FITS[fit][1], locked = seed || set.find((c) => c.lock), hue = locked && locked.c > 0.02 ? locked.h : between(...hues);
+  const strength = locked && locked.c > 0.02 ? Math.min(0.24, Math.max(0.04, (strong + locked.c) / 2)) : strong;
+  // Each place has its own lightness. A locked colour takes the place nearest to its own, so the rest still run from dark to light.
+  const free = lights.map((l) => l + between(-0.035, 0.035));
+  for (const c of seed ? [seed] : set.filter((x) => x.lock)) free.splice(free.reduce((best, l, i) => (Math.abs(l - c.l) < Math.abs(free[best] - c.l) ? i : best), 0), 1);
+  const way = Math.random() < 0.5 ? -1 : 1, made = free.map((l, i) => {
+    const c = strength * between(0.8, 1.15) * (l > 0.9 ? 0.3 : l > 0.8 ? 0.6 : l < 0.3 ? 0.65 : 1);
+    return colour(Math.min(0.985, l), c, (hue + way * turns[(i + (locked ? 1 : 0)) % 5] + between(-5, 5) + 720) % 360);
+  });
+  if (seed) return [...made, seed].sort((a, b) => a.l - b.l);
+  return set.map((c) => (c.lock ? c : made.shift()));
+}
+function remember() { back = [...back.slice(-59), JSON.stringify(set)]; }
+function change(next) {
+  remember();
+  set = next;
+  save("set", set);
+  draw();
+}
+function again() {
+  if (set.every((c) => c.lock)) return tell("All five are locked. Unlock one to change it");
+  change(newSet());
+  $("said").textContent = `New colours: ${set.map(nameOf).join(", ")}`;
+}
+function tell(words) { undoToast(words); }
+function undo() {
+  if (!back.length) return;
+  set = JSON.parse(back.pop());
+  save("set", set);
+  draw();
+}
+function startFrom(hex) {
+  const seed = { ...fromHex(hex), lock: true };
+  change(newSet(seed));
+  on = set.indexOf(seed);
+  draw();
+  tell(`${nameOf(seed)} is locked, and the rest is made to go with it`);
+}
+
+// ---- Drawing ----
+function show(name, focus) {
+  view = ["make", "try", "saved"].includes(name) ? name : "make";
+  save("view", view);
+  for (const tab of document.querySelectorAll("[data-view]")) {
+    const is = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(is));
+    tab.tabIndex = is ? 0 : -1;
+    if (is && focus) tab.focus();
+  }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  draw();
+}
+function draw() {
+  if (view === "make") drawMake();
+  if (view === "try") { drawSample(); drawReads(); }
+  if (view === "saved") drawSaved();
+}
+function drawMake() {
+  const held = document.activeElement, cls = held && held.closest && held.closest("#sheets") ? held.className : "", at = cls ? [...$("sheets").children].indexOf(held.closest("li")) : -1;
+  $("sheets").replaceChildren(...set.map((c, i) => {
+    const lock = make("button", { class: "lock", type: "button", "aria-pressed": String(!!c.lock), "aria-label": `Lock ${lower(nameOf(c))}`, title: c.lock ? "Locked: it stays" : "Lock it, so it stays", press: () => toggle(i) });
+    lock.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${LOCKS[!!c.lock]}"></path></svg>`;
+    return make("li", { "--c": c.hex, "--on": textOn(c.hex), "data-on": i === on }, make("button", { class: "pick", type: "button", "aria-pressed": String(i === on), press: () => { on = i; draw(); } }, make("b", { text: nameOf(c) }), make("span", { text: c.hex })), lock);
+  }));
+  if (at >= 0) $("sheets").children[at].querySelector(`.${cls}`).focus({ preventScroll: true });
+  $("undo").disabled = !back.length;
+  for (const b of $("moods").children) b.setAttribute("aria-pressed", String(b.dataset.mood === mood));
+  $("fit").value = fit;
+  drawChange();
+}
+const stops = (f) => `linear-gradient(to right, ${Array.from({ length: 9 }, (_, i) => f(i / 8).hex).join(", ")})`;
+function drawChange() {
+  const c = set[on], panel = $("change");
+  panel.style.setProperty("--c", c.hex);
+  $("now-is").textContent = nameOf(c);
+  const best = contrast(c.hex, textOn(c.hex));
+  $("now-about").textContent = `${textOn(c.hex) === WHITE ? "White" : "Black"} text on it: ${READS[reads(best)].toLowerCase()}`;
+  $("s-l").value = c.l * 100;
+  $("s-c").value = c.c * 100;
+  $("s-h").value = c.h;
+  $("s-l-is").textContent = `${Math.round(c.l * 100)} of 100`;
+  $("s-c-is").textContent = c.c < 0.022 ? "Grey" : c.c < 0.08 ? "Soft" : c.c < 0.16 ? "Clear" : "Strong";
+  $("s-h-is").textContent = c.c < 0.022 ? "None, it is grey" : kindOf(c.h).replace(/^./, (x) => x.toUpperCase());
+  $("s-l").style.setProperty("--track", stops((p) => colour(0.04 + p * 0.95, c.c, c.h)));
+  $("s-c").style.setProperty("--track", stops((p) => colour(c.l, p * 0.3, c.h)));
+  $("s-h").style.setProperty("--track", stops((p) => colour(0.7, 0.13, p * 359)));
+  if (document.activeElement !== $("hex")) { $("hex").value = c.hex; wrong("hex", ""); }
+}
+function wrong(id, words) { $(id === "hex" ? "hex-error" : "seed-error").textContent = words; $(id === "hex" ? "hex-error" : "seed-error").hidden = !words; $(id).toggleAttribute("aria-invalid", false); if (words) $(id).setAttribute("aria-invalid", "true"); }
+/** The set by its work: the darkest writes, the lightest is the paper, and the three between do the rest. */
+function roles() {
+  const by = [...set].sort((a, b) => a.l - b.l), mid = by.slice(1, 4), [a, b, d] = [0, 1, 2].map((i) => mid[(i + turned) % 3].hex), ink = by[0].hex, paper = by[4].hex;
+  const best = (hex) => (contrast(hex, ink) >= contrast(hex, paper) ? ink : paper);
+  return { "--ink": ink, "--paper": paper, "--a": a, "--b": b, "--d": d, "--on-a": best(a), "--on-b": best(b) };
+}
+const POSTER = '<svg viewBox="0 0 300 420" role="img" aria-label="A poster for a garden evening in your colours"><rect class="paper" width="300" height="420"></rect><path class="b" d="M0 420V236a94 94 0 0 1 188 0v184z"></path><circle class="a" cx="206" cy="142" r="82"></circle><path class="d" d="M112 420V318a94 94 0 0 1 188 0v102z"></path><path class="ink" d="M150 420v-58a28 28 0 0 1 56 0v58z"></path><path class="paper" d="M240 420v-44a16 16 0 0 1 32 0v44zM34 300v-52a16 16 0 0 1 32 0v52z"></path><text class="ink big" x="22" y="50" font-size="34">Garden</text><text class="ink big" x="22" y="84" font-size="34">evening</text><text class="ink" x="22" y="108" font-size="12">Music, lamps and long tables</text><text class="on-a big" x="206" y="138" font-size="30" text-anchor="middle">12 June</text><text class="on-a" x="206" y="160" font-size="13" text-anchor="middle">from 7 until late</text></svg>';
+const PAGE = '<svg data-page viewBox="0 0 600 400" role="img" aria-label="A small web page in your colours"><rect class="paper" width="600" height="400"></rect><circle class="a" cx="34" cy="30" r="9"></circle><text class="ink big" x="52" y="35" font-size="16">Fern and Clay</text><text class="ink" x="440" y="35" font-size="12">Pots</text><text class="ink" x="484" y="35" font-size="12">Visit</text><text class="ink" x="530" y="35" font-size="12">About</text><rect class="b" x="24" y="60" width="552" height="186" rx="14"></rect><text class="on-b big" x="50" y="122" font-size="32">Pots for plants</text><text class="on-b big" x="50" y="158" font-size="32">that stay a while</text><rect class="ink" x="50" y="184" width="122" height="36" rx="18"></rect><text class="paper" x="111" y="207" font-size="13" font-weight="600" text-anchor="middle">See the pots</text><path class="d" d="M396 246v-70h120l-16 70z"></path><path class="a" d="M456 176c-48-8-58-46-50-86 40 14 54 44 50 86zM456 176c0-46 22-72 62-80 4 44-18 74-62 80z"></path><rect class="a" x="24" y="264" width="176" height="112" rx="12"></rect><rect class="d" x="212" y="264" width="176" height="112" rx="12"></rect><rect class="ink" x="400" y="264" width="176" height="112" rx="12"></rect><text class="on-a big" x="42" y="300" font-size="16">Small</text><text class="on-a" x="42" y="320" font-size="12">For a window sill</text><text class="paper big" x="418" y="300" font-size="16">Large</text><text class="paper" x="418" y="320" font-size="12">For one big fern</text><circle class="paper" cx="300" cy="320" r="28"></circle></svg>';
+function drawSample() {
+  $("sample").innerHTML = sample === "page" ? PAGE : POSTER;
+  $("sample").style.setProperty("width", "100%");
+  $("sample").querySelector("svg").style.setProperty("margin", "0 auto");
+  for (const [k, v] of Object.entries(roles())) $("wall").style.setProperty(k, v);
+  $("as-poster").setAttribute("aria-pressed", String(sample !== "page"));
+  $("as-page").setAttribute("aria-pressed", String(sample === "page"));
+}
+function drawReads() {
+  $("reads").replaceChildren(...set.map((c, i) => {
+    const others = [...set.filter((_, n) => n !== i).map((o) => [nameOf(o), o.hex]), ["White", WHITE], ["Black", BLACK]].map(([name, hex]) => ({ name, hex, n: contrast(c.hex, hex) })).sort((a, b) => b.n - a.n);
+    return make("li", { "--c": c.hex, "--on": textOn(c.hex) }, make("header", {}, make("b", { text: nameOf(c) }), make("span", { text: c.hex })),
+      make("ul", {}, ...others.map((o) => make("li", { "data-reads": reads(o.n) }, make("i", { "--t": o.hex, "aria-hidden": "true", text: "Aa" }), make("span", { text: o.name }), make("small", { text: READS[reads(o.n)] })))));
+  }));
+}
+function drawSaved() {
+  const words = $("find").value.trim().toLowerCase().split(/\s+/).filter(Boolean), found = saved.filter((s) => { const all = `${s.name} ${s.colours.map((c) => `${nameOf(c)} ${c.hex}`).join(" ")}`.toLowerCase(); return words.every((w) => all.includes(w)); });
+  $("find-row").hidden = !saved.length;
+  $("found").textContent = words.length ? `${found.length} of ${saved.length}` : saved.length === 1 ? "1 set" : `${saved.length} sets`;
+  $("none").hidden = found.length > 0;
+  $("none-is").textContent = saved.length ? "Nothing fits that search" : "No saved sets yet";
+  $("none-why").textContent = saved.length ? "Try a colour word such as blue or sand, or part of a name." : "When you like what you see, press Save this set, and it is kept here.";
+  $("none-do").textContent = saved.length ? "Clear the search" : "Make a set";
+  $("kept").replaceChildren(...found.map((s) => {
+    const name = make("input", { class: "field", maxlength: 60, autocomplete: "off", "aria-label": "Name of the set" });
+    name.value = s.name;
+    name.addEventListener("change", () => { s.name = name.value.trim() || s.name; name.value = s.name; keepSaved(); });
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+    return make("li", { class: "panel" }, make("div", { class: "strip", role: "img", "aria-label": s.colours.map(nameOf).join(", ") }, ...s.colours.map((c) => make("i", { "--c": c.hex }))), name,
+      make("div", { class: "toolbar" }, make("button", { class: "button", type: "button", "aria-label": `Open ${s.name}`, text: "Open", press: () => { change(s.colours.map((c) => ({ ...c, lock: false }))); show("make"); $("again").focus({ preventScroll: true }); } }),
+        make("button", { class: "button quiet", type: "button", "aria-label": `Copy ${s.name}`, text: "Copy", press: () => copy(asText(s.colours), s.name) }),
+        make("button", { class: "button quiet danger", type: "button", "aria-label": `Remove ${s.name}`, text: "Remove", press: () => drop(s) })));
+  }));
+}
+
+// ---- Changes ----
+function toggle(i) { change(set.map((c, n) => (n === i ? { ...c, lock: !c.lock } : c))); }
+function keepSaved() {
+  save("saved", saved);
+  // Only sets the person kept are here.
+  save("widget", saved.length ? { value: saved[0].name, label: "Last palette saved", caption: saved[0].colours.map((c) => c.hex).join(" ") } : null);
+}
+function keep() {
+  const key = (list) => list.map((c) => c.hex).join(), same = saved.find((s) => key(s.colours) === key(set));
+  if (same) return tell(`This set is saved already, as ${same.name}`);
+  const strong = [...set].sort((a, b) => b.c - a.c), first = nameOf(strong[0]), other = strong.map(nameOf).find((n) => n !== first), base = other ? `${first} and ${lower(other)}` : first;
+  let name = base, n = 2;
+  while (saved.some((s) => s.name === name)) name = `${base}, ${n++}`;
+  const made = { id: uid(), name, colours: set.map(({ lock, ...c }) => c) };
+  saved = [made, ...saved];
+  keepSaved();
+  undoToast(`Saved as ${name}`, () => { saved = saved.filter((s) => s.id !== made.id); keepSaved(); draw(); });
+}
+function drop(s) {
+  const at = saved.indexOf(s);
+  saved = saved.filter((x) => x !== s);
+  keepSaved();
+  draw();
+  $(saved.length ? "find" : "none-do").focus({ preventScroll: true });
+  undoToast(`${s.name} removed`, () => { saved = [...saved.slice(0, at), s, ...saved.slice(at)]; keepSaved(); draw(); });
+}
+const asText = (list) => list.map((c) => `${nameOf(c)}: ${c.hex}`).join("\n");
+const asCss = (list) => `:root {\n${list.map((c, i) => `  --colour-${i + 1}: ${c.hex}; /* ${nameOf(c)} */`).join("\n")}\n}`;
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); tell(`${what} copied`); } catch {
+    $("by-hand-text").value = text;
+    if ($("by-hand").showModal) $("by-hand").showModal(); else $("by-hand").setAttribute("open", "");
+    $("by-hand-text").focus();
+    $("by-hand-text").select();
+  }
+}
+function menu(open, focus) { $("copies").hidden = !open; $("copy").setAttribute("aria-expanded", String(open)); if (focus) $(open ? "copy-text" : "copy").focus(); }
+/** A slider at work: one slide is one step back, however long it takes. */
+function slide(event) {
+  if (!sliding) { remember(); sliding = true; strong = set[on].c; $("undo").disabled = false; }
+  // Its strength comes back when it is slid to very light and back again.
+  const h = Number($("s-h").value), next = { ...colour(Number($("s-l").value) / 100, event.target.id === "s-c" ? Number($("s-c").value) / 100 : strong, h), lock: set[on].lock };
+  set = set.map((c, i) => (i === on ? next : c));
+  const li = $("sheets").children[on];
+  li.style.setProperty("--c", next.hex);
+  li.style.setProperty("--on", textOn(next.hex));
+  li.querySelector("b").textContent = nameOf(next);
+  li.querySelector(".pick span").textContent = next.hex;
+  // The slider under the finger stays where it is, also where a screen cannot show the colour that strong.
+  const held = document.activeElement, at = held && held.type === "range" ? held.value : null;
+  drawChange();
+  if (at !== null) held.value = at;
+}
+function typeHex(event) {
+  if (event) event.preventDefault();
+  const hex = readHex($("hex").value);
+  if (!hex) return wrong("hex", "A colour code has six letters or digits, such as #2f7f86.");
+  wrong("hex", "");
+  $("hex").value = hex;
+  if (hex !== set[on].hex) change(set.map((c, i) => (i === on ? { ...fromHex(hex), lock: c.lock } : c)));
+}
+
+// ---- What a press does ----
+for (const [id, [name]] of Object.entries(MOODS)) $("moods").append(make("button", { class: "button", type: "button", "data-mood": id, text: name, press: () => {
+  mood = id;
+  save("mood", mood);
+  if (set.every((c) => c.lock)) { draw(); return tell("All five are locked. Unlock one to change it"); }
+  change(newSet());
+} }));
+$("fit").append(...Object.entries(FITS).map(([id, [name]]) => new Option(name, id)));
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+document.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll("[data-view]")], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  show(tabs[(tabs.findIndex((t) => t.dataset.view === view) + by + tabs.length) % tabs.length].dataset.view, true);
+});
+tap("again", again);
+tap("undo", undo);
+tap("keep", keep);
+tap("copy", () => menu($("copies").hidden, true));
+tap("copy-text", () => { menu(false, true); copy(asText(set), "The set"); });
+tap("copy-css", () => { menu(false, true); copy(asCss(set), "The set"); });
+tap("copy-one", () => copy(set[on].hex, set[on].hex));
+tap("by-hand-close", () => $("by-hand").close());
+for (const id of ["s-l", "s-c", "s-h"]) {
+  $(id).addEventListener("input", slide);
+  $(id).addEventListener("change", () => { sliding = false; save("set", set); });
+}
+$("code").addEventListener("submit", typeHex);
+$("hex").addEventListener("change", () => typeHex());
+$("seed-pick").value = "#2f7f86";
+$("seed-pick").addEventListener("input", () => { $("seed-code").value = $("seed-pick").value; wrong("seed-code", ""); });
+$("seed").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const hex = readHex($("seed-code").value || $("seed-pick").value);
+  wrong("seed-code", hex ? "" : "A colour code has six letters or digits, such as #2f7f86.");
+  if (!hex) return $("seed-code").focus();
+  $("seed-pick").value = hex;
+  startFrom(hex);
+});
+$("fit").addEventListener("change", () => { fit = $("fit").value; save("fit", fit); if (set.some((c) => !c.lock)) change(newSet()); });
+tap("as-poster", () => { sample = "poster"; save("sample", sample); drawSample(); });
+tap("as-page", () => { sample = "page"; save("sample", sample); drawSample(); });
+tap("swap", () => { turned = (turned + 1) % 3; save("turned", turned); drawSample(); });
+$("find").addEventListener("input", drawSaved);
+tap("none-do", () => { if (saved.length) { $("find").value = ""; drawSaved(); $("find").focus(); } else show("make"); });
+document.addEventListener("click", (e) => { if (!$("copies").hidden && !(e.target.closest && e.target.closest(".menu-anchor"))) menu(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("copies").hidden) return menu(false, true);
+  if ($("by-hand").open || e.defaultPrevented || view !== "make" || (e.target.closest && e.target.closest("input, select, textarea"))) return;
+  const key = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); return undo(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " " && !(e.target.closest && e.target.closest("button"))) { e.preventDefault(); if (!e.repeat) again(); }
+  else if (/^[1-5]$/.test(e.key)) { on = Number(e.key) - 1; draw(); }
+  else if (key === "l") toggle(on);
+  else if (key === "c") copy(set[on].hex, set[on].hex);
+});
+
+show(view);
+</script>
+</body>
+</html>
