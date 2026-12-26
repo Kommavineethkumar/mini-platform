@@ -1,0 +1,112 @@
+/* How it is going (InsightsPage.tsx, HabitTrends.tsx, charts.tsx), the card of a run that can be put right, and one day. The pictures have one
+   colour, the green of a tick: more of it is more done. */
+.panels { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The choice of how far back has a line of its own where the title would break for it. */
+@container (max-width: 519.98px) { .insights-head .head-acts { flex: 1 0 100%; } }
+.detail + .panels { margin-top: var(--sp-4); }
+.panel-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+@container (min-width: 560px) { .panel-pair { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } }
+.panel { min-width: 0; padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-3); }
+.panel-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.panel-head > .btn { align-self: center; }
+.panel-says { color: var(--muted); font-size: var(--fs-sm); }
+.panel-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.panel-none { font-size: var(--fs-sm); }
+.change { display: inline-flex; align-items: center; gap: var(--sp-05); white-space: nowrap; vertical-align: bottom; }
+.change[data-way="up"] { color: var(--ok-ink); }
+
+/* ------------------------------------------------------------ a bar for each part of the time */
+.trend { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15) var(--sp-2); }
+.trend-scale { display: flex; flex-direction: column; justify-content: space-between; margin-block: calc(-.5 * var(--fs-micro) * var(--lh-tight)); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); text-align: end; }
+.trend-plot { position: relative; display: flex; height: 148px; background: linear-gradient(var(--hair-0), var(--hair-0)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--hair-0), var(--hair-0)) 0 50% / 100% 1px no-repeat, linear-gradient(var(--hair2), var(--hair2)) 0 100% / 100% 1px no-repeat; }
+.trend-average { position: absolute; inset-inline: 0; border-top: 1px dashed var(--ctl-line); pointer-events: none; }
+.trend-col { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; display: flex; align-items: flex-end; justify-content: center; }
+.trend-bar { width: min(28px, calc(100% - 4px)); border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--ok-fill); transform-origin: bottom; transition: opacity var(--dur-fast) var(--ease); animation: habits-grow var(--dur-slow) var(--ease) backwards; }
+.trend-plot[data-range="month"] .trend-bar { width: min(14px, calc(100% - 2px)); }
+.trend-plot[data-on] .trend-col:not([data-on]) .trend-bar { opacity: .4; }
+.trend-none { width: 4px; height: 4px; margin-bottom: var(--sp-1); border-radius: var(--r-round); background: var(--ctl-line); }
+.trend-axis { display: flex; height: calc(var(--fs-micro) * var(--lh)); color: var(--muted); font-size: var(--fs-micro); }
+.trend-axis span { flex: 1; min-width: 0; display: flex; justify-content: center; }
+.trend-axis em { font-style: normal; white-space: nowrap; }
+@keyframes habits-grow { from { opacity: 0; transform: scaleY(.6); } }
+:root[data-motion="reduced"] .trend-bar { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .trend-bar { animation-name: mini-fade; } }
+
+/* ------------------------------------------------------------ rows with a bar */
+.track { flex: 1; min-width: 0; height: 8px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: inherit; background: var(--ok-fill); }
+.weekdays, .run-rows, .each, .off-rows, .day-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.weekdays { gap: var(--sp-2); }
+.weekdays li { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
+.weekday-name { width: 2.4em; color: var(--muted); }
+.weekday-n { width: 3em; text-align: end; }
+.weekdays li[data-best] :is(.weekday-name, .weekday-n) { color: var(--ink); font-weight: var(--fw-semibold); }
+.weekdays .track i { opacity: .55; }
+.weekdays li[data-best] .track i { opacity: 1; }
+.run-rows { gap: var(--sp-1); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)); }
+.run-row { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; display: flex; flex-direction: column; gap: var(--sp-15); }
+.run-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.run-name { min-width: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.run-n { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.run-bar { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-micro); }
+.run-bar .track { height: 6px; }
+button:is(.run-row, .each-row, .off-row) { transition: background-color var(--dur-fast) var(--ease); }
+button:is(.run-row, .each-row, .off-row):hover { background: var(--hover); }
+
+.each { margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-15)); }
+.each-row { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.each-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.each-name > :first-child { font-weight: var(--fw-medium); }
+.each-name .muted { font-size: var(--fs-sm); }
+.each-n { flex: none; min-width: 7.5em; display: flex; flex-direction: column; align-items: flex-end; }
+.each-n b { font-weight: var(--fw-semibold); }
+.each-n .change { font-size: var(--fs-micro); }
+.each-n .change:not([data-way="up"]) { color: var(--muted); }
+.line { flex: none; display: none; align-items: flex-end; gap: var(--sp-05); width: 116px; height: 26px; }
+.line[data-many] { gap: 1px; }
+.line i { flex: 1; min-width: 1px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--ok-fill); opacity: .75; }
+.line i[data-none] { height: 2px; background: var(--ctl-line); }
+@container (min-width: 480px) { .line { display: flex; } }
+.off-rows { margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-15)); }
+.off-row { box-sizing: border-box; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+
+/* ------------------------------------------------------------ every day of a year */
+.year-scroll { overflow-x: auto; margin-inline: calc(-1 * var(--sp-1)); padding: var(--sp-05) var(--sp-1); scrollbar-width: thin; }
+.year { --day: 12px; display: grid; grid-template-columns: auto repeat(53, var(--day)); grid-template-rows: auto repeat(7, var(--day)); width: max-content; margin-inline: auto; }
+.year-month { grid-row: 1; padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-micro); line-height: 1; }
+.year-day { grid-column: 1; align-self: center; padding-inline-end: var(--sp-15); color: var(--muted); font-size: var(--fs-micro); line-height: 1; }
+.year-cell { display: grid; place-items: center; width: var(--day); height: var(--day); padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; }
+.year-cell i { box-sizing: border-box; display: block; width: 10px; height: 10px; border-radius: var(--r-2xs); background: var(--fill2); }
+.year-cell[data-shade="1"] i { background: color-mix(in srgb, var(--ok-fill) 32%, var(--raised)); }
+.year-cell[data-shade="2"] i { background: color-mix(in srgb, var(--ok-fill) 54%, var(--raised)); }
+.year-cell[data-shade="3"] i { background: color-mix(in srgb, var(--ok-fill) 76%, var(--raised)); }
+.year-cell[data-shade="4"] i { background: var(--ok-fill); }
+button.year-cell[data-none]:not([data-off]) i { width: 4px; height: 4px; border-radius: var(--r-round); }
+.year-cell[data-off] i { background: repeating-linear-gradient(135deg, var(--ctl-line) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--hair2); }
+.year-cell[data-today] i { outline: 1px solid var(--ink); outline-offset: 1px; }
+button.year-cell:hover i { outline: 1px solid var(--ctl-line); outline-offset: 1px; }
+.year-cell:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 0; }
+.year-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-micro); }
+.year-scale { --day: 12px; display: inline-flex; align-items: center; gap: var(--sp-05); }
+.year-scale > .year-cell { margin-inline: 1px; }
+
+/* ------------------------------------------------------------ a run that can be put right, and one day */
+.mend { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-3); }
+.mend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.mend-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.mend-text .muted { font-size: var(--fs-sm); }
+.mend-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.day-go { display: inline-flex; gap: var(--sp-1); margin-inline-end: auto; }
+.day-none { margin: 0; }
+.day-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.day-row + .day-row { border-top: 1px solid var(--hair-0); }
+.day-row .btn { flex: none; }
+.day-row { --tick-in: var(--pop); }
+.day-tick { width: max(34px, var(--hit)); height: max(34px, var(--hit)); }
+.tick[data-state="dayoff"], .tick[data-state="paused"] { background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair3); }
+
+@media (forced-colors: active) {
+  .trend-bar, .track i, .line i, .year-cell[data-shade="4"] i { background: Highlight; forced-color-adjust: none; }
+  .track, .year-cell i { border: 1px solid CanvasText; }
+}

@@ -39,7 +39,7 @@ export function recentText(workouts: readonly WorkoutOut[], today: string): stri
 
 // ------------------------------------------------------------------ the widget
 
-const ROWS = 6;
+const FIND_ROWS = 6;
 const APP = "dev.mini.workouts";
 /** This week's workouts, or the last one before it. No counting of what is missing. */
 export function weekWidget(recent: readonly WorkoutOut[], underWay: string | null, today: string, first: number): WidgetData {
@@ -55,6 +55,27 @@ export function weekWidget(recent: readonly WorkoutOut[], underWay: string | nul
 }
 
 // ------------------------------------------------------------------ the launcher
+
+/** How many of the last workouts the command bar looks through, and the most rows it takes. */
+export const FOUND_WORKOUTS = 100;
+const ROWS = 200;
+/** What the command bar finds: an exercise with its best and every time it was done, a plan, and a workout. Return opens it and changes nothing. */
+export function findScreen(exercises: readonly Exercise[], lastDone: ReadonlyMap<string, string>, plans: readonly PlanOut[], workouts: readonly WorkoutOut[], today: string): LauncherAnswer {
+  const said = (day: string | undefined): string => (!day ? "Not done yet" : day === today ? "Last today" : `Last ${shortDate(day, today)}`);
+  const open = (title: string, params: Record<string, unknown>): LauncherItem["actions"] => [{ do: "open", title, view: "main", params }];
+  const own = [...exercises].sort((a, b) => (lastDone.get(b.id) ?? "").localeCompare(lastDone.get(a.id) ?? "") || a.name.localeCompare(b.name));
+  const sections = [
+    { title: "Exercises", items: own.map((e): LauncherItem => ({ id: `exercise:${e.id}`, title: e.name, subtitle: `Exercise · ${said(lastDone.get(e.id))}`, icon: "chart", actions: open("Open the exercise", { exercise: e.id }) })) },
+    { title: "Plans", items: plans.map((p): LauncherItem => ({ id: `plan:${p.id}`, title: p.name, subtitle: `Plan · ${p.text}`.slice(0, 200), icon: "list", actions: [...open("Open your plans", { plans: true }) ?? [], { do: "open", title: "Start this plan", icon: "play", view: "main", params: { start: p.id } }] })) },
+    { title: "Workouts", items: workouts.map((w): LauncherItem => ({ id: `workout:${w.id}`, title: w.title, subtitle: `Workout · ${w.date === today ? "Today" : shortDate(w.date, today)}`, icon: "clock", keywords: w.note ? [w.note.replace(/\s+/g, " ").slice(0, 100)] : [], actions: open("Open the workout", { workout: w.id }) })) },
+  ];
+  let left = FIND_ROWS;
+  return {
+    screen: "list", placeholder: "Find an exercise, a plan or a workout",
+    sections: sections.map((s) => { const items = s.items.slice(0, left); left -= items.length; return { ...s, items }; }).filter((s) => s.items.length),
+    empty: { title: "No workouts yet", text: "Write down the first one with “Log a workout”." },
+  };
+}
 
 export function startScreen(plans: readonly PlanOut[], underWay: string | null, today: string, lastDone: ReadonlyMap<string, string>): LauncherAnswer {
   if (underWay !== null) return { screen: "list", items: [{ id: "current", title: `Go on with ${underWay}`, subtitle: "Under way", icon: "play", actions: [{ do: "open", title: "Open workout", view: "main", params: { current: true } }] }] };

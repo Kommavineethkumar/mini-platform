@@ -60,6 +60,19 @@ export function setsScreen(rows: readonly Row[], now: number) {
   };
 }
 
+const FOUND = 200;
+/** What the command bar finds: a collection, and each request in it by its own name. Return opens it, and nothing is sent. An address is not on a row: it may hold a key. */
+export function findScreen(list: readonly Collection[]) {
+  const item = (id: string, title: string, subtitle: string, icon: string, words: string, open: string, params: Record<string, string>) =>
+    ({ id, title: title.slice(0, 200), subtitle: subtitle.slice(0, 200), icon, keywords: [words], actions: [{ do: "open" as const, title: open, view: "main", params }] });
+  const sets = list.map((c) => item(`set:${c.id}`, nameOr(c), sayTests(c), "folder", "collection", "Open the collection", { collection: c.id }));
+  const requests = list.flatMap((c) => c.requests.map((r) => item(`request:${r.id}`, labelOf(r), `${r.page ? "Page check" : r.method} · ${nameOr(c)}`, r.page ? "globe" : "send", r.page ? "page" : "request", r.page ? "Open the page check" : "Open the request", { request: r.id })));
+  return {
+    screen: "list" as const, placeholder: "Find a request", items: [...sets, ...requests].slice(0, FOUND),
+    empty: { title: "No tests yet", text: "Open Tests to send a first request and add checks." },
+  };
+}
+
 /** The one a person means: its id, its name in any case, or part of a name that only one has. */
 export function findCollection(list: readonly Collection[], said: string): Collection | undefined {
   const w = said.trim().toLowerCase(), by = (f: (name: string) => boolean) => { const hit = list.filter((c) => f(nameOr(c).toLowerCase())); return hit.length === 1 ? hit[0] : undefined; };

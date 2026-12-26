@@ -1,0 +1,42 @@
+/* How the cards look (cardLook.ts). The usual card is styles.css's own. */
+
+/* A colour: a light wash over the card and a short tab of the full colour, so that cards of one kind are found at a glance. What it
+   stands for is on the card in words, or in its tooltip. */
+.task[data-color] { background: linear-gradient(color-mix(in oklab, var(--card-hue) 10%, transparent), color-mix(in oklab, var(--card-hue) 10%, transparent)), var(--c-card-c, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 30%, transparent), var(--c-card-sh, var(--card-shadow)); }
+.task[data-color]:hover, .task-wrap:not(.dragging):hover > .task[data-color]:not(.sel) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 45%, transparent), var(--c-card-sh, var(--card-lift)); }
+.task[data-color].sel { box-shadow: 0 0 0 var(--bw-md) var(--ink), var(--card-lift); }
+.t-color { flex: none; width: 30px; height: 4px; border-radius: var(--r-pill); background: var(--card-hue); }
+
+/* Compact: the title and one line. */
+[data-size="compact"] .col-cards { gap: var(--sp-1); }
+[data-size="compact"] .task { position: relative; flex-flow: row wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding: var(--sp-15) var(--sp-2); }
+[data-size="compact"] .task > * { flex: 1 0 100%; }
+[data-size="compact"] .t-title { font-size: var(--fs-sm); }
+[data-size="compact"] .task > .t-chips { flex: 0 1 auto; max-width: 100%; flex-wrap: nowrap; overflow: hidden; }
+[data-size="compact"] .t-chips .t-tag { flex: 0 1 auto; min-width: 4ch; white-space: nowrap; text-overflow: ellipsis; padding-block: var(--sp-05); }
+/* On the labels' line while both fit, else on one of its own. */
+[data-size="compact"] .task > .t-meta { flex: 1 0 auto; max-width: 100%; }
+[data-size="compact"] .t-when { flex-wrap: nowrap; }
+[data-size="compact"] .task > .t-color { position: absolute; inset-block: var(--sp-15); inset-inline-start: 5px; width: 4px; height: auto; }
+[data-size="compact"] .task[data-color] { padding-inline-start: var(--sp-35); }
+
+/* Nobody has it: an empty ring on every small card says little. */
+[data-size="compact"] .t-meta > .no-assignee { display: none; }
+[data-size="compact"] .t-meta:not(:has(> :not(.no-assignee, .who))) { position: absolute; }
+
+/* Detailed: the start of the notes, a bar for the steps and the fields by name. */
+[data-size="detailed"] .task { gap: var(--sp-2); padding: var(--sp-3); }
+.t-notes { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.t-steps { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.t-steps-bar { flex: 1; height: 4px; border-radius: var(--r-pill); background: var(--hair2); overflow: hidden; }
+.t-steps-bar i { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
+[dir="rtl"] .t-steps-bar i { transform-origin: right; }
+.t-steps[data-done] .t-steps-bar i { background: var(--ok); }
+.t-rows { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); }
+.t-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 18px; }
+.t-row-n { flex: 0 0 34%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.t-row-v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); color: var(--ink); overflow-wrap: anywhere; }
+@media (forced-colors: active) { .t-color, .t-steps-bar i { forced-color-adjust: none; } .t-steps-bar { border: 1px solid CanvasText; } }
+/* The face says who on a compact card; the name is still there for a screen reader and in the tooltip. */
+[data-size="compact"] .t-meta > .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ln-look { flex: 1; min-height: 0; display: flex; flex-direction: column; }

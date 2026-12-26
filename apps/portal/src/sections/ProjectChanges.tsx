@@ -72,17 +72,24 @@ function ChangeList({ row, tasks, shared, onTab, projectId }: Props & { projectI
           {(all ? changes : changes.slice(0, CHANGE_LIMIT)).map((c) => <ChangeRow key={c.id} c={c} apps={read.apps} now={now} onOpen={open} />)}
         </ul>
         {changes.length > CHANGE_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${changes.length})`}</LinkButton></div>}
+        {notHere(all ? changes : changes.slice(0, CHANGE_LIMIT), read.apps).map((words) => <p key={words} class="muted portal-showmore" style={{ margin: 0, fontSize: "var(--fs-meta)" }}>{words}</p>)}
       </div>}
       {read.failed && <NotChecked words={changes.length ? "Some of this could not be checked." : "This could not be checked."} checking={res.loading} onRetry={() => void res.reload()} />}
     </Section>
   );
 }
 
+/** Why some of the rows do not open, once for each app: said on every row, it was longer than what changed. */
+function notHere(changes: readonly Change[], apps: ReadonlyMap<string, AppHere> | null): string[] {
+  const ids = new Set(changes.filter((c) => c.opens.to !== "tab" && c.opens.to !== "shared").map((c) => c.app));
+  return [...ids].flatMap((id) => { const { off } = appAt(id, apps, "project"); return off ? [`${off}, so what changed in it does not open from here.`] : []; });
+}
+
 function ChangeRow({ c, apps, now, onOpen }: { c: Change; apps: ReadonlyMap<string, AppHere> | null; now: number; onOpen: (c: Change) => void }) {
   const at = appAt(c.app, apps, "project"), app = at.app;
   // What the Portal shows itself opens here, whatever the project's apps are.
   const off = c.opens.to === "tab" || c.opens.to === "shared" ? null : at.off;
-  const line = [c.words, off ?? app].join(" · "), when = ago(c.at, now);
+  const line = [c.words, app].join(" · "), when = ago(c.at, now);
   const body = <>
     <PackageIcon id={c.app} name={app} size={26} />
     <span class="pt-team-main"><span class="ell" title={c.title}>{c.title}</span><span class="muted ell" title={line}>{line}</span></span>
