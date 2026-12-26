@@ -1,7 +1,7 @@
 //! Project CRUD and project-level PM metadata (status, health, targetDate, leadUserId).
 
 use super::orgs::{find_project, find_ws, withdraw_scope_listings};
-use super::{audit, check_slug, clean_name, conflict, double_option, slugify};
+use super::{audit, check_slug, clean_name, conflict, double_option, merge_text, slugify, still_as_shown};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
@@ -40,6 +40,9 @@ pub struct ProjectPatch {
     pub lead_user_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
     pub health: Option<Option<String>>,
+    /// What the sender saw in the fields it changes ([`still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 pub(crate) fn project_json(p: &Project, role: Option<String>) -> Value {
@@ -147,9 +150,19 @@ pub fn get_project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
     Ok(json!({ "project": project_json(&p, role) }))
 }
 
-pub fn patch_project(tx: &mut Tx<'_>, user: &User, id: &str, patch: ProjectPatch) -> MiniResult<Value> {
+pub fn patch_project(tx: &mut Tx<'_>, user: &User, id: &str, mut patch: ProjectPatch) -> MiniResult<Value> {
     let mut p = find_project(tx, id)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
+    let description = merge_text(patch.base.as_ref(), "description", &mut patch.description, &p.description);
+    let now = project_json(&p, None);
+    still_as_shown(patch.base.as_ref(), "this project", [
+        ("name", patch.name.as_ref().map(|v| json!(v.trim())), now["name"].clone()),
+        ("description", description, now["description"].clone()),
+        ("status", patch.status.as_ref().map(|v| json!(v)), now["status"].clone()),
+        ("targetDate", patch.target_date.as_ref().map(|v| json!(v)), now["targetDate"].clone()),
+        ("leadUserId", patch.lead_user_id.as_ref().map(|v| json!(v)), now["leadUserId"].clone()),
+        ("health", patch.health.as_ref().map(|v| json!(v)), now["health"].clone()),
+    ])?;
     if let Some(n) = patch.name {
         p.name = clean_name(&n, "Project name")?;
     }

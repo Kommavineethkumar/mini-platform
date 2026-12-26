@@ -469,6 +469,7 @@ export type LabId =
   | "projectdesk"
   | "projectevents"
   | "projects"
+  | "pulledaway"
   | "quickinsert"
   | "quiet"
   | "quietcards"
@@ -2669,6 +2670,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Set how many hours you want to focus this week, and hours for up to three things. One quiet line under the timer says how much is done and what it takes from here, and pressing it opens the week by day.",
     where: "Focus, one line under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsFocusGoal" },
+  },
+  {
+    id: "pulledaway",
+    name: "What pulled you away",
+    sentence: "When you pause a focus block, a row of small buttons asks what it was. One press keeps it with the block, and Where your time went says what pulled you away most in the week.",
+    where: "Focus, under the timer while a block is paused",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsPulledAway" },
   },
   {
     id: "findtime",
