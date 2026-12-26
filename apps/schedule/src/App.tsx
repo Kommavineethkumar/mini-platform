@@ -83,6 +83,8 @@ import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from
 import { CalendarImport, TAKE_BACK } from "./CalendarImport";
 import { ExportDialog } from "./ExportDialog";
 import { PrintDialog } from "./PrintDialog";
+import { HOUR_OF, daysHidden, hiddenEvents, hourBy, monthShown, useViewOptions, weekShown, weekStep, workdayIn } from "./viewOptions";
+import { AtTheWeekend, ViewOptionsRows } from "./ViewOptionsRows";
 import { isPast } from "./calendarPlan";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
@@ -896,16 +898,18 @@ export function App() {
   const ask = useMemo(() => (typed && readsEnglish(navigator.language) ? readAsk(typed, { now: minuteNow, weekStart }) : null), [typed, minuteNow, weekStart]);
   const q = useMemo(() => (ask && !stored.some((s) => matches(s.value, typed)) ? "" : typed), [ask, stored, typed]);
   const oneDay = view === "day" || view === "river";
-  const weeks = useMemo(() => (view === "month" ? monthWeeks(anchor, weekStart) : []), [anchor, view, weekStart]);
-  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : view === "month" ? weeks.flat() : weekDays(anchor, weekStart)), [anchor, oneDay, view, weeks, weekStart]);
+  // How this person likes the week and the month drawn (viewOptions.ts).
+  const looks = useViewOptions();
+  const weeks = useMemo(() => (view === "month" ? monthShown(monthWeeks(anchor, weekStart), anchor, startOfDay(now), looks) : []), [anchor, view, weekStart, looks.weekend, startOfDay(now)]);
+  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : view === "month" ? weeks.flat() : view === "week" ? weekShown(anchor, weekStart, looks) : weekDays(anchor, weekStart)), [anchor, oneDay, view, weeks, weekStart, looks.weekend, looks.few]);
   const firstDay = days[0];
   if (firstDay === undefined) throw new Error("The schedule has no days to show.");
   const portfolioWeekStart = view === "week" && room && ownsOverlayRoom() && room.scope.kind !== "personal" &&
     room.status !== "closed" && room.status !== "access-removed" && mini.context?.account && mini.context?.org
-    ? dayKey(firstDay) : null;
+    ? dayKey(startOfWeek(firstDay, weekStart)) : null;
   const portfolioRoomContext = roomContext.current;
   const portfolioScope = useMemo<PortfolioWeekScope | null>(() => room && portfolioWeekStart
-    ? { weekStart: portfolioWeekStart, days: days.map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
+    ? { weekStart: portfolioWeekStart, days: weekDays(firstDay, weekStart).map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
   const portfolio = usePortfolioWeek(portfolioScope, () => ownsOverlayRoom() &&
     room?.status !== "closed" && room?.status !== "access-removed");
   const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1], 1) }), [stored, days]);
@@ -915,6 +919,11 @@ export function App() {
   const drawn = useMemo(() => (only ? occurrences.filter(projectHas) : occurrences), [occurrences, only, projectHas]);
   const shown = useMemo(() => (q ? drawn.filter((o) => matches(o.value, q)) : drawn), [drawn, q]);
   /** The same choice for days that are not on screen: what is printed. */
+  const atWeekend = useMemo(() => {
+    if (looks.weekend || (view !== "month" && (view !== "week" || looks.few))) return 0;
+    const all = view === "month" ? monthWeeks(anchor, weekStart).flat().filter((d) => startOfMonth(d) === startOfMonth(anchor)) : weekDays(anchor, weekStart);
+    return hiddenEvents(stored, daysHidden(all, days), days, (o) => (!only || projectHas(o)) && (!q || matches(o.value, q))).length;
+  }, [stored, days, looks.weekend, looks.few, view, anchor, weekStart, only, projectHas, q]);
   const printKeep = useMemo(() => (q || only ? (o: Occurrence) => (!only || projectHas(o)) && (!q || matches(o.value, q)) : undefined), [q, only, projectHas]);
   // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
   const searchDay = startOfDay(now);
@@ -1444,10 +1453,10 @@ export function App() {
   /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
   const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
   const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
-  const period = oneDay ? "day" : view === "month" ? "month" : "week";
+  const period = oneDay ? "day" : view === "month" ? "month" : view === "week" && looks.few ? "three days" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
-    setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
+    setAnchor((current) => (view === "month" ? addMonths(current, direction) : view === "week" ? weekStep(current, direction, weekStart, looks) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
   onShortcut.current = open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
@@ -1455,6 +1464,7 @@ export function App() {
     else if (s === "date") setDating(true);
     else if (s === "undo") undoLast.current?.();
     else if (s === "new") { if (canCreate) newEvent(); }
+    else if (s === "taller" || s === "shorter") { if (view === "week" || view === "day") { const hour = hourBy(looks.hour, s === "taller" ? 1 : -1); if (hour !== looks.hour) looks.change({ hour }); } }
     else if (s === "print") { if (canExport) setPrinting(true); }
     else if (s === "day") {
       // The day the keyboard is on, where it is on one.
@@ -3116,6 +3126,7 @@ export function App() {
         <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
           open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3])}</Pill>}
+        <AtTheWeekend count={atWeekend} onShow={() => looks.change({ weekend: true })} />
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
@@ -3165,6 +3176,13 @@ export function App() {
           </>}
           {(offered.length > 0 || labs.appDates || portfolio.applies) && <MenuSep />}
           <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${LEAD_MIN} minutes before`}</MenuItem>
+          {(view === "week" || view === "day" || view === "month") && <MenuSep />}
+          {(view === "week" || view === "day" || view === "month") && <ViewOptionsRows view={view} options={{ ...looks, change: (next) => {
+            // Without the weekend the schedule can not stay at one of its days, and three days begin with today where it is on screen.
+            if (next.weekend === false && view === "week") setAnchor((a) => workdayIn(a, weekStart));
+            if (next.few && showsToday) setAnchor(todayStart);
+            looks.change(next);
+          } }} groups={moreGroups} run={moreRow} />}
           {(canExport || importTo !== null || canCreate || copiesWeek) && <>
             <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
@@ -3345,6 +3363,7 @@ export function App() {
             rootRef={viewRoot}
             search={q}
             weeks={weeks}
+            weekNumbers={looks.weekNumbers}
             month={anchor}
             entries={shown}
             overlays={overlays}
@@ -3386,6 +3405,7 @@ export function App() {
             search={q}
             toNow={toNow}
             days={days}
+            hourPx={HOUR_OF[looks.hour]}
             entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
             /* The block Focus is on is drawn as it would go on; its running time beside that would be the same thing twice. */
             overlays={restOpen ? overlays.filter((i) => i.id !== "focus:running") : overlays}
