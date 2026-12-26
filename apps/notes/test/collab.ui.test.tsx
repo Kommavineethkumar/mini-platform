@@ -1439,6 +1439,7 @@ describe("Personal isolation", () => {
     await vi.waitFor(() => expect(titles()).toContain("Private first brief"));
     const sent = net.log.length;
     await click(more());
+    await click(byText("More…"));
     await click(byText("Share as project brief…"));
     await vi.waitFor(() => expect(byText("Keep it personal")).toBeTruthy());
     expect(c.collab.scope().kind).toBe("personal");
@@ -1447,6 +1448,7 @@ describe("Personal isolation", () => {
     expect(sentToHost()).toEqual([]);
     await click(byText("Back to notes"));
     await click(more());
+    await click(byText("More…"));
     await click(byText("Share as project brief…"));
     await vi.waitFor(() => expect(byText("Share with Design")).toBeTruthy());
     let sections: Section[] = [];

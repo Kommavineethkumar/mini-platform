@@ -27,9 +27,9 @@ it("says that it is what was said before, why in plain words, and tries again on
   expect(root.textContent).toMatch(/Could not reach the portal · 14 min ago/);
   expect(root.textContent).not.toContain("os error");
   t.now({ status: "ok", data: LIST, updatedAt: Date.now() } as HostWidget);
-  await press("Retry");
+  await press("Try again");
   await act(settle);
-  expect([t.reads.at(-1), button("Retry"), root.textContent?.includes("Could not reach")]).toEqual([true, undefined, false]);
+  expect([t.reads.at(-1), button("Try again"), root.textContent?.includes("Could not reach")]).toEqual([true, undefined, false]);
 });
 it("says signed out for a session that ended, and nothing of a program's own message", async () => {
   await open(old("Sign in again: your session is missing or expired."));

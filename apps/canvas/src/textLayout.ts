@@ -65,7 +65,9 @@ function lettersIn(word: string, width: number, measure: (text: string) => numbe
  * are shares of the font size.
  */
 export interface TextMeasure {
-  width: (text: string, px: number) => number;
+  width: (text: string, px: number, face?: { bold?: boolean; italic?: boolean; font?: "serif" | "hand" | "mono" | undefined }) => number;
   ascent: number;
   descent: number;
+  /** `ascent` in another face (wordLayout.ts); the theme's when left out. */
+  ascentIn?: (font: "serif" | "hand" | "mono") => number;
 }
