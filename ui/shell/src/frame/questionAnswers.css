@@ -10,6 +10,10 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-ans-bar:dir(rtl) { transform-origin: right; }
 :root[data-motion="reduced"] .idisc-ans-bar { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .idisc-ans-bar { transition: none; } }
+/* The tick on an answer that was just picked pops in, as a checkbox's does. */
+button.idisc-ans[data-touched] .idisc-ans-n > svg { animation: mini-tick var(--dur-base) var(--ease-pop); }
+:root[data-motion="reduced"] button.idisc-ans[data-touched] .idisc-ans-n > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) button.idisc-ans[data-touched] .idisc-ans-n > svg { animation-name: mini-fade; } }
 /* Positioned, so that the words are drawn over the bar that comes before them. */
 .idisc-ans > :not(.idisc-ans-bar) { position: relative; }
 .idisc-ans-t { flex: 1; min-width: 0; }

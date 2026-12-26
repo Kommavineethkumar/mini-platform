@@ -1,8 +1,9 @@
 // What a workspace or project is working toward (docs/design/project-starters.md, "Goals"): each goal with how far it is by the work it
 // is linked to, and the form that adds or changes one. How far is never typed in, and nothing here is about who did what.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton, Waiting, useMakesRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useRowMotion } from "../pages/common/hooks";
 import { SaidWhenSettled } from "../pages/common/said";
 import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
@@ -48,6 +49,9 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   }, [turn, seen]);
   useEffect(() => { if (go.current && box.current) { const el = box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
 
+  // A goal that is reached travels to "Reached lately", and back when it is opened again.
+  useRowMotion(box, read && !form ? [...read.open, ...read.reached].map((g) => g.id) : undefined, { selector: "[data-goal-row]" });
+
   const say = (text: string, kept: Kept) => toast(text, { action: "Undo", undo: true, onAction: () => { void undoGoal(scope, kept).then(again); } });
   /** Do something to a goal, and show the list as it is then. */
   const act = async (what: () => Promise<Kept>, said: string, then: string) => {
@@ -88,7 +92,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
     </>}>
       {!read ? (failed
         ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : <div class="goals-wait" role="status" aria-label={`Reading the goals in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : <Waiting class="goals-wait" role="status" aria-label={`Reading the goals in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : <div ref={box}>
         {read.open.length ? (
           <ul class="goals-list" aria-label="Goals">{read.open.map((g) => (
@@ -102,7 +106,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
           <section class="goals-reached" aria-labelledby="goals-reached">
             <h3 id="goals-reached">Reached lately</h3>
             <ul>{read.reached.map((g) => (
-              <li key={g.id}><div>{g.title}<small>{dueWords(g, now)}</small></div>
+              <li key={g.id} data-goal-row="" data-flip-key={g.id}><div>{g.title}<small>{dueWords(g, now)}</small></div>
                 {may && <Button size="sm" kind="ghost" label={`Look back on “${g.title}”`} disabled={busy} onClick={() => { closeGoals(); openLooks(scope, { start: g.title }); }}>Look back</Button>}
                 {may && <Button size="sm" kind="ghost" label={`Open “${g.title}” again`} disabled={busy || full} onClick={() => void act(() => markReached(scope, g, false), "This goal is open again", `[data-goal="$"] h3`)}>Open again</Button>}</li>
             ))}</ul>
@@ -118,13 +122,15 @@ const PIECES = 8;
 function One({ goal, far, rows, scope, now, may, busy, open, onOpen, onChange, onReached }: { goal: Goal; far: Far; rows: readonly ShelfRow[]; scope: CollabScope; now: number; may: boolean; busy: boolean; open: boolean; onOpen: (on: boolean) => void; onChange: () => void; onReached: () => void }) {
   const [all, setAll] = useState(false), has = far.total + rows.length > 0, all_ = far.total > 0 && far.done === far.total, due = dueWords(goal, now), via = viaWords(goal.via);
   const pieces = all || far.pieces.length <= PIECES + 1 ? far.pieces : far.pieces.slice(0, PIECES), board = starterAppHere(STARTER_APPS.task.id);
+  const card = useRef<HTMLLIElement>(null), long = pieces.length > PIECES + 1;
+  useMakesRoom(card, open && has ? (long ? "all" : "some") : "", long ? `.goals-work > :nth-child(n + ${PIECES + 1})` : ".goals-work");
   const go = (ok: boolean, title: string) => { if (ok) { closeGoals(); focusFrontView(); } else toast(`“${title}” could not be opened here`, { icon: "warn" }); };
   const piece = (p: Piece) => (
     <ListRow size="lg" icon={p.done ? "check" : p.kind === "milestone" ? "flag" : "clock"} title={p.title} sub={p.done ? "Finished" : p.due ? `Due ${dayOf(p.due, now)}` : "Still open"}
       {...(p.kind === "task" && board ? { onClick: () => go(openItemOf({ appId: STARTER_APPS.task.id, key: p.id }, scope), p.title) } : {})} />
   );
   return (
-    <li class="goals-one" data-goal={goal.id}>
+    <li ref={card} class="goals-one" data-goal={goal.id} data-goal-row="" data-flip-key={goal.id}>
       <h3 tabIndex={-1}>{goal.title}</h3>
       <GoalBar done={far.done} total={far.total} />
       <p class="goals-far"><span>{farWords(far)}</span>{due && <span class="goal-due" data-late={isLate(goal, now) && !all_ ? "" : undefined}>{due}</span>}{via && <span>Added via {via}</span>}</p>

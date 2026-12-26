@@ -61,7 +61,7 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
   useSettled(line, due ? "" : next, true);
   return (
     <>
-      <header class="ch-head"><p ref={sum} class="ch-sum"><Counted text={due ? text : "Nothing due"} /></p>{children && <span class="ch-head-acts">{children}</span>}</header>
+      <header class="ch-head"><p ref={sum} class="ch-sum mini-home-figure"><Counted text={due ? text : "Nothing due"} /></p>{children && <span class="ch-head-acts">{children}</span>}</header>
       {!due && next && <p ref={line} class="ch-next">{next}</p>}
     </>
   );

@@ -1,4 +1,5 @@
-import { Button, Empty, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Empty, KindTile, ListRow, Skeleton, useKeepFocus, useListMotion, toneOf } from "@mini/kit";
+import { cardsStackGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Library, Tell } from "./App";
@@ -70,7 +71,7 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
   return (
     <div class="column" ref={root}>
       <header class="top">
-        <h1 tabIndex={-1}>Flashcards</h1>
+        <h1 class="mini-home-figure" tabIndex={-1}>Flashcards</h1>
         <Button icon="plus" onClick={() => onAdd("one")}>Add cards</Button>
         <More label="More" items={[
           { label: "Add deck", icon: "plus", onSelect: () => onNewDeck("one") },
@@ -92,10 +93,10 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
       <WaitingLine waiting={waiting} onCheck={onCheck} />
       {live}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
+      <ul role="list" class="rows mini-home-list decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots facts={about(d, team)} />{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
+            <ListRow size="lg" wrap lead={<KindTile glyph={cardsStackGlyph} tone={toneOf(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots facts={about(d, team)} />{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <span data-col="act"><Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button></span> : undefined} />
           </li>

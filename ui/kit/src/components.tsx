@@ -11,6 +11,8 @@ import { useIconChange } from "./iconChange";
 import { emptiesFirst } from "./searchClear";
 import { sayMainKey, sendsWithMod } from "./sendKey";
 import { lettersLeft, NO_ROOM, useGrowing } from "./growing";
+import { useDialogRoom, useFootRoom } from "./dialogRoom";
+import { withRound } from "./turn";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
 import { useFootClear } from "./keepClear";
@@ -117,7 +119,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 export function Button<N extends string>(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconOf<N>; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={withRound(props.icon, props.onClick)} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
       {props.icon && <ButtonIcon name={props.icon} size={14} />}
       {props.children}
@@ -133,7 +135,7 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
         <ButtonIcon name={icon} size={size} />
       </button>
@@ -150,7 +152,7 @@ export function IconButton<N extends string>(props: IconButtonProps<N>) {
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <ButtonIcon name={icon} size={size} />
     </button>
@@ -1114,12 +1116,19 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
+/** The host serves an app's icon as the sidebar draws it. A person who chose Classic icons (`data-icon-pack`, set by the SDK) sees each app's own. */
+function inPack(src: string): string {
+  const classic = typeof document !== "undefined" && document.documentElement.getAttribute("data-icon-pack") === "classic";
+  return classic && /\/api\/v1\/apps\/[^/?#]+\/icon$/.test(src) ? `${src}?pack=classic` : src;
+}
+
 /**
  * Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run.
  * From 28 px up the icon answers hover, focus and press, and `layers` (image URLs, back first) lets it come apart
  * while it does (iconStack.tsx); `play="open"` springs it once. Smaller icons are one still image.
  */
-export function AppIcon({ src, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+export function AppIcon({ src: asked, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+  const src = inPack(asked);
   const [ok, setOk] = useState<boolean | null>(() => iconKnown(src) ?? null);
   useEffect(() => {
     const hit = iconKnown(src);
@@ -1237,7 +1246,7 @@ function useTells(ref: RefObject<HTMLElement>, id: string, sub: boolean): string
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, still, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** It takes another size without being seen to: for buttons that must be pressed where they are drawn. */ still?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
@@ -1246,9 +1255,12 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
-  useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
+  // Before the exit: a dialog that closes on its way to another size leaves with its own ground.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, still, still || alert);
+  useFootRoom(ref, typeof title === "string" ? title : undefined);
+  useExit(ref);
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
@@ -1327,6 +1339,8 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useOverlayHold("sheet");
   useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
+  // A sheet is as tall as its place, so only its steps are followed.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, true);
   useExit(ref);
   useExit(scrimRef);
   return (

@@ -2,9 +2,10 @@
 // what to start in it, and its things as a card per app. What is on the cards is state/homeProject.ts, and what
 // changed in it since the person was last here is state/homeVisit.ts; frame/Home.tsx puts these between the question and the apps. A
 // row does what the project's row in the sidebar does, and what is started here goes in it.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { AppIcon, Button, ago } from "@mini/kit";
 import { api } from "../api/client";
+import { useMoreRows } from "../pages/common/hooks";
 import { heldTitle, heldWhen, projectCards, type ProjectCard } from "../state/homeProject";
 import { visit } from "../state/homeProjectsNewsStore";
 import { newsCount, newsOf } from "../state/homeVisit";
@@ -77,6 +78,8 @@ function Thing({ p, h, onMenu }: { p: Project; h: Held; onMenu: OnMenu }) {
 
 function Card({ p, card, onMenu }: { p: Project; card: ProjectCard; onMenu: OnMenu }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, card.shown);
   const n = card.held.length, more = n - card.shown, news = newsCount(visit.value, card.held);
   return (
     <li class="home-card" data-app={card.appId} data-wide={card.wide ? "" : undefined} style={{ "--app": card.color, "--share": `${Math.round(card.share * 100)}%` }}>
@@ -85,7 +88,7 @@ function Card({ p, card, onMenu }: { p: Project; card: ProjectCard; onMenu: OnMe
         <h4 class="home-card-name">{card.name}</h4>
         <span class="home-card-n">{n}<span class="sr-only">{n === 1 ? " thing" : " things"}</span>{news && ` · ${news}`}</span>
       </div>
-      <ul class="home-card-rows">{(all ? card.held : card.held.slice(0, card.shown)).map((h) => <Thing key={itemKey(h.item)} p={p} h={h} onMenu={onMenu} />)}</ul>
+      <ul ref={list} class="home-card-rows">{(all ? card.held : card.held.slice(0, card.shown)).map((h) => <Thing key={itemKey(h.item)} p={p} h={h} onMenu={onMenu} />)}</ul>
       {more > 0 && <Button size="sm" kind="ghost" class="home-card-more" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>}
     </li>
   );

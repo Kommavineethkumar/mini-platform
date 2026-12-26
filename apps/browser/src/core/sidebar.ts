@@ -78,6 +78,8 @@ export interface SidebarEntry {
   badge?: string;
   ownerInstance?: string;
   icon?: string;
+  /** The site's icon as it moves, on the tab in front only. Mini plays it in place of `icon`, never with motion reduced. */
+  iconMotion?: string;
   url?: string;
   group?: { id: string; title: string; color?: string };
   parentId?: string;
@@ -125,6 +127,8 @@ export interface EntryEnv {
   sharing?: ReadonlySet<string>;
   /** host -> data URL the page gave as its icon */
   icons?: Readonly<Record<string, string>>;
+  /** host -> the same icon as it moves, checked (core/movingIcon.ts). Only the tab in front carries it. */
+  moving?: Readonly<Record<string, string>>;
   /** tab id -> JPEG data URL, ≤ 64 KB */
   thumbs?: Readonly<Record<string, string>>;
   /** tab id -> the page's colour as #rrggbb; only pinned web tabs (not private, not the agent's) carry it into their entry. */
@@ -936,6 +940,18 @@ function withAccent(e: SidebarEntry, raw: string): SidebarEntry {
   return entry;
 }
 
+const motionCache = new WeakMap<SidebarEntry, SidebarEntry>();
+/** The row of the tab in front with its site's moving icon. A sleeping tab's page is closed, and a private one never says its site. */
+function withMotion(e: SidebarEntry, t: Tab, moving: EntryEnv["moving"]): SidebarEntry {
+  const iconMotion = t.private || t.sleeping ? undefined : moving?.[hostOf(t.url)];
+  if (!iconMotion) return e;
+  const hit = motionCache.get(e);
+  if (hit?.iconMotion === iconMotion) return hit;
+  const entry: SidebarEntry = { ...e, iconMotion };
+  motionCache.set(e, entry);
+  return entry;
+}
+
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let tabs: readonly Tab[] = s.tabs;
@@ -1000,6 +1016,8 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
       if (hex !== undefined) entries[index] = withAccent(at(entries, index), hex);
     }
   }
+  const front = env.moving ? entries.findIndex((e) => e.state?.active) : -1;
+  if (front >= 0) entries[front] = withMotion(at(entries, front), at(tabs, front), env.moving);
   // Record exact <=4-entry delta against the previous build (1-slot, never retained in a chain)
   // so diffEntries skips ~496–499 unchanged entries.
   const prev = lastBuiltEntries;
@@ -1151,19 +1169,19 @@ export function updatePublish(held: readonly SidebarEntry[], placed: PlacedUpdat
 }
 
 /** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
-export interface SentEntry { body: string; thumb?: string; icon?: string; badge?: string }
+export interface SentEntry { body: string; thumb?: string; icon?: string; motion?: string; badge?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
 
 function sentEntryOf(e: SidebarEntry): SentEntry {
   let sent = entrySentCache.get(e);
-  if (sent === undefined || sent.thumb !== e.thumbnail || sent.icon !== e.icon) {
+  if (sent === undefined || sent.thumb !== e.thumbnail || sent.icon !== e.icon || sent.motion !== e.iconMotion) {
     let body = entryBodyJson.get(e);
     if (body === undefined) {
-      const { thumbnail: _t, icon: _i, ...rest } = e;
+      const { thumbnail: _t, icon: _i, iconMotion: _m, ...rest } = e;
       body = JSON.stringify(rest);
       entryBodyJson.set(e, body);
     }
-    sent = { body, thumb: e.thumbnail, icon: e.icon, badge: e.badge };
+    sent = { body, thumb: e.thumbnail, icon: e.icon, motion: e.iconMotion, badge: e.badge };
     entrySentCache.set(e, sent);
   }
   return sent;
@@ -1189,7 +1207,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
       const sent = sentEntryOf(e);
       const was = prev.get(e.id);
       json.set(e.id, sent);
-      if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
+      if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion)) {
         upsert.push(withoutOldBadge(e, was));
       }
     }
@@ -1203,7 +1221,7 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
     const sent = sentEntryOf(e);
     json.set(e.id, sent);
     const was = prev.get(e.id);
-    if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon)) {
+    if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion)) {
       upsert.push(withoutOldBadge(e, was));
     }
   }

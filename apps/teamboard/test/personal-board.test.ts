@@ -382,7 +382,7 @@ describe("Run with Agent handoff", () => {
     const t = sample();
     expect(agentHandoff(t, { columns: PERSONAL_COLUMNS, personal: true })).toEqual({
       app: AGENT_APP, view: "panel", slot: "sidebar-panel",
-      params: { prompt: buildTaskPrompt(t, { columns: PERSONAL_COLUMNS, personal: true }), send: false, source: "teamboard" },
+      params: { prompt: buildTaskPrompt(t, { columns: PERSONAL_COLUMNS, personal: true }), send: false, source: "teamboard", task: { title: t.title, labels: t.labels, notes: t.notes } },
     });
     expect(AGENT_APP).toBe("dev.mini.agent");
   });

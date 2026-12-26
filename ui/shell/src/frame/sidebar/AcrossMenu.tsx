@@ -6,6 +6,7 @@ import { acrossPick, acrossTargets, nameWithTeam, refreshAcross } from "../../st
 import { canGoAcross, moveLabel } from "../../state/pagesAcrossWords";
 import type { SbEntry } from "../../state/sidebarModel";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
+import { MenuRoom } from "./MenuRoom";
 import { moveAcross } from "./moveAcross";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 
@@ -48,8 +49,8 @@ function AcrossPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: nu
   return (
     <Popover x={x} y={y} width={244} onClose={close} label={`${head} another workspace`}>
       <div class="sb-mh">{head}</div>
-      {shown.map((w) => <WorkspaceMenuItem key={w.context.workspace} seed={w.context.workspace} onClick={() => { close(); void moveAcross(rows, w); }}>{nameWithTeam(w)}</WorkspaceMenuItem>)}
-      {shown.length < all.length && <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
+      <MenuRoom shows={more}>{shown.map((w) => <WorkspaceMenuItem key={w.context.workspace} seed={w.context.workspace} onClick={() => { close(); void moveAcross(rows, w); }}>{nameWithTeam(w)}</WorkspaceMenuItem>)}
+      {shown.length < all.length && <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}</MenuRoom>
     </Popover>
   );
 }

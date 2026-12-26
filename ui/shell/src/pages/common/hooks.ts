@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, personActed, settle, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
+import { SETTLE_SM, personActed, settle, useListMotion, useMakesRoom, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -222,6 +222,11 @@ export function useSettlePicked(ref: RefObject<HTMLElement | null>, id: string |
   const last = useRef({ id, n: 0 });
   if (last.current.id !== id) last.current = { id, n: last.current.n + (personActed() ? 1 : 0) };
   useSettleSm(ref, last.current.n);
+}
+
+/** "Show 4 more" and "Show fewer" under a list that shows its `first` rows: the rest drops in, and what is under the list goes down with it, and back. */
+export function useMoreRows(list: RefObject<HTMLElement | null>, all: boolean, first: number, /** Which of the rows can be more: one that always stands last is not. */ of = ""): void {
+  useMakesRoom(list, all ? "all" : "", `:scope > ${of}:nth-child(n + ${first + 1})`);
 }
 
 const NO_ROWS: readonly string[] = [];

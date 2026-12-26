@@ -4,7 +4,7 @@ import { anchorOf, slowUse } from "../state/firstHints";
 import { keyShown } from "../state/shortcuts";
 import { batch, effect, signal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, ariaKeyShortcuts, formatShortcut, useTooltip, useMakesRoom } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, ariaKeyShortcuts, arrive, formatShortcut, useBump, useLeaving, useTooltip, useMakesRoom } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { alone } from "../state/teamSize";
 import { openWhoSees } from "../state/whoCanSeeStore";
@@ -12,6 +12,7 @@ import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
+import { paneMotionOn } from "./paneSettle";
 import { usePinch, useSwipe } from "./useShellGestures";
 import { PaneBandActions, PaneMenu } from "./ViewActions";
 import { TopbarMenu, onBareBand } from "./TopbarMenu";
@@ -42,6 +43,7 @@ import { hostQuiet } from "../state/hostQuiet";
 import { offlineSince } from "../state/offline";
 import { appUpdate } from "../state/appUpdate";
 import { GlanceChip } from "./GlanceSafe";
+import { useBandSlide } from "./bandSlide";
 import { dnd, dndEnds, setDnd, setDndUntil, wireProactive } from "../state/proactive";
 import { dndChoices, dndEndText } from "../state/proactiveModel";
 import { QuietMenuItems } from "./QuietHour";
@@ -107,6 +109,8 @@ const controlsAtNow = signal(0);
 function StatusItems({ slot, more }: { slot: ShownStatus | null; more: number }) {
   useEffect(() => { wireStatus(); }, []);
   const [menu, setMenu] = useState<{ x: number; y: number; item: ShownStatus } | null>(null);
+  const count = useRef<HTMLSpanElement>(null);
+  useBump(count, more);
   if (!slot && !more) return null;
   const click = (i: ShownStatus, e: MouseEvent) => {
     if (!i.menu?.length) { activate(i); return; }
@@ -121,12 +125,12 @@ function StatusItems({ slot, more }: { slot: ShownStatus | null; more: number })
         <TipButton key={slot.appId} class="tb-st" data-tint={slot.tint} aria-label={label(slot)} tip={label(slot)} aria-haspopup={slot.menu?.length ? "menu" : undefined} aria-expanded={expanded(slot)} onClick={(e) => click(slot, e as unknown as MouseEvent)}>
           <StatusIcon icon={slot.icon} />
           {slot.text && <span class="tb-st-t">{slot.text}</span>}
-          {slot.progress !== undefined && <span class="tb-st-bar" aria-hidden="true"><i style={{ width: `${Math.round(slot.progress * 100)}%` }} /></span>}
+          {slot.progress !== undefined && <span class="tb-st-bar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.round(slot.progress * 100) / 100})` }} /></span>}
         </TipButton>
       )}
       {more > 0 && (
         <TipButton class="tb-st" aria-label={`${more} more status item${more > 1 ? "s" : ""}`} tip="Show them in Controls" aria-haspopup="menu" onClick={() => { controlsAtNow.value += 1; }}>
-          <span class="quiet-n">{more} more</span>
+          <span ref={count} class="quiet-n">{more} more</span>
         </TipButton>
       )}
       {menu && (
@@ -177,6 +181,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   const picks = useRef<HTMLDivElement>(null);
   useMakesRoom(picks, dndPick ? "dnd" : quietPick ? "quiet" : "", dndPick ? undefined : ":scope > :not(:first-child)");
   const btn = useRef<HTMLButtonElement>(null);
+  const dot = useLeaving<HTMLSpanElement>();
   const presentingOn = presenting.value;
   const dndOn = dnd.value;
   // What is on, in the button's name. A running quiet hour or focus block is a timed Do Not Disturb: it counts too.
@@ -206,7 +211,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
     <span class="tb-ctl nodrag">
       <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
-        {live && <span class="tb-ctl-dot" aria-hidden="true" />}
+        {live && <span ref={dot} class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="quiet-n" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
       {tip}
@@ -400,6 +405,7 @@ export function TopBand() {
   const status = slotStatus([...statusShown, ...statusMore], above);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+  useBandSlide(rightRef);
   // Settings › Shortcuts › Gestures: neither does anything until the person assigns it.
   const swipe = useSwipe(headerRef, "topbar.swipe");
   usePinch(headerRef);
@@ -489,6 +495,17 @@ export function TopBand() {
   // Another view may have a longer name while its title keeps the same width, which no observer sees.
   const named = solo ? itemTitle(solo).app : title;
   useLayoutEffect(() => { measureTitle.current?.(); }, [named, solo?.id, bv?.itemId]);
+  // Another view in front: its name and its own buttons come in together, standing still, and the app's buttons with them when it is
+  // another app's. Never as the window starts.
+  const front = bv?.itemId ?? solo?.id ?? "";
+  const was = useRef({ front, stripApp });
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = { front, stripApp };
+    if (!paneMotionOn()) return;
+    const parts = [from.front !== front && ".tb-title, .tb-view, .bb-left, .bb-right", from.stripApp !== stripApp && ".tb-acts"].filter(Boolean).join(", ");
+    if (parts) for (const el of headerRef.current?.querySelectorAll<HTMLElement>(parts) ?? []) arrive(el);
+  }, [front, stripApp]);
   // A right click: on the view's name its own menu, the ▾'s; on the bar's bare ground the bar's.
   const [menu, setMenu] = useState<{ x: number; y: number; of: "view" | "bar" } | null>(null);
   const onContextMenu = (e: MouseEvent) => {
@@ -535,7 +552,7 @@ export function TopBand() {
       {/* First in the group, so nothing in it moves when a tab starts to play. */}
       {playerOn.value && !voiceUp && <PlayerPill />}
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
-      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself.">Reconnecting…</span>}
+      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself."><Spinner size={10} color="currentColor" label="" />Reconnecting…</span>}
       {connection.value === "online" && hostQuiet.value && <span class="conn host-quiet" role="status" title="What you do now waits until Mini answers. This goes away by itself.">Mini is not answering</span>}
       <OfflineChip />
       <BandSearch />

@@ -1,6 +1,6 @@
 // Rules another workspace or project of the team has, to use here too (state/ruleElsewhere.ts): choose where from, then which.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Select, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Select, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { ruleWords, type RuleWords } from "@mini/types/teamRules";
 import type { Place } from "../state/ruleDraft";
@@ -38,7 +38,7 @@ export function RulesTake({ scope, place, have, onBack, onClose, onTaken }: { sc
       {!!near?.length && <Button kind="primary" disabled={busy || !chosen.length} onClick={() => void take()}>{busy ? "Adding…" : chosen.length === 1 ? "Add 1 rule" : `Add ${chosen.length || ""} rules`.replace("  ", " ")}</Button>}
     </>}>
       {failed ? <Empty icon="warn" title="Mini could not read the rules" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : !near ? <div class="rules-wait" role="status" aria-label="Looking in your other places"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : !near ? <Waiting class="rules-wait" role="status" aria-label="Looking in your other places"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
         : !at ? <Empty icon="zap" title="No other place has rules" sub="Rules in the other workspaces and projects you can open are offered here." />
         : <div ref={box} class="rules-box">
           {near.length > 1 ? <Select label="From" value={at.scope.key} options={near.map((n) => ({ value: n.scope.key, label: called(n.scope) }))} disabled={busy} onChange={(v) => { setFrom(v); setNot(null); setError(undefined); }} /> : <p class="rules-hint">{`From ${called(at.scope)}`}</p>}

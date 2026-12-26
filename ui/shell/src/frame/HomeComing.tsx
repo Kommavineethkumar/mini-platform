@@ -1,7 +1,8 @@
 // "Coming up" on a project's home page: the next events made from its notes, canvases, sessions, files and chats, each with its day as a
 // leaf of a calendar. What is on it is state/homeComing.ts, the asking state/homeWorkStore.ts.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { useMoreRows } from "../pages/common/hooks";
 import { SCHEDULE_APP, dayKey } from "../state/dayGlance";
 import { COMING_SHOWN, markDate, markDay, type ComingRow } from "../state/homeComing";
 import { now } from "../state/sidebar";
@@ -10,10 +11,12 @@ import "./homeComing.css";
 
 export function HomeComing({ rows, open }: { rows: readonly ComingRow[]; /** Opens an app in this pane. */ open: (appId: string, params: unknown) => unknown }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, COMING_SHOWN);
   const more = rows.length - COMING_SHOWN, today = dayKey(now.value);
   return (
     <HomeSection title="Coming up" name="coming">
-      <ul class="home-list">
+      <ul ref={list} class="home-list">
         {(all ? rows : rows.slice(0, COMING_SHOWN)).map((r) => (
           <li key={r.id}>
             <button type="button" class="home-row" onClick={() => open(SCHEDULE_APP, { eventId: r.id, day: dayKey(r.start) })}>
