@@ -43,6 +43,8 @@ export class DrawDesk {
   readonly fingers = new Map<number, At>();
   /** A pen was used, so a finger or a palm moves the pages and leaves no mark. */
   penSeen = false;
+  /** The pen that is on the page now. */
+  penDown: number | null = null;
   /** The pages as laid out now, unturned, in points. */
   readonly sheets = new Map<number, Sheet>();
   /** The mark the keyboard should land on once it is drawn. */
@@ -63,6 +65,8 @@ export class DrawDesk {
     this.dirty = this.past.now.length > 0;
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+  /** A finger or a pen has left the glass. */
+  lift(id: number): void { this.fingers.delete(id); if (this.penDown === id) this.penDown = null; }
   tell(): void { for (const fn of this.listeners) fn(); }
   get marks(): Marks { return this.past.now; }
   /** Nothing was done here yet, so what is kept may still be read again. */

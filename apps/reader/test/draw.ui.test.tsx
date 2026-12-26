@@ -187,6 +187,18 @@ describe("drawing", () => {
     await drag([on(50, 250), on(90, 290)], { type: "touch", id: 9 }); expect(all(".draw-ink path")).toHaveLength(2);
     expect(by).toHaveBeenLastCalledWith(-40, -40);
   });
+  it("a hand resting on the page neither draws nor breaks the line the pen makes", async () => {
+    await open(); await begin();
+    const by = vi.fn(); must(q(".stage")).scrollBy = by as never;
+    await point("pointerdown", on(300, 400), { type: "touch", id: 3 }); await point("pointermove", on(302, 410), { type: "touch", id: 3 });
+    await point("pointerdown", on(100, 100), { type: "pen", id: 4 }); await point("pointermove", on(150, 120), { type: "pen", id: 4 });
+    await point("pointerdown", on(320, 420), { type: "touch", id: 5 }); await point("pointermove", on(330, 440), { type: "touch", id: 5 });
+    await point("pointermove", on(200, 100), { type: "pen", id: 4 }); await point("pointerup", on(200, 100), { type: "pen", id: 4 });
+    for (const id of [3, 5]) await point("pointerup", on(330, 440), { type: "touch", id });
+    await settle();
+    expect(by).not.toHaveBeenCalled(); expect(kept()).toHaveLength(1);
+    expect((kept()[0] as unknown as { points: number[] }).points.slice(0, 2)).toEqual([100, 100]);
+  });
   it("the highlighter lies in its own layer, blended with the page, and the middle button is left to the pages", async () => {
     await open(); await begin(); await key("h");
     await drag([on(80, 100), on(300, 101)]);

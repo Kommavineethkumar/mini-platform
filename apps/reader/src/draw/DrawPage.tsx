@@ -13,7 +13,7 @@ import type { PageBox } from "../view/layout";
 import { DRAG_SLOP } from "../view/pan";
 import type { DrawDesk } from "./desk";
 import { strokeOf, straightened } from "./ink";
-import { PAD, around, boundsOf, card, isShape, markAt, markedPages, pathOf, rubbed, said, shapeOf, within, wordsOf, type Mark, type NoteMark, type Rect, type ShapeMark, type StrokeMark, type Tool } from "./marks";
+import { PAD, around, boundsOf, card, isShape, markAt, markedPages, pathOf, rubbed, said, shapeOf, within, wordsOf, type Mark, type NoteMark, type Rect, type Shape, type ShapeMark, type StrokeMark, type Tool } from "./marks";
 import { sheetOf, toBox, toSheet, turnOf, type At } from "./turn";
 
 /** Shown again whenever the desk changes. */
@@ -28,7 +28,7 @@ const NEAR = 7, RUB = 9;
 const LONG = 4000;
 type Gesture = { id: number; from: At; client: At; of: string } & (
   | { how: "ink"; kind: "pen" | "marker"; dots: Dot[]; t0: number }
-  | { how: "shape"; to: At; even: boolean }
+  | { how: "shape"; kind: Shape; to: At; even: boolean }
   | { how: "rub"; last: At }
   | { how: "move"; marks: Mark[]; begun: boolean; id0: string; had: boolean }
   | { how: "frame"; to: At; keep: ReadonlySet<string> }
@@ -79,10 +79,11 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return; // the middle button moves the pages
     e.stopPropagation(); // and so does the hand tool, but not while drawing
-    if (e.pointerType === "pen") desk.penSeen = true;
+    // The hand that holds the pen may touch first, or while it writes: it never draws and never takes the line away.
+    if (e.pointerType === "pen") { desk.penSeen = true; desk.penDown = e.pointerId; if (now.current && desk.fingers.has(now.current.id)) drop(); }
     if (e.pointerType === "touch") {
       desk.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (desk.fingers.size > 1 || desk.penSeen) { drop(); hold(e); return; }
+      if (desk.fingers.size > 1 || desk.penSeen) { if (now.current && desk.fingers.has(now.current.id)) drop(); hold(e); return; }
     }
     if (now.current) return;
     if (desk.typing) { desk.commit(); return; } // the press beside a note ends it
@@ -90,7 +91,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
     const from = at(e), base = { id: e.pointerId, from, client: { x: e.clientX, y: e.clientY }, of: desk.gesture() }, { tool } = desk, near = NEAR / zoom();
     if (tool === "pen" || tool === "marker") { now.current = { ...base, how: "ink", kind: tool, dots: [{ ...from, t: e.timeStamp, p: e.pressure }], t0: e.timeStamp }; draw(); }
     else if (tool === "eraser") { now.current = { ...base, how: "rub", last: from }; desk.erase(rubbed(desk.on(n), from, from, RUB / zoom(), desk.deps.measure), base.of); }
-    else if (isShape(tool)) now.current = { ...base, how: "shape", to: from, even: e.shiftKey };
+    else if (isShape(tool)) now.current = { ...base, how: "shape", kind: tool, to: from, even: e.shiftKey };
     else if (tool === "note") now.current = { ...base, how: "note", on: markAt(desk.on(n).filter((m) => m.kind === "note"), from.x, from.y, 0, desk.deps.measure)?.id ?? null };
     else {
       const hit = markAt(desk.on(n), from.x, from.y, near, desk.deps.measure), had = !!hit && desk.chosen.has(hit.id);
@@ -103,7 +104,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
   const draw = () => {
     const g = now.current;
     if (g?.how === "ink") { const mark = inkOf(g); setLive(mark && { mark }); }
-    else if (g?.how === "shape") setLive({ mark: shapeOf(desk.tool as ShapeMark["kind"], n, desk.pens.pen, g.from, g.to, g.even) });
+    else if (g?.how === "shape") setLive({ mark: shapeOf(g.kind, n, desk.pens.pen, g.from, g.to, g.even) });
     else if (g?.how === "frame") setLive({ frame: frameOf(g.from, g.to) });
   };
   const move = (e: PointerEvent) => {
@@ -112,7 +113,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
       if (desk.fingers.size > 1 || desk.penSeen) {
         const all = desk.fingers.size;
         if (now.current?.id === e.pointerId) drop(); // the second finger came down on another page
-        root.current?.closest(".stage")?.scrollBy((finger.x - e.clientX) / all, (finger.y - e.clientY) / all);
+        if (desk.penDown === null) root.current?.closest(".stage")?.scrollBy((finger.x - e.clientX) / all, (finger.y - e.clientY) / all);
       }
       desk.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
@@ -133,13 +134,13 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
     else if (g.how === "move" && (g.begun || long(g, e))) { g.begun = true; desk.carry(g.marks, to.x - g.from.x, to.y - g.from.y, g.of); }
   };
   const up = (e: PointerEvent) => {
-    desk.fingers.delete(e.pointerId);
+    desk.lift(e.pointerId);
     const g = now.current;
     if (!g || g.id !== e.pointerId) return;
     cancelAnimationFrame(due.current);
     now.current = null;
     if (g.how === "ink") desk.stroke(g.kind, n, g.dots, zoom(), g.of);
-    else if (g.how === "shape") { if (long(g, e)) desk.add([shapeOf(desk.tool as ShapeMark["kind"], n, desk.pens.pen, g.from, at(e), e.shiftKey)], g.of); }
+    else if (g.how === "shape") { if (long(g, e)) desk.add([shapeOf(g.kind, n, desk.pens.pen, g.from, at(e), e.shiftKey)], g.of); }
     else if (g.how === "frame") { if (long(g, e)) desk.choose([...g.keep, ...within(desk.on(n), frameOf(g.from, at(e)), desk.deps.measure).map((m) => m.id)]); }
     else if (g.how === "move") { if (!g.begun && g.had) desk.choose([...desk.chosen].filter((id) => id !== g.id0)); }
     else if (g.how === "note" && !long(g, e)) { if (g.on) desk.edit(g.on); else desk.write(n, g.from); }
@@ -147,7 +148,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
   };
   /** The keyboard goes to the pages, from a field or a mark it was in. A finger's own late press does not take it from the note it just began. */
   const toPages = (e?: MouseEvent) => { e?.preventDefault(); if (!desk.typing) root.current?.closest<HTMLElement>(".stage")?.focus({ preventScroll: true }); };
-  const lost = (e: PointerEvent) => { desk.fingers.delete(e.pointerId); if (now.current?.id === e.pointerId) drop(); };
+  const lost = (e: PointerEvent) => { desk.lift(e.pointerId); if (now.current?.id === e.pointerId) drop(); };
 
   const { tool } = desk, tipWide = tool === "eraser" ? 2 * RUB : tool === "marker" ? desk.pens.marker.width * k : tool === "pen" ? Math.max(4, desk.pens.pen.width * k) : 0;
   return (

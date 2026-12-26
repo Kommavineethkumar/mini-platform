@@ -75,7 +75,8 @@ describe("the pen", () => {
   });
   it("cuts a stroke with very many points into several that meet", () => {
     let seed = 7;
-    const rough = Array.from({ length: 9000 }, (_, i) => ({ x: (i % 500) + 10, y: (seed = (seed * 16807) % 2147483647) % 700, t: i * 8 })), parts = strokeOf(rough, 2, 1);
+    const roll = () => { seed = (seed * 16807) % 2147483647; return seed; };
+    const rough = Array.from({ length: 9000 }, (_, i) => ({ x: (i % 500) + 10, y: roll() % 700, t: i * 8 })), parts = strokeOf(rough, 2, 1);
     expect(parts.length).toBeGreaterThan(1);
     for (const [i, p] of parts.entries()) { expect(p.length).toBeLessThanOrEqual(MAX_POINTS * 3); const next = parts[i + 1]; if (next) expect(p.slice(-3)).toEqual(next.slice(0, 3)); }
   });

@@ -69,7 +69,7 @@ export function DrawUi({ desk, session, labels, refocus, onClose }: { desk: Draw
   const latest = useRef(heard);
   latest.current = heard;
   useEffect(() => {
-    const key = (e: KeyboardEvent) => latest.current(e), gone = (e: PointerEvent) => { desk.fingers.delete(e.pointerId); };
+    const key = (e: KeyboardEvent) => latest.current(e), gone = (e: PointerEvent) => desk.lift(e.pointerId);
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerup", gone); window.addEventListener("pointercancel", gone);
     return () => { window.removeEventListener("keydown", key, true); window.removeEventListener("pointerup", gone); window.removeEventListener("pointercancel", gone); desk.fingers.clear(); };
@@ -110,7 +110,7 @@ export function DrawUi({ desk, session, labels, refocus, onClose }: { desk: Draw
         <div class="draw-styles">
           {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would be a form's */}
           <div class="draw-swatches" role="group" aria-label="Colour">
-            {(family === "pen" ? PEN_COLOURS : WASH_COLOURS).map((c) => <button key={c} type="button" class="draw-swatch" aria-pressed={pen.colour === c} aria-label={COLOURS[c].name} title={COLOURS[c].name} onClick={() => { close(); desk.restyle({ colour: c }); }}><span style={{ background: `var(--draw-${shows}-${c})` }}>{pen.colour === c && <Icon name="check" size={13} />}</span></button>)}
+            {(family === "pen" ? PEN_COLOURS : WASH_COLOURS).map((c) => <button key={c} type="button" class="draw-swatch" aria-pressed={pen.colour === c} aria-label={COLOURS[c].name} title={COLOURS[c].name} onClick={() => { close(); desk.restyle({ colour: c }); }}><span style={{ background: `var(--draw-${shows}-${c})`, ...(shows === "wash" ? { color: "var(--draw-ink-black)" } : {}) }}>{pen.colour === c && <Icon name="check" size={13} />}</span></button>)}
           </div>
           {/* biome-ignore lint/a11y/useSemanticElements: as above */}
           <div class="draw-widths" role="group" aria-label={family === "note" ? "Size" : "Width"}>
