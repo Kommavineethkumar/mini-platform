@@ -2,6 +2,7 @@
 import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed, useMakeApp } from "@mini/kit";
 import { MAKE_APP_LABEL, makeAppRequest, mini } from "@mini/sdk";
 import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress, readSpeed } from "../api";
 import { readingMinutes } from "../core/cadence";
@@ -21,7 +22,7 @@ import { Sun } from "./marks";
 import { MoreMenu, MoreRows } from "./Menu";
 import { growTitle, type From } from "./motion";
 import { useOrigin } from "./origin";
-import { copyLink, openPage } from "./links";
+import { copyLink, openPage, sendLink } from "./links";
 import { keyOf, type Reading } from "./params";
 import { keepPlace, placeIn } from "./places";
 import { PlaysPart } from "./PlaysPart";
@@ -203,6 +204,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
   const copy = () => copyLink(store, url);
+  const send = () => void sendLink({ url, title: name }, reading.kind === "post" ? { post: { siteId: reading.siteId, id: reading.id } } : reading.kind === "page" ? { saved: reading.id } : undefined);
   const cards = useMemo(() => (got && !got.short ? makeCardsFrom(url, name, got.blocks) : null), [got, name, url]);
   const makesApp = useMakeApp(), seed = useMemo(() => (makesApp && got ? makeAppFrom(reading, name, got.blocks) : null), [makesApp, got, name]);
   const makeApp = () => {
@@ -234,8 +236,9 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {shared && team ? <MenuItem icon="users" onClick={() => { close(); onTeam(); }}>{`See what ${team.place} shares`}</MenuItem>
             : mayShare && <MenuItem icon="share" onClick={() => { close(); setSharing(true); }}>{`Share with ${team.place}…`}</MenuItem>}
-          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, holds, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
+          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, true, shared || mayShare, holds, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
             {holds && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+            <MenuItem icon="send" disabled={!url} onClick={() => { close(); send(); }}>{SEND_TO}</MenuItem>
             <MenuItem icon="layers" disabled={!cards} onClick={() => { close(); if (cards) void askForCards(store, cards); }}>{MAKE_CARDS_LABEL}</MenuItem>
             {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
           </MoreRows>

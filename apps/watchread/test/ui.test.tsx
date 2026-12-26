@@ -9,10 +9,11 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ sent: [] as unknown[], call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
+    intents: { send: async (i: unknown) => { shell.sent.push(i); return { ok: true }; } },
     app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
@@ -317,8 +318,10 @@ describe("finding it again and passing it on", () => {
     await run("watchread.update.v1", { id, notes: "See https://www.imdb.com/title/tt1/, and https://example.org/a (nice)." });
     await mount({ title: id });
     expect([...document.querySelectorAll(".wr-links a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open imdb.com", "https://www.imdb.com/title/tt1/"], ["Open example.org", "https://example.org/a"]]);
-    await press("More for Dune"); await press("Copy to send to someone");
+    await press("More for Dune"); await press("Copy as text");
     expect(copied).toEqual(["Dune, book, by Frank Herbert, 1965"]); expect(text()).toContain("Copied: Dune, book, by Frank Herbert, 1965");
+    await press("More for Dune"); await press("Send to…");
+    expect(shell.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Dune", text: copied[0], back: { view: "main", params: { title: id } } } }]);
     vi.unstubAllGlobals();
   });
 });

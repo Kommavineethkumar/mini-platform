@@ -9,7 +9,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
+  host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "", sent: [] as unknown[],
   apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
 }));
 vi.mock("@mini/sdk", () => {
@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => {
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
-  return { mini: { call, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); }, context: { workspace: "local:ws_1" }, request: async () => h.apps, ui: { setTitle: (_name: string, state?: string) => { h.title = state; }, openView: (o: unknown) => { h.opened.push(o); } } } };
+  return { mini: { intents: { send: async (i: unknown) => { h.sent.push(i); return { ok: true }; } }, call, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); }, context: { workspace: "local:ws_1" }, request: async () => h.apps, ui: { setTitle: (_name: string, state?: string) => { h.title = state; }, openView: (o: unknown) => { h.opened.push(o); } } } };
 });
 import { App } from "../src/App";
 
@@ -219,6 +219,8 @@ describe("dishes", () => {
     expect([a?.textContent, a?.getAttribute("href"), a?.getAttribute("rel")]).toEqual(["example.com/dal", "https://www.example.com/dal", "noopener noreferrer"]);
     await press("Copy the link"); expect(h.copied).toBe("https://www.example.com/dal");
     await press("More"); await press("Copy as text"); expect(h.copied).toMatch(/^Dal\nServes 4\n.*\n\nIngredients\n- 1 cup dal/);
+    h.sent = []; await press("More"); await press("Send to…");
+    expect(h.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Dal", text: h.copied.trimEnd(), back: { view: "main", params: { dish: expect.any(String) } } } }]);
   });
 });
 
@@ -473,6 +475,9 @@ describe("shopping", () => {
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]);
     await press("Copy list");
     expect(h.copied).toBe("Vegetables and fruit\n- Carrots\n\nDairy and eggs\n- Milk");
+    // To another app it goes with a box before each thing.
+    h.sent = []; await press("More"); await press("Send to…");
+    expect(h.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Shopping list", text: "Shopping list, 24 December\n\nVegetables and fruit\n\n- [ ] Carrots\n\nDairy and eggs\n\n- [ ] Milk", back: { view: "main", params: { tab: "shopping" } } } }]);
   });
   it("says what a thing is for, and changes it", async () => {
     await run("cookbook.shopping.add.v1", { dish: await add("Dal", ["2 onions, chopped"]) });

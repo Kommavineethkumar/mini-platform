@@ -12,7 +12,7 @@ const shell = vi.hoisted(() => ({
   linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
-  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
+  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], sent: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      intents: { send: async (i: unknown) => { shell.sent.push(i); return { ok: true }; } },
       shared: { show: () => {}, did: () => {}, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
@@ -584,6 +585,8 @@ describe("settling up", () => {
     expect(told()).toContain("Copied.");
     await press("Copy summary");
     expect((control("Your name in the text") as HTMLInputElement).value).toBe("Vin");
+    shell.sent = []; await press("Send to…");
+    expect(shell.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Goa", text: "Goa\n\nAna pays Vin ₹50", back: { view: "main", params: { group: expect.any(String) } } } }]);
   });
   it("copies no summary before there is one, and drops the problem once it is read", async () => {
     await goa(["Ana"]);

@@ -1,9 +1,10 @@
 // What can be done with a post in the list without opening it. It shows on pointing; on the keyboard F does the first of it, so the list
 // stays one Tab stop, and on a touch screen the article's own menu has both.
 import { Icon, MenuItem, Popover } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { useState } from "preact/hooks";
 import type { Post } from "../core/types";
-import { copyLink, openPage } from "./links";
+import { copyLink, openPage, sendLink } from "./links";
 import type { Store } from "./store";
 import { markWords } from "./words";
 
@@ -21,6 +22,7 @@ export function RowMenu({ store, post }: { store: Store; post: Post }) {
         <MenuItem icon="mail" shortcut="M" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{markWords(post)}</MenuItem>
         <MenuItem icon="globe" onClick={() => { close(); void openPage(store, post.url); }}>Open page</MenuItem>
         <MenuItem icon="link" onClick={() => { close(); void copyLink(store, post.url); }}>Copy link</MenuItem>
+        <MenuItem icon="send" onClick={() => { close(); void sendLink(post, { post: { siteId: post.siteId, id: post.id } }); }}>{SEND_TO}</MenuItem>
       </Popover>}
     </div>
   );

@@ -1,6 +1,7 @@
 // One title: where the person is with it, the next step, how it was, and what is written down about it. Beside the list where there is
 // room (App.tsx), else in a sheet over it. A number and a note are kept as they are typed.
 import { Button, Chip, ChipGroup, Icon, IconButton, MenuItem, MenuSep, NumberField, Popover, RollingFigures, Segmented, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dateText, fullDate } from "./days";
 import { stepWord } from "./glances";
@@ -15,7 +16,7 @@ const SAVE_MS = 600;
 
 export interface TitlePageProps {
   row: Row; today: string;
-  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; onSend: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
 }
@@ -75,7 +76,7 @@ function stateText(r: Row, today: string): string {
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onKeep }: TitlePageProps) {
+export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onSend, onKeep }: TitlePageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
@@ -109,7 +110,8 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy
       {facts.length > 0 && <dl class="wr-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => onEdit(row))}>Edit</MenuItem>
-        <MenuItem icon="copy" onClick={pick(() => onCopy(row))}>Copy to send to someone</MenuItem>
+        <MenuItem icon="copy" onClick={pick(() => onCopy(row))}>Copy as text</MenuItem>
+        <MenuItem icon="send" onClick={pick(() => onSend(row))}>{SEND_TO}</MenuItem>
         {row.state === "underway" && row.kind === "series" && <MenuItem icon="right" onClick={pick(() => onNext(row, true))}>Next season</MenuItem>}
         {row.state === "underway" && <MenuItem icon="stop" onClick={pick(() => onMove(row, "finished", true))}>Stop halfway</MenuItem>}
         {row.state !== "waiting" && <><MenuItem icon="undo" onClick={pick(() => onMove(row, "waiting"))}>{`Back to “${STATE_WORD.waiting}”`}</MenuItem><MenuSep /></>}

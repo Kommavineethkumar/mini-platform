@@ -106,7 +106,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       {/* Once there is something on it, the list itself has the way to add more. */}
       {tab !== "packing" && !fixed && !shared?.unread && !data.todo && (trip.status === "ahead" || trip.status === "open") && <MenuItem icon="check" onClick={pick(() => { setToDo(true); if (tab !== "plan") onTab("plan"); })}>To do before you go</MenuItem>}
       {tab !== "packing" && calendar.label && <MenuItem icon="cal" onClick={pick(() => void toSchedule())}>{calendar.label}</MenuItem>}
-      <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
+      <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy or send the plan…</MenuItem>
       <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
       {!shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
       {shared?.iGo && !fixed && <MenuItem icon="x" onClick={pick(() => { const all = isAhead(trip) ? stillTheirs(data) : []; if (all.length) { setTheirs(all); setOpen("leave"); } else void leave(); })}>I’m not going</MenuItem>}

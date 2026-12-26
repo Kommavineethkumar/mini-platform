@@ -5,7 +5,7 @@ import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
-import { About, copying, Ingredients, NewAmounts, Steps, textOfDish } from "./DishPage";
+import { About, copying, Ingredients, NewAmounts, sending, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
 import { More, Top, useEscape, Words } from "./parts";
 import { useOnShow } from "./told";
@@ -66,7 +66,7 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
       <Top title={dish.name} back={back}>
         {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>{cook}</Button>}
         <Button onClick={() => void keep()}>Save to your dishes</Button>
-        <More label="More" items={[{ label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) }]} />
+        <More label="More" items={[{ label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) }, sending(dish)]} />
       </Top>
       <About dish={dish} first={`Planned for ${dayInWords(there.date, desk.today)}`} copy={copy} />
       <NotFor lines={eaters?.dinner(shared?.all.find((d) => d.id === id)) ?? []} />

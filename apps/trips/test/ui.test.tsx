@@ -17,12 +17,13 @@ const shell = vi.hoisted(() => ({
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), params: {} as Record<string, unknown>,
-  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown, openView: vi.fn(),
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown, openView: vi.fn(), sent: [] as { data: { text: string } }[],
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
+    intents: { send: async (i: { data: { text: string } }) => { shell.sent.push(i); return { ok: true }; } },
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
     activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
@@ -337,13 +338,17 @@ describe("the plan", () => {
     const id = await tuscany();
     await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", code: "HX7K2P" });
     await mount({ trip: id });
-    await press("More"); await press("Copy the plan…"); await press("Copy");
+    await press("More"); await press("Copy or send the plan…"); await press("Copy");
     expect(copied[0]).toContain("Fri 14 May\n15:00 Hotel Giotto (check in)");
     expect(copied[0]).not.toContain("HX7K2P");
-    await press("More"); await press("Copy the plan…");
+    await press("More"); await press("Copy or send the plan…");
     await act(async () => field("Include booking codes").click());
     await press("Copy");
     expect(copied[1]).toContain("code HX7K2P");
+    // To another app of the person's choice: the same text, with the codes only when they say so again.
+    shell.sent = []; await press("More"); await press("Copy or send the plan…"); await press("Send to…");
+    expect(shell.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Tuscany", text: copied[0]?.trimEnd(), back: { view: "main", params: { trip: id } } } }]);
+    expect(document.querySelector(".mini-dialog")).toBeNull();
   });
   it("duplicates the trip, a year on, and opens the copy", async () => {
     const id = await tuscany("2026-05-14", "2026-05-16");

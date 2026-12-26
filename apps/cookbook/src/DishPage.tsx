@@ -1,5 +1,7 @@
 // One dish: what it needs, for as many people as asked, and how it is made.
 import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { SEND_TO, type SendBack, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
@@ -46,6 +48,9 @@ export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list
 export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
 export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
 
+/** "Send to…": the text that "Copy as text" copies, to an app the person picks. `back` opens the dish here again. */
+export const sending = (dish: DishOut, back?: SendBack) => ({ label: SEND_TO, icon: "send" as const, onSelect: () => { const req = sendTextRequest({ text: textOfDish(dish), title: dish.name, back }); if (req) void sendTo(mini, req); } });
+
 export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; desk: Desk; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
   /** For how many the person asked, or null for as many as the dish is saved for. */
@@ -81,6 +86,7 @@ export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }:
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
+          sending(dish, { view: "main", params: { dish: id, ...(valid ? { servings: valid } : {}) } }),
           { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />

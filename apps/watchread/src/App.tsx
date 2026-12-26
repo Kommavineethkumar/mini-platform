@@ -2,6 +2,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
@@ -147,6 +148,8 @@ export function App() {
 
   const copy = (row: Row) => void copyText(tellText(row)).then((ok) => (ok ? say(`Copied: ${tellText(row)}`) : failed(new Error("This window cannot copy."))));
 
+  const send = (row: Row) => { const req = sendTextRequest({ text: tellText(row), title: row.name, back: { view: "main", params: { title: row.id } } }); if (req) void sendTo(mini, req); };
+
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
   async function add(fields: Details) {
     const { titles: [title], undo } = await watchread.call("watchread.add.v1", fields);
@@ -179,7 +182,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onKeep={keep} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSend={send} onKeep={keep} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;

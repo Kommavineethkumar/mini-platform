@@ -1,6 +1,8 @@
 // The shopping list, one's own or the team's: a line to type on, then the things in their groups. A thing is ticked with one press
 // on its name; the arrow beside it opens what it is for, and the ways to change it.
 import { BusyButton, Button, Checkbox, Chip, Dialog, ErrorNote, Field, Icon, LinkButton, Select, useFieldId, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toBuyText } from "./answers";
@@ -100,7 +102,10 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     if (to) { e.preventDefault(); setAt(to.id); boxOf(to.id)?.focus(); }
   }
 
+  /** With a box before each thing, so that Notes and Board get a list to tick. */
+  const send = (): void => { const req = sendTextRequest({ text: listNote(list, desk.today), title: "Shopping list", back: { view: "main", params: { tab: "shopping" } } }); if (req) void sendTo(mini, req); };
   const menu: MoreItem[] = [
+    ...(list.left > 0 ? [{ label: SEND_TO, icon: "send" as const, onSelect: send }] : []),
     ...(basics ? [{ label: "Always at home", icon: "book" as const, onSelect: () => setDialog("basics") }] : []), ...(more ?? []),
     ...(desk.toNote && list.left > 0 ? [{ label: "Put the list in a note", icon: "note" as const, onSelect: () => desk.toNote?.(listNote(list, desk.today), "The list is in a note now.") }] : []),
     ...(basics && desk.everyWeek ? [{ label: "Put this in a note every week…", icon: "clock" as const, onSelect: desk.everyWeek }] : []),

@@ -67,6 +67,14 @@ it("a post is saved and its link copied from its row", async () => {
   await press("More for The limpet that goes home"); await press(menuRow("Save")); await settle(20);
   await press("Saved"); expect(document.body.textContent).toContain("The limpet that goes home");
 });
+it("a post and a saved page go to another app with their address, name and way back", async () => {
+  const sent: unknown[] = [], host = (f: { mini: { intents: unknown } }) => { (f.mini.intents as { send: unknown }).send = async (i: unknown) => { sent.push(i); return { ok: true }; }; };
+  await start({ host });
+  await press("More for The limpet that goes home"); await press(menuRow("Send to…"));
+  expect(sent).toEqual([{ intent: "share.url", choose: true, data: { url: expect.stringMatching(/^https:/), title: "The limpet that goes home", back: { view: "main", params: { post: { siteId: "tidepoolnotes", id: "limpet" } } } } }]);
+  await press("Saved"); await press(must(all("[aria-label^='More for ']")[0])); await press(menuRow("Send to…"));
+  expect(sent[1]).toMatchObject({ intent: "share.url", data: { back: { params: { saved: expect.any(String) } } } });
+});
 it("a saved page is finished or begun again from the list, and the finished ones go together", async () => {
   await start({ params: { tab: "saved" } });
   const group = (id: string) => all(`[aria-labelledby="saved-${id}"] .row-title`).map((t) => t.textContent);

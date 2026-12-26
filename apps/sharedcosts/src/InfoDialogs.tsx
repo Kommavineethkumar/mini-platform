@@ -1,5 +1,7 @@
 // Dialogs to read and take away: how a balance came about, the summary to paste into a chat, and one entry for who may only look.
 import { Button, Checkbox, Dialog, ErrorNote, Field, Skeleton, TextArea } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { EntryOut, ExplainOut } from "./answers";
 import { dayName, dayTitle } from "./days";
@@ -63,8 +65,9 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
     desk.tell("Copied. Paste it into a chat.");
     if (!g.shared && oneLine(name) !== (myName ?? "")) await costs.call("sharedcosts.myname.set.v1", { name }).then(desk.refresh, desk.fail);
   }
+  const send = async (): Promise<void> => { const req = sendTextRequest({ text, title: g.name, back: { view: "main", params: { group: g.id } } }); if (req && await sendTo(mini, req)) onClose(); };
   return (
-    <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" disabled={!text} onClick={() => void copy()}>Copy</Button></>}>
+    <Dialog title="Copy summary" sub="Plain text, to paste into a chat or send to an app here." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button icon="send" disabled={!text} onClick={() => void send()}>{SEND_TO}</Button><Button kind="primary" icon="copy" disabled={!text} onClick={() => void copy()}>Copy</Button></>}>
       <div class="fields" ref={box}>
         <ErrorNote error={error} />
         {!g.shared && <Field label="Your name in the text" value={name} placeholder={ME} hint={name.trim() ? undefined : "Left empty, the text says “Me”."} onInput={(v) => setName(v.slice(0, NAME_MAX))} />}

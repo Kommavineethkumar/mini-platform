@@ -1,5 +1,7 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
+import { mini } from "@mini/sdk";
 import { sayDaysOf } from "@mini/sdk/days";
+import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
@@ -92,9 +94,10 @@ export function CopyPlan({ data, onCopied, onClose }: { data: TripOut; onCopied:
   const [error, setError] = useState("");
   const text = planText(data.trip, data, codes);
   const copy = async () => { if (await copyText(text)) onCopied(); else setError("This window cannot copy. Select the text and copy it yourself."); };
+  const send = async () => { const req = sendTextRequest({ text, title: data.trip.name, back: { view: "main", params: { trip: data.trip.id } } }); if (req && await sendTo(mini, req)) onClose(); };
   return (
-    <Dialog title="Copy the plan" sub="As plain text, to send to someone." width={480} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
+    <Dialog title="Copy or send the plan" sub="As plain text, for someone who goes along." width={480} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button icon="send" onClick={() => void send()}>{SEND_TO}</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
       <div class="tr-form">
         {data.bookings.some((b) => b.code && b.from) && <Checkbox checked={codes} onChange={setCodes} label="Include booking codes" sub="Whoever has a code can often change the booking." />}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it */}
