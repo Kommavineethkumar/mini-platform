@@ -113,7 +113,7 @@ export function CalendarView(p: CalendarViewProps) {
     if (!box || narrow || mode === "week") return;
     const measure = () => {
       const row = box.querySelector<HTMLElement>(".cal-row"), line = probe.current?.offsetHeight ?? 0, head = row?.querySelector<HTMLElement>(".cal-day-h")?.offsetHeight ?? 0;
-      if (row && line > 0 && row.offsetHeight > 0) setLines(Math.max(2, Math.floor((row.offsetHeight - head - 6) / line)));
+      if (row && line > 0 && row.offsetHeight > 0) setLines(Math.max(2, Math.floor((row.offsetHeight - head - 2) / line)));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;

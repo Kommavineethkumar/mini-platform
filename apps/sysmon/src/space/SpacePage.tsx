@@ -10,7 +10,7 @@ import { TakenNote } from "../ui/Taken";
 import { useLive } from "../ui/useLive";
 import { type Part, freeable, grewWords, growthOf, partById, partsOf, sinceWords } from "./model";
 import { Review } from "./Review";
-import { Treemap } from "./Treemap";
+import { tileWords, Treemap } from "./Treemap";
 import { aboutPart, iconOf } from "./words";
 import "./space.css";
 
@@ -60,7 +60,7 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
     (all.find((b) => b.dataset.id === g.to) ?? all[0] ?? title.current)?.focus({ preventScroll: g.in === "map" });
   }, [level?.id]);
   const press = (where: "map" | "list") => (p: Part) => {
-    if (!p.inside.length) { setPicked(picked === p.id ? null : p.id); return; }
+    if (!p.inside.length) { const on = picked !== p.id; setPicked(on ? p.id : null); setSaid(on ? aboutPart(p)?.what ?? "" : ""); return; }
     goes.current = { in: where, to: null };
     setPicked(null); setHot(null); setOpen(p.id);
     setSaid(`${p.label}, ${bytes(p.bytes)}, ${p.inside.length} parts.`);
@@ -71,13 +71,22 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
     setSaid(ALL);
   };
 
+  // The person waited for this count (the first one, or "Count again"): its end is said, once. The counts Mini makes by itself are not.
+  const waits = useRef(!disk);
+  useEffect(() => {
+    if (!disk?.scannedAt || now?.scanning || !waits.current) return;
+    waits.current = false;
+    setSaid(`Counted. Mini uses ${bytes(disk.totalBytes)}.`);
+  }, [disk?.scannedAt, now?.scanning]);
   const count = async () => {
     if (live.busy || now?.scanning) return;
     const was = disk?.scannedAt;
     setSaid("Counting again.");
+    waits.current = true;
     await live.refreshDisk();
     // Mini limits how often it goes through its folders, and then answers with the sizes it has.
-    if (!live.error) setSaid(live.snap?.disk.scanning || live.snap?.disk.scannedAt !== was ? "" : "Mini counted a moment ago. These sizes are up to date.");
+    if (live.error) { waits.current = false; setSaid(""); }
+    else if (!live.snap?.disk.scanning && live.snap?.disk.scannedAt === was) { waits.current = false; setSaid("Mini counted a moment ago. These sizes are up to date."); }
   };
   const measure = async () => {
     if (actions.measureDisk) return actions.measureDisk();
@@ -134,7 +143,7 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
             <header class="card-h"><div><h2>{level ? `Inside ${level.label}` : "All parts"}</h2>{growth && <p class="muted">{sinceWords(growth, shown, live.snap?.t ?? growth.since)}</p>}</div></header>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
             <ul ref={list} class="sp-list" role="list">
-              {shown.map((p) => <Row key={p.id} p={p} whole={whole} more={grew(p)} hot={hot === p.id} on={picked === p.id} onHot={setHot} onPress={press("list")} onUp={level ? up("list") : undefined} />)}
+              {shown.map((p) => <Row key={p.id} p={p} words={tileWords(p, shown, grew(p))} whole={whole} more={grew(p)} hot={hot === p.id} on={picked === p.id} onHot={setHot} onPress={press("list")} onUp={level ? up("list") : undefined} />)}
             </ul>
           </section>
         </>}
@@ -142,10 +151,10 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
   );
 }
 
-function Row({ p, whole, more, hot, on, onHot, onPress, onUp }: { p: Part; whole: number; more: string | null; hot: boolean; on: boolean; onHot: (id: string | null) => void; onPress: (p: Part) => void; onUp?: () => void }) {
+function Row({ p, words, whole, more, hot, on, onHot, onPress, onUp }: { p: Part; words: string; whole: number; more: string | null; hot: boolean; on: boolean; onHot: (id: string | null) => void; onPress: (p: Part) => void; onUp?: () => void }) {
   return (
     <li>
-      <button type="button" class="sp-row" data-id={p.id} data-folder={p.folder} data-hot={hot ? "" : undefined} aria-pressed={p.inside.length ? undefined : on} onClick={() => onPress(p)}
+      <button type="button" class="sp-row" data-id={p.id} data-folder={p.folder} data-hot={hot ? "" : undefined} aria-label={words} aria-pressed={p.inside.length ? undefined : on} onClick={() => onPress(p)}
         onMouseEnter={() => onHot(p.id)} onMouseLeave={() => onHot(null)} onFocus={() => onHot(p.id)} onBlur={() => onHot(null)}
         onKeyDown={(e) => { if (e.key === "Escape" && onUp) { e.preventDefault(); e.stopPropagation(); onUp(); } }}>
         <span class="sp-sw" aria-hidden="true"><Icon name={iconOf(p)} size={14} /></span>
@@ -156,7 +165,6 @@ function Row({ p, whole, more, hot, on, onHot, onPress, onUp }: { p: Part; whole
         <span class="sp-row-p num muted">{share(p.bytes, whole)}</span>
         <span class="sp-row-b num">{bytes(p.bytes)}</span>
         <span class="sp-row-g" aria-hidden="true">{p.inside.length > 0 && <Icon name="right" size={14} />}</span>
-        {p.inside.length > 0 && <span class="sr-only">. Open to see inside.</span>}
       </button>
     </li>
   );

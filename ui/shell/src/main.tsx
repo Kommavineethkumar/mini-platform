@@ -231,6 +231,8 @@ function bootShell() {
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
     afterFirstScreen(() => import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}));
+    // Saved views of Activity the person asked to be told about: one listener, in one window, and only while there is one.
+    if (!isRuntimeWindow) afterFirstScreen(() => import("./state/activityTell").then((m) => { m.startActivityTell(); }, () => {}));
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) afterFirstScreen(() => import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}));
