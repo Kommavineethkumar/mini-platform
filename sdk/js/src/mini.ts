@@ -52,6 +52,8 @@ import { installSelection, selectionPlace } from "./selection";
 import { installFirstFocus } from "./firstFocus";
 import { installPaneFocus } from "./paneFocus";
 import { installHiddenFocus } from "./hiddenFocus";
+import { installAppKeys, type AppKeysRuntime } from "./appKeys";
+import { APP_KEY_MOVES, isAppKeyMove } from "@mini/types/appKeyMoves";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
@@ -274,6 +276,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopChromeWatch: (() => void) | null = null;
   let stopLabKeys: (() => void) | null = null;
   let stopRunKeys: (() => void) | null = null;
+  let appKeys: AppKeysRuntime | null = null;
   let stopSwipes: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
@@ -398,6 +401,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const chords = Array.isArray(m.chords) && m.chords.length <= 32 ? m.chords.filter(isRunChord) : [];
     if ((!keys.length && !chords.length) || !bridge || !doc?.defaultView) return;
     stopRunKeys = installRunKeys(bridge, doc, keys, { chords });
+  }
+
+  /**
+   * `shell.appkeys`: the keys of this app a person moved in Settings, all of them each time (./appKeys.ts). A malformed list is none, so
+   * the app's own keys work.
+   */
+  function applyShellAppKeys(moves: unknown) {
+    const list = Array.isArray(moves) && moves.length <= APP_KEY_MOVES ? moves : [];
+    appKeys?.set(list.every(isAppKeyMove) ? list : []);
   }
 
   /** `shell.recents {act}`: the Browser's Ctrl+Tab list heard from the shell (the keyboard is in the shell or on a native page). */
@@ -982,6 +994,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The shell's run keys and the recent-tabs list's steps (./shellKeys `RUN_KEYS`, `RECENT_ACTS`).
       bridge.on("shell.runkeys", applyShellRunKeys);
       bridge.on("shell.recents", applyShellRecents);
+      // The app's own keys as the person has them: the listener is on before the app's, and idle until one is moved (./appKeys.ts).
+      if (!opts.standalone && e.document?.defaultView && !appKeys) appKeys = installAppKeys(e.document);
+      bridge.on("shell.appkeys", (m) => applyShellAppKeys(m.moves));
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
       // Pane and room swipes over this page (labs.phoneshell, labs.tabletrooms): followed only while the shell asks, direction only.
@@ -1030,6 +1045,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         });
       }
       state = init;
+      if (init.appKeys) applyShellAppKeys(init.appKeys);
       const sharedKey = sharedKeyOf(init.view.params);
       if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
@@ -1065,7 +1081,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; appKeys?.stop(); appKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

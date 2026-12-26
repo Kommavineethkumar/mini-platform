@@ -24,6 +24,7 @@ import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
 import { Since } from "./Since";
 import { Spark } from "./Spark";
+import { Timeline } from "../timeline/Timeline";
 import { TakenNote } from "./Taken";
 import { useHeld, useSteady } from "./useHeld";
 import { useLive } from "./useLive";
@@ -448,6 +449,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <ChartCard title="Processor" sub="Percent of one processor core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
 
       <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
+
+      <Timeline live={live} table={tables} openLibrary={openLibrary} />
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
       <details class="sm-disc" open={techOpen} onToggle={(e) => {
