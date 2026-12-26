@@ -582,6 +582,10 @@ function clearPaneDrag() {
 
 let paneDragActive = false;
 
+/** A finger must rest this long before it carries a tile: a quicker one swipes the sidebar or scrolls it. */
+export const TILE_REST_MS = 220;
+/** Whether the press `down`, moving since `ev`, is meant for the tile under it. */
+export const carriesTile = (down: PointerEvent, ev: PointerEvent): boolean => down.pointerType !== "touch" || ev.timeStamp - down.timeStamp >= TILE_REST_MS;
 /**
  * Arranging the tiles while an app is carried inside the sidebar (frame/sidebar/spacesDrag.ts sets it): over other tiles, folders and spaces.
  * `over` is false while the drag means something else there (a pair, or a slot of the workspace); `end` drops it where it was over.
@@ -596,13 +600,14 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
   if (e.button !== 0 || paneDragActive) return;
   paneDragActive = true;
   const sx = e.clientX, sy = e.clientY, pointerId = e.pointerId;
-  let moved = false;
+  let moved = false, tiles = false;
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
     if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD) return;
+    if (!moved) tiles = carriesTile(e, ev);
     moved = true;
     // Still inside the sidebar: nothing to show yet, unless the Pair lab finds another app's icon under the pointer.
-    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); hoverPair(src.appId, ev.clientX, ev.clientY); tileCarry.over?.(src, ev, !pairTarget.value); return; }
+    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); hoverPair(src.appId, ev.clientX, ev.clientY); tileCarry.over?.(src, ev, tiles && !pairTarget.value); return; }
     tileCarry.over?.(src, ev, false);
     if (pairTarget.value) pairTarget.value = null;
     if (!externalPaneDrag.value) { dragging.value = `${APP_DRAG}${src.appId}`; say(`Picked up ${src.title}. Drop it on a slot of the workspace.`); }

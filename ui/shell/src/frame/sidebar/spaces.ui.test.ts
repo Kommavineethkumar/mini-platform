@@ -95,6 +95,20 @@ describe("arranging", () => {
     dropTile(carry("b", { kind: "space" }), { on: "space", id: "a", side: "before" });
     expect(spacesNow().spaces.map((s) => s.name)).toEqual(["Home", "Work"]);
   });
+  it("carries a folder by the pointer, also when the press takes the focus from another button", () => {
+    start();
+    const from = tile("f")!, to = tile("t")!;
+    to.getBoundingClientRect = () => ({ left: 100, width: 40, right: 140, top: 0, bottom: 40, height: 40, x: 100, y: 0, toJSON: () => "" });
+    document.elementFromPoint = () => to;
+    const at = (type: string, x: number, on: EventTarget = window) => act(() => { on.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 10 }), { pointerId: 1, pointerType: "mouse" })); });
+    at("pointerdown", 10, from.querySelector("button")!);
+    act(() => { to.querySelector("button")!.dispatchEvent(new FocusEvent("blur")); });
+    at("pointermove", 135);
+    expect(to.dataset.over).toBe("after");
+    at("pointerup", 135);
+    expect(shape()).toBe("n t [b c]");
+    expect(to.dataset.over).toBeUndefined();
+  });
   it("takes an app out of the space it was picked up in when it is dropped in another", () => {
     start();
     goToSpace("b");

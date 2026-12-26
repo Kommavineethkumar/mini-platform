@@ -7,6 +7,8 @@
 .sp-chips::-webkit-scrollbar { display: none; }
 .sp-chip { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); min-width: var(--hit, 28px); min-height: var(--hit, 28px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: color-mix(in srgb, var(--sp) 42%, var(--sb-label)); touch-action: pan-y;
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .sp-chip { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sp-chip { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } }
 .sp-chip:hover { background: color-mix(in srgb, var(--sp) 14%, transparent); }
 .sp-chip:active { transform: scale(var(--press-scale)); }
 .sp-chip[data-on] { max-width: 168px; padding: 0 var(--sp-25) 0 var(--sp-2); font-weight: var(--fw-semibold); font-size: var(--fs-sm); color: color-mix(in srgb, var(--sp) 30%, var(--sb-label));
@@ -23,7 +25,7 @@
 .sp-chip[data-over="after"]::before { inset-inline-end: -2px; }
 
 /* ---- the tiles of a space: as many lines as fit a third of the window, then they scroll */
-.sidebar .sb-pins.sp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; max-height: min(38vh, 380px); padding: var(--sp-05) var(--sp-05) var(--sp-15); margin: 0 calc(var(--sp-05) * -1); }
+.sidebar .sb-pins.sp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; max-height: min(38vh, 380px); padding: var(--sp-15) var(--sp-1) var(--sp-15); margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; }
 .sp-strip::-webkit-scrollbar { display: none; }
 .sb-pins[data-over="end"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
 .sb-pins > .app-wrap, .sp-panel-apps > .app-wrap { min-width: 0; touch-action: pan-y; }

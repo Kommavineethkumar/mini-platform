@@ -12,8 +12,9 @@
 import { signal } from "@preact/signals";
 import { announce } from "../../state/announce";
 import { dropSpace, folderOpen, goToSpace, putApp, putFolder, sendTo, setFolderOpen, spaceHere, spacesNow } from "../../state/spaces";
+import { swipeHold } from "../../state/gestures";
 import { foldersOf, itemId } from "../../state/spacesModel";
-import { PANE_DRAG_THRESHOLD, tileCarry } from "./dnd";
+import { carriesTile, PANE_DRAG_THRESHOLD, tileCarry } from "./dnd";
 
 export interface TileCarry { kind: "app" | "folder" | "space"; id: string; title: string; /** The space it was picked up in. */ from: string }
 export type TileSide = "before" | "after" | "into" | "with" | "end";
@@ -79,7 +80,12 @@ function look(c: TileCarry, ev: { clientX: number; clientY: number }): void {
   else if (c.kind === "app" && over?.on === "tile" && over.side === "into" && !folderOpen(over.id)) restOn(`folder:${over.id}`, () => setFolderOpen(over.id, true));
   else stopRest();
 }
-function clear(): void { stopRest(); carrying.value = null; carryOver.value = null; }
+function clear(): void {
+  stopRest();
+  if (carrying.peek()) swipeHold.until = Date.now() + 80;
+  carrying.value = null;
+  carryOver.value = null;
+}
 
 /** The tile a place "after" `id` stands before: the next one that is not the carried tile. */
 const following = (list: readonly string[], id: string, self: string): string | null => {
@@ -133,11 +139,13 @@ export function beginTileDrag(e: PointerEvent, c: Omit<TileCarry, "from">): void
   let moved = false;
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId || (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD)) return;
+    if (!moved && !carriesTile(e, ev)) { finish(); return; }
     if (!moved) { moved = true; carrying.value = me; announce(`Picked up ${me.title}.`); }
     look(me, ev);
   };
   const finish = (release?: PointerEvent) => {
     for (const [t, f] of on) window.removeEventListener(t, f as EventListener, true);
+    window.removeEventListener("blur", blur);
     if (!moved) return;
     if (release) look(me, release);
     const o = carryOver.peek();
@@ -147,14 +155,16 @@ export function beginTileDrag(e: PointerEvent, c: Omit<TileCarry, "from">): void
     setTimeout(() => window.removeEventListener("click", eat, true), 0);
     if (release && o) dropTile(me, o);
   };
+  const blur = () => finish();
   const on: [string, (ev: never) => void][] = [
     ["pointermove", move],
     ["pointerup", (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(ev); }],
     ["pointercancel", (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(); }],
     ["keydown", (ev: KeyboardEvent) => { if (ev.key === "Escape" && moved) { ev.stopPropagation(); finish(); } }],
-    ["blur", () => finish()],
   ];
   for (const [t, f] of on) window.addEventListener(t, f as EventListener, true);
+  // The window's own: caught on its way down it would also be every button and field the press takes the focus from.
+  window.addEventListener("blur", blur);
 }
 
 /** What a tile draws while something is over it, or while it is carried itself. */
