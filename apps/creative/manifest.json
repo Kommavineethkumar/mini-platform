@@ -26,6 +26,35 @@
       "default": "full-page"
     }
   ],
+  "sharedData": [
+    {
+      "id": "sessions",
+      "title": "Personal sessions",
+      "description": "Your sessions in a personal workspace on this device: title, kind, status, date and summary. Team sessions and people's names are never shared.",
+      "fields": [
+        { "id": "id", "name": "Session id", "kind": "text" },
+        { "id": "title", "name": "Title", "kind": "text" },
+        { "id": "kind", "name": "Kind", "kind": "text" },
+        { "id": "state", "name": "Status", "kind": "text" },
+        { "id": "date", "name": "Date", "kind": "date" },
+        { "id": "cameTo", "name": "Summary", "kind": "text" },
+        { "id": "archived", "name": "Archived", "kind": "flag" }
+      ]
+    },
+    {
+      "id": "outcomes",
+      "title": "Session decisions and actions",
+      "description": "Decisions, actions, questions and changes from your personal sessions on this device. Hidden votes and people's names are never shared.",
+      "fields": [
+        { "id": "session", "name": "Session id", "kind": "text" },
+        { "id": "title", "name": "Session", "kind": "text" },
+        { "id": "what", "name": "Kind", "kind": "text" },
+        { "id": "text", "name": "Card", "kind": "text" },
+        { "id": "open", "name": "Open", "kind": "flag" },
+        { "id": "date", "name": "Date", "kind": "date" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "creative.widget.sessions.v1",

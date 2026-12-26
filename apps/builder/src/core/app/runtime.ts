@@ -577,6 +577,22 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
             }),
           }
         : {}),
+      ...(h && uses.includes("shared.data")
+        ? {
+            sharedData: Object.freeze({
+              list: async () => {
+                const r = (await h.cap("shared.data", "list", {})) as { sets?: unknown } | null;
+                return Array.isArray(r?.sets) ? r.sets : [];
+              },
+              read: async (app: unknown, set: unknown) => {
+                const a = typeof app === "string" ? app.trim() : "";
+                const s = typeof set === "string" ? set.trim() : "";
+                if (!a || !s) throw new Error("Pass the app id and set id to mini.sharedData.read(app, set).");
+                return h.cap("shared.data", "read", { app: a, set: s });
+              },
+            }),
+          }
+        : {}),
     });
     // What a plug adds to `mini` (surfaces.ts: `inbox`). The built-in members above win over a plug's.
     let given: unknown = mini;

@@ -6,6 +6,7 @@ import { runCard, runWasPrivate } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
+import { offerData } from "@mini/sdk/offerData";
 import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
 import { chatMarkdown, exportFileName } from "./core/chat-export";
@@ -3352,6 +3353,34 @@ export default {
     const picture = botPictureSrc(await kv.get<unknown>(K.botPicture(botId)));
     return picture ? { picture } : {};
   },
+  ...offerData({
+    async setups(ctx) {
+      const kv = createWorkerPlatform(ctx).store;
+      const overview = await readTogether(new AgentStore(kv), kv);
+      return overview.setups.map((s) => ({
+        id: s.id,
+        name: s.name,
+        about: s.about,
+        stages: s.stages.length,
+        used: s.used,
+        fromApp: typeof s.from === "object" ? s.from.app : s.from,
+      }));
+    },
+    async work(ctx) {
+      const kv = createWorkerPlatform(ctx).store;
+      const overview = await readTogether(new AgentStore(kv), kv);
+      return overview.work
+        .filter((w) => w.hidden !== true)
+        .map((w) => ({
+          id: w.chat,
+          title: w.title,
+          setup: w.setup?.name ?? "",
+          status: w.stands,
+          stage: w.track.find((t) => t.state === "now" || t.state === "asks" || t.state === "held")?.label ?? "",
+          updatedAt: w.at,
+        }));
+    },
+  }),
 };
 
 /** The most runs `runTree` reads for one ask: a lead and its sub-agents. */

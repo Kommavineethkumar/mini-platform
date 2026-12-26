@@ -29,6 +29,32 @@
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
   "launcher": { "search": { "action": "canvas.launcher.boards.v1" } },
+  "sharedData": [
+    {
+      "id": "boards",
+      "title": "Boards on this device",
+      "description": "Your personal boards on this device: title, shape count, frame count and last edited time. Team boards and board content are never shared.",
+      "fields": [
+        { "id": "id", "name": "Board id", "kind": "text" },
+        { "id": "title", "name": "Title", "kind": "text" },
+        { "id": "shapes", "name": "Shapes", "kind": "number" },
+        { "id": "frames", "name": "Frames", "kind": "number" },
+        { "id": "editedAt", "name": "Last edited", "kind": "time" }
+      ]
+    },
+    {
+      "id": "kits",
+      "title": "Board kits",
+      "description": "Board kits kept in Canvas: name, whether one is in use, and how many objects and scenes it has.",
+      "fields": [
+        { "id": "id", "name": "Kit id", "kind": "text" },
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "active", "name": "In use", "kind": "flag" },
+        { "id": "objects", "name": "Objects", "kind": "number" },
+        { "id": "scenes", "name": "Scenes", "kind": "number" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "canvas.launcher.boards.v1",

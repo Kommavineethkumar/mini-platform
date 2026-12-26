@@ -93,7 +93,7 @@ async function turn(draft: Draft, ask: string, replies: readonly string[], extra
 
 describe("the generation prompt knows the capabilities an html app can use", () => {
   /** What an app declares before it can call it. The internet and the model are read from the code instead (`mini.fetch`, `mini.ask`). */
-  const DECLARED = ["host.fs", "activity.read"] as const;
+  const DECLARED = ["host.fs", "activity.read", "shared.data"] as const;
 
   it("carries the shared guide's words for the ids an app declares, and for no other capability", () => {
     const prompt = systemPrompt();
@@ -107,7 +107,7 @@ describe("the generation prompt knows the capabilities an html app can use", () 
 
   it("says how a page declares and calls each one, and the rules for asking for little", () => {
     const prompt = systemPrompt();
-    for (const call of ["mini.fetch(", "mini.ask(", "mini.fs.list(path)", "mini.fs.read(path)", "mini.activity.list({limit})"]) expect(prompt).toContain(call);
+    for (const call of ["mini.fetch(", "mini.ask(", "mini.fs.list(path)", "mini.fs.read(path)", "mini.activity.list({limit})", "mini.sharedData.list()", "mini.sharedData.read(app, set)"]) expect(prompt).toContain(call);
     // One spelling each: with two, models wrote both and the person was asked twice.
     for (const second of ["mini.net.fetch", "mini.model.ask"]) for (const text of [prompt, briefSystemPrompt()]) expect(text).not.toContain(second);
     for (const rule of APP_CAPABILITY_RULES) expect(prompt).toContain(`- ${rule}`);
@@ -429,6 +429,7 @@ describe("the preview never reaches outside the app", () => {
     await expect(mini.fs.list(".")).rejects.toThrow(PREVIEW_NOTES["host.fs"]);
     await expect(mini.model.ask("hello")).rejects.toThrow(PREVIEW_NOTES.model);
     await expect(mini.activity.list({ limit: 5 })).rejects.toThrow(PREVIEW_NOTES["activity.read"]);
+    await expect(mini.sharedData.list()).rejects.toThrow(PREVIEW_NOTES["shared.data"]);
     for (const note of Object.values(PREVIEW_NOTES)) {
       expect(note).toContain("once the app is added to Mini");
       expect(isPreviewNote(`Error: ${note}`)).toBe(true);
@@ -452,6 +453,7 @@ describe("the preview never reaches outside the app", () => {
         if (capability === "net.fetch") return { status: 200, headers: { "content-type": "application/json" }, body: '{"t":21}' };
         if (capability === "host.fs") return op === "list" ? { entries: [{ name: "a.md", kind: "file", size: 3, mtime: 1 }] } : { content: "hi", encoding: "utf8", size: 2 };
         if (capability === "model") return { text: "A summary.", toolUses: [], stopReason: "end" };
+        if (capability === "shared.data") return op === "list" ? { sets: [{ app: "dev.mini.creative", set: "sessions", allowed: true }] } : { rows: [{ id: "s1", title: "Roadmap" }] };
         return { items: [{ at: 1, kind: "action.invoke", summary: "Did a thing", result: "ok" }] };
       },
     };
@@ -465,12 +467,16 @@ describe("the preview never reaches outside the app", () => {
     expect(await mini.fs.read("a.md")).toBe("hi");
     expect(await mini.model.ask({ system: "Be brief.", prompt: "Summarise", maxTokens: 99999 })).toBe("A summary.");
     expect(await mini.activity.list({ limit: 500 })).toHaveLength(1);
+    expect(await mini.sharedData.list()).toEqual([{ app: "dev.mini.creative", set: "sessions", allowed: true }]);
+    expect(await mini.sharedData.read("dev.mini.creative", "sessions")).toEqual({ rows: [{ id: "s1", title: "Roadmap" }] });
     expect(calls.slice(1)).toEqual([
       ["net.fetch", "request", { method: "GET", url: "https://api.open-meteo.com/v1/forecast", headers: {} }],
       ["host.fs", "list", { path: "." }],
       ["host.fs", "read", { path: "a.md" }],
       ["model", "complete", { messages: [{ role: "user", content: "Summarise" }], maxTokens: ASK_MAX_TOKENS, stream: false, system: "Be brief." }],
       ["activity.read", "list", { limit: 100 }],
+      ["shared.data", "list", {}],
+      ["shared.data", "read", { app: "dev.mini.creative", set: "sessions" }],
     ]);
   });
 

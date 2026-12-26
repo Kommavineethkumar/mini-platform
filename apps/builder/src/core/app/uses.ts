@@ -8,7 +8,7 @@
 import type { CapDraft } from "../types";
 
 /** The capabilities an html app can declare, in the order they are listed everywhere. */
-export const APP_USES = ["net.fetch", "host.fs", "model", "activity.read"] as const;
+export const APP_USES = ["net.fetch", "host.fs", "model", "activity.read", "shared.data"] as const;
 export type UseId = (typeof APP_USES)[number];
 
 /** One declared capability, as kept in the app's header. */
@@ -37,6 +37,7 @@ export const USE_CALLS: Readonly<Record<UseId, string>> = {
   "host.fs": "mini.fs",
   model: "mini.model.ask",
   "activity.read": "mini.activity.list",
+  "shared.data": "mini.sharedData",
 };
 
 const CALLS: ReadonlyArray<readonly [UseId, RegExp]> = [
@@ -44,17 +45,19 @@ const CALLS: ReadonlyArray<readonly [UseId, RegExp]> = [
   ["host.fs", /(?<![\w$.])mini\s*\.\s*fs(?![\w$])/],
   ["model", /(?<![\w$.])mini\s*\.\s*model(?![\w$])/],
   ["activity.read", /(?<![\w$.])mini\s*\.\s*activity(?![\w$])/],
+  ["shared.data", /(?<![\w$.])mini\s*\.\s*sharedData(?![\w$])/],
 ];
 
 /**
  * What the preview answers when the app calls one of these: the preview never reaches the internet, the person's files,
- * their model or their activity. The app shows the message where the result would be.
+ * their model, their activity, or live shared data from other apps. The app shows the message where the result would be.
  */
 export const PREVIEW_NOTES: Readonly<Record<UseId, string>> = {
   "net.fetch": "The preview does not reach the internet. This part works once the app is added to Mini.",
   "host.fs": "The preview does not read your files. This part works once the app is added to Mini.",
   model: "The preview does not ask your AI model. This part works once the app is added to Mini.",
   "activity.read": "The preview does not read your activity. This part works once the app is added to Mini.",
+  "shared.data": "The preview does not read live shared data from other apps. This part works once the app is added to Mini.",
 };
 
 /** True when `message` is one of the preview's answers (smoke.ts turns an uncaught one into a fixable problem). */
@@ -62,7 +65,7 @@ export const isPreviewNote = (message: string): boolean => Object.values(PREVIEW
 
 /** What the smoke run says when the app let a failed call go uncaught. */
 export const UNCAUGHT_MESSAGE =
-  "The app does not catch a failed mini call. Put every mini.net, mini.fs, mini.model and mini.activity call in try/catch and show the error's message on the page.";
+  "The app does not catch a failed mini call. Put every mini.net, mini.fs, mini.model, mini.activity and mini.sharedData call in try/catch and show the error's message on the page.";
 
 const isUseId = (id: unknown): id is UseId => APP_USES.some((known) => known === id);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

@@ -33,6 +33,33 @@
       }
     ]
   },
+  "sharedData": [
+    {
+      "id": "apps",
+      "title": "Apps you are making",
+      "description": "The apps kept in Builder in this workspace: name, summary, version and whether each is published or has unpublished changes.",
+      "fields": [
+        { "id": "id", "name": "App id", "kind": "text" },
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "about", "name": "About", "kind": "text" },
+        { "id": "version", "name": "Version", "kind": "number" },
+        { "id": "published", "name": "Published", "kind": "flag" },
+        { "id": "unpublishedChanges", "name": "Unpublished changes", "kind": "flag" }
+      ]
+    },
+    {
+      "id": "kits",
+      "title": "Board kits in Builder",
+      "description": "Board kits kept locally in Builder: name, whether one is active, and how many objects and scenes it has.",
+      "fields": [
+        { "id": "id", "name": "Kit id", "kind": "text" },
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "active", "name": "In use", "kind": "flag" },
+        { "id": "objects", "name": "Objects", "kind": "number" },
+        { "id": "scenes", "name": "Scenes", "kind": "number" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "builder.launcher.apps.v1",

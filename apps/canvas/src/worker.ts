@@ -2,6 +2,7 @@
 // same `storage.kv` keys the app writes through its collab room (see widgets.ts). It never reads or writes the shared room's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DateItem, type DatesInput, type DatesList } from "@mini/sdk/dates";
 import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
@@ -126,7 +127,7 @@ async function datesHere(ctx: WorkerCtx): Promise<DateItem[]> {
   return all.flat();
 }
 
-export default defineWorker<CanvasActions>({
+export default defineWorker<CanvasActions & OffersData>({
   async "canvas.widget.boards.v1"(_input, ctx) {
     return boardsWidget(await readBoards(ctx));
   },
@@ -166,4 +167,30 @@ export default defineWorker<CanvasActions>({
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },
   async "canvas.kit.remove.v1"(input, ctx) { return removeKit(kitStore(ctx), input?.id); },
+  ...offerData({
+    async boards(ctx) {
+      // Only personal boards on this device are offered; team boards and board content stay private.
+      if (ctx.context.account) return [];
+      const boards = await readBoards(ctx);
+      return boards
+        .filter((b) => b.kind === "personal")
+        .map((b) => ({
+          id: b.own?.id ?? "main",
+          title: b.own?.title || "Main board",
+          shapes: b.shapes,
+          frames: b.frames,
+          editedAt: b.editedAt ?? null,
+        }));
+    },
+    async kits(ctx) {
+      const listed = await listKits(kitStore(ctx), false);
+      return listed.kits.map((k) => ({
+        id: k.id,
+        name: k.name,
+        active: k.id === listed.using,
+        objects: k.objects?.length ?? 0,
+        scenes: k.scenes?.length ?? 0,
+      }));
+    },
+  }),
 });

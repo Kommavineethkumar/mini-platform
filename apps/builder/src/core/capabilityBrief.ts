@@ -45,6 +45,8 @@ const APP_HOW: Readonly<Record<UseId, string>> = {
     'Declare {"id":"model","reason":"…"}. Call: const text = await mini.model.ask("the prompt"), or mini.model.ask({system, prompt, maxTokens}). One answer as plain text; it can take many seconds.',
   "activity.read":
     'Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.',
+  "shared.data":
+    'Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}. Call read() from a button press the first time so Mini can ask the person, and handle not_offered or said_no cleanly.',
 };
 
 /** The rules for an app that lists hosts itself, one per line. */

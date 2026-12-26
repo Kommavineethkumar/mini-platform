@@ -69,9 +69,10 @@ THE PAGE
 - Render every view from the same saved records. Check the worked example before returning the file.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.
 
-MINI CAPABILITIES (two more calls on the \`mini\` object, only for an app that declares them in "uses")
+MINI CAPABILITIES (three more calls on the \`mini\` object, only for an app that declares them in "uses")
 - host.fs: Reads and writes files inside the folders an app declared; paths cannot escape them. Declare {"id":"host.fs","reason":"…"}. Call: await mini.fs.list(path) gives [{name, kind: "file" or "dir", size, mtime}]; await mini.fs.read(path) gives the text. Read only, inside the person's workspace folder; paths are relative to it and "." is the folder itself.
 - activity.read: Reads who did what in Mini, with the result. Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.
+- shared.data: Rows another app offers, such as bills to come or the days being counted down to, live as they change. Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}. Call read() from a button press the first time so Mini can ask the person, and handle not_offered or said_no cleanly.
 Rules:
 - Most apps need none of these: then leave "uses" out. Use one only when the request cannot be met without it.
 - Give each a plain "reason", one short sentence the person reads before installing.

@@ -36,7 +36,9 @@ import {
 } from "./core/builderActions";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
+import { localKitShelf } from "./core/kitShelf";
 import { type CarryParcel, type CopiesInput, copiesOf, type CopyRow, type KvAll, parcelHere, personOnly, takeApp, type TakeInput, type TakeOutput } from "./core/carry";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
@@ -138,7 +140,7 @@ const changeHere = (ctx: WorkerCtx, model: HostModel): Change => async (draft, a
   return { draft: r.draft, kept: r.committed && r.status === "done" };
 };
 
-export default defineWorker<BuilderActions>({
+export default defineWorker<BuilderActions & OffersData>({
   async "builder.widget.drafts.v1"(_input, ctx) {
     const rows = projectRows(await get(ctx, PROJECTS_KEY));
     const shown = rows.slice(0, MAX_ROWS);
@@ -221,4 +223,27 @@ export default defineWorker<BuilderActions>({
     const hasModel = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
     return buildBuilderApp(kvOf(ctx), hasModel ? modelHere(ctx, "app-build") : null, input);
   },
+  ...offerData({
+    async apps(ctx) {
+      const listed = await listApps(kvOf(ctx), {});
+      return listed.apps.map((a) => ({
+        id: a.draftId,
+        name: a.name,
+        about: a.about ?? "",
+        version: a.version,
+        published: a.published,
+        unpublishedChanges: a.unpublishedChanges,
+      }));
+    },
+    async kits(ctx) {
+      const listed = await localKitShelf(kvOf(ctx)).list();
+      return listed.kits.map((k) => ({
+        id: k.id,
+        name: k.name,
+        active: k.id === listed.using,
+        objects: k.objects?.length ?? 0,
+        scenes: k.scenes?.length ?? 0,
+      }));
+    },
+  }),
 });

@@ -106,6 +106,34 @@
       "default": "full-page"
     }
   ],
+  "sharedData": [
+    {
+      "id": "setups",
+      "title": "Agent setups",
+      "description": "Your saved Agent setups: name, what each is for, stages and how many times each was used. Chat messages are never shared.",
+      "fields": [
+        { "id": "id", "name": "Setup id", "kind": "text" },
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "about", "name": "About", "kind": "text" },
+        { "id": "stages", "name": "Stages", "kind": "number" },
+        { "id": "used", "name": "Times used", "kind": "number" },
+        { "id": "fromApp", "name": "Source", "kind": "text" }
+      ]
+    },
+    {
+      "id": "work",
+      "title": "Active setup work",
+      "description": "Non-private work tracked with your Agent setups: title, setup, status, current stage and last updated time. Private chats and messages are never shared.",
+      "fields": [
+        { "id": "id", "name": "Chat id", "kind": "text" },
+        { "id": "title", "name": "Title", "kind": "text" },
+        { "id": "setup", "name": "Setup", "kind": "text" },
+        { "id": "status", "name": "Status", "kind": "text" },
+        { "id": "stage", "name": "Stage", "kind": "text" },
+        { "id": "updatedAt", "name": "Last updated", "kind": "time" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "agent.bot.create.v1",

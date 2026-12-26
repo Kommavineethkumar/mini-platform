@@ -3,6 +3,7 @@
 import type { WidgetData } from "@mini/types";
 import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { addCards, cameOut, changeCard, findSessions, letIn, readOne, startSession, takeBack } from "./agentSessions";
 import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
@@ -71,7 +72,7 @@ async function look(ctx: WorkerCtx, now: number): Promise<WidgetData> {
   return sessionsWidget({ rows, count, cards, own, idea: own ? ideaGoesTo(shown, looked, now) : null, now });
 }
 
-export default defineWorker<CreativeActions>({
+export default defineWorker<CreativeActions & OffersData>({
   "creative.widget.sessions.v1": (_input, ctx) => look(ctx, Date.now()),
   async "creative.idea.add.v1"(input, ctx) {
     personOnly(ctx);
@@ -87,4 +88,32 @@ export default defineWorker<CreativeActions>({
   async "creative.cards.add.v1"(input, ctx) { letIn(ctx, ctx.task); return addCards(ctx, input, Date.now(), Math.random); },
   async "creative.card.change.v1"(input, ctx) { letIn(ctx, ctx.task); return changeCard(ctx, input, Date.now()); },
   async "creative.cards.undo.v1"(input, ctx) { letIn(ctx, ctx.task); return takeBack(ctx, input, Date.now()); },
+  ...offerData({
+    async sessions(ctx) {
+      // Shared data is strictly scoped to personal sessions on this device; team sessions and people's names never leave.
+      if (ctx.context.account) return [];
+      const found = await findSessions(ctx, { limit: 20 }, Date.now());
+      return found.sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        kind: s.kind,
+        state: s.state,
+        date: s.date,
+        cameTo: s.cameTo ?? "",
+        archived: s.archived === true,
+      }));
+    },
+    async outcomes(ctx) {
+      if (ctx.context.account) return [];
+      const listed = await cameOut(ctx, { limit: 100 }, Date.now());
+      return listed.items.map((item) => ({
+        session: item.session,
+        title: item.title,
+        what: item.what,
+        text: item.text,
+        open: item.open,
+        date: item.date,
+      }));
+    },
+  }),
 });
