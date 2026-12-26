@@ -18,6 +18,7 @@ interface Common { /** The app's action namespace: "countdowns". */ ns: string; 
 export function StepButtons({ steps }: { steps: Pick<Steps, "canUndo" | "canRedo" | "busy" | "undo" | "redo"> }) {
   if (!steps.canUndo && !steps.canRedo) return null;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: two buttons in a toolbar, not fields of a form
     <span class="hist-steps" role="group" aria-label="Undo and redo">
       <IconButton icon="undo" label="Undo" disabled={!steps.canUndo || steps.busy} onClick={() => void steps.undo()} />
       <IconButton icon="redo" label="Redo" disabled={!steps.canRedo || steps.busy} onClick={() => void steps.redo()} />

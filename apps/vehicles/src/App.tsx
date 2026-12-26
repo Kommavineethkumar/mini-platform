@@ -174,6 +174,7 @@ export function App() {
               <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
               <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div>
               <p class="muted">Coming from another app? <LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import your fill-ups</LinkButton></p></div>
+              <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Recently deleted</Button>
             </EmptyPanel>
           ) : <>
             {error && <ErrorNote error={error} />}
