@@ -1,7 +1,7 @@
 // Tasks, by setup: every setup and the work by it as cards that can be answered and steered from here (core/harness/overview.ts). What
 // waits on the person stands first. The same cards can be laid out on a Canvas board, to arrange and add to (apps/canvas workCards.ts).
 import { Button, Empty, Field, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, Waiting } from "@mini/kit";
-import { isGoing, standWords, type AgentOverview, type SetupRow, type WorkAsk, type WorkRow, type WorkStands } from "@mini/types/agentWork";
+import { isGoing, standWords, type AgentOverview, type PartStands, type SetupRow, type WorkAsk, type WorkRow, type WorkStands } from "@mini/types/agentWork";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { setForPerson } from "../../core/harness/app";
@@ -9,8 +9,10 @@ import { readTogether } from "../../core/harness/overview";
 import { TIMES } from "../../core/harness/time";
 import type { Tone } from "../../core/harness/types";
 import { agoInline } from "../agoInline";
+import { askParts } from "../../core/harness/deck";
 import { answerQuestion, reviewRequest } from "../askBridge";
 import { openView } from "../common";
+import { turnTo } from "./deck/side";
 import type { Controller, UiState } from "../controller";
 import "./work.css";
 import "./together.css";
@@ -48,7 +50,7 @@ export const togetherWords = (work: readonly WorkRow[]): string => {
 
 /** The question of a task, answered here: Mini checks the answer against the question, as in the chat. */
 function Ask({ ask, onChat, onDone }: { ask: WorkAsk; onChat: () => void; onDone: () => void }) {
-  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [no, setNo] = useState<string>();
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [no, setNo] = useState<string>(), say = askParts(ask.prompt);
   const answer = async (reply: { choiceId?: string; text?: string }) => {
     if (busy) return;
     setBusy(true); setNo(undefined);
@@ -58,7 +60,8 @@ function Ask({ ask, onChat, onDone }: { ask: WorkAsk; onChat: () => void; onDone
   };
   return (
     <div class="tg-ask">
-      <p>{ask.by && <span class="muted">{ask.by} asks: </span>}{ask.prompt}</p>
+      <p class="tg-q">{ask.by && <span class="muted">{ask.by} asks: </span>}{say.title}</p>
+      {say.more && <p class="muted wp-small">{say.more}</p>}
       {ask.elsewhere || (!ask.choices.length && !ask.words) ? <Button size="sm" kind="primary" onClick={onChat}>Answer in the chat</Button> : (
         <>
           {ask.choices.length > 0 && <div class="tg-choices">{ask.choices.map((x) => <Button key={x.id} size="sm" disabled={busy} onClick={() => void answer({ choiceId: x.id })}>{x.label}</Button>)}</div>}
@@ -110,29 +113,44 @@ function Tell({ c, w, onDone }: { c: Controller; w: WorkRow; onDone: () => void 
   );
 }
 
-const TARGETS = 3, SIGNS = 4;
-export function WorkCard({ c, w, onChat, onChange, named }: { c: Controller; w: WorkRow; onChat: () => void; onChange: () => void; /** Says which setup, where the cards of several stand together. */ named?: boolean }) {
-  const [telling, setTelling] = useState(false), left = w.targets.length - TARGETS;
-  const under = w.hidden ? "What it found stays in its chat: it used something private." : w.doing ?? w.result?.text;
+const TARGETS = 3, SIGNS = 3, STAGE: Readonly<Record<PartStands, string>> = { next: "to come", now: "now", asks: "waits for you", held: "stopped for you", done: "done" };
+/** The way of the work in one line: a piece for each part, and the name of the part it is at. */
+function Track({ track }: { track: WorkRow["track"] }) {
+  const i = track.findIndex((t) => t.state !== "done" && t.state !== "next"), past = track.filter((t) => t.state === "done").length;
+  return (
+    <div class="tg-track">
+      <div class="tg-pieces" role="img" aria-label={track.map((t) => `${t.label}: ${STAGE[t.state]}`).join(", ")}>{track.map((t, n) => <i key={n} data-state={t.state} />)}</div>
+      <div class="muted wp-small">{i >= 0 ? <><span class="tg-at">{track[i]!.label}</span> · {i + 1} of {track.length}</> : past ? `${past} of ${track.length} parts done` : track[0]!.label}</div>
+    </div>
+  );
+}
+
+export function WorkCard({ c, w, onChat, onCanvas, onChange, named }: { c: Controller; w: WorkRow; onChat: () => void; onCanvas: () => void; onChange: () => void; /** Says which setup, where the cards of several stand together. */ named?: boolean }) {
+  const [telling, setTelling] = useState(false), [head, ...more] = w.targets, big = head?.reads ? head : undefined, rows = big ? more : w.targets, left = rows.length - TARGETS;
+  const under = w.hidden ? "What it found stays in its chat: it used something private." : w.result?.text ?? w.doing;
+  // A sign that is fine needs no place here: the canvas of the task has them all.
+  const signs = w.signs.filter((x) => x.tone === "warn" || x.tone === "bad").slice(0, SIGNS), canvas = w.track.length > 0;
   return (
     <article class="tg-card" data-stands={w.stands} aria-label={`${w.title}, ${standWords(w)}`}>
       <div class="wp-row tg-top"><b class="wp-grow">{w.title}</b><Pill kind={STAND[w.stands]}>{standWords(w)}</Pill></div>
-      {(under || named) && <p class="muted wp-small">{[named && w.setup?.name, under].filter(Boolean).join(" · ")}</p>}
+      {named && w.setup && <p class="muted wp-small tg-by">{w.setup.name}</p>}
+      {canvas && isGoing(w) && <Track track={w.track} />}
       {w.ask ? <Ask key={w.ask.request} ask={w.ask} onChat={onChat} onDone={onChange} />
-        : w.review ? <div class="tg-ask"><p>It needs your OK: {w.review.title}</p><Button size="sm" kind="primary" onClick={() => reviewRequest(c, w.review!.request)}>Review</Button></div>
-          : w.stands === "asks" && <div class="tg-ask"><p>It waits for you in the chat.</p><Button size="sm" kind="primary" onClick={onChat}>Open chat</Button></div>}
-      {w.targets.slice(0, TARGETS).map((t) => (
-        <div key={t.text} class="wp-target">
-          <div class="wp-row"><span class="wp-grow">{t.text}</span><Pill kind={PILL[t.tone]}>{t.word}</Pill></div>
-          {t.way !== undefined && <div class="wp-way" aria-hidden="true"><i style={{ width: `${Math.round(t.way * 100)}%` }} /></div>}
-          {t.line && <div class="muted wp-small">{t.line}</div>}
+        : w.review ? <div class="tg-ask"><p class="tg-q">{w.review.title}</p><Button size="sm" kind="primary" onClick={() => reviewRequest(c, w.review!.request)}>Review</Button></div>
+          : w.stands === "asks" && <div class="tg-ask"><p class="tg-q">It waits for you in the chat.</p><Button size="sm" kind="primary" onClick={onChat}>Open chat</Button></div>}
+      {big && (
+        <div class="tg-big">
+          <div class="wp-grow"><div class="muted wp-small">{big.text}</div><div class="tg-reads"><b>{big.reads}</b>{big.from && <span class="muted wp-small">was {big.from}</span>}</div></div>
+          <Pill kind={PILL[big.tone]}>{big.word}</Pill>
         </div>
-      ))}
+      )}
+      {rows.slice(0, TARGETS).map((t) => <div key={t.text} class="wp-row tg-target"><span class="wp-grow">{t.text}</span>{t.reads && <b>{t.reads}</b>}<Pill kind={PILL[t.tone]}>{t.word}</Pill></div>)}
       {left > 0 && <p class="muted wp-small">{left} more {left === 1 ? "target" : "targets"}</p>}
-      {w.signs.length > 0 && <div class="wp-signs">{w.signs.slice(0, SIGNS).map((x) => <span key={x.label} class="tg-sign"><span class="muted">{x.label}</span> <Pill kind={PILL[x.tone]}>{x.value}</Pill></span>)}</div>}
-      {w.result && w.result.left.length > 0 && <p class="wp-small">Left to do: {w.result.left.slice(0, 2).join(". ")}{w.result.left.length > 2 ? ` and ${w.result.left.length - 2} more` : ""}</p>}
+      {under && <p class="wp-small tg-under">{under}</p>}
+      {signs.length > 0 && <div class="tg-signs">{signs.map((x) => <span key={x.label} class="tg-sign" data-tone={x.tone}><i aria-hidden="true" /><span class="muted">{x.label}</span> {x.value}</span>)}</div>}
+      {w.result && w.result.left.length > 0 && <p class="muted wp-small">Left to do: {w.result.left.slice(0, 2).join(". ")}{w.result.left.length > 2 ? ` and ${w.result.left.length - 2} more` : ""}</p>}
       {telling && <Tell c={c} w={w} onDone={() => { setTelling(false); onChange(); }} />}
-      <div class="wp-row tg-foot"><span class="muted wp-small wp-grow">{w.time && isGoing(w) ? w.time : agoInline(w.at)}</span><Button size="sm" label={`Open chat ${w.title}`} onClick={onChat}>Open chat</Button><More c={c} w={w} onSay={() => setTelling(true)} onChange={onChange} /></div>
+      <div class="wp-row tg-foot"><span class="muted wp-small wp-grow">{w.time && isGoing(w) ? w.time : agoInline(w.at)}</span><Button size="sm" {...(canvas ? { kind: "ghost" as const } : {})} label={`Open chat ${w.title}`} onClick={onChat}>{canvas ? "Chat" : "Open chat"}</Button>{canvas && <Button size="sm" label={`Open canvas ${w.title}`} onClick={onCanvas}>Canvas</Button>}<More c={c} w={w} onSay={() => setTelling(true)} onChange={onChange} /></div>
     </article>
   );
 }
@@ -151,10 +169,11 @@ const SHOWN = 6;
 
 export function Together({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const { seen, failed, again } = useTogether(c, s), [all, setAll] = useState<ReadonlySet<string>>(new Set());
-  const chat = (w: WorkRow) => void c.open(w.chat).then((ok) => { if (ok) onOpenChat(); }, () => {});
+  const open = (w: WorkRow) => void c.open(w.chat).then((ok) => { if (ok) onOpenChat(); }, () => {});
+  const chat = (w: WorkRow) => void (w.track.length ? turnTo(c, w.chat, "chat") : Promise.resolve()).then(() => open(w));
   const start = (id: string) => void (async () => { c.newChat(); await c.setups.load(); await c.setups.choose(id); onOpenChat(); })();
   if (!seen) return failed ? <p role="status">This could not be read. <LinkButton onClick={again}>Try again</LinkButton></p> : <Waiting class="tg-cards"><Skeleton width="80%" /><Skeleton width="60%" /></Waiting>;
-  const asks = seen.work.filter((w) => w.stands === "asks"), rest = seen.work.filter((w) => w.stands !== "asks"), card = (w: WorkRow, named = false) => <WorkCard key={w.chat} c={c} w={w} named={named} onChat={() => chat(w)} onChange={again} />;
+  const asks = seen.work.filter((w) => w.stands === "asks"), rest = seen.work.filter((w) => w.stands !== "asks"), card = (w: WorkRow, named = false) => <WorkCard key={w.chat} c={c} w={w} named={named} onChat={() => chat(w)} onCanvas={() => void turnTo(c, w.chat, "canvas").then(() => open(w))} onChange={again} />;
   const lanes = seen.setups.map((x) => ({ x, work: rest.filter((w) => w.setup?.id === x.id) })), own = new Set(seen.setups.map((x) => x.id)), loose = rest.filter((w) => !w.setup || !own.has(w.setup.id)), other = lanes.filter((l) => !l.work.length);
   const go = (x: SetupRow) => <Button size="sm" kind="ghost" icon="plus" label={`New task with ${x.name}`} onClick={() => start(x.id)}>New task</Button>;
   return (
@@ -172,7 +191,7 @@ export function Together({ c, s, onOpenChat }: { c: Controller; s: UiState; onOp
       {other.length > 0 && (
         <details class="ag-fold" open={!seen.work.length}>
           <summary>{other.length < lanes.length ? "Other setups" : "Your setups"}</summary>
-          <div>{other.map(({ x }) => <div key={x.id} class="trow"><div class="wp-grow"><div class="t">{x.name}</div><div class="s muted">{[x.about, usedWords(x)].filter(Boolean).join(" ")}</div></div>{go(x)}</div>)}</div>
+          <div>{other.map(({ x }) => <div key={x.id} class="trow"><div class="wp-grow"><div class="t">{x.name}</div><div class="s muted">{[x.about, usedWords(x)].filter(Boolean).join(" ")}</div>{x.stages.length > 0 && <ol class="tg-way" aria-label="The way it works">{x.stages.map((t) => <li key={t}>{t}</li>)}</ol>}</div>{go(x)}</div>)}</div>
         </details>
       )}
     </>
