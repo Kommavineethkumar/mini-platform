@@ -230,10 +230,10 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   const inboxScroller = useScrollCue<HTMLDivElement>([count]);
   if (!data) return null;
   return <div class="wv" aria-label="Needs you">
-    {/* Not allowed to list: Requests itself is the way. Any other failure reads like every other tile's (Grid's Failed): what went wrong, and Retry. */}
+    {/* Not allowed to list: Requests itself is the way. Any other failure reads like every other tile's (Grid's Failed): what went wrong, and Try again. */}
     {!data.ok && (data.reason === "forbidden"
       ? <EmptyPanel size="compact" fill icon={null} title="Dashboard can't list your waiting requests yet. Open Requests to see them." action={{ label: "Open Requests", onClick: () => openRequests() }} />
-      : <div class="failed" role="alert"><span class="e-ic bad"><Icon name="warn" size={16} /></span><div class="e-tx">{data.message}</div><button type="button" class="btn sm" onClick={() => store.refresh(inst.id)}>Retry</button></div>)}
+      : <div class="failed" role="alert"><span class="e-ic bad"><Icon name="warn" size={16} /></span><div class="e-tx">{data.message}</div><button type="button" class="btn sm" onClick={() => store.refresh(inst.id)}>Try again</button></div>)}
     {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="No requests to decide" />}
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
