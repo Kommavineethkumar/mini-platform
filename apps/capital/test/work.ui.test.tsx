@@ -4,12 +4,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), focus: new Map<string, unknown>(), here: true, fail: "" }));
+const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), focus: new Map<string, unknown>(), here: true, fail: "", view: undefined as { params: object } | undefined, call: (async () => {}) as (name: string, input: object) => Promise<unknown> }));
 vi.mock("@mini/sdk", async (orig) => {
   const { default: capital } = await import("../src/worker"), { default: focus } = await import("../../focus/src/worker");
   const ctxOf = (store: Map<string, unknown>) => ({
-    actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: async () => ({}),
+    actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: (name: string, input: object) => name.startsWith("focus.") ? call(name, input) : Promise.resolve({}),
     async cap(cap: string, op: string, args: { key: string; value?: unknown; prefix?: string; expected?: { value?: unknown }; replacement?: { value?: unknown } }) {
+      if (cap === "actions.invoke") return { actions: Object.keys(focus).map(id => ({ id })) };
       if (cap !== "storage.kv") return {};
       switch (op.replace(/Guarded$/, "")) {
         case "get": return { value: structuredClone(store.get(args.key) ?? null) };
@@ -23,8 +24,9 @@ vi.mock("@mini/sdk", async (orig) => {
   });
   const apps = { capital: [capital, ctxOf(mocks.store)], focus: [focus, ctxOf(mocks.focus)] } as unknown as Record<string, [Record<string, (input: object, ctx: unknown) => Promise<unknown>>, unknown]>;
   const call = async (name: string, input: object) => { if (mocks.fail && name.includes(mocks.fail)) throw new Error("The storage is full."); const app = apps[name.split(".")[0] ?? ""]; if (!app) throw new Error("not here"); return app[0][name]?.(structuredClone(input ?? {}), app[1]); };
+  mocks.call = call;
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: {
-    context: { workspace: "local:one" }, settings: {}, on: () => () => {}, ui: { setTitle() {} }, activeInterval: () => () => {}, call,
+    context: { workspace: "local:one" }, settings: {}, get view() { return mocks.view; }, on: () => () => {}, ui: { setTitle() {} }, activeInterval: () => () => {}, call,
     cap: async () => ({ actions: mocks.here ? Object.keys(focus).map(id => ({ id })) : [] }),
     intents: { send: async ({ data }: { data: object }) => { if (!mocks.here) return { ok: false, status: "none" }; try { return { ok: true, status: "ok", output: await call("focus.session.start.v1", data) }; } catch { return { ok: false, status: "error" }; } } },
   } };
@@ -49,7 +51,7 @@ const keep = (id: string, over: object = {}) => store.set(`capital.hours.${id}`,
 const later = (min: number) => { const s = session(); if (!s) throw new Error("no block"); const back = (t: string) => new Date(Date.parse(t) - min * 60_000).toISOString(); focus.set("focus.session", { ...s, startedAt: back(s.startedAt), endsAt: back(s.endsAt) }); };
 const open = async () => { await act(async () => render(<App />, host)); await settle(); };
 const leave = () => act(async () => render(null, host));
-beforeEach(() => { store.clear(); focus.clear(); mocks.here = true; mocks.fail = ""; });
+beforeEach(() => { store.clear(); focus.clear(); mocks.here = true; mocks.fail = ""; mocks.view = undefined; });
 afterEach(async () => { await leave(); vi.restoreAllMocks(); });
 
 it("starts with nothing planned, keeps steps, notes and a stray thought, and closes out from them", async () => {
@@ -77,6 +79,16 @@ it("starts with nothing planned, keeps steps, notes and a stray thought, and clo
   expect(hours().find(h => h.intention === "Write the page")).toMatchObject({ status: "completed", spentMinutes: 25, output: "Outline", followUp: "Pictures", notes: "Shorter is better. Two pages.", steps: [{ text: "Outline", done: true }, { text: "Pictures", done: false }] });
   await press("History");
   expect(said()).toContain("Time spent: 25 min");
+});
+
+it("marks the hour being worked on in the day and in Plan the week", async () => {
+  keep("Write"); keep("Call", { startTime: "22:00" });
+  await open(); await press("Start Write"); await press("Back to Today");
+  const row = () => [...host.querySelectorAll("article")].filter(a => plain(a.textContent).includes("Working on it now")).map(a => a.getAttribute("data-row"));
+  expect(row()).toEqual(["Write"]);
+  await key("b", { code: "KeyB", altKey: true });
+  expect([...host.querySelectorAll(".pw-hour.is-now")].map(b => b.getAttribute("title")?.split(",")[0])).toEqual(["Write"]);
+  expect(host.querySelector(".pw-hour.is-now")?.getAttribute("title")).toContain("You are working on it now");
 });
 
 it("is still there after Capital was closed, is paused and given time with the keyboard, and ends once", async () => {
@@ -119,4 +131,25 @@ it("works without Focus, and keeps words that could not be saved", async () => {
   expect(hours()[0]).toMatchObject({ steps: [{ text: "Outline", done: false }] });
   await press("Close out");
   expect(document.querySelector(".close-form")).not.toBeNull();
+});
+
+it("closed from a widget, its time in Focus ends with it, and the tick can be taken back", async () => {
+  keep("Draft"); await open(); await press("Start Draft"); await leave(); later(25);
+  const card = await mocks.call("capital.widget.next.v1", {}) as { value: number; items: { id: string; action: { id: string; input: object; undo: { id: string; input: object } } }[] }, act = card.items[0]?.action;
+  expect([card.value, card.items[0]?.id]).toEqual([35, "Draft"]);
+  if (!act) throw new Error("no button");
+  await mocks.call(act.id, act.input);
+  expect(session()?.status).toBe("completed");
+  expect(hours()[0]).toMatchObject({ status: "completed", spentMinutes: 25 });
+  await mocks.call(act.undo.id, act.undo.input);
+  expect(hours()[0]).toMatchObject({ status: "planned" });
+  expect(hours()[0]).not.toHaveProperty("spentMinutes");
+});
+
+it("a link to a usual day opens it, ready to go on its day, and one that is gone opens the list", async () => {
+  store.set("capital.usualdays.u1", { id: "u1", name: "Workday", place: 1, hours: [{ id: "h1", startTime: "09:00", intention: "Support", category: "Learning", workMode: "human", expectedOutput: "" }], updatedAt: "2026-12-01T08:00:00.000Z" });
+  mocks.view = { params: { usualDay: "u1" } }; await open(); await settle();
+  expect(said()).toContain("Use “Workday”");
+  await leave(); mocks.view = { params: { usualDay: "gone" } }; await open(); await settle();
+  expect(document.querySelector(".ud h2")?.textContent).toBe("Usual days");
 });

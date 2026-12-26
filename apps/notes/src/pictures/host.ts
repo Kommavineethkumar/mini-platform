@@ -35,7 +35,7 @@ function problem(e: unknown, reading: boolean): PictureProblem {
  * One call to Files, waiting for the person's OK when their own rules ask for one. It goes through the capability route, as
  * `mini.call` takes at most 2 MB and a screenshot is often more.
  */
-async function files(action: string, input: unknown): Promise<unknown> {
+export async function files(action: string, input: unknown): Promise<unknown> {
   for (;;) {
     const r = await mini.cap<Answer>("actions.invoke", "invoke", { action, input, waitMs: 0 });
     if (r.status === "ok") return r.output;

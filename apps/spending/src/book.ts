@@ -27,7 +27,11 @@ export interface Entry {
   from?: string;
   /** For an entry another app wrote: which app, that app's own name for it, and its mark (importPlan.ts) as the app left it. */
   by?: { app: string; key: string; mark: string };
+  /** For a part of an entry that was split over categories (split.ts). */
+  part?: Part;
 }
+/** `id`: the same for all `n` parts of one entry; `at`: which of them this is, from 0; `of`: the amount of the whole. */
+export interface Part { id: string; at: number; n: number; of: number; /** On the first: what the whole one said, to put it back as it was. */ whole?: Pick<Entry, "what" | "cat" | "note" | "src" | "from"> }
 
 /** `limit` is its budget now; `carry` and `past` are in plans.ts. */
 export interface Category extends Planned { id: string; name: string; hidden?: true; limit?: number }
@@ -60,6 +64,12 @@ const isCount = (v: unknown): v is number => typeof v === "number" && Number.isS
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 const pastOf = (v: Record<string, unknown>): Pick<Book, "past"> => { const { past } = readPlanned(v, null); return past ? { past } : {}; };
+
+function partIn(v: unknown, grow: number): Pick<Entry, "part"> {
+  if (!isObj(v) || typeof v.id !== "string" || !v.id || !isCount(v.of) || !isCount(v.n) || typeof v.at !== "number" || !Number.isInteger(v.at) || v.at < 0 || v.at >= v.n) return {};
+  const w = v.whole, text = (k: string) => (isObj(w) && typeof w[k] === "string" ? { [k]: w[k] } : {});
+  return { part: { id: v.id, at: v.at, n: v.n, of: v.of * grow, ...(isObj(w) && typeof w.what === "string" && typeof w.cat === "string" ? { whole: { what: w.what, cat: w.cat, ...text("note"), ...text("src"), ...text("from") } } : {}) } };
+}
 
 export function readBook(stored: unknown, guess: string): Book {
   const v = isObj(stored) ? stored : {};
@@ -110,14 +120,15 @@ export function readMonth(stored: unknown, month: string, cash: Cash): Entry[] {
       at: typeof e.at === "number" && Number.isFinite(e.at) ? e.at : 0,
       ...(typeof e.src === "string" ? { src: e.src } : {}), ...(typeof e.from === "string" ? { from: e.from } : {}), ...(typeof e.ref === "string" ? { ref: e.ref } : {}),
       ...(isObj(e.by) && typeof e.by.app === "string" && typeof e.by.key === "string" && typeof e.by.mark === "string" ? { by: { app: e.by.app, key: e.by.key, mark: e.by.mark } } : {}),
+      ...partIn(e.part, grow),
     }];
   }).sort(newestFirst);
 }
 
 export const writeMonth = (entries: readonly Entry[], cash: Cash): Record<string, unknown> => ({ v: 1, scale: cash.scale, entries });
 
-/** Newest day first, and inside a day the one written last. */
-export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);
+/** Newest day first, and inside a day the one written last. The parts of one entry stay in their order. */
+export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at || (a.part && a.part.id === b.part?.id ? a.part.at - b.part.at : 0) : a.date < b.date ? 1 : -1);
 
 /** What an entry adds to a total: money back takes away. */
 export const signed = (e: Pick<Entry, "amount" | "back">): number => (e.back ? -e.amount : e.amount);

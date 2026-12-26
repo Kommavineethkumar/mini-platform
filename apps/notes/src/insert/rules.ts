@@ -5,7 +5,7 @@
 import { newColumns } from "../columns/model";
 import { OFFERED } from "../rich/box";
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "box" | "fold" | "columns" | "columns3" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "recording" | "box" | "fold" | "columns" | "columns3" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
 export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string; /** Waits behind "More…" until a word is typed: a menu shows ten rows at most (docs/dev/SIMPLE_FIRST.md). */ later?: true }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
@@ -21,6 +21,7 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "columns", label: "Two columns", icon: "columns", hint: "> [!columns]", words: "side by side beside split layout" },
   { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept", later: true },
   { id: "drawing", label: "Drawing", icon: "edit", words: "draw sketch pen highlighter diagram picture shape arrow handwriting ink" },
+  { id: "recording", label: "Voice recording", icon: "mic", words: "record audio sound speak microphone memo dictate talk", later: true },
   { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block", later: true },
   { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex", later: true },
   { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid", later: true },
@@ -207,8 +208,8 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
   }
   if (id === "inline") return edit(at, caret, "$x$", at + 1, at + 2);
   // Only the "/" goes: the list of sources (gather/) puts the quote in.
-  // So with a drawing: its picture comes once it is made.
-  if (id === "source" || id === "drawing") return edit(at, caret, "");
+  // So with a drawing: its picture comes once it is made, and with a recording.
+  if (id === "source" || id === "drawing" || id === "recording") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
   const head = text.slice(ls, at), tail = text.slice(caret, le);
   const indent = /^[ \t]*/.exec(head)?.[0] ?? "";

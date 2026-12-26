@@ -1,4 +1,5 @@
 import { encodeQr, qrSvg } from "@mini/kit/src/qr";
+import { type Design, designOf, drawingOf, drawingSvg, readingOf, styledQr } from "./design";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CODES_MAX, type Code, type CodeRow, contentOf, countText, type Fields, findByName, KIND_ICONS, KIND_WORDS, type Kind, kindOf, KINDS, newCode, newestFirst, problem, readCode, rowOf, search, SECURITIES } from "./core";
@@ -6,9 +7,9 @@ import { CODES_MAX, type Code, type CodeRow, contentOf, countText, type Fields, 
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 interface Which { id?: string; name?: string }
 export type Actions = {
-  "qrcodes.make.v1": { input: Fields & Which & { kind?: Kind }; output: { text: string; svg: string; name?: string; kind?: Kind; fields?: Fields } };
-  "qrcodes.save.v1": { input: Fields & { name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo | null; /** It was there, asked for again by an assistant, and nothing was added. */ already?: true } };
-  "qrcodes.change.v1": { input: Fields & { id: string; name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo } };
+  "qrcodes.make.v1": { input: Fields & Which & { kind?: Kind; design?: Design }; output: { text: string; svg: string; name?: string; kind?: Kind; fields?: Fields; design?: Design; /** Why a phone may not read it, when that is so. */ warning?: string } };
+  "qrcodes.save.v1": { input: Fields & { name?: string; kind?: Kind; design?: Design }; output: { code: CodeRow; undo: Undo | null; /** It was there, asked for again by an assistant, and nothing was added. */ already?: true } };
+  "qrcodes.change.v1": { input: Fields & { id: string; name?: string; kind?: Kind; design?: Design }; output: { code: CodeRow; undo: Undo } };
   "qrcodes.list.v1": { input: { query?: string }; output: { summary: string; codes: CodeRow[] } };
   "qrcodes.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "qrcodes.restore.v1": { input: { id: string; /** Which change or delete to take back, from its undo; the last one when left out. */ change?: string }; output: { code: CodeRow } };
@@ -30,7 +31,7 @@ const readAll = async (ctx: WorkerCtx): Promise<Code[]> => (await entriesOf(ctx,
 const storedAt = async (ctx: WorkerCtx, key: string) => (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value;
 /** Asked by an assistant. The same asked for twice is there once then; a person who saves it twice gets two. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
-const plain = (c: Code): string => JSON.stringify([c.name, c.kind, Object.entries(c.fields).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const plain = (c: Code): string => JSON.stringify([c.name, c.kind, Object.entries(c.fields).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)), c.design ?? null]);
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 async function saved(ctx: WorkerCtx, input: Which | undefined): Promise<Code> {
@@ -74,12 +75,15 @@ export default defineWorker<Actions>({
   async "qrcodes.make.v1"(input, ctx) {
     const old = input?.id || (input?.name && input.kind === undefined) ? await saved(ctx, input) : null;
     const { kind, fields } = old ?? given(input);
-    const text = contentOf(kind, fields);
-    return { text, svg: qrSvg(encodeQr(text), { title: old ? `QR code: ${old.name}` : "QR code" }), ...(old ? { name: old.name, kind, fields } : {}) };
+    const text = contentOf(kind, fields), title = old ? `QR code: ${old.name}` : "QR code";
+    // A saved code can be drawn in another look too, to try one.
+    const design = input?.design === undefined ? old?.design : designOf(input.design), reading = readingOf(design);
+    const svg = design ? drawingSvg(drawingOf(styledQr(text, design), design), title) : qrSvg(encodeQr(text), { title });
+    return { text, svg, ...(old ? { name: old.name, kind, fields } : {}), ...(design ? { design } : {}), ...(reading.state === "good" ? {} : { warning: reading.says }) };
   },
 
   async "qrcodes.save.v1"(input, ctx) {
-    const { kind, fields } = given(input), code = newCode(newId(), input?.name, kind, fields, Date.now());
+    const { kind, fields } = given(input), code = newCode(newId(), input?.name, kind, fields, Date.now(), input?.design);
     const there = assists(ctx) ? (await readAll(ctx)).find((c) => plain(c) === plain(code)) : undefined;
     if (there) return { code: rowOf(there), already: true, undo: null };
     if ((await entriesOf(ctx, CODE)).length >= CODES_MAX) throw problem(`There is room for ${CODES_MAX} saved codes. Delete one you no longer need.`, "limit");
@@ -91,8 +95,8 @@ export default defineWorker<Actions>({
   async "qrcodes.change.v1"(input, ctx) {
     const id = String(input?.id ?? ""), value = id ? await storedAt(ctx, CODE + id) : null, old = readCode(value);
     if (!old) throw problem("That code is not saved any more.", "not_found");
-    const { kind, fields } = given({ ...input, kind: input.kind ?? old.kind });
-    const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields } : fields, old.made);
+    const { design: _look, ...rest } = input, { kind, fields } = given({ ...rest, kind: input.kind ?? old.kind });
+    const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields } : fields, old.made, input.design ?? old.design);
     await sweep(ctx);
     const { change, entry, past } = await keep(ctx, old);
     await swap(ctx, CODE + id, value, { [CODE + id]: code, ...entry }, past);

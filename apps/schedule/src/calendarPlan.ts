@@ -1,6 +1,7 @@
 // What an import of one or more calendars would add, the adding itself, and the way back. Pure but for the room that is passed in.
 import type { CalendarCsv } from "./calendarCsv";
 import type { IcsEvent, IcsRead, IcsSkipped } from "./ics";
+import type { Own } from "./ownRemind";
 import { lastDay, type ScheduleEvent } from "./model";
 
 /** One calendar of what was chosen: a file, or one file inside a ZIP. */
@@ -87,6 +88,11 @@ export async function addEvents(room: ImportRoom, events: readonly IcsEvent[], o
   }
   return { items };
 }
+/** Of the events that were added, those that came with reminders: by id, for this person alone (ownRemind.ts). One that is over needs none. */
+export const remindersOf = (events: readonly IcsEvent[], items: readonly AddedItem[], today: number): [string, Own][] => {
+  const there = new Set(items.map(([id]) => id));
+  return events.flatMap((e): [string, Own][] => (e.remind && there.has(e.id) && !isPast(e.value, today) ? [[e.id, e.remind]] : []));
+};
 
 /** Takes back what the import added and nobody changed since. What was changed stays; what is gone already is fine. */
 export async function takeBackEvents(room: ImportRoom, items: readonly AddedItem[], o: { goOn: () => boolean; onGone?: (done: number, of: number) => void }): Promise<{ gone: number; changed: number; failure?: unknown }> {

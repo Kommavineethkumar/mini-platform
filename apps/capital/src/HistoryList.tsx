@@ -38,7 +38,7 @@ function HourPlace({ form, children }: { form: ComponentChildren; children: Comp
 }
 
 /** Past hours, searchable ("/" focuses the field, Escape clears it), filtered by category and grouped by day. */
-export function HistoryList({ hours, today = isoDay(new Date()), onExport, change }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void;
+export function HistoryList({ hours: every, today = isoDay(new Date()), onExport, change }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void;
   /** The form that puts a closed hour right, in the place of its row. */ change?: (hour: Row, close: () => void) => ComponentChildren }) {
   const [changing, setChanging] = useState("");
   const closeForm = (id: string) => { setChanging(""); focusSoon(() => document.querySelector<HTMLElement>(`[data-change="${id}"]`)); };
@@ -60,6 +60,9 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+  // The days still to come stand on Today and in the week. Here they wait behind one press, and a search looks through them too.
+  const [ahead, setAhead] = useState(false), past = useMemo(() => every.filter((h) => String(h.date ?? "") <= today), [every, today]);
+  const later = every.length - past.length, hours = ahead || query.trim() || !past.length ? every : past;
   const counts = useMemo(() => categoryCounts(hours), [hours]);
   const active = category && counts.some((c) => c.category === category) ? category : null;
   const shown = useMemo(() => filterHours(hoursOf(hours, project), query, active, today, h => of(h)?.name ?? ""), [hours, query, active, today, project, projects]);
@@ -80,12 +83,12 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
     e.preventDefault();
     (e.currentTarget as HTMLElement).closest("section")?.parentElement?.querySelectorAll<HTMLElement>(".ch-hist-toggle")[to]?.focus();
   };
-  if (!hours.length) return null;
+  if (!every.length) return null;
   return <>
-    <div class="ch-hist-summary">
-      <span><strong>{week.logged}</strong> {week.logged === 1 ? "hour" : "hours"} logged this week</span>
+    {week.logged > 0 && <div class="ch-hist-summary">
+      <span><strong>{week.logged}</strong> {week.logged === 1 ? "hour" : "hours"} closed this week</span>
       {week.topCategory && <span>Most used: <strong>{categoryName(week.topCategory)}</strong></span>}
-    </div>
+    </div>}
     <div class="ch-hist-tools">
       <div class="ch-hist-search">
         <span class="ch-hist-search-icon"><Icon name="search" size={14} /></span>
@@ -109,7 +112,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
       {projects.length > 0 && query.trim() !== "" && shown.length > 0 && <LinkButton onClick={() => choose({ hours: shown, items: [] })}>Put these in a project</LinkButton>}
       {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
     </div>}
-    {groups.length > 1 && <div class="ch-hist-all"><LinkButton onClick={() => setOpen(Object.fromEntries(groups.map((g) => [g.day, !allOpen])))}>{allOpen ? "Collapse all days" : "Expand all days"}</LinkButton></div>}
+    {(groups.length > 1 || (later > 0 && past.length > 0 && !query.trim())) && <div class="ch-hist-all">{later > 0 && past.length > 0 && !query.trim() && <LinkButton onClick={() => setAhead(!ahead)}>{ahead ? "Hide the hours after today" : `Show ${later} planned after today`}</LinkButton>}{groups.length > 1 && <LinkButton onClick={() => setOpen(Object.fromEntries(groups.map((g) => [g.day, !allOpen])))}>{allOpen ? "Collapse all days" : "Expand all days"}</LinkButton>}</div>}
     <div ref={days}>{drawn.map((g, i) => {
       const expanded = isOpen(g.day, i);
       return <section key={g.day} class="ch-hist-group" aria-label={g.label}>

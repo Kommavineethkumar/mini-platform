@@ -72,6 +72,8 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = t
       ...MARKS.map((m) => ({ label: `${MARK_NAME[m]} text`, keys: [MARK_KEYS[m]] })),
       ...(["bullet", "number"] as const).map((l) => ({ label: LIST_NAME[l], keys: [LIST_KEYS[l]] })),
       { label: "Put in a new frame", keys: ["Mod+G"] },
+      { label: "Make a stack that keeps its spacing", keys: ["Shift+A"] },
+      { label: "In a stack, move along it", keys: [ARROWS] },
       { label: "Make a part", keys: ["Mod+Alt+K"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },

@@ -33,12 +33,13 @@ export interface TextBody {
 }
 
 export type BoxShape = "rect" | "ellipse" | "diamond" | "pill" | "round" | "hexagon" | "cylinder";
+export type PathStep = readonly ["M" | "L", number, number] | readonly ["C", number, number, number, number, number, number] | readonly ["Z"];
 /** Dashes, or round dots. */
 export type Dash = "dashed" | "dotted";
 /** The ends PowerPoint can put on a line: a filled arrow, an open one, a dot, a diamond. */
 export type LineEnd = "triangle" | "arrow" | "oval" | "diamond";
 export type Item =
-  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; dash?: Dash; /** How far the corners of a `rect` are rounded, in points. */ round?: number; /** A soft shadow under it. */ shadow?: boolean; text?: TextBody; name?: string })
+  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; dash?: Dash; /** How far the corners of a `rect` are rounded, in points. */ round?: number; /** A soft shadow under it. */ shadow?: boolean; text?: TextBody; name?: string; /** An outline of its own in place of `shape`, in points from its corner: moves, lines, curves and closes. */ path?: readonly PathStep[]; /** The part of it that holds its text; all of it without one. */ within?: Rect })
   | { kind: "line"; points: Pt[]; color: string; width: number; dashed?: boolean | Dash; /** What stands at its ends: `true` is a plain arrow. */ start?: boolean | LineEnd; end?: boolean | LineEnd; name?: string }
   | (Rect & { kind: "picture"; png: Uint8Array; alt: string })
   | (Rect & { kind: "table"; head: string[]; rows: string[][]; align?: ("left" | "center" | "right" | undefined)[]; size: number; accent?: string; ink?: string });
@@ -81,6 +82,21 @@ const PRESET: Record<BoxShape, string> = {
   pill: '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom>', round: '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst></a:prstGeom>',
   hexagon: '<a:prstGeom prst="hexagon"><a:avLst/></a:prstGeom>', cylinder: '<a:prstGeom prst="can"><a:avLst/></a:prstGeom>',
 };
+
+/** A shape drawn by its own path. */
+function pathGeom(w: number, h: number, path: readonly PathStep[], within?: Rect): string {
+  const pt = (x: number, y: number) => `<a:pt x="${emu(x)}" y="${emu(y)}"/>`, r = within;
+  const steps = path.map((s) => {
+    if (s[0] === "Z") return "<a:close/>";
+    if (s[0] === "C") return `<a:cubicBezTo>${pt(s[1], s[2])}${pt(s[3], s[4])}${pt(s[5], s[6])}</a:cubicBezTo>`;
+    const at = pt(s[1], s[2]);
+    return s[0] === "M" ? `<a:moveTo>${at}</a:moveTo>` : `<a:lnTo>${at}</a:lnTo>`;
+  }).join("");
+  // As shares of the shape, which every reader of these files takes; plain numbers here lose the text in some.
+  const share = (name: string, of: "w" | "h", v: number, all: number) => `<a:gd name="${name}" fmla="*/ ${of} ${Math.round((v / (all || 1)) * 100000)} 100000"/>`;
+  const guides = r ? share("inL", "w", r.x, w) + share("inT", "h", r.y, h) + share("inR", "w", r.x + r.w, w) + share("inB", "h", r.y + r.h, h) : "", box = r ? 'l="inL" t="inT" r="inR" b="inB"' : 'l="0" t="0" r="r" b="b"';
+  return `<a:custGeom><a:avLst/><a:gdLst>${guides}</a:gdLst><a:ahLst/><a:cxnLst/><a:rect ${box}/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}">${steps}</a:path></a:pathLst></a:custGeom>`;
+}
 
 const ALIGN = { left: "l", center: "ctr", right: "r" } as const;
 const ANCHOR = { top: "t", middle: "ctr", bottom: "b" } as const;
@@ -168,7 +184,7 @@ function itemXml(it: Item, id: number, pics: Pictures): string {
     case "picture": return picture(id, pics.id(it.png), it, it.alt);
     case "box": {
       const line = solid(it.line), plain = !solid(it.fill) && !line;
-      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${roundOf(it) ?? PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}">${fillOf(line)}${line ? dashXml(it.dash) : ""}</a:ln>${it.shadow ? SHADOW : ""}</p:spPr>${textBody(it.text)}</p:sp>`;
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${it.path?.length ? pathGeom(it.w, it.h, it.path, it.within) : roundOf(it) ?? PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}"${it.path ? ' cap="rnd"' : ""}>${fillOf(line)}${line ? dashXml(it.dash) : ""}${it.path ? "<a:round/>" : ""}</a:ln>${it.shadow ? SHADOW : ""}</p:spPr>${textBody(it.text)}</p:sp>`;
     }
   }
 }

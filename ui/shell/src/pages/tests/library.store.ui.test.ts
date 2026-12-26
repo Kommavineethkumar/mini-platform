@@ -845,13 +845,13 @@ describe("Library · libreview", () => {
 
   describe("the Library's ⋯ menu (LIB-05)", () => {
     it("lists Install from file…, Publish… and Catalogue sources first, and each row opens its own thing", () => {
-      const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn() };
+      const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn(), collections: vi.fn() };
       act(() => { render(h(LibraryMenu, acts), env.root); });
       const more = must(button("More Library actions"));
       expect(more.getAttribute("aria-haspopup")).toBe("menu");
       expect(document.querySelector('[role="menu"]')).toBeNull();
       act(() => { more.click(); });
-      expect(items()).toEqual(["Install from file…", "Publish…", "Catalogue sources", "My listings", "Developer settings"]);
+      expect(items()).toEqual(["Install from file…", "Publish…", "Catalogue sources", "Collections", "My listings", "Developer settings"]);
       expect(items()).toEqual(LIBRARY_MENU.map((i) => i.text));
       press("Catalogue sources");
       expect(acts.sources).toHaveBeenCalledTimes(1);

@@ -30,9 +30,9 @@ describe("same site and username", () => {
 
 it("names logins with no site or no username once each", () => {
   expect(rows([login("a", { site: " " }), login("b", { username: undefined }), login("c", { site: undefined, username: "" })], "gaps").map(r => [r.title, r.why, r.press])).toEqual([
-    ["a", "No site, so Mini cannot offer it anywhere.", "settings"],
-    ["b", "No username for b.example.", "settings"],
-    ["c", "No site and no username, so Mini cannot offer it anywhere.", "settings"],
+    ["a", "No site, so Mini cannot offer it anywhere.", "edit"],
+    ["b", "No username for b.example.", "edit"],
+    ["c", "No site and no username, so Mini cannot offer it anywhere.", "edit"],
   ]);
 });
 
