@@ -15,7 +15,7 @@ export function bytesOf(s: string): number {
 }
 const size = (e: WatchEvent): number => bytesOf(JSON.stringify(e)) + 1;
 /** One line of what is new and of what is gone: enough to say what it was, and to know the same news again. */
-const short = (e: WatchEvent): WatchEvent => ({ ...e, ...(e.added ? { added: e.added.slice(0, 1) } : {}), ...(e.gone ? { gone: e.gone.slice(0, 1) } : {}), ...(e.posts ? { posts: { n: e.posts.n, list: e.posts.list.slice(0, 1) } } : {}) });
+const short = (e: WatchEvent): WatchEvent => ({ ...e, ...(e.added ? { added: e.added.slice(0, 1) } : {}), ...(e.gone ? { gone: e.gone.slice(0, 1) } : {}), ...(e.posts ? { posts: { ...e.posts, list: e.posts.list.slice(0, 1) } } : {}) });
 
 /** The events that are kept, oldest first. `watched`: the watches there are; the newest event of each is what the person is shown, and keeps all its words. */
 export function fitEvents(events: readonly WatchEvent[], watched: ReadonlySet<string>, room = EVENTS_BYTES, most = EVENTS_KEPT): WatchEvent[] {

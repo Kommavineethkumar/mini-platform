@@ -61,7 +61,14 @@ export const comingKeys = (coming: readonly Coming[]): string[] => coming.map((c
 
 const Leaf = ({ date, today }: { date: string; today?: boolean }) => <span class="kt-leaf" data-today={today ? "" : undefined}><span>{MONTHS[Number(date.slice(5, 7)) - 1]?.slice(0, 3)}</span><b class="num">{Number(date.slice(8))}</b></span>;
 
-export function ComingList({ coming, today, openId, onOpen }: { coming: readonly Coming[]; today: string } & Pick<RowActions, "openId" | "onOpen">) {
+interface Wish { /** Notes that they talked, and whether they did. */ rowOf: (id: string) => PersonRow | undefined; onTalked: (row: PersonRow) => void }
+/** For the day itself and just after it: a birthday is when people talk, so it is noted from the row. */
+function Wished({ id, rowOf, onTalked }: Wish & { id: string }) {
+  const row = rowOf(id);
+  return !row ? null : <span data-col="act">{row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked</span> : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>}</span>;
+}
+
+export function ComingList({ coming, today, openId, onOpen, ...wish }: { coming: readonly Coming[]; today: string } & Wish & Pick<RowActions, "openId" | "onOpen">) {
   const [shown, more, list] = useMore(coming, COMING_SHOWN), keys = comingKeys(coming);
   return (
     <Group id="coming" title="Coming up">
@@ -72,7 +79,7 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
               lead={<Leaf date={c.date} today={c.days === 0} />}
               title={c.kind === "birthday" ? <><bdi>{c.name}</bdi>&#39;s birthday</> : <><bdi>{c.title}</bdi> · <bdi>{c.name}</bdi></>}
-              sub={<Facts facts={[c.days === 0 ? "today" : c.days === 1 ? `tomorrow, ${weekday(c.date)}` : `${weekday(c.date)}, ${inDays(c.date, today)}`, c.years, c.hint]} />} />
+              sub={<Facts facts={[c.days === 0 ? "today" : c.days === 1 ? `tomorrow, ${weekday(c.date)}` : `${weekday(c.date)}, ${inDays(c.date, today)}`, c.years, c.hint]} />} actions={c.days === 0 && c.kind === "birthday" ? <Wished id={c.id} {...wish} /> : undefined} />
           </li>
         ))}
       </ul>
@@ -82,13 +89,13 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
 }
 
 /** Birthdays that went by: it is not too late to write. A talk noted since takes them away. */
-export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed[] } & Pick<RowActions, "openId" | "onOpen">) {
+export function PassedList({ passed, openId, onOpen, ...wish }: { passed: readonly Passed[] } & Wish & Pick<RowActions, "openId" | "onOpen">) {
   const [shown, more, list] = useMore(passed, COMING_SHOWN);
   return (
     <Group id="passed" title="Just passed">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" ref={list} class="kt-card mini-home-list">
-        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={<><bdi>{p.name}</bdi>&#39;s birthday</>} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
+        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={<><bdi>{p.name}</bdi>&#39;s birthday</>} sub={<Facts facts={[p.when, p.years]} />} actions={<Wished id={p.id} {...wish} />} /></li>)}
       </ul>
       {more}
     </Group>

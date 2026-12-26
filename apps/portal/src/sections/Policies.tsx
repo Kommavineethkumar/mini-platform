@@ -9,6 +9,7 @@ import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, 
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
+import { unreadSites } from "../policyRead";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
@@ -258,7 +259,9 @@ function enforceNote(area: PolicyArea, key: string) {
 export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false, changes = [] }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean; /** What this setting will be once published, where that differs from now. */ changes?: PolicyDelta[] }) {
   // A setting that nothing applies yet says so beside itself: turning it on would look like it worked.
   const idle = hideNote && enforcerOf(area, f.key) === "none";
-  const note = <>{!hideNote && enforceNote(area, f.key)}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
+  // A list published another way than with this form may hold what Mini can't read.
+  const unread = area === "agent" && f.key === "domains" ? unreadSites((value as string[]) ?? []) : "";
+  const note = <>{!hideNote && enforceNote(area, f.key)}{unread && <div class="portal-policy-change">{unread} Write a site as example.com, or *.example.com for the sites under it.</div>}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
   const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
   const sub = <><div id={subId}>{f.sub}{note}</div>{error && <div id={errId} style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
