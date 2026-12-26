@@ -20,7 +20,11 @@ import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { diaryWords } from "./spoken";
 import { deleteOwn } from "./deleteOwn";
 import { useLabs } from "./labs";
-import { parseCheckin, signedBy } from "./checkinBody";
+import { ownCount, whenWords } from "./remind";
+import { RemindDialog, RemindLine } from "./RemindDialog";
+import { useRemind } from "./useRemind";
+import { oneReminder } from "./oneReminder";
+import { authorId, parseCheckin, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { useLastOwn } from "./useLastOwn";
 import { SaidDoneCard, useSaidDone } from "./SaidDoneCard";
@@ -184,7 +188,8 @@ export function App() {
   const showConfirmedCheckin = (confirmed: Update, author?: string) => {
     const u = signedBy(confirmed, author);
     lastOwn.posted(u.id);
-    setPosted(labs.nextToTasks ? u : null);
+    remind.posted(ownCount([u, ...(feed ?? []).filter(x => x.id !== u.id)], sharedFeed ? author ?? authorId(u) ?? "" : "only-me"));
+    setPosted(labs.nextToTasks ? u : null); setNextShown(false);
     showConfirmedUpdate(u);
   };
   /** Something this person just posted, on top of the list and hidden by no filter. */
@@ -222,7 +227,7 @@ export function App() {
   const currentMoved = useRef(moved);
   const healthTouched = useRef(false);
   /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
-  const [posted, setPosted] = useState<Update | null>(null);
+  const [posted, setPosted] = useState<Update | null>(null), [nextShown, setNextShown] = useState(false);
   /** The same, with its words, on one's own: it can still be taken back. */
   const [justPosted, setJustPosted] = useState<{ ctx: Context; update: Update; words: Kept; goals?: Saying[] } | null>(null);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
@@ -670,6 +675,17 @@ export function App() {
     return true;
   } });
   const sharedFeed = !personal(ctx) && !!ctx.project;
+  // "Remind me to check in". Its card's Write it opens the form with the draft in it, once the words that were kept are back.
+  const [reminding, setReminding] = useState(false), [toWrite, setToWrite] = useState<Context | null>(null);
+  const ownRemind = useRemind({ ctx, client, onWrite: () => { setMode("checkins"); setToWrite(ctx); } });
+  useEffect(() => { setReminding(false); }, [ctx, mode]);
+  useEffect(() => {
+    if (!toWrite || mode !== "checkins") return;
+    const go = () => { setToWrite(null); if (toWrite === activeContext.current) void draftFromTasks().then(firstBox); };
+    if (kept.settled || toWrite !== ctx) { go(); return; }
+    const late = setTimeout(go, 4000);
+    return () => clearTimeout(late);
+  }, [toWrite, mode, kept.settled, ctx]);
   // The blockers of the person's own latest check-in can be made into tasks; in a shared project anyone can, under each check-in.
   const latest = useMemo(() => (sharedFeed ? null : ownIn(feed ?? [], "only-me")), [feed, sharedFeed]);
   const drawBlockers = (u: Update): DrawBlockers | undefined => u.id !== latest?.id || !parseCheckin(u.body)?.blockers.length ? undefined
@@ -722,6 +738,8 @@ export function App() {
   // The Portal takes no check-in from someone who can only look, so they are told before they write one. What is written already stays in reach.
   const lookOnly = sharedFeed && asks.ready && !asks.offline && !asks.canWrite && blank(form) && !heldCheckin;
   const feedHeading = useRef<HTMLHeadingElement>(null);
+  // One reminder for a project: the picked time, or the one before its check-in days (oneReminder.ts).
+  const reminders = oneReminder(ownRemind, days), { remind } = reminders;
   const hands = useHandovers({ on: sharedFeed, seen: mode === "checkins" && onScreen, ctx, client, feed, way, busy: writingNow });
   const handsSay = sharedFeed && (!!hands.draft || !!hands.offer || hands.top.some(callsForMe));
   // The widget goes by what this page leaves behind, and leads back to one line of it.
@@ -1002,6 +1020,7 @@ export function App() {
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
         mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(written(currentForm.current))}`, send: false, source: "checkin" } });
       }}>Ask Agent to refine</MenuItem>}
+        {remind.known && !personal(ctx) && <MenuItem icon="bell" sub={remind.reminder ? whenWords(remind.reminder) : undefined} onClick={() => { setMenu(null); setReminding(true); }}>Remind me to check in</MenuItem>}
         {!!feed?.length && <MenuItem icon="download" onClick={() => { setMenu(null); void exportOwn(feed); }}>Export my check-ins</MenuItem>}
       </Popover>}
       {dayAsk !== null && <p class="muted" role="status">Gathering your day…</p>}
@@ -1168,8 +1187,10 @@ export function App() {
       <span class="sr-only" role="status">{askNow ? ASK_WORDS : step?.said}</span>
       {errorAtPost && <ErrorNote error={error} />}
       </div>}
-      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
-        setPosted(null);
+      {!nextShown && !personal(ctx) && <RemindLine remind={remind} onOpen={() => setReminding(true)} />}
+      {reminding && !personal(ctx) && <RemindDialog remind={remind} start={reminders.start} replaces={reminders.replaces} onClose={() => setReminding(false)} />}
+      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => { setNextShown(true); setNotice(text => (text === POSTED ? "" : text)); }} onClose={() => {
+        setPosted(null); setNextShown(false);
         (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
       }} />}
       {sharedFeed && <HandoverList hands={hands} list={hands.below} card />}
@@ -1177,7 +1198,7 @@ export function App() {
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} work={work} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
-        {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
+        {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={reminders.days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
       </div>}
       {personal(ctx) && <OwnReminder key={milestoneScope} ctx={ctx} />}

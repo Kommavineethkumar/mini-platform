@@ -5,11 +5,11 @@ import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { cableRefusal, type CableState } from "../cables";
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "../ink";
-import { makeInkActs } from "../inkView";
+import { makeInkActs, type InkAnswer } from "../inkView";
 import type { Announce, NotesRefs, Ref } from "../ui/types";
 
 export function useInk(
-  { selRef, draftRef, taRef, previewRef }: NotesRefs,
+  { selRef, shownSel, draftRef, taRef, previewRef, workspace }: NotesRefs,
   { draft, cableStateRef, onInput, announce }: { draft: string; cableStateRef: Ref<() => CableState>; onInput: (text: string) => void; announce: Announce },
 ) {
   const onInputRef = useRef(onInput); onInputRef.current = onInput;
@@ -28,13 +28,37 @@ export function useInk(
   useEffect(() => { inkActs.current?.track(); }, [draft]);
   useEffect(() => {
     const ink = () => inkActs.current;
+    // The shell prompt can stay open as Notes changes selection. Scope its opaque block ID to this visit, not the note name
+    // or its words: two notes can contain the same paragraph, and reopening one is a new visit.
+    let visit: { owner: typeof selRef.current; ws: string | undefined; prefix: string } | undefined;
+    const visibleOwner = () => {
+      const owner = selRef.current;
+      return owner.kind === "note" && owner === shownSel.current && workspace.current === mini.context?.workspace ? owner : null;
+    };
+    const readBlock = (input: unknown) => {
+      const owner = visibleOwner();
+      if (!owner) return { block: null };
+      const block = ink()?.at(input).block;
+      if (!block) return { block: null };
+      const ws = workspace.current;
+      if (visit?.owner !== owner || visit.ws !== ws) visit = { owner, ws, prefix: `${crypto.randomUUID()}:` };
+      return { block: { ...block, id: visit.prefix + block.id } };
+    };
+    const onBlock = (method: "pick" | "cut" | "follow", input: unknown): InkAnswer => {
+      const payload = typeof input === "object" && input !== null ? input as Record<string, unknown> : {};
+      const { id } = payload, owner = visibleOwner();
+      if (!visit || visit.owner !== owner || visit.ws !== workspace.current || typeof id !== "string" || !id.startsWith(visit.prefix)) {
+        return { ok: false, reason: "Read the paragraph in the open note again." };
+      }
+      return ink()?.[method]({ ...payload, id: id.slice(visit.prefix.length) }) ?? { ok: false, reason: "Notes is not ready." };
+    };
     const offs = [
-      mini.handle(INK_AT, (input: unknown) => ink()?.at(input) ?? { block: null }),
-      mini.handle(INK_PICK, (input: unknown) => ink()?.pick(input) ?? { ok: false, reason: "Notes is not ready." }),
-      mini.handle(INK_CUT, (input: unknown) => ink()?.cut(input) ?? { ok: false, reason: "Notes is not ready." }),
+      mini.handle(INK_AT, readBlock),
+      mini.handle(INK_PICK, (input: unknown) => onBlock("pick", input)),
+      mini.handle(INK_CUT, (input: unknown) => onBlock("cut", input)),
       mini.handle(INK_UNCUT, (input: unknown) => ink()?.uncut(input) ?? { ok: false, reason: "Notes is not ready." }),
       // An arrow's cable follows its paragraph as it changes (Patch cables): the shell asks for it now and then. Reads only.
-      mini.handle(INK_FOLLOW, (input: unknown) => ink()?.follow(input) ?? { ok: false, reason: "Notes is not ready." }),
+      mini.handle(INK_FOLLOW, (input: unknown) => onBlock("follow", input)),
       mini.handle(INK_FOLLOW_READ, (input: unknown) => ink()?.read(input) ?? { ok: false, reason: "Notes is not ready." }),
     ];
     return () => { for (const off of offs) off(); };

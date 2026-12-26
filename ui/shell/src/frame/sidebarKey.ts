@@ -105,5 +105,5 @@ if (isRuntimeWindow) window.addEventListener("keydown", (e) => {
 
 export const SIDEBAR_KEY_COMMANDS: Record<string, () => void> = { [SIDEBAR_GO]: goToSidebar };
 export const SIDEBAR_KEY_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list", "rows"], icon: "sidebar", available: () => true, get shortcut() { return keyFor(SIDEBAR_GO) ?? undefined; } },
+  { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "side", "bar", "focus", "keyboard", "tabs", "list", "rows"], icon: "sidebar", available: () => true, get shortcut() { return keyFor(SIDEBAR_GO) ?? undefined; } },
 ];

@@ -21,7 +21,7 @@ import { IslandCard, IslandView } from "./Island";
 import { CC_COMMANDS, CC_OPEN, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { labIslandControls, labPointerTail } from "../state/labSignals";
 import { CC_HEADLESS_NOTE, CC_HOLD_MS, CC_SLOP } from "../state/islandControls";
-import { APP_PRESS_MAX_MS, appHold, ccDeps, ccNote, ccOpen, ccPaused, ccPress, pressEnd, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
+import { APP_PRESS_MAX_MS, appHold, ccDeps, ccNote, ccOpen, ccPaused, ccPress, openControls, pressEnd, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
 import { AGENT_APP, runsFrom, type TailRun } from "../state/pointerTail";
 import { presenting } from "../state/audience";
 import { entries, sidebarEntries } from "../state/sidebar";
@@ -218,6 +218,60 @@ describe("One island as a controller", () => {
     hold(must(island(), "island")); fire(window, "pointerup");
     fire(document.body, "pointerdown");
     expect(cc()).toBeNull();
+  });
+
+  it.each([false, true])("Escape only restores focus if no newer control took it (%s)", (moveOutside) => {
+    const outside = document.createElement("button");
+    outside.textContent = "Other pane";
+    root.appendChild(outside);
+    lab(true);
+    const opener = must(island(), "island");
+    opener.focus();
+    fire(opener, "keydown", { key: "Enter" });
+    wait(CC_HOLD_MS);
+    fire(window, "keyup", { key: "Enter" });
+    expect(cc()).not.toBeNull();
+    const active = ctl("mic");
+    expect(document.activeElement).toBe(active);
+    fire(active, "keydown", { key: "Escape" });
+    expect(cc()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+
+    if (moveOutside) {
+      outside.focus();
+      expect(outside.isConnected).toBe(true);
+      expect(document.activeElement).toBe(outside);
+    }
+    wait(20);
+    expect(deps.startVoice).not.toHaveBeenCalled();
+    expect(deps.setPresenting).not.toHaveBeenCalled();
+    expect(deps.pause).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(moveOutside ? outside : island());
+  });
+
+  it("only the latest toolbar visit can restore Island focus", () => {
+    lab(true);
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    try {
+      const fold = () => {
+        act(() => { expect(openControls()).toBe(true); });
+        const active = ctl("mic");
+        expect(document.activeElement).toBe(active);
+        fire(active, "keydown", { key: "Escape" });
+        expect(cc()).toBeNull();
+        expect(document.activeElement).toBe(document.body);
+      };
+      fold();
+      fold();
+      expect(frames).toHaveLength(2);
+      act(() => { must(frames[0], "older restore")(0); });
+      expect(document.activeElement).toBe(document.body);
+      act(() => { must(frames[1], "latest restore")(1); });
+      expect(document.activeElement).toBe(island());
+    } finally {
+      raf.mockRestore();
+    }
   });
 
   it("arrow keys move along the toolbar", () => {

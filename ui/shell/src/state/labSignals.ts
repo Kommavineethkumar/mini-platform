@@ -88,7 +88,9 @@ export const labLanes = signal(false);
 /** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
 export const labDeskHour = signal(false);
 
-/** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
+/** Where the Spoken commands switch is kept (Settings › General). The name is from when it was a lab, so an old choice still counts. */
+export const SPOKEN_COMMANDS_KEY = "labs.sayit";
+/** Spoken commands (state/sayItStore.ts): on for everyone with the Voice app until they turn it off. False until the settings are read. */
 export const labSayIt = signal(false);
 
 /** Apps that grow (labs.grow): Library › Installed tiles grow with use and wilt when unused, each saying why; removal only on a press. */

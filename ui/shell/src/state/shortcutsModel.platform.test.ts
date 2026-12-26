@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assign, bindingOf, bindings, buildCatalog, canonical, checkChord, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, REOPEN_PANE, SIDEBAR_GO, TOAST_GO,
-  nativeAcceleratorOf, reservedChords, resetTo, WIDGET_GLANCE, spaceGoCommand, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
+  nativeAcceleratorOf, reservedChords, resetTo, SAY_COMMAND_KEY, WIDGET_GLANCE, spaceGoCommand, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
 } from "./shortcutsModel";
 import { SPACE_JUMPS } from "./spacesModel";
 
@@ -20,13 +20,14 @@ describe("platform defaults: make a stack, back to the last app and the workspac
     for (const os of OSES) expect(platformKeys(os)[SIDEBAR_GO]).toBe("Ctrl+Shift+`");
     for (const os of OSES) expect(platformKeys(os)[TOAST_GO]).toBe("Mod+Shift+,");
     for (const os of OSES) expect(platformKeys(os)[WIDGET_GLANCE]).toBe("Mod+Shift+'");
+    for (const os of OSES) expect(platformKeys(os)[SAY_COMMAND_KEY]).toBe("Mod+Alt+Y");
     for (const os of OSES) {
       expect(platformKeys(os)[REOPEN_PANE]).toBe("Mod+Shift+T");
       const o = { os, hyper: false };
       expect(checkChord("Mod+Shift+T", REOPEN_PANE, "key", assign({}, REOPEN_PANE, "key", null, o), o).kind).toBe("ok");
       expect(checkChord("Mod+Shift+T", "makeStack", "key", {}, o).kind).toBe("reserved");
     }
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 12 + SPACE_JUMPS + 2);
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 13 + SPACE_JUMPS + 2);
     expect(platformKeys("mac")[spaceGoCommand(2)]).toBe("Ctrl+Alt+2");
     expect(platformKeys("linux")[spaceGoCommand(2)]).toBe("Alt+Shift+2");
   });

@@ -7,6 +7,7 @@
 import * as MINI from "@mini/types/appIds";
 import {
   // sorted:begin
+  SPOKEN_COMMANDS_KEY,
   labA11yPreview,
   labAcrossDay,
   labAddonPerf,
@@ -451,6 +452,7 @@ export type LabId =
   | "planactual"
   | "plandayhours"
   | "plannednext"
+  | "plansmove"
   | "plansteps"
   | "plantoday"
   | "play"
@@ -524,7 +526,6 @@ export type LabId =
   | "saidanddone"
   | "sametab"
   | "sayedit"
-  | "sayit"
   | "sayitshort"
   | "sayland"
   | "scripts"
@@ -712,9 +713,6 @@ export const FOCUS_APP = MINI.focus;
 export const TEAMBOARD_APP = MINI.teamboard;
 export const CHECKIN_APP = MINI.checkin;
 export const DASHBOARD_APP = MINI.dashboard;
-
-// The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
-const MAC = isApplePlatform();
 
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
@@ -2551,7 +2549,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "taskline",
     name: "One line as a task",
-    sentence: "Type “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha” as a new task. Chips show what was read; Enter sets the date and person and puts the time on your Schedule, where only you see it. One Undo takes it all back.",
+    sentence: "Type “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha” as a new task, with #label or !high for a label or a priority. Chips show what was read; Enter sets the date and person and puts the time on your Schedule, where only you see it. One Undo takes it all back.",
     where: "On a board you can change: New task, or Add task under a column",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsTaskLine" },
   },
@@ -2876,6 +2874,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When a block takes longer than planned, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
     where: "Schedule, More menu: Running late…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
+  },
+  {
+    id: "plansmove",
+    name: "Plans that move with the day",
+    sentence: "When the working day is ending and time you set aside did not happen, one line offers to move it to the next working day, with one Undo. Only your own blocks move, never a meeting.",
+    where: "Schedule, above Week and Day, in your last working hour",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsPlansMove" },
   },
   {
     id: "during",
@@ -3691,14 +3696,6 @@ export const LABS: readonly Lab[] = [
     where: "The home page (the first empty pane)",
     switch: { kind: "core", key: "labs.deskhour" },
     place: "history",
-  },
-  {
-    id: "sayit",
-    name: "Speak a command",
-    get sentence() { return `Fix the parts Mini got wrong, then say "do it" or press ${keyWord("Enter")}. Anything that sends, deletes or spends only opens for review. Speech is heard the way Voice is set up, which can be an online service; its words are matched on this device. Undo works for 10 minutes, where a step allows it.`; },
-    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
-    switch: { kind: "core", key: "labs.sayit" },
-    place: "commands",
   },
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
@@ -5291,7 +5288,6 @@ const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
   remotehand: labRemoteHand,
   rim: labRim,
   runcard: labRunCard,
-  sayit: labSayIt,
   sayland: labSayLand,
   seams: labSeams,
   seasons: labSeasons,
@@ -5329,6 +5325,8 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
 function applyCore(settings: Record<string, unknown>, saved: ReadonlySet<LabId>): void {
   const vals = coreLabsFrom(settings);
   for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig && !saved.has(id as LabId)) sig.value = vals[id as LabId] === true;
+  // Spoken commands left Labs and are on for everyone; whoever had turned the switch off keeps it off (Settings › General).
+  labSayIt.value = labOn(readSetting<unknown>(settings, SPOKEN_COMMANDS_KEY, undefined), true);
   labsKnown.value = true;
 }
 
@@ -5419,5 +5417,6 @@ export function resetLabsForTest(): void {
   savedDuringRead = undefined;
   followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
+  labSayIt.value = false;
   labsKnown.value = false;
 }

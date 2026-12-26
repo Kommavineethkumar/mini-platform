@@ -133,14 +133,14 @@ describe("Say it: Undo for 10 minutes", () => {
     await speak("undo that");
     expect(undone).toHaveLength(1);
     expect(ran).toEqual([]);
-    expect(sayNote.value).toMatch(/nothing of Say it's to undo/);
+    expect(sayNote.value).toMatch(/nothing to undo/);
   });
 
   it("the command bar's Undo what I said is listed only while there is something to undo, and runs it", async () => {
     expect(undoRow()?.available()).toBe(false);
     await didOpenNotes();
     expect(undoRow()?.available()).toBe(true);
-    expect(undoRow()?.sub).toBe("Close Notes. What Say it did, for 10 minutes.");
+    expect(undoRow()?.sub).toBe("Close Notes. What a spoken command did, for 10 minutes.");
     runCommand(SAYIT_UNDO);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(undone).toEqual([PANE]);

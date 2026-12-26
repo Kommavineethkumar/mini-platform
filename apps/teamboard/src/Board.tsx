@@ -127,6 +127,8 @@ import "./cardRow.css";
 import "./cardLook.css";
 import { HereAlreadyList } from "./HereAlreadyList";
 import { planSaid, useLinePlan, useTaskLine, type LineAdd, type LineOf, type LineSaid } from "./TaskLine"; // Labs
+import { boardLabels, priorityField } from "./lineRead"; // Labs
+import { QuickCatch } from "./QuickCatch";
 import { everyWords, roundKey, ruleOf } from "./comesRound";
 import { RoundList, RoundNotice, RoundSetting } from "./ComesRoundView";
 import { useRounds } from "./useRounds";
@@ -431,6 +433,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Escape and Close put the form away, not the words: opened again in that column, it starts with them.
   const [quickAddLeft] = useState(() => new Map<string, QuickAddLeft>());
   useLayoutEffect(() => () => quickAddLeft.clear(), [api]);
+  // Add a task from anywhere (Q): the small box over the view. Closing it goes through its form, which keeps what was typed.
+  const [catching, setCatching] = useState(false);
+  const catchClose = useRef<() => void>();
+  const closeCatch = () => { if (catchClose.current) catchClose.current(); else setCatching(false); };
+  /** The column it last went to: what was left unfinished waits in that column's form. */
+  const catchTo = useRef<string>();
+  useEffect(() => () => { setCatching(false); catchTo.current = undefined; }, [api]);
   const setViewDiscard = (review?: ViewDiscard) => { pendingViewDiscard.current = review; paintViewDiscard(review); };
   const viewDiscardHere = viewDiscard?.api === api && viewDiscard.column === adding && viewDiscard.from === view ? viewDiscard : undefined;
   // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
@@ -1702,7 +1711,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const t = title.trim();
     if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
-    const joins = joinsShown(values, dueOn, said?.who ?? undefined), { milestoneId } = joins;
+    const shown = joinsShown(values, dueOn, said?.who ?? undefined), { milestoneId } = shown;
+    // What the line named itself ("#label", "!high", Labs) goes with what keeps the task among those shown.
+    const labels = [...new Set([...(shown.labels ?? []), ...(said?.labels ?? [])])];
+    const joins = { ...shown, ...(labels.length ? { labels } : {}), ...(said?.fields ? { fields: { ...shown.fields, ...said.fields } } : {}) };
     quickAddFlight.current = true;
     try {
       const result = await write(async () => ({
@@ -2447,9 +2459,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
   kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || stepsOpen || periodsOpen || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  if (catching) kb.current.blocked = true;
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
+    // One form at a time: a column's form with words in it is finished or closed first.
+    else if (intent === "quick") { if (data && addColumns.length && !(adding !== null && keepsDraft())) setCatching(true); }
     else if (intent === "create") {
       // Where the person is: the column of the card, or of the button, that has the keyboard.
       const at = document.activeElement?.closest<HTMLElement>("[data-col]"), here = at?.dataset.col, lane = lanes?.find((l) => l.key === at?.dataset.lane && !l.shut);
@@ -2620,7 +2635,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (since.asking) notices.push({ key: "since", node: <SinceNotice key="since" since={since} onShow={() => { showAllTasks(); since.show(); if (noPicks) chooseView("board"); }} /> });
   if (data && rounds.asking) notices.push({ key: "round", node: <RoundNotice key="round" rounds={rounds} today={today} personal={personal} onLook={() => labs.show("round")} /> });
   // One line as a task (Labs)
-  const line = useMemo<LineOf | undefined>(() => (labs.line ? { people, meId, today } : undefined), [labs.line, people, meId, today]);
+  const lineLabels = useMemo(() => (labs.line ? boardLabels(tasks) : undefined), [labs.line, tasks]);
+  const linePriority = useMemo(() => (labs.line ? priorityField(defs) : null), [labs.line, data?.board.fields]);
+  const line = useMemo<LineOf | undefined>(() => (labs.line ? { people, meId, today, labels: lineLabels, priority: linePriority } : undefined), [labs.line, people, meId, today, lineLabels, linePriority]);
+  // A task opened from the box (one that is here already) takes its place; the line waits.
+  useEffect(() => { if (openId && catching) closeCatch(); }, [openId]);
   // Is it here already? (Labs): under the box a new task is typed in
   const already: Already | undefined = labs.here ? (text, composing) => <HereAlreadyList text={text} composing={composing} tasks={tasks} columns={columns} doneColumn={doneColumn} meId={meId} onOpen={setOpenId} /> : undefined;
   // Tasks that come round (Labs): what the open task's menu says of it. Not offered while what is kept could not be read.
@@ -2942,6 +2961,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && formsOpen && (
         <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
           canWrite={can.write} tasks={tasks} came={asked.came} onHand={handTask} find={(id) => latestBoard.current?.tasks.find((t) => t.id === id)} waits={(id) => !!kept?.now().waiting.has(id)} start={formsOpen} sentAs={(id) => kept?.sentAs(id)} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
+      )}
+      {data && can.write && catching && (
+        <QuickCatch columns={addColumns} column={catchTo.current ?? firstAddColumn} onClose={closeCatch}
+          help={line ? `End the line with a day${people.length > 1 ? ", @name" : ""}${linePriority ? ", #label or !priority" : " or #label"}.` : undefined}
+          form={(c, added) => <QuickAdd closer={catchClose} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c.name} defs={requiredDefs} people={people} agents={allAgents} meId={meId}
+            onSubmit={async (t, v, d, said) => { catchTo.current = c.id; const ok = await quickAdd(c.id, t, v, d, said); if (ok) added(t.trim()); return ok; }} onLines={(l, v) => quickAddLines(c.id, l, v)} onClose={() => { catchTo.current = c.id; setCatching(false); }} />} />
       )}
       {data && !can.write && <NoImport />}
       {data && can.write && (
@@ -3312,8 +3337,8 @@ function ColumnView(p: {
 /** A task that was being written when its form was closed. */
 interface QuickAddLeft { title: string; values: FieldValues }
 
-function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClose, draftProbe, left, already, line }: {
-  already: Already | undefined; line: LineOf | undefined;
+function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClose, draftProbe, left, already, line, closer }: {
+  already: Already | undefined; line: LineOf | undefined; /** Given this form's own Close, for a box around it that can be closed too. */ closer?: { current: (() => void) | undefined };
   column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: AddQuick; onLines: AddLines; onClose: () => void;
   draftProbe: { current: ReadQuickAddDraft | undefined }; left: Map<string, QuickAddLeft>;
 }) {
@@ -3417,6 +3442,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
       if (document.activeElement === document.body) col.querySelector<HTMLElement>(".col-add, .ln-add")?.focus({ preventScroll: true });
     });
   };
+  if (closer) closer.current = close;
+  useEffect(() => () => { if (closer) closer.current = undefined; }, []);
   return (
     <div ref={box} class="quick mini-settle-sm" data-flip-key={`foot:${column}`}>
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending || lines > 0} aria-busy={sending || lines > 0}

@@ -1149,15 +1149,21 @@ export function serveWorkFeedback(
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
+  const forget = (project: string) => {
+    kept.delete(project);
+    reading.delete(project);
+  };
   const read = (project: string): Promise<WorkFeedback | null> => {
     let p = reading.get(project);
     if (p) return p;
     p = Promise.resolve().then(() => answer(project)).then((out) => (out ? parseWorkFeedback(out) : null), () => null).then((value) => {
+      // A confirmed mark or update can invalidate this read while it is still running.
+      if (reading.get(project) !== p) return value;
       kept.set(project, { at: now(), value });
       // Only a handful of projects are ever asked about; keep the newest few.
       if (kept.size > 16) kept.delete(kept.keys().next().value as string);
       return value;
-    }).finally(() => reading.delete(project));
+    }).finally(() => { if (reading.get(project) === p) reading.delete(project); });
     reading.set(project, p);
     return p;
   };
@@ -1166,10 +1172,14 @@ export function serveWorkFeedback(
     if (!a || !mark) return { ok: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); });
-    const ok = await Promise.race([Promise.resolve().then(() => mark(a)).then((v) => v === true, () => false), late]);
+    const attempt = Promise.resolve().then(() => mark(a)).then((confirmed) => {
+      if (confirmed !== true) return false;
+      // Invalidate only on confirmation, even if the caller already received the deadline reply.
+      forget(a.project);
+      return true;
+    }, () => false);
+    const ok = await Promise.race([attempt, late]);
     clearTimeout(timer);
-    // What was kept for this project no longer says the truth about this note.
-    if (ok) kept.delete(a.project);
     return { ok };
   };
   const updated = async (args: unknown): Promise<{ ok: boolean; added: number; gone: number }> => {
@@ -1177,14 +1187,17 @@ export function serveWorkFeedback(
     const u = parseWorkFeedbackUpdate(args);
     if (!u || !bring || (u.screen && !screens)) return no;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
-    const out = await Promise.race([Promise.resolve().then(() => bring(u, now() + deadlineMs)).catch(() => null), late]);
+    const late = new Promise<typeof no>((resolve) => { timer = setTimeout(() => resolve(no), deadlineMs); });
+    const attempt = Promise.resolve().then(() => bring(u, now() + deadlineMs)).then((out) => {
+      const added = count(out?.added), gone = count(out?.gone);
+      if (added === null || gone === null) return no;
+      // The update was confirmed, even if the caller already received the deadline reply.
+      forget(u.project);
+      return { ok: true, added, gone };
+    }).catch(() => no);
+    const reply = await Promise.race([attempt, late]);
     clearTimeout(timer);
-    const added = count(out?.added), gone = count(out?.gone);
-    if (added === null || gone === null) return no;
-    // What was kept for this project no longer says the truth about the board.
-    kept.delete(u.project);
-    return { ok: true, added, gone };
+    return reply;
   };
   const asked = async (args: unknown): Promise<{ ok: true; id: string } | { ok: false }> => {
     const q = parseWorkFeedbackQuestion(args);

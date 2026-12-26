@@ -86,7 +86,7 @@ export function AnswerPickSheet({ c, s }: { c: Controller; s: UiState }) {
                 </li>
               );
             })}
-            {!rows.length && <li class="muted ac-none">{words ? `No model matches “${find.trim()}”.` : "No other models yet. Add one in Settings, under Models."}</li>}
+            {!rows.length && <li class="muted ac-none">{words ? `No model matches “${find.trim()}”.` : "No other models yet. Add one in Settings › Agent › Models."}</li>}
           </ul>
         </fieldset>
         <p class="ac-safe"><Icon name="shield" size={14} /><span>They can look things up, but nothing is changed, sent or saved to memory. You decide afterwards what is done.{p.share ? ` Your spending limit is shared: up to ${checkUsd(p.share)} for each answer.` : ""}</span></p>
