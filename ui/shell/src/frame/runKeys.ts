@@ -9,6 +9,7 @@
 // again whenever a binding changes, to the frames that are open. An app's own keys are never taken (RUN_KEYS_KEEP, RUN_CHORDS_KEEP).
 // A forwarded key runs the same command the key runs in the shell, under the same rules, and only when the frame that sent it is
 // the one the person is using: on screen, with the keyboard in it, in a window that is in use (`frameHasKeyboard`).
+import { markActed } from "@mini/kit";
 import { computed, effect } from "@preact/signals";
 import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
@@ -156,6 +157,7 @@ export function runRunKey(key: string): boolean {
   } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key || c.key === canonical(key, shortcutOs))) return false;
   const cmd = commandOfName(key);
   if (!cmd) return false;
+  markActed();
   runCommandSoon(cmd);
   tapKeyRun(cmd);
   return true;

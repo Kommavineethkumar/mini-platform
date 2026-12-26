@@ -297,6 +297,14 @@ describe("useListMotion", () => {
     expect(root.querySelector<HTMLElement>("#c")?.getAttribute("style") ?? "").toBe("");
   });
 
+  it("the middle button, which closes a tab, is a press; the right one only asks for a menu", () => {
+    const aux = (button: number) => { root.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button })); };
+    show(["a", "b", "c"]); aux(2);
+    expect(personActed()).toBe(false);
+    aux(1); show(["a", "c"]);
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, 40px)" });
+  });
+
   it("a press the shell draws counts once it is marked", () => {
     show(["a", "b"]); markActed(); show(["b"]);
     expect(of("b")).toHaveLength(1);
