@@ -1,6 +1,7 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod announcement;
 mod knowledge;
 mod p32_doc_review;
 
@@ -1589,6 +1590,8 @@ UPDATE snapshots SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
 WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NOT IN (SELECT id FROM projects)
   ELSE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces) END;
 "# },
+    // What admins tell the organisation or a workspace, and who read it (service/announcements.rs).
+    Migration { name: "announcements", hooks: &[], sql: announcement::SCHEMA },
     // Whether a shared app keeps to the style and rules of its place, and who looked (service/vibe.rs).
     Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
 ];
