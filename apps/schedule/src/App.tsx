@@ -16,6 +16,7 @@ import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { EventMenu, useEventMenu } from "./EventMenu";
+import { QuickLook } from "./QuickLook";
 import { WorkHoursDialog } from "./WorkHoursDialog";
 import { COMMON, HOURS_KEY, hoursOf, hoursSaid, hoursShort, reachSaid, sameHours, usualOf, worksOn, type WorkHours } from "./workHours";
 import { isWholeDays, wholeSaid } from "./wholeDays";
@@ -3456,6 +3457,7 @@ export function App() {
         </>
       )}
 
+      <QuickLook page={page} on={view !== "agenda" && onShortcut.current !== null && !eventMenu.at && !moreAt} me={me} find={(id) => occurrences.find((o) => o.id === id)} now={now} hour12={hour12} turnout={whoOf} clash={clash} />
       {eventMenu.at && menuOn && (
         <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
           onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(draftOf(withFrom(s), s.private ? "me" : "everyone")); } } : undefined}

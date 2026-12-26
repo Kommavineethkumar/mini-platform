@@ -1,0 +1,8 @@
+/* A theme being tried (TrialBar.tsx): one line over the terminals, until it is kept or let go. */
+.ttry { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-body); animation: ttry-in var(--dur-enter) var(--ease); }
+.ttry-name { min-width: calc(var(--sp-12) * 3); overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.ttry-word { color: var(--muted); }
+@keyframes ttry-in { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-shift, 4px))); } }
+:root[data-motion="reduced"] .ttry { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ttry { animation: none; } }
+@media (max-width: 480px) { .ttry-word { display: none; } .ttry { gap: var(--sp-1); padding-inline: var(--sp-2); } .ttry-name { flex: 1; min-width: 0; } }

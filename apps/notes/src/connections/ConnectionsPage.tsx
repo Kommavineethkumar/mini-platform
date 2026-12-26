@@ -1,9 +1,10 @@
-// The Connections page (labs): around one note, or what is worth tidying. Escape goes back a step, then out of the page.
+// The Connections page (labs): around one note, all of them on a map, or what is worth tidying. Escape goes back a step, then out of the page.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton, Segmented, Skeleton } from "@mini/kit";
 import type { Known } from "../related/model";
 import { useSwapped } from "../ui/motion";
 import { AroundNote } from "./AroundNote";
+import { NotesMap } from "./NotesMap";
 import { NoteSearch } from "./NoteSearch";
 import { TidyUp } from "./TidyUp";
 import type { Library, Link, Missing, Twins } from "./model";
@@ -30,16 +31,18 @@ export function ConnectionsPage(p: PageProps) {
   const root = useRef<HTMLElement>(null);
   useSwapped(root, view, ":scope > .links-scroll", ":not(.links-tidy)");
   const [said, setSaid] = useState("");
+  const [found, setFound] = useState<{ id: string; times: number } | null>(null);
   const go = (stop: Stop) => {
     const note = lib?.byId.get(stop.id), last = trail[trail.length - 1];
     if (!note) return;
-    if (last?.id !== stop.id) setTrail([...trail, view === "tidy" ? { ...stop, tidy: true as const } : stop].slice(-30));
+    if (last?.id !== stop.id || view === "map") setTrail([...trail, view === "tidy" ? { ...stop, tidy: true as const } : view === "map" ? { ...stop, map: true as const } : stop].slice(-30));
     if (view !== "around") setView("around");
     const n = lib?.into.get(stop.id)?.length ?? 0, m = lib?.out.get(stop.id)?.length ?? 0;
     setSaid(`${note.title} is in the middle. Links to it: ${n}. It links to: ${m}.`);
   };
   const back = () => {
     if (view === "around" && trail[trail.length - 1]?.tidy) { setTrail(trail.slice(0, -1)); setView("tidy"); }
+    else if (view === "around" && trail[trail.length - 1]?.map) { setTrail(trail.slice(0, -1)); setView("map"); }
     else if (view === "around" && trail.length > 1) setTrail(trail.slice(0, -1));
     else onClose();
   };
@@ -65,16 +68,17 @@ export function ConnectionsPage(p: PageProps) {
         <h2 class="grow">Connections</h2>
         <Segmented label="What to show" value={view} onChange={setView} items={[
           { value: "around", label: "Around a note" },
+          { value: "map", label: "Map" },
           { value: "tidy", label: <>To tidy{toTidy > 0 && <span class="links-n">{toTidy}</span>}</> },
         ]} />
-        {view === "around" && lib && lib.notes.length > 1 && <NoteSearch lib={lib} onPick={(id) => go({ id })} />}
+        {view !== "tidy" && lib && lib.notes.length > 1 && <NoteSearch lib={lib} onPick={(id) => { if (view === "map") setFound((f) => ({ id, times: (f?.times ?? 0) + 1 })); else go({ id }); }} />}
       </div>
       <div class="sr-only" role="status">{said}</div>
       {!lib ? (
         <div class="links-scroll" role="status" aria-busy="true" aria-label="Reading your notes">
           {["45%", "60%", "50%"].map((w) => <div key={w} class="links-skel"><Skeleton width={w} height={12} /><Skeleton width="80%" height={9} /></div>)}
         </div>
-      ) : view === "around" ? <AroundNote {...p} lib={lib} go={go} back={back} /> : <TidyUp {...p} lib={lib} go={go} />}
+      ) : view === "around" ? <AroundNote {...p} lib={lib} go={go} back={back} /> : view === "map" ? <NotesMap {...p} lib={lib} go={go} find={found} /> : <TidyUp {...p} lib={lib} go={go} />}
     </section>
   );
 }

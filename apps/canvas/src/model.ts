@@ -5,7 +5,9 @@
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
 import type { TextSize } from "./textLayout";
+import { sizedTable } from "./table";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
+import type { TextMarks } from "./wordStyle";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -33,6 +35,15 @@ export interface BoxShape {
    * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
    */
   textSize?: TextSize;
+  /**
+   * How the shape's words look beside their size (wordStyle.ts): bold, italic, underlined, struck through or coloured, on all of them or on
+   * chosen ones; the side and the end of the shape they stand at; their face. Absent: the usual look. Each is read leniently, so a value
+   * this build does not know is the usual look and the shape stands. A build that does not know the fields keeps them and draws plain words.
+   */
+  textMarks?: TextMarks;
+  textAlign?: "left" | "center" | "right";
+  textPlace?: "top" | "middle" | "bottom";
+  textFont?: "serif" | "hand" | "mono";
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -136,13 +147,34 @@ export interface BoxShape {
    */
   thing?: unknown;
   /**
+   * The cells of a shape of kind "table" (table.ts has the stored form), and only there; `text` is the table's name. Read leniently
+   * (`tableOf`): one that does not read draws an empty box, and the shape stands. `w` and `h` follow from it (`sizedTable`).
+   */
+  table?: unknown;
+  /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
    * them and draws the shape plainly.
    */
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * How the shape is drawn when that is not plain (drawStyle.ts): the width and the dash of its outline, its corners, a fill what is
+   * under it shows through, and a soft shadow. Each is absent when it is plain. Read leniently: a value this build does not know is
+   * the plain one, and the shape stands. A build that does not know them keeps them and draws the shape plainly.
+   */
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
+  corners?: Corners;
+  sheer?: boolean;
+  shadow?: boolean;
 }
+
+/** The width of a line or an outline, by name (drawStyle.ts says how wide each is). */
+export type Weight = "thin" | "regular" | "thick" | "heavy";
+export type Corners = "soft" | "round";
+/** What stands at an end of a line that has something there. */
+export type Mark = "arrow" | "open" | "hollow" | "dot" | "diamond" | "bar" | "cross";
 
 /** The talk a made frame was talked over in: its key and nothing else. */
 export interface FrameTalk { key: string }
@@ -241,6 +273,16 @@ export interface Connector {
   /** As on a box (`BoxShape`). */
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * What an older Canvas has no word for (drawStyle.ts), each beside the nearest thing it does know, which is stored too: `curve` beside
+   * the elbow route, a mark beside an arrow head, `weight` beside a plain or thick `line`, `dash` beside a dashed one. Absent when the
+   * other field says it all, and read leniently as on a box. A build that does not know them keeps them and draws that nearest thing.
+   */
+  curve?: boolean;
+  fromMark?: Mark;
+  toMark?: Mark;
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -289,8 +331,8 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -303,7 +345,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -361,7 +403,7 @@ function validMind(m: unknown): boolean {
 function patched(cur: Shape, patch: Partial<Shape>): Shape {
   const out: Record<string, unknown> = { ...cur, ...patch };
   for (const k of Object.keys(patch)) if (out[k] === undefined) delete out[k];
-  return out as unknown as Shape;
+  return sizedTable(out as unknown as Shape);
 }
 
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */
@@ -370,7 +412,7 @@ export function applyOp(doc: Doc, op: DocOp): Doc {
   if (op.op === "create" ? cur : !cur) return doc;
   const next = new Map(doc);
   if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
+  else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
   return next;
 }
 
@@ -400,7 +442,7 @@ export function transact(doc: Doc, ops: DocOp[]): { doc: Doc; applied: DocOp[]; 
     inverse.push(inverseOf(src, op));
     if (!next) next = new Map(doc);
     if (op.op === "delete") next.delete(op.id);
-    else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
+    else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
     applied.push(op);
   }
   inverse.reverse();

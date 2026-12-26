@@ -8,8 +8,9 @@ import { runCommandSoon } from "../frame/commandsLoader";
 import { labHyper, labSayIt, labWidgetGlance } from "./labs";
 import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
-  bindingOf, canonical, platformKeys, REOPEN_PANE, SAY_COMMAND_KEY, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
+  bindingOf, canonical, platformKeys, isSpaceKey, REOPEN_PANE, SAY_COMMAND_KEY, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
+import { spaceCount } from "./spaceCount";
 import { protection, showsLock } from "./lock";
 import { eventTaps, openView, pressLauncherRow, readSetting, failToast } from "./store";
 
@@ -31,10 +32,11 @@ export const mapButtonHeld = signal(false);
 /** The page's "Keep the map lit": the map stays on while the Shortcuts page is open. */
 export const mapKeepLit = signal(false);
 
-/** Every chord in use now. The keys of Widgets at a glance and of spoken commands are ones only while those are on: before that the press is the app's or the page's. */
+/** Every chord in use now. The keys of Widgets at a glance and of spoken commands are ones only while those are on, and those of the spaces while there are two: before that the press is the app's or the page's. */
 export const activeBindings = computed<Binding[]>(() => {
   const all = bindings(shortcutPrefs.value.overrides, { os: shortcutOs, hyper: labHyper.value });
-  return all.filter((b) => (b.cmd !== WIDGET_GLANCE || labWidgetGlance.value) && (b.cmd !== SAY_COMMAND_KEY || labSayIt.value));
+  const glance = labWidgetGlance.value, say = labSayIt.value, spaced = spaceCount.value > 1;
+  return glance && say && spaced ? all : all.filter((b) => (glance || b.cmd !== WIDGET_GLANCE) && (say || b.cmd !== SAY_COMMAND_KEY) && (spaced || !isSpaceKey(b.cmd)));
 });
 /** Caps Lock counts as Hyper: the lab is on and the person turned the switch on. */
 export const capsIsHyper = computed(() => labHyper.value && shortcutPrefs.value.capsHyper);

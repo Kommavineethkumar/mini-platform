@@ -67,12 +67,12 @@ export function tasksShare(s: SessionRef, cards: readonly NextCard[]): Share | n
   return { intent: "share.text", data: { text: `${cards.map((c) => `- [ ] ${c.text}`).join("\n")}\n`, title: `Tasks from ${name(s)}`, back: back(s) } };
 }
 
-/** Send to… on one card: its words, with its label, under the session's name and the lane it is in. Never who wrote or voted for it. The way back is to that card. */
-export function cardShare(s: SessionRef, lane: string, c: CardView): Share | null {
+/** Send to… on one card: its words, with its label, then its notes and checklist (`more`, cardDetails.ts), under the session's name and the lane it is in. Never who wrote or voted for it. The way back is to that card. */
+export function cardShare(s: SessionRef, lane: string, c: CardView, more = ""): Share | null {
   const text = c.card.text.trim();
   if (!text) return null;
   const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return { intent: "share.text", data: { text: `${label}${text}\n`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
+  return { intent: "share.text", data: { text: `${label}${text}\n${more ? `\n${more}\n` : ""}`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
 }
 
 /**

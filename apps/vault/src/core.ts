@@ -1,6 +1,6 @@
 import { isOldLogin } from "./age";
 import { WORDS } from "./wordlist";
-export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
+export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number; /** A login's password is at least this old. Not known for one that an older Mini saved and nobody touched since. */ passwordChangedAt?: number; /** How many earlier passwords Mini keeps with it. */ earlierPasswords?: number; favourite?: boolean; tags?: string[] }
 export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
 const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
 /** As it is looked for: without capitals, accents and hyphens, so "wifi" finds "Wi-Fi" and "cafe" finds "Café". */
@@ -9,8 +9,9 @@ const plain = (text = ""): string => text.normalize("NFD").replace(/[\p{M}\u2010
 export const searchWords = (query: string): string[] => plain(query).split(/\s+/).filter(Boolean);
 const matchesQuery = (item: Item, words: string[]): boolean => {
   if (!words.length) return true;
-  const text = `${plain(item.name)}\n${plain(item.site)}\n${plain(item.username)}`;
-  return words.every(word => text.includes(word));
+  const tags = (item.tags ?? []).map(plain), text = `${plain(item.name)}\n${plain(item.site)}\n${plain(item.username)}\n${tags.join("\n")}`;
+  // "#work" looks only among the tags.
+  return words.every(word => word.length > 1 && word.startsWith("#") ? tags.some(tag => tag.startsWith(word.slice(1))) : text.includes(word));
 };
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
   const words = searchWords(query);

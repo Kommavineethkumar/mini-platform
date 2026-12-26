@@ -12,6 +12,7 @@ import { isOwnCall, VOICE_APP, type AskResult, type DictateResult, type OwnCall 
 import type { RecentTranscript } from "../core/recent";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
+import type { Made } from "../words/made";
 
 /** What the provider needs from the controller (the real `VoiceController` fits; tests pass a small fake). */
 export interface SessionSource {
@@ -52,7 +53,9 @@ export interface SessionSource {
   sendWritten?(text: string): AskResult;
   /** Write down what is said for a box in Voice's own view, and hand the words over once (core/ownCalls.ts `dictate`, `dictated`). */
   dictate?(source: string): DictateResult;
-  takeWritten?(n: unknown): string;
+  takeWritten?(n: unknown): { text: string; made?: Made };
+  /** What was made of the words heard at that time (words/made.ts). */
+  madeAt?(at: number): Made | undefined;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
@@ -68,6 +71,8 @@ export interface ProviderDeps {
   now(): number;
   /** What is kept of what was said (platform/host.ts `forgetOne`, `putBackOne`). */
   kept?: { forget(at: number): Promise<RecentTranscript | null>; putBack(at: number, entry: RecentTranscript | null): Promise<void> };
+  /** The recordings library (recordings/service.ts). Optional: older fakes have none. */
+  recordings?(args: unknown): unknown;
   /** What the shell last said about the system-wide shortcut. */
   shortcut(): VoiceSessionState["shortcut"];
   /** Run `fn` after `ms`; returns the cancel function. Without it a reading whose view went away is only forgotten by the next one. */
@@ -152,6 +157,9 @@ export class SessionProvider {
     this.off = d.ctl.subscribe(() => this.changed());
     this.publish(true);
   }
+
+  /** How a recording for the library goes (recordings/service.ts `signalOf`). The first number stays the level of a talk with Mini. */
+  signalRecording(v: number[]) { this.link.signal([0, ...v]); }
 
   /** The shell reports the system-wide shortcut's state (or the settings changed): publish again. */
   refresh() { this.publish(true); }
@@ -323,7 +331,8 @@ export class SessionProvider {
       case "reading": return this.onReading(args);
       case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
       case "dictate": return this.d.ctl.dictate?.("view") ?? null;
-      case "dictated": return { text: this.d.ctl.takeWritten?.(n) ?? "" };
+      case "dictated": return this.d.ctl.takeWritten?.(n) ?? { text: "" };
+      case "made": { const when = typeof at === "number" ? at : this.history.find((h) => h.id === id)?.at; return (when === undefined ? undefined : this.d.ctl.madeAt?.(when)) ?? null; }
       case "chats": return Object.fromEntries(this.history.flatMap((h) => (h.chat ? [[h.id, h.chat]] : [])));
       case "more": {
         const chat = this.history.find((h) => h.id === id)?.chat;
@@ -332,6 +341,7 @@ export class SessionProvider {
       case "earlier": return { rows: this.history.slice(HISTORY_MAX, this.most()).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })) };
       case "forget": return typeof at === "number" && Number.isFinite(at) ? this.forget(at) : { ok: false };
       case "putBack": return this.putBack();
+      case "rec": return this.d.recordings?.(args) ?? null;
     }
   }
 

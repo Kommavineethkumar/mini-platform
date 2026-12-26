@@ -144,3 +144,19 @@ describe("roomStore: a pin on top of an edit made offline", () => {
     again.close();
   });
 });
+
+describe("roomStore: a note's icon and cover", () => {
+  it("is changed without touching the words or their time, stays through an edit, and a copy has it too", async () => {
+    const room = await open(), store = roomStore(room);
+    await room.update("n_1", note("n_1", "Plan", 10));
+    await store.update("n_1", { look: { icon: "🌱", cover: "gradient:dawn" } });
+    expect(room.get("n_1")?.value).toEqual({ ...note("n_1", "Plan", 10), look: { icon: "🌱", cover: "gradient:dawn" } });
+    await store.update("n_1", { text: "Plan B" });
+    await store.update("n_1", { pinned: true });
+    expect(room.get("n_1")?.value.look).toEqual({ icon: "🌱", cover: "gradient:dawn" });
+    const { id } = await store.create("Copy of Plan B", false, "ws_1", "n_1");
+    expect(room.get(id)?.value.look).toEqual({ icon: "🌱", cover: "gradient:dawn" });
+    await store.update("n_1", { look: { icon: null, cover: null } });
+    expect(room.get("n_1")?.value).not.toHaveProperty("look");
+  });
+});

@@ -1,0 +1,133 @@
+/* Months and year (MonthsPage.tsx). A day is a square of its month with a bar for each hour, a week is a column of its year; colour
+   says what an hour was for, as on the usual days (usual.css), and the words beside it say the same. Tokens only. */
+.mo-back { margin: 0 0 var(--sp-1) calc(-1 * var(--sp-2)); }
+.mo .card-head { flex-wrap: wrap; }
+.mo-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.mo-acts .mini-seg > button, .mo-acts .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.mo-head > .mini-home-figure { margin: var(--sp-4) 0 0; font-variant-numeric: tabular-nums; }
+.mo-only { color: var(--muted); }
+.mo-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.mo-head > .kpis { margin: var(--sp-5) 0 0; }
+.mo .kpi-v { margin: 0; }
+.mo-trouble > p { max-width: 52ch; }
+.mo-dot { display: inline-block; flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-xs); background: var(--ud-c); }
+.mo-dot.is-open { background: transparent; box-shadow: inset 0 0 0 1px var(--ud-c); }
+.mo-key { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-3) 0 0; font-size: var(--fs-meta); color: var(--muted); }
+
+/* The calendar or the year, and beside it what is worth remembering or the day that is open. */
+.mo-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 270px); gap: var(--sp-5); align-items: start; margin-top: var(--sp-4); } /* style-ok: seven days need the room more than their hours do */
+.mo-cols:first-child { margin-top: 0; }
+.mo-side { position: sticky; inset-block-start: var(--sp-3); min-width: 0; padding: var(--sp-4); border-radius: var(--r-lg); background: var(--wash); box-shadow: var(--cap-edge); }
+
+/* A month */
+.mo-month { border-collapse: separate; border-spacing: var(--sp-05); table-layout: fixed; margin: calc(-1 * var(--sp-05)); width: calc(100% + 2 * var(--sp-05)); }
+.mo-month th { padding: 0 0 var(--sp-1); border: 0; background: none; font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: start; padding-inline-start: var(--sp-15); color: var(--muted); }
+.mo-month td { padding: 0; border: 0; height: 1px; vertical-align: top; }
+.mo-short { display: none; }
+button.mo-day { display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; height: 100%; min-height: 92px; padding: var(--sp-15); border-radius: var(--r-md); background: var(--wash); box-shadow: var(--cap-edge); text-align: start; white-space: normal; font-weight: var(--fw-regular); transition: background-color var(--t-swap, 0ms); } /* style-ok: a date, its bars and two lines of words */
+button.mo-day.is-empty { background: transparent; box-shadow: inset 0 0 0 1px var(--hair-0); }
+button.mo-day:hover:not(:disabled), button.mo-week:hover:not(:disabled) { background: var(--hover); }
+:is(button.mo-day, button.mo-week)[aria-pressed="true"], :is(button.mo-day, button.mo-week)[aria-pressed="true"]:hover:not(:disabled) { background: var(--sel); box-shadow: none; outline: 2px solid var(--accent); outline-offset: -2px; color: inherit; }
+.mo-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.mo-num { font-size: var(--fs-sm); color: var(--ink2); }
+.is-empty .mo-num, .is-ahead .mo-num { color: var(--muted); }
+.is-today .mo-num { min-width: 1.7em; padding-block: var(--sp-05); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-weight: var(--fw-semibold); text-align: center; }
+.mo-count { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.mo-unit { font-weight: var(--fw-regular); color: var(--muted); }
+.mo-bars { display: flex; align-items: flex-end; gap: 2px; height: var(--sp-6); } /* style-ok: the gap between two bars */
+.mo-bars > i { flex: 0 1 var(--sp-2); min-width: 2px; border-radius: 2px 2px 0 0; background: var(--ud-c); } /* style-ok: a bar this narrow turns into a dome with a token's corner */
+.mo-bars > .is-plain { opacity: var(--op-soft); }
+.mo-bars > .is-open { background: transparent; box-shadow: inset 0 0 0 1px var(--ud-c); }
+.mo-words { display: grid; margin-top: auto; font-size: var(--fs-meta); line-height: 1.35; color: var(--muted); }
+.mo-words > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+
+/* A year */
+.mo-year { display: grid; gap: var(--sp-5); }
+.mo-quarter > h3 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-sm); }
+.mo-quarter > h3 > span { font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mo-quarter > ol { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+button.mo-week { display: grid; justify-items: center; gap: 0; width: 100%; min-width: 0; padding: var(--sp-1) 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; font-variant-numeric: tabular-nums; line-height: 1.35; }
+button.mo-week:disabled { opacity: 1; cursor: default; }
+.mo-col { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 1px; width: min(70%, var(--sp-6)); height: 64px; border-block-end: 1px solid var(--hair); } /* style-ok: tall enough to tell five hours from ten */
+.mo-col > i { flex: none; background: var(--ud-c); }
+.mo-col > i:last-child { border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.mo-week:disabled > .mo-col { opacity: var(--op-disabled); }
+.mo-n { margin-top: var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.mo-week.is-empty > .mo-n { color: var(--faint); font-weight: var(--fw-regular); }
+.mo-week.is-today > .mo-n { padding-inline: var(--sp-1); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
+.mo-v, .mo-m { min-height: 1.35em; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.mo-m { color: var(--ink2); }
+
+/* Worth remembering */
+.mo-side h3 { margin: 0; font-size: var(--fs-body); }
+.mo-remember > * + h3 { margin-top: var(--sp-4); }
+.mo-remember > p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.mo-remember > .mo-hint { margin-top: var(--sp-4); }
+.mo-side ul { display: grid; gap: var(--sp-05); margin: var(--sp-1) calc(-1 * var(--sp-2)) 0; padding: 0; list-style: none; }
+button.mo-best { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: transparent; box-shadow: none; text-align: start; white-space: normal; font-weight: var(--fw-regular); }
+button.mo-best:hover:not(:disabled), button.mo-hour:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
+.mo-best-name { grid-column: 1 / -1; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.mo-value { display: inline-flex; gap: 2px; } /* style-ok: the gap between two marks */
+.mo-value > i { width: var(--sp-1); height: var(--sp-25); background: var(--fill); }
+.mo-value > .is-on { background: var(--ink2); }
+
+/* The day or week that is open */
+.mo-open-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.mo-open-top > h3 { font-size: var(--fs-lead); color: var(--ink); }
+.mo-open > p { margin: 0; font-size: var(--fs-sm); }
+.mo-open-day { margin-top: var(--sp-3); }
+.mo-open-day > h4 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.mo-open-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
+button.mo-hour { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: transparent; box-shadow: none; text-align: start; white-space: normal; font-weight: var(--fw-regular); }
+.mo-hour > svg { color: var(--faint); }
+.mo-hour-main { display: grid; min-width: 0; }
+.mo-hour-name { overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.mo-hour-sub { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mo-facts { margin: 0 var(--sp-2) var(--sp-2) calc(var(--sp-2) * 3); font-size: var(--fs-sm); }
+.mo-facts > dl { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.mo-facts dt { font-size: var(--fs-meta); color: var(--muted); }
+.mo-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mo-facts > p { margin: 0 0 var(--sp-2); }
+.mo-form { padding: var(--sp-2); }
+.mo-form > section { padding: 0; box-shadow: none; background: none; }
+
+/* Where the time went */
+.mo-went-card > h2 { margin-top: 0; }
+.mo-went { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.mo-went > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-1) var(--sp-3); transition: opacity var(--t-swap, 0ms); }
+.mo-went > .is-aside { opacity: var(--op-disabled); }
+.mo-went-name { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.mo-went-nums { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; }
+.mo-went-nums > b { font-weight: var(--fw-semibold); }
+.mo-share { min-width: 5ch; text-align: end; font-size: var(--fs-sm); color: var(--ink2); }
+.mo-diff { min-width: 9ch; text-align: end; font-size: var(--fs-sm); color: var(--muted); }
+.mo-went-bar { position: relative; grid-column: 1 / -1; display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); }
+.mo-went-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ud-c); transition: width var(--t-swap, 0ms); }
+.mo-went-bar > i { position: absolute; inset-block: calc(-1 * var(--sp-05)); width: 2px; margin-inline-start: -2px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--raised); } /* style-ok: a mark as wide as its own gap on the bar */
+.mo-mark { display: inline-block; width: 2px; height: var(--sp-3); background: var(--ink); }
+
+@media (max-width: 760px) {
+  .mo-cols { grid-template-columns: minmax(0, 1fr); }
+  .mo-side { position: static; }
+}
+@media (max-width: 560px) {
+  .mo-head > .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mo-acts { width: 100%; }
+  .mo-acts > .mini-seg { margin-inline-end: auto; }
+  .mo-long, .mo-words, .mo-unit { display: none; }
+  .mo-short { display: inline; }
+  .mo-month th { padding-inline-start: 0; text-align: center; }
+  button.mo-day { min-height: 60px; padding: var(--sp-1); }
+  .mo-bars { gap: 1px; margin-top: auto; }
+  .mo-v { display: none; }
+  .mo-quarter > ol { gap: 0; }
+  .mo-diff { min-width: 7ch; }
+}
+@media (prefers-reduced-motion: reduce) { .mo-went-bar > span, .mo-went > li, button.mo-day { transition: none; } }
+/* Fills go in a contrast theme; these are the chart, so they keep a system colour. */
+@media (forced-colors: active) {
+  .mo-bars > i, .mo-col > i, .mo-dot, .mo-went-bar > span, .mo-went-bar > i, .mo-mark, .mo-value > .is-on { forced-color-adjust: none; background: CanvasText; }
+  .mo-bars > .is-open, .mo-dot.is-open { background: Canvas; outline: 1px solid CanvasText; outline-offset: -1px; }
+  .mo-went-bar, button.mo-day, .mo-value > i { border: 1px solid CanvasText; }
+  :is(button.mo-day, button.mo-week)[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

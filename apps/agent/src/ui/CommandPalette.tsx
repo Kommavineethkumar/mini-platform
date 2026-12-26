@@ -1,10 +1,11 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
 import { chatFile, chatMarkdown, copyChatLink, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { openFindInChat } from "./FindInChat";
-import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
+import { Icon, IconButton, Kbd, keyNow, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
+import { ownPrompts, SLASH_FIRST } from "../core/promptLibrary";
+import { BUILTIN_TEMPLATES } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
 import { SAVE_AS_SKILL } from "./MessageMenu";
 import { streamOn } from "../core/stream/gate";
@@ -31,6 +32,8 @@ export interface PaletteCommand {
   icon: string;
   sub?: string;
   keys?: string;
+  /** Listed once something is typed: one of many, which would push the rest out of the list that shows at first. */
+  searched?: true;
   /** Extra words the filter matches. */
   words?: string;
   /** The bot this command opens: its row shows that bot's avatar in place of the icon. */
@@ -41,7 +44,7 @@ export interface PaletteCommand {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 /** "mod+shift+b" as the person's keyboard writes it. */
 export function keyLabel(keys: string, mac = isMac()): string {
-  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+");
+  return keyNow(keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+"));
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
@@ -72,7 +75,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "down", label: "Back to the later ones, then the empty box", group: "Message box" },
   { keys: "alt+up", label: "Move the selected queued message up", group: "Message box" },
   { keys: "alt+down", label: "Move the selected queued message down", group: "Message box" },
-  { keys: "/", label: "Saved prompts, commands, templates and skills", group: "Message box" },
+  { keys: "/", label: "Prompts, commands, templates and skills", group: "Message box" },
   { keys: "mod+f", label: "Find in this chat", group: "This chat" },
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
   { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
@@ -188,6 +191,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
       const runId = conv.lastRunId;
       out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "refresh", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
+    if (conv.items.length) out.push({ id: "chat.export", label: "Export this chat…", group: "This chat", icon: "download", words: "save share pdf picture image png web page html print word document style preview", run: () => c.set({ exportChat: { id: conv.id } }) });
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.link.copy", label: "Copy link to this chat", group: "This chat", icon: "link", words: "url address share ai://", run: () => copyChatLink(c, conv.id) });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "download", words: "export download with steps", run: () => exportChat(c, "file") });
@@ -217,14 +221,21 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
+  let kept = 0;
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;
     seen.add(t.name);
     if (t.saved) {
-      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.description}`, group: "Saved prompts", icon: "pin", words: "reuse template", run: () => c.set({ prefill: { text: savedWords(t), n: (c.state.prefill?.n ?? 0) + 1 } }) });
+      const p = ownPrompts([t])[0]!;
+      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.title ?? t.description}`, group: "Saved prompts", icon: "pin", ...(p.folder ? { sub: p.folder } : {}), ...(++kept > SLASH_FIRST ? { searched: true as const } : {}), words: `reuse template ${t.description}`, run: () => c.prompts.use(p) });
       continue;
     }
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
+  }
+  if (c.prompts) {
+    out.push({ id: "prompts.open", label: "Prompts…", group: "Saved prompts", icon: "chat", sub: "What you ask often, with blanks to fill in", words: "library template snippet reuse saved manage folder favourite import export", run: () => void c.prompts.open() });
+    out.push({ id: "prompts.new", label: "New prompt…", group: "Saved prompts", icon: "plus", words: "library template write create save blank variable", run: () => c.prompts.startNew() });
+    for (const p of c.prompts.ready?.() ?? []) if (!seen.has(p.name)) out.push({ id: `prompt.${p.name}`, label: `Prompt: ${p.title}`, group: "Prompts from Mini", icon: "chat", sub: p.folder, searched: true, words: "template library", run: () => c.prompts.use(p) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
   if (c.ideas) out.push({ id: "ideas", label: "What the Agent can do", group: "Workspace", icon: "sun", sub: "Things worth asking, and what each one gets you", words: "ideas help examples suggestions what can you do how", run: () => c.ideas.openSheet() });
@@ -239,6 +250,9 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   }
   return out.map((cmd) => ({ ...cmd, run: () => { try { const r = cmd.run(); if (r instanceof Promise) r.catch(fail); } catch (e) { fail(e); } } }));
 }
+
+/** What is listed before anything is typed. */
+export const listedAtFirst = (cmds: PaletteCommand[]): PaletteCommand[] => cmds.filter((x) => !x.searched);
 
 /** Commands whose label, group or extra words hold every word typed. */
 export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCommand[] {
@@ -267,7 +281,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
-  const list = filterCommands(all, q).slice(0, 60);
+  const list = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
   const currentQuery = () => input.current?.value === q;

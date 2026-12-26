@@ -1,0 +1,130 @@
+/* Usual days and repeating hours. A day is drawn as a strip with an hour in the colour of what it is for; the words beside it say the same. */
+:is(.ud, .ud-rep) :is(.ud-block, .ud-kind > i) { background: var(--ud-c); }
+[data-cat] { --ud-c: var(--peer-1); }
+[data-cat="0"] { --ud-c: var(--peer-6); }
+[data-cat="1"] { --ud-c: var(--peer-0); }
+[data-cat="2"] { --ud-c: var(--peer-2); }
+[data-cat="3"] { --ud-c: var(--peer-5); }
+[data-cat="5"] { --ud-c: var(--peer-3); }
+
+.ud-head { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-3); }
+.ud-head > h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+/* The keyboard is only parked here when a page opens; nothing can be pressed. */
+.ud-head > h2:focus-visible { outline: none; }
+
+/* The strip */
+.ud-track { position: relative; height: var(--sp-6); border-radius: var(--r-sm); background: var(--fill2); overflow: hidden; }
+.ud-tick { position: absolute; inset-block: 0; width: 1px; background: var(--hair); }
+.ud-block { position: absolute; inset-block: var(--sp-05); border-radius: var(--r-xs); border-inline-end: 1px solid var(--raised); opacity: .82; transition: inset-inline-start var(--t-swap, 0ms), width var(--t-swap, 0ms); }
+.ud-scale { position: relative; height: calc(var(--fs-meta) * 1.6); margin-top: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ud-scale > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ud-sum { margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The cards */
+.ud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; } /* style-ok: three to a line where there is room */
+.ud-card { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.ud-card[draggable="true"] { cursor: grab; }
+.ud-card.is-held { opacity: var(--op-disabled); }
+.ud-card.is-over { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+.ud-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.ud-card-top > h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); overflow-wrap: anywhere; }
+.ud-card-top + .ud-sum { margin-top: calc(-1 * var(--sp-15)); }
+.ud-lines { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.ud-lines > li { display: flex; gap: var(--sp-2); min-width: 0; }
+.ud-lines .time { flex: 0 0 calc(62px * var(--text-scale, 1)); color: var(--muted); font-variant-numeric: tabular-nums; } /* style-ok: "12:00 PM" on one line */
+.ud-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ud-use { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); width: 100%; margin-top: auto; }
+.ud-tip { margin: var(--sp-3) var(--sp-1); font-size: var(--fs-sm); }
+
+/* No usual day yet */
+.ud-empty { display: grid; justify-items: center; gap: var(--sp-2); padding-block: var(--sp-8); text-align: center; }
+.ud-empty-shape { width: min(100%, 360px); margin-bottom: var(--sp-3); }
+.ud-empty > h3 { margin: 0; font-size: var(--fs-lead); color: var(--ink); }
+.ud-empty > p { max-width: 46ch; margin: 0; color: var(--muted); }
+.ud-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+/* The form of a usual day */
+.ud-edit > form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
+.ud-name { max-width: 420px; }
+.ud-live { display: grid; gap: var(--sp-1); }
+.ud-edit ol { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.ud-edit ol > li { display: grid; grid-template-columns: minmax(0, calc(130px * var(--text-scale, 1))) minmax(0, 1fr) minmax(0, 190px) auto; gap: var(--sp-2); align-items: center; }
+.ud-line-acts { display: flex; }
+.ud-line-more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); } /* style-ok: two fields side by side where there is room */
+.ud-note { grid-column: 1 / -1; margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.free-gap.ud-add { justify-content: center; width: 100%; margin: 0; }
+.ud-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.ud-foot > p { flex: 1 1 200px; margin: 0; font-size: var(--fs-sm); color: var(--ink2); font-variant-numeric: tabular-nums; } /* style-ok: the least that reads as a sentence beside its buttons */
+.ud-foot > .ud-wrong { color: var(--danger-ink); }
+
+/* Which days: a strip of the week, each day a button that says what it holds */
+.ud-lay-week { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); }
+.ud-lay-week > h3 { flex: 1 1 auto; margin: 0 var(--sp-1); font-size: var(--fs-body); color: var(--ink); }
+.ud-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); margin: var(--sp-3) 0 var(--sp-4); }
+button.ud-date { display: grid; justify-items: center; gap: var(--sp-05); min-width: 0; padding: var(--sp-2) var(--sp-05); border-radius: var(--r-md); white-space: normal; font-variant-numeric: tabular-nums; }
+.ud-date-w { font-size: var(--fs-meta); color: var(--muted); }
+.ud-date-n { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.ud-date-s { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.ud-date.is-today .ud-date-w { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.ud-date:disabled { opacity: var(--op-disabled); }
+:is(.ud-date, .ud-dayb)[aria-pressed="true"], :is(.ud-date, .ud-dayb)[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); }
+.ud-date[aria-pressed="true"] :is(.ud-date-w, .ud-date-s) { color: inherit; opacity: var(--op-soft); }
+
+/* What each day would become */
+.ud-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-3); align-items: start; } /* style-ok: a line of words beside its time */
+.ud-col { min-width: 0; margin: 0; padding: var(--sp-3); border: 0; border-radius: var(--r-lg); background: var(--wash); box-shadow: var(--cap-edge); }
+.ud-col > legend { float: inline-start; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); width: 100%; margin-bottom: var(--sp-2); padding: 0; }
+.ud-col > legend + * { clear: both; }
+.ud-of { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ud-col ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.ud-col .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ud-col .is-on .time { color: inherit; font-weight: var(--fw-medium); }
+.ud-there { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding-inline-start: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ud-there > svg { flex: none; align-self: center; margin-inline-end: var(--sp-05); }
+.ud-there > .time { flex: none; }
+.ud-clash { color: var(--warn-ink); }
+.ud-col > .ud-note { margin-top: var(--sp-2); }
+/* The button stays in sight under a long list of days. */
+.ud-foot.is-stuck { position: sticky; inset-block-end: 0; margin: var(--sp-4) calc(-1 * var(--sp-5)) -18px; padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--hair-0); border-end-start-radius: var(--c-card-r, var(--r-3xl)); border-end-end-radius: var(--c-card-r, var(--r-3xl)); background: var(--raised); } /* style-ok: takes back the card's own 18px */
+
+/* Repeating */
+.ud-repeats > ul { margin: 0; padding: 0; list-style: none; }
+.ud-repeats li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--hair-0); }
+.ud-repeats li:first-child { border-top: 0; padding-top: 0; }
+.ud-repeats li:last-child { padding-bottom: 0; }
+.ud-repeats li > .row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ud-repeats .row-main strong { font-weight: var(--fw-medium); }
+.ud-repeats .row-main p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ud-time { flex: 0 0 calc(72px * var(--text-scale, 1)); color: var(--ink2); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; } /* style-ok: "12:00 PM" on one line */
+.ud-repeats li.is-over :is(strong, .ud-time) { color: var(--muted); font-weight: var(--fw-regular); }
+form.ud-rep button { margin: 0; }
+form.ud-rep { display: grid; flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
+.ud-rep-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; }
+.ud-rep-what { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px); gap: var(--sp-3); align-items: end; }
+.ud-days, .ud-blocked { min-width: 0; margin: 0; padding: 0; border: 0; }
+:is(.ud-days, .ud-blocked) > legend { margin-bottom: var(--sp-15); padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ud-week7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); max-width: 460px; }
+button.ud-dayb { min-width: 0; padding-inline: 0; border-radius: var(--r-md); font-size: var(--fs-sm); }
+.ud-quick { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.ud-days > .ud-quick { margin-top: var(--sp-2); }
+.ud-until { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2) var(--sp-3); }
+.ud-until > :first-child { flex: 0 1 calc(170px * var(--text-scale, 1)); } /* style-ok: a whole date and its button */
+.ud-blocked { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.ud-blocked > legend { float: inline-start; font-weight: var(--fw-regular); color: var(--ink2); }
+.ud-blocked > p { margin: 0; font-size: var(--fs-sm); }
+
+@media (max-width: 560px) {
+  .ud-edit ol > li { grid-template-columns: minmax(0, calc(130px * var(--text-scale, 1))) minmax(0, 1fr) auto; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
+  .ud-edit ol > li > .ud-what { grid-column: 1 / -1; grid-row: 1; }
+  .ud-rep-what { grid-template-columns: minmax(0, 1fr); }
+  /* No room for words: a dot says that something is there already. */
+  .ud-date-s { display: none; }
+  .ud-date.has-some::after { content: ""; width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-pill); background: currentColor; opacity: var(--op-soft); }
+  .ud-date:not(.has-some)::after { content: ""; height: var(--sp-1); }
+  .ud-foot > button { flex: 1; }
+}
+@media (forced-colors: active) {
+  .ud-block { forced-color-adjust: none; background: CanvasText; border-color: Canvas; }
+  .ud-track, .ud-card, .ud-col, button.ud-date { border: 1px solid CanvasText; }
+  :is(.ud-date, .ud-dayb)[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

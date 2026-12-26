@@ -928,6 +928,20 @@ mod transcribe {
     }
 
     #[tokio::test]
+    async fn names_go_with_the_recording_as_a_prompt_on_one_line() {
+        let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"Ask Priya\"}".into(), false);
+        let env = env_with(json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]));
+        let ask = |prompt: &str| json!({"audio": b64(b"x"), "mime": "audio/wav", "prompt": prompt});
+        transcribe(&env, ask(" Priya,\r\nKubernetes ")).await.unwrap();
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.contains("name=\"prompt\"\r\n\r\nPriya, Kubernetes\r\n"), "{req}");
+
+        assert_eq!(TranscribeRequest::parse(&ask(" \n ")).unwrap().prompt, None);
+        assert_eq!(TranscribeRequest::parse(&clip()).unwrap().prompt, None);
+        assert_eq!(TranscribeRequest::parse(&ask(&"x".repeat(801))).expect_err("too long").code, ErrorCode::InvalidInput);
+    }
+
+    #[tokio::test]
     async fn local_whisper_server_without_a_key() {
         let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"hello\"}".into(), true);
         let env = env_with(
@@ -964,6 +978,53 @@ mod transcribe {
         let e = transcribe(&env, clip()).await.expect_err("closed port");
         assert_eq!(e.code, ErrorCode::UpstreamError);
         assert!(e.message.contains('w'), "{}", e.message);
+    }
+
+    fn whisper(port: u16) -> Value {
+        json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}])
+    }
+    fn timed_clip() -> Value {
+        let mut c = clip();
+        c["timings"] = json!(true);
+        c
+    }
+
+    #[tokio::test]
+    async fn times_come_back_when_asked_for() {
+        let answer = json!({"text": "Hello there.", "duration": 1.4,
+            "words": [{"word": "Hello", "start": 0.1, "end": 0.5}, {"word": " there", "start": 0.6, "end": 1.0}, {"word": "x", "start": 0.2, "end": 0.3}, {"word": "y"}],
+            "segments": [{"id": 0, "text": " Hello there.", "start": 0.0, "end": 1.2, "tokens": [1, 2]}]});
+        let (port, seen) = mock("200 OK", "application/json", answer.to_string(), false);
+        let out = transcribe(&env_with(whisper(port)), timed_clip()).await.unwrap();
+        assert_eq!(out, json!({"text": "Hello there.",
+            "words": [{"text": "Hello", "start": 0.1, "end": 0.5}, {"text": "there", "start": 0.6, "end": 1.0}],
+            "segments": [{"text": "Hello there.", "start": 0.0, "end": 1.2}]}));
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.contains("name=\"response_format\"\r\n\r\nverbose_json\r\n"), "{req}");
+        assert!(req.contains("name=\"timestamp_granularities[]\"\r\n\r\nword\r\n"), "{req}");
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_refuses_times_is_asked_once_more_without_them() {
+        let (port, seen) = mock_seq(vec![reply("400 Bad Request", "{\"error\":{\"message\":\"response_format is not supported\"}}"), reply("200 OK", "{\"text\":\"hello\"}")]);
+        assert_eq!(transcribe(&env_with(whisper(port)), timed_clip()).await.unwrap(), json!({"text": "hello"}));
+        let reqs = seen.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].contains("verbose_json") && !reqs[1].contains("verbose_json"));
+
+        // Anything else that goes wrong is not asked twice.
+        let (port, seen) = mock_seq(vec![reply("401 Unauthorized", "{}")]);
+        transcribe(&env_with(whisper(port)), timed_clip()).await.expect_err("401");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_model_without_times_is_not_asked_for_them() {
+        let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"hi\"}".into(), false);
+        let mut c = timed_clip();
+        c["model"] = json!("gpt-4o-transcribe");
+        assert_eq!(transcribe(&env_with(whisper(port)), c).await.unwrap(), json!({"text": "hi"}));
+        assert!(!seen.lock().unwrap()[0].contains("verbose_json"));
     }
 
     #[test]
@@ -1016,6 +1077,8 @@ mod transcribe {
             language: None,
             provider: provider.map(Into::into),
             model: model.map(Into::into),
+            timings: false,
+            prompt: None,
         };
         let pick = |routing: Option<Value>, r: TranscribeRequest| {
             select_transcriber(&providers, routing.as_ref(), &r).map(|(p, m)| format!("{}/{}", p.id, m))

@@ -1,0 +1,131 @@
+/* Projects (ProjectsPage.tsx) and the small signs of them in other pages. A project's colour is one of the kit's tones, given to each part
+   that wears it as --home-tone; words are never in it. Tokens only. */
+.pj-mark { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-md); background: color-mix(in oklab, var(--home-tone) 16%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--home-tone) 34%, transparent); color: color-mix(in oklab, var(--home-tone) 62%, var(--ink)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1; }
+.pj-mark.pj-sm { width: 1.35em; height: 1.35em; border-radius: var(--r-xs); font-size: var(--fs-micro); vertical-align: text-bottom; }
+.pj-mark.pj-lg { width: var(--sp-12); height: var(--sp-12); border-radius: var(--r-xl); font-size: var(--fs-title); }
+
+/* A project on a row: quiet, one press opens it. */
+button.pj-tag { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: min(100%, 24ch); min-height: 0; margin: 0; padding: 0; border-radius: var(--r-xs); background: transparent; box-shadow: none; color: var(--ink2); font-size: inherit; font-weight: var(--fw-medium); vertical-align: bottom; }
+button.pj-tag:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; color: var(--ink); }
+.ch-hist-group .pj-tag { margin-inline-start: var(--sp-2); font-size: var(--fs-sm); }
+.pj-tag-n { overflow: hidden; text-overflow: ellipsis; }
+
+.pj .card-head { flex-wrap: wrap; }
+.pj h2 { overflow-wrap: anywhere; }
+.pj-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; } /* style-ok: the least that keeps a card's figure on one line */
+.pj-cards > li { display: grid; min-width: 0; }
+button.pj-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); min-width: 0; padding: var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: linear-gradient(180deg, color-mix(in oklab, var(--home-tone) 9%, transparent), transparent 62%), var(--wash); box-shadow: inset 0 0 0 1px var(--hair-0); text-align: start; white-space: normal; font-weight: var(--fw-regular); }
+button.pj-card:hover:not(:disabled) { background: linear-gradient(180deg, color-mix(in oklab, var(--home-tone) 15%, transparent), transparent 70%), var(--wash); box-shadow: inset 0 0 0 1px var(--hair2); }
+.pj-card-top { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.pj-card-n { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.pj-card-figure { margin-top: var(--sp-1); font-size: var(--fs-lead); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: var(--track-title); }
+.pj-card-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--sp-05) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pj-card-next { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
+/* Closed hours are filled, planned ones outlined. */
+.pj-bar { position: relative; display: flex; gap: var(--sp-05); height: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); }
+.pj-bar > span { box-sizing: border-box; border-radius: var(--r-pill); min-width: var(--sp-15); transition: width var(--t-swap, 0ms); }
+.pj .is-closed, .pj-bar > .is-closed { background: var(--home-tone, var(--ink2)); }
+.pj .is-planned, .pj-bar > .is-planned { background: color-mix(in srgb, var(--home-tone, var(--ink2)) 16%, transparent); box-shadow: inset 0 0 0 1px var(--home-tone, var(--ink2)); }
+.pj-bar > i { position: absolute; inset-block: calc(-1 * var(--sp-05)); width: 2px; margin-inline-start: -1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--raised); } /* style-ok: a mark as wide as its own gap on the bar */
+
+/* One project. */
+.pj-hero { background-image: linear-gradient(180deg, color-mix(in oklab, var(--home-tone) 8%, transparent), transparent 190px); }
+.pj-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.pj-head-n { flex: 1 1 180px; min-width: 0; }
+.pj-head-n > h2 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
+.pj-head-n > p { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.pj-hero > .mini-home-figure { margin: var(--sp-5) 0 var(--sp-25); font-variant-numeric: tabular-nums; }
+.pj-lines { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-05) var(--sp-4); margin: var(--sp-25) 0 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pj-pace { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.pj-goal { display: grid; gap: var(--sp-05); margin: var(--sp-4) 0 0; padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: color-mix(in oklab, var(--home-tone) 10%, transparent); }
+.pj-goal > span { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.pj-goal > q { quotes: none; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pj-next { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-4) 0 0; overflow-wrap: anywhere; }
+.pj-next > svg { flex: none; align-self: center; color: var(--muted); }
+.pj-next b { font-weight: var(--fw-semibold); margin-inline-end: var(--sp-1); }
+.pj-start-acts { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+
+.pj-weeks > ol { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.pj-weeks > ol > li { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.pj-col { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; height: 104px; border-block-end: 1px solid var(--hair); padding-block-end: 2px; } /* style-ok: the height of the picture, and the gap between two blocks */
+.pj-col > :is(.is-closed, .is-planned) { flex: none; box-sizing: border-box; max-width: var(--sp-12); width: 100%; margin-inline: auto; border-radius: var(--r-xs); min-height: var(--sp-05); transition: height var(--t-swap, 0ms); }
+.pj-col { --pj-room: 18px; padding-block-start: var(--pj-room); } /* style-ok: room for the number over the tallest */
+.pj-n { text-align: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; color: var(--ink2); }
+.pj-week { overflow: hidden; text-align: center; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.is-now > .pj-week { color: var(--ink); font-weight: var(--fw-semibold); }
+.pj-key { display: block; width: var(--sp-4); height: var(--sp-25); border-radius: var(--r-xs); }
+
+.pj-made { display: grid; gap: var(--sp-35); margin: 0; padding: 0; list-style: none; }
+.pj-made > li { display: grid; grid-template-columns: 9ch minmax(0, 1fr); gap: var(--sp-3); }
+.pj-made p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pj-made p + p { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.pj-made-day { font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pj-results > :is(button, .mini-linkbtn), .pj-hours :is(.mini-linkbtn) { margin-top: var(--sp-3); }
+.pj :is(.pj-hours, .pj-finished) { padding: var(--sp-25) var(--sp-3); }
+/* The fold's body is a part of this card, not a card of its own. */
+.pj .mini-disc-body { margin: 0; padding: 0 var(--sp-2); border: 0; border-radius: 0; background: none; box-shadow: none; }
+.pj .mini-disc-body > article.cap-row:first-child { border-top: 0; }
+
+.pj-ideas { margin-top: var(--sp-5); }
+.pj-ideas > h3 { margin-top: 0; }
+.pj-ideas > div { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pj-none-yet .pj-ideas { display: grid; justify-items: center; margin-bottom: var(--sp-4); }
+.pj-none-yet .pj-ideas > div { justify-content: center; }
+
+/* Rows that are one button: a project to choose, or a finished one. */
+.pj-options, .pj-finished ul { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+button.pj-option { display: flex; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-2); border-radius: var(--c-row-r, var(--r-lg)); background: transparent; box-shadow: none; text-align: start; font-weight: var(--fw-regular); }
+button.pj-option:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
+button.pj-option[aria-current] { background: var(--sel); }
+.pj-option-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
+.pj-option > .quiet { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pj-option > svg { flex: none; color: var(--muted); }
+
+/* The form. */
+form.pj-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.pj-form-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: var(--sp-3); }
+.pj-form-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: var(--sp-3); }
+.pj-choice > div { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+button.pj-pick { display: inline-grid; place-items: center; min-height: 0; padding: var(--sp-05); border: 2px solid transparent; border-radius: var(--r-lg); background: transparent; box-shadow: none; }
+button.pj-pick:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
+button.pj-pick[aria-checked="true"] { background: var(--sel); border-color: var(--ink); }
+.pj-dot { display: grid; place-items: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-md); background: var(--home-tone); color: var(--raised); }
+
+/* Finding hours to put in. */
+.pj-found { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+.pj-find { display: grid; gap: var(--sp-05); max-height: min(46vh, 420px); overflow-y: auto; margin: 0 calc(-1 * var(--sp-1)); padding: var(--sp-1); list-style: none; } /* style-ok: a list that leaves the dialog's foot in sight */
+.pj-find .mini-check { padding-block: var(--sp-1); }
+
+/* On the Backlog page: one line of cards at any width, so the backlog stays in sight. */
+.pj-strip > .pj-cards { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(min(82%, 220px), 1fr); overflow-x: auto; margin: 0 calc(-1 * var(--sp-1)); padding: var(--sp-1); scroll-snap-type: x proximity; scroll-padding-inline: var(--sp-1); scrollbar-width: none; } /* style-ok: the least that keeps a card's figure on one line */
+.pj-strip > .pj-cards > li { scroll-snap-align: start; }
+.pj-strip.is-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); }
+.pj-strip.is-line > p { margin: 0; }
+.pj-strip.is-line b { font-weight: var(--fw-semibold); margin-inline-end: var(--sp-1); }
+/* By project, in the patterns and a review. */
+.pj-share-n { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.pj-shares { --rv-tone: var(--muted); }
+.pj-shares .rv-bar > .mini-tone { background: var(--home-tone); }
+.pj-none { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2); color: var(--muted); }
+/* Which project the history and the patterns are about. */
+.pj-filter { margin: 0 0 var(--sp-3); }
+.ch-hist-tools > .pj-filter { margin: 0; }
+.pj-filter .mini-chip { max-width: 28ch; }
+
+@media (max-width: 520px) {
+  .pj-week.is-odd { visibility: hidden; }
+  .pj-week { overflow: visible; margin-inline: calc(-1 * var(--sp-2)); }
+  .pj-weeks > ol { gap: var(--sp-1); }
+  .pj-made > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pj-mark.pj-lg { width: var(--sp-10); height: var(--sp-10); }
+}
+@media (pointer: coarse) { button.pj-pick { min-width: 44px; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .pj-bar > span, .pj-col > span { transition: none; } }
+/* Fills go in a contrast theme; these are the picture, so they keep a system colour. */
+@media (forced-colors: active) {
+  .pj .is-closed, .pj-bar > .is-closed, .pj-dot { forced-color-adjust: none; background: CanvasText; }
+  .pj .is-planned, .pj-bar > .is-planned { border: 1px solid CanvasText; }
+  .pj-mark { border: 1px solid CanvasText; color: CanvasText; }
+  button.pj-pick[aria-checked="true"] { outline: 2px solid Highlight; }
+}

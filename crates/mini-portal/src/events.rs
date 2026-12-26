@@ -2134,6 +2134,23 @@ impl EventHub {
         }
     }
 
+    /// `message.later` and `message.saved`: what one person keeps for themselves about messages changed. Only their own
+    /// devices are told, and only that they read the list again.
+    pub(crate) fn publish_own(&self, kind: &'static str, org: &str, user: &str) {
+        self.publish(Draft {
+            org_id: org.to_owned(),
+            kind,
+            audience: Audience::Owner { scope: Box::new(Audience::Org), owner: user.to_owned() },
+            at: now_ms(),
+            actor_id: None,
+            target_kind: std::borrow::Cow::Borrowed("org"),
+            target_id: org.to_owned(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({}),
+        });
+    }
+
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
         self.publish_about_message("message.created", d);
@@ -2147,6 +2164,12 @@ impl EventHub {
     /// `message.pinned`: what a conversation keeps at its top changed. It says which message went up or down.
     pub fn publish_message_pinned(&self, d: MessageDraft) {
         self.publish_about_message("message.pinned", d);
+    }
+
+    /// `message.polled`: a poll was voted on or closed. It says which message, never who or what they chose, and names no actor:
+    /// beside the totals before and after, a name would say how that person voted in a private poll.
+    pub fn publish_message_polled(&self, d: MessageDraft) {
+        self.publish_about_message("message.polled", MessageDraft { actor_id: String::new(), ..d });
     }
     /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
     /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
@@ -2182,7 +2205,7 @@ impl EventHub {
             kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
-            actor_id: Some(d.actor_id),
+            actor_id: (!d.actor_id.is_empty()).then_some(d.actor_id),
             target_kind: std::borrow::Cow::Borrowed("conversation"),
             target_id: d.conversation_id,
             workspace_id: d.workspace_id,

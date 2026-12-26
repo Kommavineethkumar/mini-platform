@@ -26,6 +26,7 @@ import { labBar, labMoving, labSeasons, SPOKEN_COMMANDS_KEY } from "../../state/
 import { voiceAvailable } from "../../frame/voice/start";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
 import { foundWords } from "../../state/foundWords";
+import { keptSearches } from "../../state/keptSearches";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -57,7 +58,7 @@ export function General(props: PageProps) {
   const loading = cs.loading && !cs.data;
   const stripOn = cs.get<unknown>(START_IN_STRIP_KEY, false) === true;
   const linksAsked = useWanted("link-apps");
-  const moreSet = stripOn || layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
+  const moreSet = stripOn || layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length, keptSearches.value.length) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />

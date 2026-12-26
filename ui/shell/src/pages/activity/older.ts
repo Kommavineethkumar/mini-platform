@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ActivityEvent } from "@mini/types";
 import { api } from "../../api/client";
-import { applyFilter, sinceFor, type Filter } from "./logic";
+import { applyFilter, sinceFrom, type Filter } from "./logic";
 
 const READ = 500;
 /** One look goes on until this many more match, or the log ends. */
@@ -35,7 +35,7 @@ export function useOlderMatches(key: string, filter: Filter, oldest: ActivityEve
     const want = l.found.length + ENOUGH;
     try {
       while (!l.done && l.found.length < want) {
-        const read = await api.activity({ before: l.at.at, beforeId: l.at.id, since: sinceFor(f.range), app: f.app || undefined, limit: READ });
+        const read = await api.activity({ before: l.at.at, beforeId: l.at.id, since: sinceFrom(f), app: f.app || undefined, limit: READ });
         if (look.current !== l) return; // another search took over
         const last = read[read.length - 1];
         const hits = applyFilter(read, f);

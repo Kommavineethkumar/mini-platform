@@ -8,6 +8,16 @@ import { signal } from "@preact/signals";
 export const MIC_CAPABILITY = "device.microphone";
 /** Longest single recording, whatever `maxMs` the app asks for. */
 export const MIC_MAX_MS = 120_000;
+/** Longest recording that is handed over in parts (`partMs`): the app keeps each part as it comes, so nothing long waits in memory here. */
+export const MIC_PARTS_MAX_MS = 2 * 60 * 60_000;
+/** How long a part may be asked to be. */
+export const PART_MS_MIN = 5_000;
+export const PART_MS_MAX = 60_000;
+/** Past its length a part ends at the first quiet moment, so no word is cut, and at this many times its length whatever is heard. */
+const PART_STRETCH = 1.6;
+/** Quiet: this share of the loudest moment of the part, or below what a silent room gives. */
+const QUIET_SHARE = 0.12;
+const QUIET_FLOOR = 0.006;
 const MIN_MS = 500;
 const LEVEL_EVERY_MS = 40;
 /** An app may ask for a faster level meter (`levelHz`): between 10 and 60 updates a second. The default stays 25 (every 40 ms). */
@@ -43,7 +53,7 @@ export function micAccess(app: MicAppView, grants: readonly MicGrant[], now = Da
 // ---------------------------------------------------------------- messages from apps
 
 export type MicMessage =
-  | { type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
+  | { type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number; partMs?: number }
   | { type: "mic.stop"; id: string }
   | { type: "mic.cancel"; id: string }
   | { type: "mic.devices"; id: string };
@@ -57,7 +67,8 @@ export function parseMicMessage(d: Record<string, unknown>): MicMessage | null {
       const deviceId = typeof d.deviceId === "string" && d.deviceId.length <= 500 ? d.deviceId : undefined;
       const maxMs = typeof d.maxMs === "number" && Number.isFinite(d.maxMs) ? d.maxMs : undefined;
       const levelHz = typeof d.levelHz === "number" && Number.isFinite(d.levelHz) ? d.levelHz : undefined;
-      return { type: "mic.start", id, deviceId, maxMs, levelHz };
+      const partMs = typeof d.partMs === "number" && Number.isFinite(d.partMs) && d.partMs > 0 ? d.partMs : undefined;
+      return { type: "mic.start", id, deviceId, maxMs, levelHz, ...(partMs === undefined ? {} : { partMs }) };
     }
     case "mic.stop": return { type: "mic.stop", id };
     case "mic.cancel": return { type: "mic.cancel", id };
@@ -66,7 +77,8 @@ export function parseMicMessage(d: Record<string, unknown>): MicMessage | null {
   }
 }
 
-export const clampMaxMs = (v: number | undefined) => Math.round(Math.min(MIC_MAX_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
+export const clampMaxMs = (v: number | undefined, parts = false) => Math.round(Math.min(parts ? MIC_PARTS_MAX_MS : MIC_MAX_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
+export const clampPartMs = (v: number) => Math.round(Math.min(PART_MS_MAX, Math.max(PART_MS_MIN, v)));
 
 // ---------------------------------------------------------------- the controller
 
@@ -77,6 +89,11 @@ export interface MicCapture {
   level(): number;
   /** Stop recording and hand over the clip (base64). Releases the microphone. */
   finish(): Promise<{ audio: string; mime: string }>;
+  /**
+   * Hand over what was recorded so far as a clip of its own, and go on recording: what is said next belongs to the next one. A capture
+   * without it cannot record in parts.
+   */
+  cut?(): Promise<{ audio: string; mime: string }>;
   /** Release the microphone and throw the recording away. */
   abort(): void;
   /** Recorded by another window of Mini that the person is looking at: this one going to the background does not end it. */
@@ -121,6 +138,11 @@ interface Rec {
   auto?: ReturnType<typeof setTimeout>;
   startedAt: number;
   peak: number;
+  /** Recording in parts: how long one is, when this one began, how many went, and the handing over of the last one. */
+  partMs?: number;
+  partAt: number;
+  parts: number;
+  cutting?: Promise<void>;
   /** Set when the frame went away while the microphone was still opening. */
   cancelled?: "drop" | "error" | "revoked";
   done: boolean;
@@ -149,11 +171,27 @@ export function createMicBridge(deps: MicDeps) {
     clearInterval(r.timer);
     clearTimeout(r.auto);
     try {
+      // The part before this one is handed over first, so they arrive in order.
+      await r.cutting;
+      const durationMs = now() - r.partAt;
       const clip = await r.cap!.finish();
-      r.frame.post({ type: "mic.clip", re: r.id, mime: clip.mime, audio: clip.audio, durationMs: now() - r.startedAt, peak: r.peak, reason });
+      r.frame.post({ type: "mic.clip", re: r.id, mime: clip.mime, audio: clip.audio, durationMs, peak: r.peak, reason });
     } catch (e) {
       r.frame.post({ type: "mic.error", re: r.id, ...errOf(e) });
     } finally { free(r); }
+  }
+
+  /** One part is long enough: it goes to the app at the next quiet moment, and the recording goes on. */
+  function maybeCut(r: Rec, level: number) {
+    const cap = r.cap, long = now() - r.partAt;
+    if (!r.partMs || !cap?.cut || r.cutting || long < r.partMs) return;
+    if (level > Math.max(QUIET_FLOOR, r.peak * QUIET_SHARE) && long < r.partMs * PART_STRETCH) return;
+    const { peak } = r, n = r.parts++;
+    r.partAt = now(); r.peak = 0;
+    r.cutting = cap.cut().then(
+      (clip) => { if (cur === r) r.frame.post({ type: "mic.part", re: r.id, n, mime: clip.mime, audio: clip.audio, durationMs: long, peak }); },
+      (e) => { if (!r.done) { drop(r); r.frame.post({ type: "mic.error", re: r.id, ...errOf(e) }); } },
+    ).finally(() => { r.cutting = undefined; });
   }
 
   /** What a start cancelled while the microphone was opening tells the app: nothing for `drop`. */
@@ -174,7 +212,7 @@ export function createMicBridge(deps: MicDeps) {
     if (cur) return fail("NotReadableError", "The microphone is already in use.");
     if (deps.visible && !deps.visible()) return fail("NotAllowedError", "Mini is in the background, so it cannot listen.");
     // Claim the microphone now: a second start while this one awaits the grant check or the permission prompt is refused.
-    const r: Rec = { frame, id: m.id, startedAt: now(), peak: 0, done: false };
+    const r: Rec = { frame, id: m.id, startedAt: now(), partAt: now(), parts: 0, peak: 0, done: false };
     cur = r;
     const leave = () => { if (cur === r) cur = null; };
     let cap: MicCapture;
@@ -196,18 +234,20 @@ export function createMicBridge(deps: MicDeps) {
       return cancelledWord(r.cancelled, fail);
     }
     r.cap = cap;
-    r.startedAt = now();
+    r.startedAt = r.partAt = now();
+    if (m.partMs !== undefined && cap.cut) r.partMs = clampPartMs(m.partMs);
     const heard = (v: number) => {
       if (r.done) return;
       if (v > r.peak) r.peak = v;
       frame.post({ type: "mic.level", value: v });
+      maybeCut(r, v);
     };
     if (cap.onLevel) cap.onLevel(heard);
     else r.timer = setInterval(() => heard(cap.level()), levelEveryMs(m.levelHz));
     cap.onEnd?.(() => { void finish(r, "hidden"); });
-    r.auto = setTimeout(() => { void finish(r, "max"); }, clampMaxMs(m.maxMs));
+    r.auto = setTimeout(() => { void finish(r, "max"); }, clampMaxMs(m.maxMs, r.partMs !== undefined));
     active.value = { appId: frame.appId, since: now() };
-    frame.post({ type: "mic.started", re: m.id, mime: cap.mime });
+    frame.post({ type: "mic.started", re: m.id, mime: cap.mime, ...(r.partMs ? { partMs: r.partMs } : {}) });
   }
 
   async function listDevices(frame: MicFrame, m: Extract<MicMessage, { type: "mic.devices" }>) {

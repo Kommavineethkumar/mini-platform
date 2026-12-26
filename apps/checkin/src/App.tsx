@@ -5,6 +5,7 @@ import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
 import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, mayShareHere, mayWriteHere, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { CalendarPage, type Place } from "./CalendarPage";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
 import { EXAMPLE, HINTS, ONLY_YOU, ONLY_YOU_HERE } from "./example";
@@ -36,12 +37,21 @@ import { SumUp } from "./SummaryPage";
 import { CatchUpLine, NewMark } from "./CatchUpLine";
 import { useCatchUp } from "./useCatchUp";
 import { WhoLine } from "./WhoLine";
-import { GlanceBody, WrittenBody, type DrawBlockers } from "./GlanceBody";
+import { GlanceBody, WrittenBody, type DrawBlockers, type DrawDone } from "./GlanceBody";
 import { BlockerLines } from "./BlockerLines";
 import { dayAsked, dayWords, finishedSince } from "./fromDay";
 import { lastOwn as ownIn } from "./leftOff";
 import { feedNews } from "./feedNews";
-import { EntryTalk } from "./Talk";
+import { DoneLines } from "./DoneLines";
+import { EntryFoot } from "./EntryHighlights";
+import { HighlightsPage } from "./HighlightsPage";
+import { GoalsPage } from "./GoalsPage";
+import { EntryGoals, GoalSays } from "./GoalSays";
+import { QuietGoal } from "./QuietGoal";
+import { tiedIn, type Saying } from "./goals";
+import { useGoals } from "./useGoals";
+import { ThanksCard } from "./ThanksCard";
+import { useHighlights } from "./useHighlights";
 import { useTalk } from "./useTalk";
 import { useAround } from "./useAround";
 import { lineCount, putMoved, withoutSaid, type MovedLine } from "./moved";
@@ -65,6 +75,7 @@ import { QuestionsLine } from "./QuestionsLine";
 import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
+import { checkinOf } from "./DecideButton";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";
 import { useRound } from "./useRound";
@@ -90,7 +101,7 @@ function clientFor(account?: string): Client {
   };
 }
 /** The check-in being written. */
-type Form = Draft & Pick<Words, "answers"> & { asking?: Asking[] };
+type Form = Draft & Pick<Words, "answers"> & { asking?: Asking[]; /** What is said of goals with it (goals.ts). */ goals?: Saying[] };
 /** Several events of one change to the check-ins are one read. */
 const NEWS_MS = 250;
 const empty: Form = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
@@ -107,7 +118,8 @@ const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
 const WENT_NEAR = 6;
 const BODY_MAX = 10_000;
-const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "calendar", label: "Calendar" }, { value: "goals", label: "Goals" }, { value: "highlights", label: "Highlights" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
+type Mode = (typeof MODES)[number]["value"];
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
@@ -121,7 +133,9 @@ export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
   const labs = useLabs();
-  const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
+  const [mode, setMode] = useState<Mode>("checkins");
+  /** The calendar shows the same check-ins as the list and a goal says which of them moved it, so what reads them again does it for all three. */
+  const reads = mode === "checkins" || mode === "calendar" || mode === "goals", calendar = useRef<Place>({});
   // Another view picked: it settles into place below the view switcher.
   const view = useRef<HTMLDivElement>(null);
   useSettle(view, mode, SETTLE_SM);
@@ -149,6 +163,14 @@ export function App() {
     if (!failed || revision !== contextRevision.current) return;
     setNotice("");
     setError(had => `${had ? `${had} ` : "Check-in posted. "}${failed} You can ask again under What is in the way.`);
+  };
+  /** What was said of goals while it was written goes with the check-in, once that is there. Offline it goes out later. */
+  const sayOfGoals = async (confirmed: Update, author: string | undefined, f: Form) => {
+    if (!f.goals?.length) return;
+    const revision = contextRevision.current, failed = await latestGoals.current.sayWith(signedBy(confirmed, author), f.goals, { done: tiedIn(f.done), blockers: tiedIn(f.blockers) });
+    if (!failed || revision !== contextRevision.current) return;
+    setNotice("");
+    setError(had => `${had ? `${had} ` : "Check-in posted. "}${failed} You can say it again on the goal’s page.`);
   };
   const showConfirmedCheckin = (confirmed: Update, author?: string) => {
     const u = signedBy(confirmed, author);
@@ -193,7 +215,7 @@ export function App() {
   /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
   const [posted, setPosted] = useState<Update | null>(null);
   /** The same, with its words, on one's own: it can still be taken back. */
-  const [justPosted, setJustPosted] = useState<{ ctx: Context; update: Update; words: Kept } | null>(null);
+  const [justPosted, setJustPosted] = useState<{ ctx: Context; update: Update; words: Kept; goals?: Saying[] } | null>(null);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
   const currentPicked = useRef(picked);
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
@@ -243,8 +265,8 @@ export function App() {
     paintSignoffDrafts(n => n + 1);
   };
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [milestoneOpen, setMilestoneOpen] = useState(false);
-  useLayoutEffect(() => { setMenu(null); }, [ctx, mode]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [milestoneOpen, setMilestoneOpen] = useState(false), [views, setViews] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => { setMenu(null); setViews(null); }, [ctx, mode]);
   /** The milestone or sign-off of one's own that was just removed. */
   const [gone, setGone] = useState<Gone | null>(null);
   useLayoutEffect(() => { setGone(null); }, [ctx, mode]);
@@ -272,8 +294,8 @@ export function App() {
   const most = further === ctx ? FEED_MOST : undefined;
   const reload = useCallback(async () => {
     const seq = ++generation.current;
-    if (mode === "check") { setError(null); return; }
-    if (mode === "checkins") {
+    if (mode === "check" || mode === "highlights") { setError(null); return; }
+    if (reads) {
       const writes = feedWrites.current;
       const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
@@ -282,7 +304,7 @@ export function App() {
         setFeed(u); setReadTo(u.length >= (most ?? FEED_FIRST) ? most ?? FEED_FIRST : 0);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
+        if (mode !== "goals" && !personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
           const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
           if (seenSent.current.has(receipt)) continue;
           seenSent.current.add(receipt);
@@ -318,7 +340,7 @@ export function App() {
     setGatesReadError(failed ? explain(failed.reason) || "Milestones are unavailable." : null);
   }, [client, ctx, mode, most]);
   const retryFeed = async () => {
-    if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
+    if (activeContext.current !== ctx || !reads || feedRetry.current === ctx) return;
     feedRetry.current = ctx;
     setRetryingFeed(ctx);
     try { await reload(); }
@@ -336,6 +358,7 @@ export function App() {
       if (next.account === previous.account && next.org === previous.org
         && next.workspace === previous.workspace && next.project === previous.project) return;
       activeContext.current = next;
+      calendar.current = {};
       signoffDrafts.current.clear();
       sourceChoices.current.clear();
       contextRevision.current++;
@@ -357,14 +380,14 @@ export function App() {
     const d = mini.on("portal.invalidate", (e: unknown) => {
       if (!visible.current || !feedNews(e, activeContext.current)) return;
       if (!Array.isArray((e as { scopes?: unknown } | null)?.scopes)) { void reload(); return; }
-      if (mode !== "checkins") return;
+      if (!reads) return;
       clearTimeout(soon);
       soon = setTimeout(() => { if (visible.current) void reload(); }, NEWS_MS);
     });
     // One's own check-ins are kept here, and the Agent, a shortcut or another window can add to them or change them.
     const s = mini.on("storage.changed", (e: unknown) => {
       const c = e as { workspace?: string; key?: string } | null, now = activeContext.current;
-      if (mode !== "checkins" || !personal(now) || c?.key !== key(now, "updates") || (c.workspace && c.workspace !== now.workspace)) return;
+      if (!reads || !personal(now) || c?.key !== key(now, "updates") || (c.workspace && c.workspace !== now.workspace)) return;
       clearTimeout(soon);
       soon = setTimeout(() => void reload(), NEWS_MS);
     });
@@ -461,9 +484,9 @@ export function App() {
         setHeldCheckin({ scope, entry, confirmed: true });
         if (receipt.state === "recorded") {
           showConfirmedCheckin(receipt.update, scope.author);
-          const { asking } = currentForm.current;
+          const { asking } = currentForm.current, mine = currentForm.current;
           // The words that were posted leave the form (they came back with the kept draft); newer ones stay.
-          if (markdown(written(currentForm.current)) === entry.payload.body) { draftRevision.current++; setForm(empty); }
+          if (markdown(written(currentForm.current)) === entry.payload.body) { draftRevision.current++; setForm(empty); void sayOfGoals(receipt.update, scope.author, mine); }
           setNotice(sent ? "The reviewed check-in is recorded." : "Your original check-in was recorded. Nothing was sent again.");
           void askAbout(receipt.update, scope.author, asking);
         } else setNotice("This check-in was recorded but has since been removed. Nothing was posted again.");
@@ -534,9 +557,13 @@ export function App() {
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
   // A chosen release is one of the team's shared items (sharedRelease.ts): only the checklist everyone in a project has.
+  /** A check-in the team discusses or decided something about, asked for from there: the calendar goes to its day. */
+  const [sought, setSought] = useState<{ ctx: Context; id: string; at: number } | null>(null);
   useShownRelease(mode === "gates" && sharedSigns && sharedProject && milestonesLoaded && wantedRelease.current === null && chosen ? { key: releaseKey(chosen.id), title: chosen.title } : null, shared => {
-    const id = releaseOf(shared), now = activeContext.current;
+    const id = releaseOf(shared), now = activeContext.current, day = checkinOf(shared);
     setNotice("");
+    if (day && !personal(now) && now.project) { setError(null); round.stepAside(); setSought({ ctx: now, ...day }); setMode("calendar"); return; }
+    if (day) { setError("That check-in belongs to a team’s project. Open that project, then open it again."); return; }
     if (!id || personal(now) || !now.project) { setError(id ? "That release checklist belongs to a team’s project. Open that project, then open it again." : "That is not something Check-ins can open."); return; }
     setError(null);
     wantedRelease.current = id;
@@ -628,7 +655,7 @@ export function App() {
   const kept = useKeptDraft({ ctx, owner: personal(ctx) ? "" : draftOwner?.ctx === ctx ? draftOwner.author : null, kv: mini.kv, form, health, restore: draft => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0 || !blank(currentForm.current)) return false;
     draftRevision.current++;
-    setForm({ ...currentForm.current, done: draft.done, next: draft.next, blockers: draft.blockers, answers: draft.answers, asking: draft.asking });
+    setForm({ ...currentForm.current, done: draft.done, next: draft.next, blockers: draft.blockers, answers: draft.answers, asking: draft.asking, goals: draft.goals });
     healthTouched.current = true;
     setHealth(draft.health);
     return true;
@@ -640,6 +667,8 @@ export function App() {
     : (plain, glance) => <BlockerLines key={`${key(ctx, "blockers")}:${u.id}`} body={u.body} ctx={ctx} client={client} fresh={feed} glance={glance} plain={plain} />;
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
   const [onScreen, setOnScreen] = useState(true);
+  const good = useHighlights({ on: sharedFeed, ctx, client, feed }), thanked = good.news.length > 0;
+  const drawDone = (u: Update): DrawDone => (plain, mark, glance) => <DoneLines u={u} good={good} glance={glance} mark={mark} plain={plain} onNotice={setNotice} />;
   useEffect(() => mini.on("visibility", setOnScreen), []);
   // Schedule is asked who is away only once something here would wait for them.
   const [waited, setWaited] = useState({ me: "me", on: false });
@@ -649,6 +678,11 @@ export function App() {
   const way = useOpenBlockers({ on: sharedFeed, ctx, client, feed, typing: !!form.blockers.trim(), refresh: () => { void reload(); } });
   const latestWay = useRef(way);
   latestWay.current = way;
+  const goals = useGoals({ on: sharedFeed, ctx, client, feed, way }), latestGoals = useRef(goals);
+  latestGoals.current = goals;
+  /** The goal whose page is open; `say`: opened to say where it is. */
+  const [goalAt, setGoalAt] = useState<{ ctx: Context; id: string | null; say?: true } | null>(null);
+  const openGoal = (id: string | null, say?: true) => { setError(null); setNotice(""); setGoalAt({ ctx, id, ...(say ? { say } : {}) }); setMode("goals"); };
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);
   const days = useCheckinDays({ on: sharedFeed, ctx, client, feed, out, refresh: () => { void reload(); } });
@@ -672,6 +706,8 @@ export function App() {
     onGone: () => setNotice(GONE) });
   const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
   const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
+  /** This person's newest check-in, whose lines a goal can be tied to. */
+  const mineLast = useMemo(() => ownIn(feed ?? [], sharedFeed ? goals.me : "only-me"), [feed, goals.me, sharedFeed]);
   const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
   const catching = useCatchUp({ on: mode === "checkins" && sharedFeed, ctx, me, feed, way, visible: onScreen });
   // A check-in is marked by the blockers list (Labs), and by the way back below whether that is on or not.
@@ -749,13 +785,14 @@ export function App() {
     if (!last || last.ctx !== ctx || !blank(currentForm.current) || composingDraft.current.size > 0) return;
     return run(async () => {
       await deleteOwn(client, ctx, last.update);
+      if (last.goals?.length) await goals.unsayWith(last.update.id).catch(() => { /* without its check-in it no longer counts */ });
       if (activeContext.current !== ctx) return;
       feedWrites.current++;
       setFeed(f => f?.filter(u => u.id !== last.update.id) ?? f);
       setJustPosted(null); setPosted(null);
       if (blank(currentForm.current)) {
         draftRevision.current++;
-        setForm(f => ({ ...f, ...wordsOf(last.words) })); setHealth(last.words.health);
+        setForm(f => ({ ...f, ...wordsOf(last.words), goals: last.goals })); setHealth(last.words.health);
         healthTouched.current = true;
       }
       setNotice("Taken back. Your words are in the form.");
@@ -768,6 +805,7 @@ export function App() {
     if (activeContext.current !== ctx) return;
     feedWrites.current++;
     setFeed(f => f?.map(u => (u.id === saved.id ? saved : u)) ?? f);
+    good.reworded(was, saved);
     setNotice("Check-in changed.");
   };
   const deleted = useDeleted({ ctx, client, kv: mini.kv, onNotice: setNotice, edit: change => { feedWrites.current++; setFeed(f => f && change(f)); },
@@ -824,7 +862,7 @@ export function App() {
   };
   /** The open tasks a draft did not list, while the check-in still does not say them. */
   const rest = unsaid(step?.more ?? [], form);
-  const askNow = askWords && blank(form) && !healthTouched.current;
+  const askNow = askWords && blank(form) && !healthTouched.current && !form.goals?.length;
   const addRest = () => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0 || !step) return;
     const { words, added } = addLines(currentForm.current, { ...wordsOf(empty), next: rest.join("\n") }, true);
@@ -851,7 +889,7 @@ export function App() {
     void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
   }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : mode === "calendar" ? "Calendar" : mode === "goals" ? "Goals" : mode === "highlights" ? "Highlights" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   /** Add the milestone typed: its button, or Enter in the field. `first`: from the page that has none yet. */
   const addMilestone = (first: boolean) => {
@@ -884,20 +922,31 @@ export function App() {
           setNewMilestone(text);
           composeMilestone(false);
         }} /><Button kind={primary ? "primary" : undefined} disabled={busy || unfinishedMilestone || !milestonesLoaded || !newMilestone.trim()} onClick={() => addMilestone(primary)}>Add milestone</Button></div>;
+  const goTo = (value: Mode) => { wantedRelease.current = null; setSought(null); setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setGoalAt(null); setMode(value); };
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={MODES.filter(m => m.value !== "check" || mode === "check" || !personal(ctx))} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={goTo} items={MODES.filter(m => m.value !== "check" || mode === "check")} />
+      {/* The weekly check is set up once and then runs by itself, so it waits behind More; while it is open it is a view like the others. */}
+      {!personal(ctx) && mode !== "check" && <IconButton icon="more" label="More views" haspopup="menu" expanded={!!views} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setViews(views ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }} />}
+      {views && <Popover x={views.x} y={views.y} width={200} label="More views" onClose={() => setViews(null)}><MenuItem icon="history" onClick={() => { setViews(null); goTo("check"); }}>Weekly check</MenuItem></Popover>}</div>
     {mode !== "check" && <><ErrorNote error={errorAtPost && mode === "checkins" && !lookOnly ? null : error} /><p class="muted"><span aria-live="polite">{notice}</span>{mode === "checkins" && notice === POSTED && justPosted?.ctx === ctx && blank(form) && <> <LinkButton onClick={() => void unpost()}>Undo</LinkButton></>}</p></>}
     <div ref={view} class="mode-view">
-    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
+    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
+      plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
+      sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
+      talk={(u, past) => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
+      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
+      : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} away={out} card /></>}
       {sharedFeed && <HandoverTop key={`${milestoneScope}:hands`} hands={hands} quiet={roundSays || needs.top.length > 0 || sorted.top.length > 0} />}
       {sharedFeed && <SortedOut key={`${milestoneScope}:sorted`} rows={sorted.top} way={way} />}
       {/* One thing above the form at a time: a round that is going on and what a teammate asks or hands over come before what is new, and that before what the last check-in left. */}
-      {!roundSays && !needs.top.length && !sorted.top.length && !handsSay && <CatchUpLine catching={catching} visible={onScreen} root={stack} onStep={() => { setSearch(""); setOnlyHealth(null); weeks.pick(null); }} />}
-      {!roundSays && !needs.top.length && !sorted.top.length && !handsSay && !catching.news && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
+      {sharedFeed && !roundSays && !needs.top.length && !sorted.top.length && !handsSay && <ThanksCard key={`${milestoneScope}:thanks`} good={good} visible={onScreen} onOpen={() => { good.putAway(); setNotice(""); setMode("highlights"); }} onClose={() => feedHeading.current?.focus({ preventScroll: true })} />}
+      {!thanked && !roundSays && !needs.top.length && !sorted.top.length && !handsSay && <CatchUpLine catching={catching} visible={onScreen} root={stack} onStep={() => { setSearch(""); setOnlyHealth(null); weeks.pick(null); }} />}
+      {!thanked && !roundSays && !needs.top.length && !sorted.top.length && !handsSay && !catching.news && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
         : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />)}
+      {!thanked && !roundSays && !needs.top.length && !sorted.top.length && !handsSay && !catching.news && !(leftOff.view && !saidFirst) && !said.view && <QuietGoal goals={goals} visible={onScreen} now={Date.now()} onSay={id => openGoal(id, true)} onOpen={openGoal} onClose={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {lookOnly ? <p class="muted">You can read the check-ins here, but not post one. Your access to this project is view only. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
       : <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Enter goes on with a list. Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
@@ -976,6 +1025,8 @@ export function App() {
       {sharedFeed && (asks.canWrite || form.answers?.some(saysSomething)) && <QuestionFields key={milestoneScope} list={asks.canWrite ? asks.list : null} answers={form.answers ?? []}
         onType={change => { if (activeContext.current !== ctx) return; draftRevision.current++; setForm(f => ({ ...f, answers: change(f.answers ?? []) })); }}
         composing={(id, yes) => { if (yes && activeContext.current === ctx) composingDraft.current.add(`answer:${id}`); else composingDraft.current.delete(`answer:${id}`); }} />}
+      <GoalSays key={`${milestoneScope}:goals`} goals={goals} says={form.goals ?? []} from={{ done: tiedIn(form.done), blockers: tiedIn(form.blockers) }} onAdd={() => openGoal(null)}
+        onChange={next => { if (activeContext.current !== ctx) return; draftRevision.current++; setForm(f => ({ ...f, goals: next })); }} />
       {heldCheckin && <div class="stack">
         <p class="muted">{heldCheckin.confirmed
           ? "Your check-in was posted. Check once more to finish up; nothing is posted again."
@@ -996,10 +1047,10 @@ export function App() {
       <div class="post-end"><Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         // Like a change to one, a check-in says something: an empty one would only tell everyone "None". A health somebody chose is something.
-        if (blank(currentForm.current) && !healthTouched.current) { setAskWords(true); firstBox(); return; }
+        if (blank(currentForm.current) && !healthTouched.current && !currentForm.current.goals?.length) { setAskWords(true); firstBox(); return; }
         posting.current = true;
         setSending(true); setAskWords(false);
-        const submitted = { ...written(currentForm.current), health: currentHealth.current }, { asking } = currentForm.current;
+        const submitted = { ...written(currentForm.current), health: currentHealth.current }, { asking } = currentForm.current, whole = currentForm.current;
         const shareSnapshot = currentShare.current;
         const revision = draftRevision.current, scope = contextRevision.current;
         const isCurrent = () => scope === contextRevision.current;
@@ -1061,15 +1112,16 @@ export function App() {
             if (isCurrent()) {
               showConfirmedCheckin(u, identity?.author);
               void askAbout(u, identity?.author, asking);
+              void sayOfGoals(u, identity?.author, whole);
               // The next check-in starts fresh: its health is suggested again until the person picks one.
               if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
-              else setForm(f => ({ ...f, asking: f.asking?.filter(a => !asking?.some(b => b.words === a.words && b.to.length === a.to.length)) }));
+              else setForm(f => ({ ...f, goals: f.goals?.filter(g => !whole.goals?.includes(g)), asking: f.asking?.filter(a => !asking?.some(b => b.words === a.words && b.to.length === a.to.length)) }));
             }
             if (shareSnapshot && isCurrent()) {
               try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
-            if (isCurrent()) { setNotice(POSTED); setJustPosted(personal(ctx) ? { ctx, update: u, words: { done: submitted.done, next: submitted.next, blockers: submitted.blockers, health: submitted.health } } : null); }
+            if (isCurrent()) { setNotice(POSTED); setJustPosted(personal(ctx) ? { ctx, update: u, words: { done: submitted.done, next: submitted.next, blockers: submitted.blockers, health: submitted.health }, goals: whole.goals } : null); }
           } catch (e) {
             if (isCurrent()) { setPostError(explain(e)); throw e; }
           } finally { posting.current = false; }
@@ -1088,7 +1140,7 @@ export function App() {
       {sharedFeed && <HandoverList hands={hands} list={hands.below} card />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} away={out} needs={needs} above={sorted.keys} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} me={me} picked={weeks.picked} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} goals={goals.goals} me={me} picked={weeks.picked} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
         {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
@@ -1106,6 +1158,8 @@ export function App() {
       {way.problem && !talk.problem && <div class="actions"><p class="muted">{way.problem}</p><Button size="sm" kind="ghost" onClick={() => { way.retry(); if (days.problem) days.retry(); if (asks.problem) asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={() => { days.retry(); if (asks.problem) asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {asks.problem && !!feed?.length && !talk.problem && !way.problem && !days.problem && <div class="actions"><p class="muted">{asks.problem}</p><Button size="sm" kind="ghost" onClick={() => { asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
+      {good.lost && <p class="muted" role="alert">{good.lost}</p>}
+      {goals.lost && <p class="muted" role="alert">{goals.lost}</p>}
       {hands.problem && !talk.problem && !way.problem && !days.problem && !asks.problem && <div class="actions"><p class="muted">{hands.problem}</p><Button size="sm" kind="ghost" onClick={hands.retry}>Try again</Button></div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub={lookOnly ? "What your team posts shows up here." : sharedFeed ? "What you and your team post shows up here." : "Your check-ins show up here once you post one."} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
@@ -1122,7 +1176,7 @@ export function App() {
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={clearSearch}>Clear search</Button>} />}
       {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head">{personal(ctx) ? <strong>{whenLine(u, true)}</strong> : <span class="entry-by"><Avatar name={u.author?.name ?? "?"} size={22} /><span class="entry-by-words"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><span>{whenLine(u)}{catching.isNew(u.id) && <NewMark />}</span></span></span>}{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div>{personal(ctx) && catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} done={drawDone(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} done={drawDone(u)} />}<EntryGoals u={u} goals={goals} onOpen={openGoal} /><EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
       {sharedFeed && feed && readTo > 0 && !chunk.hasMore && <Earlier readTo={readTo} asked={!!most} failed={!!feedError} searching={!!(search.trim() || health1)}
         onAsk={() => { if (most) void retryFeed(); else setFurther(ctx); }} />}
