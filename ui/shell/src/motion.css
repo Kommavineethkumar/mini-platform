@@ -92,6 +92,59 @@
 .menu-more, .lp-in { display: flex; flex-direction: column; flex: none; --motion-shift: 0px; }
 .lp-in { gap: inherit; }
 
+/* ---------------------------------------------------------------- Settings (docs/design/design-system/motion.md § 5, "Settings")
+   The place of a part that a press shows or takes away (SettingsUi Room): no box of its own, so the card lays out as without it. */
+.set-room { display: contents; }
+/* The settings opened lately hang under the field: they drop from it, and go back up. */
+.set-recent { transform-origin: top; animation: mini-menu-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-y: -2px; }
+/* The dot of a setting that was just changed. Those that were changed before the page opened are simply there. */
+.set-changed[data-now] { animation: set-dot var(--dur-slow) var(--ease-pop) backwards; }
+@keyframes set-dot { from { opacity: 0; transform: scale(2.4) } }
+/* The "?" bubble comes as a tooltip does. The one with Put back in it fades off the row it put back. */
+.set-tip { animation: mini-fade var(--dur-fast) var(--ease); }
+.set-tip[data-change] { --exit: on; }
+/* Recording a key: the box to press them in, what is said of the key that was pressed, and the ways on when it is taken. */
+.sc-rec, .sc-look { animation: mini-fade var(--dur-layout) var(--ease); }
+.sc-msg, .sc-taken { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+/* A set's name in Labs turns its mark as a fold does. */
+.lab-set-t::before { transition: transform var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] :is(.set-recent, .set-changed[data-now], .sc-msg, .sc-taken) { animation-name: mini-fade; }
+:root[data-motion="reduced"] .lab-set-t::before { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.set-recent, .set-changed[data-now], .sc-msg, .sc-taken) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) .lab-set-t::before { transition: none; }
+}
+
+/* ---------------------------------------------------------------- the stage (frame/paneLeave.ts)
+   A closed pane fades where it stood, in the time a pane takes to move: a whole pane gone in the time of a menu reads as a cut. */
+.pane[data-exit], .slot-empty[data-exit], .band-dock[data-exit] { --dur-exit: var(--dur-layout); --ease: var(--ease-in-out); }
+/* The marks along a divider come in as it is taken hold of; the one it rests on says its share a beat later. */
+.snap-ticks { animation: mini-fade var(--dur-base) var(--ease); }
+.snap-tick .lbl { transition: opacity var(--dur-base) var(--ease); }
+/* The switcher over a narrow stage: while its fill slides, the chosen tab lends it (tabGlide.ts). */
+.ps-mark { position: absolute; z-index: -1; /* style-ok: under the words, inside the strip (isolated below) */ pointer-events: none; transform-origin: 0 0; }
+.pane-switch[data-gliding] { isolation: isolate; }
+.shell .pane-switch[data-gliding] button[aria-selected="true"] { background: transparent; box-shadow: none; transition: none; }
+/* The words beside a pointer that carries something. */
+.sb-drag-ghost { animation: mini-fade var(--dur-fast) var(--ease); }
+
+/* ---------------------------------------------------------------- the inbox (frame/Inbox.tsx)
+   What a row offers, and the box to answer in, drop in where they open; the rows under them slide (`useRowMotion`). */
+.inbox-say, .inbox-more { animation: inbox-open var(--dur-settle) var(--ease-settle) var(--dur-fast) backwards; }
+@keyframes inbox-open { from { opacity: 0; transform: translateY(calc(var(--motion-shift) * -1)); } }
+/* Nothing left: the calm words come once the last row has faded. */
+.inbox-body > .mini-settle-sm { animation-delay: var(--dur-base); }
+/* A group that comes at the end of the list stands where rows are still passing: it waits for them. */
+.inbox-aside.came { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-settle) backwards; }
+/* An answer that just went: its tick pops and its words fade in, where the buttons were. */
+.inbox-done.came { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.inbox-done.came > svg { animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-fast) backwards; }
+:root[data-motion="reduced"] :is(.inbox-say, .inbox-more, .inbox-aside.came, .inbox-done.came > svg) { animation-name: mini-fade; animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.inbox-say, .inbox-more, .inbox-aside.came, .inbox-done.came > svg) { animation-name: mini-fade; animation-delay: 0s; } }
+
+/* A word in a pane's head that came by itself ("Working", "Needs you") fades in where it stands. */
+.phead :is(.ph-state, .ph-ask) { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+
 /* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
    The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve
    (ui/kit/src/motion.css): most of the way in the first frames, then a landing with no overshoot. They take keys from

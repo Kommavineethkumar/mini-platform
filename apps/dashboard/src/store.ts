@@ -47,6 +47,8 @@ export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayM
 const UNREAD = "Your dashboard could not be read, so this is the usual one and changes to it are not saved. What you had is still kept: an update of Mini, or a backup, may bring it back. To begin again, reset the Dashboard.";
 /** Longer than the second in which Mini answers a second Refresh with what it has. */
 export const READ_AGAIN_MS = 1200;
+/** How long the first drawing waits for the first card (`beforeFirst`). */
+const FIRST_WAIT_MS = 600;
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -234,6 +236,7 @@ export class Store {
       inboxRead,
       this.dayParts.read(workspace),
       this.projectTiles.read(workspace),
+      this.beforeFirst(),
     ]);
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
@@ -1242,12 +1245,34 @@ export class Store {
     return model;
   }
 
-  /** Both have been asked for once, so the first card is drawn whole instead of filling in. */
+  /** What the first card offers has been asked for once, so its goals are drawn whole instead of filling in. */
   readonly firstRead = signal(false);
+  /** The Agent has been asked about its model, or there was no answer: until then the card gives no count of what is set up. */
+  readonly modelRead = signal(false);
   async loadFirst(): Promise<void> {
     if (!this.setup.value || this.setup.value.dismissed) return;
-    await Promise.all([this.loadInstalled(), this.loadAgentModel()]);
+    void this.loadAgentModel().finally(() => { this.modelRead.value = true; });
+    await this.loadInstalled();
     this.firstRead.value = true;
+  }
+
+  /**
+   * With the dashboard itself, on the way to its first drawing: whether the first card shows and what it offers, so the card comes
+   * with the widgets instead of pushing them down a second later. The dashboard waits FIRST_WAIT_MS for it at most. The Agent,
+   * which may still be starting, is asked by the card once it is there (`loadFirst`).
+   */
+  private async beforeFirst(): Promise<void> {
+    if (this.setup.value) return;
+    const epoch = this.epoch;
+    const read = this.loadSetup().then(async () => {
+      if (this.setup.value?.dismissed) return;
+      await this.loadInstalled();
+      if (epoch === this.epoch) this.firstRead.value = true;
+    }).catch(() => undefined);
+    await new Promise<void>((done) => {
+      const late = this.clock.setTimer(done, FIRST_WAIT_MS);
+      void read.then(() => { this.clock.clearTimer(late); done(); });
+    });
   }
 
   /** Team today (ui/TeamToday.tsx), the team's dates (ui/TeamDates.tsx) and its goals (ui/Goals.tsx): whether this person hid the card in this workspace. Null until it is read. */
@@ -1266,11 +1291,15 @@ export class Store {
     void this.kv.set(key, hidden, this.workspace()).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
   }
 
-  /** Hide the checklist for good in this workspace. */
+  /** Hide the checklist for good in this workspace. The toast offers it back, for a press that was not meant. */
   dismissSetup(): void {
-    this.setup.value = { ...(this.setup.value ?? readSetup(false, null)), dismissed: true };
+    this.hideSetup(true);
+    this.say("First steps are off your Dashboard.", "check", undefined, () => this.hideSetup(false));
+  }
+  private hideSetup(dismissed: boolean): void {
+    this.setup.value = { ...(this.setup.value ?? readSetup(false, null)), dismissed };
     const ws = this.workspace();
-    void this.kvSafe(() => this.kv.set(SETUP_DISMISSED_KEY, true, ws));
+    void this.kvSafe(() => this.kv.set(SETUP_DISMISSED_KEY, dismissed, ws));
   }
 
   async loadPulse(): Promise<void> {

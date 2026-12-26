@@ -13,7 +13,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { isFrameVisible } from "../../state/frameVisibility";
-import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { discarding, markShown, type Mounted, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { startJobsAtStart } from "../../state/jobsAtStart";
 import { occluded } from "../../state/occlusion";
 import { innerIdOf, paneIdOf } from "../../state/otherWorkspaceModel";
@@ -24,6 +24,7 @@ import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrame
 import { AppFrame } from "../AppFrame";
 import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import { frameLeaves, landFrame, mayLeave } from "../paneLeave";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 import { setFrameFollower, setFramePlacer, syncFrameLayerNow } from "./placeNow";
@@ -77,7 +78,9 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
 
 // ---------------------------------------------------------------- one frame (its own root)
 function LayerFrame({ id }: { id: string }) {
-  const m = mountedFrames.value.get(id);
+  const mounted = useRef<Mounted | undefined>(undefined);
+  mounted.current = mountedFrames.value.get(id) ?? mounted.current; // one that goes stays drawn until the layer takes its host (`sync`)
+  const m = mounted.current;
   // Keep a parked frame's own ShellApp binding even after switching to another workspace whose appById differs.
   const app = m ? (m.app ?? appById.value.get(m.item.appId)) : undefined;
   if (!m || !app) return null;
@@ -104,7 +107,12 @@ interface Host {
   alpha?: string;
   covered: boolean;
   lifted: boolean;
+  /** Its view is gone, and it waits for the word of the stage: a pane that was closed fades with its frame (paneLeave.ts). */
+  held?: boolean;
 }
+
+/** How long a frame that was on screen waits for that word: two frames. */
+const HELD_MS = 32;
 
 /**
  * The frame's corners: its box's four live computed corners. Cached per host across continuous drag/resize frames
@@ -232,7 +240,9 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       changed = true;
     }
     for (const [id, host] of hosts) {
-      if (m.has(id)) continue;
+      if (m.has(id)) { host.held = false; continue; }
+      if (host.visible && !host.held && mayLeave()) { host.held = true; setTimeout(() => requestSyncPlace(), HELD_MS); continue; }
+      if (frameLeaves(host.div, () => requestSyncPlace())) continue;
       render(null, host.div);
       host.div.remove();
       hosts.delete(id);
@@ -409,7 +419,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       }
       if (visible !== host.visible) {
         host.visible = visible;
-        if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
+        if (visible) { delete host.div.dataset.hidden; landFrame(host.div); } else host.div.dataset.hidden = "1";
         host.div.inert = !visible || lockedPanes.peek().has(paneIdOf(id));
         markShown(id);
         if (visible) moved = true;

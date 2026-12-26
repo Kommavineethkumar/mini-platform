@@ -339,13 +339,14 @@ function walk(dir, rootDir, out) {
 }
 
 /** Scans the repo. Returns `{ counts: { file: { rule: n } }, hits: { file: [hit] } }`; only files with a non-zero count appear. */
-export function scanTree(rootDir = root, allow = []) {
+export function scanTree(rootDir = root, allow = [], { cssOnly = false } = {}) {
   const files = [];
   for (const r of SCAN_ROOTS) walk(path.join(rootDir, r), rootDir, files);
   files.sort();
   const counts = {};
   const hits = {};
   for (const rel of files) {
+    if (cssOnly && !rel.endsWith('.css')) continue;
     const allowed = allow.filter((a) => a.re.test(rel));
     if (allowed.some((a) => a.rules === null)) continue;
     const skipRules = new Set(allowed.flatMap((a) => a.rules ?? []));

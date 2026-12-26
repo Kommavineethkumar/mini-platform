@@ -7,6 +7,7 @@
 .bd-fields-body { flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-3) var(--sp-3); }
 .bd-fields-body > .mini-seg { align-self: stretch; }
 .bd-fields-body > .mini-seg > button { flex: 1; }
+.bd-fields-aside:empty { display: none; }
 .bd-fields-hidden { padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 .bd-fields-hidden > h3, .bd-fields-hidden > p { margin: 0; font-size: var(--fs-sm); }
 .bd-fields-hidden > h3 { font-weight: var(--fw-semibold); }

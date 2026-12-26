@@ -756,6 +756,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards; }
 /* Played once: moving the card in the page (votes reorder the lane) would start it again (CardItem sets data-in). */
 .creative-app .card[data-in]:not(.back) { animation: none; }
+/* A card on its way to another lane (laneFlight.ts): a copy makes the trip above the lanes, the card itself waits unseen in
+   its place. Only made at full motion; `both` covers the frame between its end and its removal. */
+.creative-app .card[data-flying] { opacity: 0; }
+.creative-app .card.card-fly[data-in] { position: absolute; margin: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; box-shadow: var(--hover-shadow); animation: creative-card-fly var(--dur-settle) var(--ease-settle) both; }
+.creative-app .card.card-fly.away[data-in] { animation-name: creative-card-fly-away; }
+@keyframes creative-card-fly { from { transform: translate(var(--fly-x), var(--fly-y)); } }
+@keyframes creative-card-fly-away { from { transform: translate(var(--fly-x), var(--fly-y)); } 60% { opacity: 1; } to { opacity: 0; } }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Lifts under a pointer that can hover only: a phone keeps :hover on the last thing tapped, so it would stay lifted. */
 @media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); } }

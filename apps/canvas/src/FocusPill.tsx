@@ -1,6 +1,7 @@
 // Focus a frame (Labs): the note at the top of the board while one frame has the focus. It names the frame, shows who
 // else has their pointer in it (a dot in each person's colour, and their names in words), and has Done to step back
 // out. Everything it shows comes from what the app hands it; it keeps nothing.
+import { useLeaving } from "@mini/kit";
 import { hereWords } from "./focus";
 
 export interface FocusPillProps {
@@ -16,8 +17,9 @@ const DOTS = 4;
 
 export function FocusPill({ name, people, onDone }: FocusPillProps) {
   const here = hereWords(people.map((p) => p.name));
+  const leaves = useLeaving<HTMLDivElement>();
   return (
-    <div class="focus-pill">
+    <div ref={leaves} class="focus-pill">
       <span class="focus-name">Focused on {name}</span>
       {people.length ? (
         <span class="focus-here">
