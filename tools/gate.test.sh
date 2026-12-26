@@ -182,12 +182,12 @@ check "case 13: e2e entry got its own args" test "$(cat "$work/env.out")" = "onl
 # Case 14: a step past GATE_STEP_TIMEOUT is killed with its children and reported as timed out
 # The grandchild ignores SIGTERM, so this also covers the SIGKILL that follows the grace period.
 start14=$SECONDS
-GATE_STEP_TIMEOUT=2 GATE_STEPS_OVERRIDE="slow${tab}sh -c '(trap \"\" TERM; exec sleep 30) & echo \$! > \"\$1\"; wait' sh '$work/slow.pid'
+GATE_STEP_TIMEOUT=1 GATE_KILL_GRACE=1 GATE_STEPS_OVERRIDE="slow${tab}sh -c '(trap \"\" TERM; exec sleep 30) & echo \$! > \"\$1\"; wait' sh '$work/slow.pid'
 after${tab}true
 " rgate "$work/c14.out"
 elapsed14=$((SECONDS - start14))
 check "case 14: non-zero exit" rc_nonzero
-check "case 14: timed-out FAIL line" has '^FAIL slow [0-9]*s (timed out after 2s)$' "$work/c14.out"
+check "case 14: timed-out FAIL line" has '^FAIL slow [0-9]*s (timed out after 1s)$' "$work/c14.out"
 check "case 14: later step still ran" has '^PASS after ' "$work/c14.out"
 check "case 14: summary names the timed-out step" summary_has 'timed out: slow' "$work/c14.out"
 check "case 14: returned well before the step's 30 s" test "$elapsed14" -lt 15

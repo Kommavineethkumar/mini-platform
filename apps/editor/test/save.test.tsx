@@ -274,7 +274,7 @@ it("leaves the tab picked meanwhile in front when a file's editor arrives late, 
 
 it("keeps the tab picked while the remembered tab is still restoring", async () => {
   act(() => render(null, root));
-  kv.get.mockResolvedValueOnce({ paths: ["a.txt"], active: "a.txt" });
+  kv.get.mockImplementation(async (key: string) => (key === "files.away" ? undefined : { paths: ["a.txt"], active: "a.txt" }));
   let release!: () => void;
   chunk.hold = new Promise<void>((resolve) => { release = resolve; });
   await act(async () => { render(<App />, root); });

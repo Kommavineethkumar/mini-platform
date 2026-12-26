@@ -1,6 +1,7 @@
 // Go through a checklist (labs): the steps of a note's list, what was answered on each, what the last times said about a step, and
 // the words of the result. Pure: text in, text out. A step is known by its words and its section, never by its line, so a list that
 // is changed midway keeps every answer whose step still reads the same, and asks again about one that does not.
+import { MONTHS, sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { TASK_LINE, scanLines, titleOf } from "../core";
 import { noteName, plainWords } from "../todos/model";
 
@@ -63,7 +64,7 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 /** A result written under the list (`under`): what is in there is not part of the list. */
-const RESULT = /^Went through, \d{1,2} [A-Z][a-z]+ \d{4}\b/;
+const RESULT = /^Went through, (?:\d{1,2} [A-Z][a-z]+|[A-Z][a-z]+ \d{1,2},) \d{4}\b/;
 const indentOf = (text: string): number => (/^[ \t]*/.exec(text)?.[0] ?? "").replace(/\t/g, "    ").length;
 const wordsOf = (box: string | undefined): string => (box ?? "").slice(1).trim();
 
@@ -235,13 +236,12 @@ export function lastTime(step: StepId, runs: readonly Run[]): Before | null {
   return null;
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const longDay = (ms: number): string => { const d = new Date(ms); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+export const longDay = (ms: number): string => { const d = new Date(ms); return sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear()); };
 /** With its year once that could be in doubt. */
 export function shortDay(ms: number, now: number): string {
   const d = new Date(ms), t = new Date(now);
   if (d.toDateString() === t.toDateString()) return "today";
-  return `${d.getDate()} ${(MONTHS[d.getMonth()] ?? "").slice(0, 3)}${now - ms < 300 * 86_400_000 ? "" : ` ${d.getFullYear()}`}`;
+  return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", now - ms < 300 * 86_400_000 ? undefined : d.getFullYear());
 }
 /** "Last time, 3 Dec: the lamp did not light", in two parts: the remark may read from right to left. */
 export function beforeWords(b: Before, now: number): { when: string; what: string } {

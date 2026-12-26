@@ -23,6 +23,7 @@ import type { WorkScreenKind, WorkScreenPart } from "@mini/sdk";
 import { frameHidden, Icon, IconButton, linkButtonClass, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
 import { SKETCH_PART_WORD } from "../core/arrivedSketch";
 import { ADD_IT_WORDS, addItRequest, rowAppWords, rowMeta, rowWords, sketchDiff, sketchSummary, type SketchRow } from "../core/sketchDiff";
+import { usePanelLeaves } from "./motion";
 import "./SketchBeside.css";
 
 export const SKETCH_TOGGLE_WORDS = "Sketch";
@@ -55,7 +56,7 @@ export function useSketchBeside(o: UseSketchBeside): { toggle: ComponentChildren
   );
   const [open, setOpen] = useState<{ still: boolean } | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null), leaves = usePanelLeaves(panelRef);
   const onPoint = useRef(o.onPoint);
   onPoint.current = o.onPoint;
 
@@ -117,7 +118,7 @@ export function useSketchBeside(o: UseSketchBeside): { toggle: ComponentChildren
   const sketched = diff.rows.filter((r) => r.state !== "added");
   const added = diff.rows.filter((r) => r.state === "added");
   const panel = (
-    <aside id={PANEL_ID} ref={panelRef} class="bd-sb" aria-labelledby={TITLE_ID} tabIndex={-1} data-still={open.still ? "" : undefined}
+    <aside id={PANEL_ID} ref={leaves} class="bd-sb" aria-labelledby={TITLE_ID} tabIndex={-1} data-still={open.still ? "" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
       <div class="bd-sb-head">
         <h3 id={TITLE_ID} class="bd-sb-title"><Icon name={TRAIL_APP_ICON.canvas} size={12} /><span>{SKETCH_PANEL_TITLE}</span></h3>

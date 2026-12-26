@@ -2,7 +2,7 @@
 // which one is in view, the frame it sits in, Previous and Next, Select all, and Close. Enter and Shift+Enter step
 // through the matches, Alt+Enter selects them all, Mod+Enter closes the bar with the match in view selected, so you can
 // start working on it at once, and Escape goes back to where you were. Everything comes from what the app hands it; it keeps nothing but the field's focus.
-import { frameHidden, Icon } from "@mini/kit";
+import { frameHidden, Icon, useLeaving } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { FIND_MAX, countWords } from "./find";
 
@@ -23,7 +23,7 @@ export interface FindBarProps {
 }
 
 export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSelectAll, onClose }: FindBarProps) {
-  const bar = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLElement>(null), leaves = useLeaving(bar), field = useRef<HTMLInputElement>(null);
   const before = bar.current, doc = before?.ownerDocument;
   const active = doc?.hasFocus() ? doc.activeElement : null;
   const pressed = active instanceof HTMLButtonElement && before?.contains(active) ? active : null;
@@ -49,7 +49,7 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
   };
   const words = countWords(index, count, typed);
   return (
-    <search ref={bar} class="find-bar" aria-label="Find on the board" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose("back"); } }}>
+    <search ref={leaves} class="find-bar" aria-label="Find on the board" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose("back"); } }}>
       <span class="find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
       <input
         ref={field} class="find-field" type="search" value={query} maxLength={FIND_MAX} placeholder="Find on the board"

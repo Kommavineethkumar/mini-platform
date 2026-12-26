@@ -56,57 +56,81 @@ export function report(r, hidden = 0) {
   return lines.join("\n");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const fail = (words) => { console.error(words); process.exit(2); };
+let cachedModPromise = null;
+function loadCached() {
+  if (!cachedModPromise) {
+    cachedModPromise = (async () => {
+      const dir = mkdtempSync(join(tmpdir(), "mini-replay-"));
+      try { return await load(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+    })();
+  }
+  return cachedModPromise;
+}
+
+export async function runCli(argv, { cwd = process.env.INIT_CWD ?? process.cwd(), savedDir = process.env.REPLAY_SAVED_RUNS ?? SAVED } = {}) {
+  let stdout = "";
+  let stderr = "";
+  const out = (s) => { stdout += `${s}\n`; };
+  const err = (s) => { stderr += `${s}\n`; };
   let args;
-  try { args = parseArgs({ allowPositionals: true, options: { requests: { type: "string" }, json: { type: "boolean" }, keep: { type: "string" }, why: { type: "string" }, told: { type: "string", multiple: true }, "not-told": { type: "string", multiple: true }, hide: { type: "string", multiple: true } } }); } catch (e) { fail(e.message); }
-  const [file] = args.positionals;
-  if (!file) fail("Which saved run? pnpm replay:agent mini-run.json");
-  const { keep, why, told, hide } = args.values, notTold = args.values["not-told"];
-  if (keep !== undefined && !/^[a-z0-9][a-z0-9-]{2,60}$/.test(keep)) fail("--keep takes a short name in small letters, like nothing-was-sent");
-  if (keep === undefined && (why ?? told ?? notTold ?? hide) !== undefined) fail("--why, --told, --not-told and --hide go with --keep NAME");
-  // pnpm runs this at the repository root; a path is meant from where the person stands.
-  const from = (p) => resolve(process.env.INIT_CWD ?? process.cwd(), p);
-  let value;
-  try { value = JSON.parse(readFileSync(from(file), "utf8")); } catch (e) { fail(`Could not read ${file}: ${e.message}`); }
-  // Offline, whatever the agent does from here on.
-  globalThis.fetch = () => { throw new Error("A replay must not use the network"); };
-  const dir = mkdtempSync(join(tmpdir(), "mini-replay-"));
   try {
-    const { replayRun, readSaved, differs, kept, peoplesWords } = await load(dir);
+    args = parseArgs({ args: argv, allowPositionals: true, options: { requests: { type: "string" }, json: { type: "boolean" }, keep: { type: "string" }, why: { type: "string" }, told: { type: "string", multiple: true }, "not-told": { type: "string", multiple: true }, hide: { type: "string", multiple: true } } });
+  } catch (e) { err(e.message); return { status: 2, stdout, stderr }; }
+  const [file] = args.positionals;
+  if (!file) { err("Which saved run? pnpm replay:agent mini-run.json"); return { status: 2, stdout, stderr }; }
+  const { keep, why, told, hide } = args.values, notTold = args.values["not-told"];
+  if (keep !== undefined && !/^[a-z0-9][a-z0-9-]{2,60}$/.test(keep)) { err("--keep takes a short name in small letters, like nothing-was-sent"); return { status: 2, stdout, stderr }; }
+  if (keep === undefined && (why ?? told ?? notTold ?? hide) !== undefined) { err("--why, --told, --not-told and --hide go with --keep NAME"); return { status: 2, stdout, stderr }; }
+  const from = (p) => resolve(cwd, p);
+  let value;
+  try { value = JSON.parse(readFileSync(from(file), "utf8")); } catch (e) { err(`Could not read ${file}: ${e.message}`); return { status: 2, stdout, stderr }; }
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error("A replay must not use the network"); };
+  try {
+    const { replayRun, readSaved, differs, kept, peoplesWords } = await loadCached();
     const read = readSaved(value);
-    if (read.error) fail(read.error);
+    if (read.error) { err(read.error); return { status: 2, stdout, stderr }; }
     const r = await replayRun(read.run);
     if (args.values.requests) {
       const to = from(args.values.requests);
       mkdirSync(to, { recursive: true });
       for (const c of r.calls) writeFileSync(join(to, `turn-${String(c.n).padStart(3, "0")}.json`), JSON.stringify(c.request, null, 2));
-      console.error(`${r.calls.length} requests written to ${to}`);
+      err(`${r.calls.length} requests written to ${to}`);
     }
     const { calls, run: _run, ...short } = r;
-    console.log(args.values.json ? JSON.stringify({ ...short, calls: calls.map(({ request: _r, ...c }) => c) }, null, 2) : report(r, read.run.hidden));
-    const say = args.values.json ? console.error : console.log;
+    out(args.values.json ? JSON.stringify({ ...short, calls: calls.map(({ request: _r, ...c }) => c) }, null, 2) : report(r, read.run.hidden));
+    const say = args.values.json ? err : out;
     if (keep !== undefined) {
-      const to = join(SAVED, `${keep}.json`), had = read.kept;
-      if (!why?.trim() && !had?.why) fail("Say why it is worth keeping: --why \"It said done and nothing was sent\"");
-      if (existsSync(to) && !had) fail(`There is a saved run called ${keep} already. Give this one another name, or keep that one again: pnpm replay:agent ${relative(ROOT, to)} --keep ${keep}`);
+      const to = join(savedDir, `${keep}.json`), had = read.kept;
+      if (!why?.trim() && !had?.why) { err('Say why it is worth keeping: --why "It said done and nothing was sent"'); return { status: 2, stdout, stderr }; }
+      if (existsSync(to) && !had) { err(`There is a saved run called ${keep} already. Give this one another name, or keep that one again: pnpm replay:agent ${relative(ROOT, to)} --keep ${keep}`); return { status: 2, stdout, stderr }; }
       const test = kept(read.run, r, { why, told, notTold, hide }, had);
       const never = differs(test.expected, r);
-      if (never.length) fail(`Not kept: it does not do what you ask of it.\n${never.map((l) => `  ${l}`).join("\n")}`);
-      // What it expects has to hold for the file as it is written, with everything taken out.
+      if (never.length) { err(`Not kept: it does not do what you ask of it.\n${never.map((l) => `  ${l}`).join("\n")}`); return { status: 2, stdout, stderr }; }
       const off = differs(test.expected, await replayRun(test.run));
-      if (off.length) fail(`Not kept: with the private details taken out it does not come out the same.\n${off.map((l) => `  ${l}`).join("\n")}`);
-      mkdirSync(SAVED, { recursive: true });
+      if (off.length) { err(`Not kept: with the private details taken out it does not come out the same.\n${off.map((l) => `  ${l}`).join("\n")}`); return { status: 2, stdout, stderr }; }
+      mkdirSync(savedDir, { recursive: true });
       const text = `${JSON.stringify(test, null, 1)}\n`;
       writeFileSync(to, text);
       say(["", `Kept as ${relative(ROOT, to)} (${Math.ceil(text.length / 1024)} KB). It passes now, and fails when the agent does something else with it.`,
         "It goes into the repository. Read it first: names and private matters are still in it. People wrote:", ...peoplesWords(test.run).slice(0, 12).map((w) => `  “${w.length > 200 ? `${w.slice(0, 200)}…` : w}”`),
-        "Take words out with --hide \"words\". Run it with: pnpm -C apps/agent exec vitest run test/saved-runs"].join("\n"));
-    } else if (read.kept) {
+        'Take words out with --hide "words". Run it with: pnpm -C apps/agent exec vitest run test/saved-runs'].join("\n"));
+      return { status: 0, stdout, stderr };
+    }
+    if (read.kept) {
       const off = differs(read.kept.expected, r);
       say(off.length ? `\nKept as a test (${read.kept.why}), and it no longer passes:\n${off.map((l) => `  ${l}`).join("\n")}` : `\nKept as a test (${read.kept.why}), and it passes.`);
-      process.exitCode = off.length ? 1 : 0;
+      return { status: off.length ? 1 : 0, stdout, stderr };
     }
-    if (keep === undefined && !read.kept) process.exitCode = r.same ? 0 : 1;
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    return { status: r.same ? 0 : 1, stdout, stderr };
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const res = await runCli(process.argv.slice(2));
+  if (res.stdout) process.stdout.write(res.stdout);
+  if (res.stderr) process.stderr.write(res.stderr);
+  process.exitCode = res.status;
 }

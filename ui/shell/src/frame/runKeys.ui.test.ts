@@ -33,8 +33,10 @@ const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl:
 const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
 /** And the key to the newest notification. */
 const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: false, shift: true, meta: mac, toast: true };
+/** And the key that brings back a closed pane, save where it is a tab's. */
+const REOPEN: RunChord = { key: "Mod+Shift+T", code: "KeyT", ctrl: !mac, alt: false, shift: true, meta: mac };
 /** The chords beside those. */
-const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== REOPEN.key && c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -159,12 +161,15 @@ describe("which run keys a frame forwards", () => {
 
   it("Back to the last app, Go to the sidebar and Go to the notification go to every app on their own keys, the Terminal too, and follow a move", () => {
     const o = { os: shortcutOs, hyper: false };
-    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([TOAST, SIDE, LAST]);
+    for (const id of [NOTES, CAPITAL]) expect(runChordsFor(id)).toEqual([TOAST, REOPEN, SIDE, LAST]);
+    // Where the key opens a closed tab, it stays the app's, and a web page's.
+    for (const id of [TERMINAL, "dev.mini.browser", "dev.mini.editor"]) expect(runChordsFor(id)).toEqual([TOAST, SIDE, LAST]);
+    expect(pageKeysOn.value.map((c) => c.key)).not.toContain(REOPEN.key);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual([TOAST.key, "Mod+Shift+Y", SIDE.key]);
+    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual([TOAST.key, REOPEN.key, "Mod+Shift+Y", SIDE.key]);
     expect(runChordsFor(TERMINAL)).toEqual([TOAST, SIDE]); // any other key is the program's
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
-    expect(runChordsFor(NOTES)).toEqual([TOAST, SIDE]);
+    expect(runChordsFor(NOTES)).toEqual([TOAST, REOPEN, SIDE]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {

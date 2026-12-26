@@ -3,6 +3,7 @@
 //
 // A time is open when no event this person hosts or is on, and none of their Only me events, takes any of it. The text holds
 // days and times and nothing else: no title, no person, no name the person gave a place.
+import { sayDate } from "@mini/sdk/days";
 import { openStretches, quarterFrom, takesTimeOf } from "./freeTime";
 import { shortLength, workDay } from "./lengths";
 import { MINUTE, addDays, clock, startOfDay, type Occurrence, type Person, type Span } from "./model";
@@ -37,13 +38,13 @@ export function openTimes(o: { occurrences: Occurrence[]; /** What takes their t
 // ------------------------------------------------------------------ the text
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
-/** "Tue 13 Feb": in English like the rest of the text, with the month in letters so that no reader swaps day and month. */
+/** "Tue 13 Feb", "Tue, Feb 13": in English like the rest of the text, with the month in letters so that no reader swaps day and month. */
 export function dayWords(ts: number, zone?: string): string {
   const key = zone ?? "";
   let f = dayFormats.get(key);
   if (!f) { f = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }); dayFormats.set(key, f); }
   const part = Object.fromEntries(f.formatToParts(ts).map((p) => [p.type, p.value]));
-  return `${part.weekday} ${part.day} ${part.month}`;
+  return sayDate(Number(part.day), part.month ?? "", undefined, part.weekday);
 }
 
 /** Places whose "standard time" is not what their neighbours keep all year: there the word has to stay. */

@@ -26,11 +26,15 @@
 //   attrs   merged, not overwritten: its class joins the kit's, its onKeyDown runs before Escape, its id, role and
 //           aria-label apply when the props do not set them, and its ref is called with the root like `bannerRef`.
 //
+//   leaving a press on one of its buttons that takes it away lets it fade where it stood, and what was under it comes up into the
+//           room (`useClosesUp`, unfold.ts), as a row that leaves a list does. One that goes by itself is simply gone.
+//
 // CSS in parts/banner.css (.mini-banner*); colours are the --{tone}-ink and --{tone}-wash tokens.
 import type { ComponentChildren, JSX, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton, Icon } from "../components";
 import type { IconName, IconOf } from "../icons";
+import { useClosesUp } from "../unfold";
 import "./banner.css";
 
 export type BannerTone = "info" | "ok" | "warn" | "danger";
@@ -103,11 +107,13 @@ export function Banner<N extends string>({ tone = "info", title, children, actio
   // A live banner mounts its region empty and fills it after the first paint (see the header).
   const [filled, setFilled] = useState(!live);
   useEffect(() => { if (!filled) setFilled(true); }, []);
+  const closing = useClosesUp(root);
   const word = toneLabel ?? TONE_WORD[tone];
   const name = label ?? (attrLabel as string | undefined);
 
   const dismiss = () => {
     const el = root.current;
+    closing();
     if (el?.contains(el.ownerDocument.activeElement)) (returnFocus?.() ?? focusAfter(el))?.focus();
     onDismiss?.();
   };
@@ -122,7 +128,7 @@ export function Banner<N extends string>({ tone = "info", title, children, actio
     <div {...rest} ref={(node) => { root.current = node; assignRef(bannerRef, node); assignRef(attrRef as Ref<HTMLDivElement> | undefined, node); }}
       id={id ?? (attrId as string | undefined)} class={["mini-banner", cls, extraClass as string | undefined].filter(Boolean).join(" ")}
       role={kind === "note" ? "note" : (attrRole as JSX.AriaRole | undefined) ?? (name ? "group" : undefined)} aria-label={name}
-      data-tone={tone} data-layout={layout} data-controls={action || onDismiss ? "" : undefined} onKeyDown={onKeyDown}>
+      data-tone={tone} data-layout={layout} data-controls={action || onDismiss ? "" : undefined} onKeyDown={onKeyDown} onClickCapture={closing}>
       <span class="mini-banner-glyph">
         {icon ? <Icon name={icon} size={14} /> : tone !== "danger" ? <Icon name={GLYPH[tone]} size={14} />
           : <Icon name="danger" size={14} />}

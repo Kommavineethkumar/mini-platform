@@ -74,6 +74,8 @@ pub fn start_closed(
 /// A fresh portal with federation on (`--federation`, and `--federation-insecure-local` when `insecure`), optionally
 /// with a public URL.
 pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal {
+    #[cfg(debug_assertions)]
+    mini_portal::http::enable_fast_kdf_for_tests();
     let dir = tempfile::tempdir().unwrap();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

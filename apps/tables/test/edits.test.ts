@@ -111,6 +111,19 @@ describe("rows and columns", () => {
   });
 });
 
+it("taking back a row put in the middle stays where it was, and does not go to the end", async () => {
+  const sheet = await (await openBook(strToU8(book({ One: [["a"], ...Array.from({ length: 9 }, (_, i) => [String(i)])] })))).sheet(0), e = new Edits(() => sheet);
+  const made = e.with(0, { row: 3, below: true });
+  e.reshape(0, { rows: made.rows }, { row: made.row, col: 0 });
+  expect(e.placeOf(0, made.row)).toBe(4);
+  expect(e.undo()).toEqual({ sheet: 0, row: 4, col: 0 });
+  expect(e.redo()).toEqual({ sheet: 0, row: 4, col: 0 });
+  // One taken out at the very end: the last there is.
+  e.reshape(0, { rows: e.without(0, new Set([8])) }, { row: 8, col: 0 });
+  e.undo();
+  expect(e.redo()?.row).toBe(8);
+});
+
 describe("a press that changes very much", () => {
   it("is counted, kept and saved without going through every row for every cell", async () => {
     const n = 60_000, big = await (await openBook(strToU8(book({ One: [["a", "b"], ...Array.from({ length: n }, (_, i) => [String(i), "x"])] })))).sheet(0), e = new Edits(() => big);

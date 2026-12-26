@@ -112,43 +112,22 @@ jobs:
           path: |
             .git/mini-build-cache/typecheck-pass
             .git/mini-build-cache/test-js-pass
+            .git/mini-build-cache/test-js-files.tsv
             node_modules/.cache/tsbuildinfo
             node_modules/.cache/mini-js-stats.json
-          key: mini-js-verify-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json', 'tools/typecheck.mjs', 'tools/test-js.mjs', 'sdk/**', 'ui/**', 'apps/**') }}
+            node_modules/.cache/mini-test-graph.json
+            node_modules/.cache/mini-test-bundles
+          key: mini-js-verify-v2-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json', 'tools/typecheck.mjs', 'tools/test-js.mjs', 'tools/test-graph.mjs', 'tools/test-prebundle.mjs', 'sdk/**', 'ui/**', 'apps/**') }}
           restore-keys: |
-            mini-js-verify-${{ runner.os }}-
+            mini-js-verify-v2-${{ runner.os }}-
 
       - name: JavaScript dependencies
         id: deps
         run: pnpm install --frozen-lockfile --prefer-offline
 
-      - name: File names are case-safe
+      - name: Static checks, lints, typecheck and tool tests (parallel)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: node tools/check-case.mjs
-
-      - name: Chromium pack is recent enough
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: node tools/chromium-pack.mjs check
-
-      - name: Look adoption (structure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: node tools/check-look-adoption.mjs --structure
-
-      - name: TypeScript types
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm typecheck
-
-      - name: Lint style
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm lint:style
-
-      - name: Biome lint ratchet
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm lint:biome
-
-      - name: Tool tests
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm test:tools
+        run: node tools/ci-js-checks.mjs
 
       - name: JavaScript tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -220,13 +199,22 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm lint
 
+      - name: Restore incremental Rust test pass cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .git/mini-build-cache/test-rust-pass
+          key: mini-rust-pass-v2-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'crates/**', 'ui/shell/dist/**', 'packages/.local/**', 'tools/test-rust.mjs', 'tools/build.mjs') }}
+          restore-keys: |
+            mini-rust-pass-v2-${{ runner.os }}-
+
       - name: Window crate compiles
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo check -p mini-desktop --all-targets --locked
 
-      - name: Rust tests (every crate but the window)
+      - name: Rust tests (every crate but the window, incremental)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: cargo test --workspace --locked --exclude mini-desktop
+        run: node tools/test-rust.mjs --with-default-features --no-gc
 
       - name: Window crate unit tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

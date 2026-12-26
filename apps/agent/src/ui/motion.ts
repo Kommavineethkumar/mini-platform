@@ -2,7 +2,7 @@
 // text that is being read never moves, and what the agent does by itself is only shown in place. So everything below
 // that travels or settles answers a press (`personActed`), and the one thing that does not (a checklist tick) stays in
 // its own box.
-import { SETTLE_SM, personActed, settle, useMakesRoom, type SettleOptions } from "@mini/kit";
+import { SETTLE_SM, arrive, personActed, reducedMotion, settle, useMakesRoom, type SettleOptions } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -12,10 +12,24 @@ export const JUST_SENT_MS = 2000;
 /** Whether the message at `at` is the one the person sent a moment ago, and not one read back with an older chat. */
 export const justSent = (at: number, now = Date.now()): boolean => now - at < JUST_SENT_MS && now - at > -JUST_SENT_MS;
 
+/** How the chat scrolls to a place somebody asked for: there at once under reduced motion. Asked for in code, "smooth" outweighs the stylesheet that says so. */
+export const glide = (): ScrollBehavior => (reducedMotion() ? "auto" : "smooth");
+
 /** The message the person just sent settles into its place in the chat, once. A message read back is simply there. */
 export function useSentMotion(ref: RefObject<HTMLElement | null>, at: number): void {
   useLayoutEffect(() => {
     if (ref.current && justSent(at) && personActed()) settle(ref.current);
+  }, []);
+}
+
+/** What stands under an answer once it is written out: the line with its buttons, what it made and its sources. */
+const UNDER = ".run-foot, .run-result, .ag-sources";
+
+/** They fade in where they stand when the answer ended a moment ago (`at`), as the words above them already did. With an older chat they are simply there. */
+export function useAnswerEnds(foot: RefObject<HTMLElement | null>, at: number | undefined): void {
+  useLayoutEffect(() => {
+    if (at === undefined || !justSent(at)) return;
+    for (let el: Element | null = foot.current; el instanceof HTMLElement && el.matches(UNDER); el = el.previousElementSibling) arrive(el);
   }, []);
 }
 
