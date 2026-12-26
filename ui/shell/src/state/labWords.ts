@@ -141,6 +141,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   fifteen: ["Fifteen seconds", "One sentence setup", "First run sentence"],
   filechanges: ["See what you changed", "Changed lines", "Marks in the margin", "Put a line back", "What did I change in this file", "Next change"],
   filecollections: ["Collections of files", "Albums for files", "Smart folders", "Group files without moving them", "Playlists for files"],
+  filehistory: ["File activity", "Undo an older change", "Take back a move or rename", "Who moved my file", "Audit log for files"],
   filedrag: ["Drag a file into another app", "Drop a file on a note", "Add a file to an open app"],
   filefinder: ["Find a file you half remember", "Search by date", "Find large files", "Search by file type", "Saved searches"],
   fileflags: ["Files to come back to", "Label a file", "Colour tags for files", "File to-do", "Flag a file"],

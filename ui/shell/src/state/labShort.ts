@@ -123,6 +123,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fifteen: "Fill in one sentence during setup, and Mini arranges itself to match.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
   filecollections: "Keep files from any folder together, without moving them.",
+  filehistory: "See what was done to your files and take it back.",
   filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   fileflags: "Mark files with a colour, a reason and a day, and see them in one list.",

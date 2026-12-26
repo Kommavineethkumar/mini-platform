@@ -257,6 +257,7 @@ export type LabId =
   | "fifteen"
   | "filechanges"
   | "filecollections"
+  | "filehistory"
   | "filedrag"
   | "filefinder"
   | "filecollections"
@@ -3259,6 +3260,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep files from different folders together, like everything for one trip, while each stays where it is. Drag them in, add notes and put them in order. A collection can also fill itself by kind, folder, words, date or size.",
     where: "Files: the folder's More, \"Collections\"",
     switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
+  },
+  {
+    id: "filehistory",
+    name: "History of what was done",
+    sentence: "See what was moved, renamed, copied, made, changed or put in Trash through Files, by day, and whether you, the Agent or another app did it. Take back any of it, not only the last, as long as the file was not changed since.",
+    where: "Files: the folder's More, \"History\", or a file's own menu",
+    switch: { kind: "app", app: FILES_APP, key: "labsHistory" },
   },
   {
     id: "foldersetup",

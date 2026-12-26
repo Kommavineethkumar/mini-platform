@@ -9,6 +9,8 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { PINS_KEY, readPins } from "./start/pins";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
+import { type AnyActions, recorder } from "./history/record";
+import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
@@ -28,7 +30,7 @@ import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & HistoryActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean; /** Names only: no file is opened. */ namesOnly?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -471,7 +473,7 @@ const collections = collectionActions({ stat, list: listWire, itemPath: (input) 
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
 
-export default defineWorker<FilesActions>({
+const actions = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   ...handle.actions,
   ...words.actions,
   ...searchInside,
@@ -1070,3 +1072,7 @@ export default defineWorker<FilesActions>({
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: readBookmarks(await kv.get(ctx, BOOKMARK_KEY)) }; },
 });
+
+// History (Labs: history/): what is done is noted as it is done, and can be taken back by the same actions.
+const historyHost = { stat, list: listWire, kv, read: readWire, state: stateOf, itemPath: (input: unknown) => requireItemPath(input, "Leave out \"path\" for the history of the whole workspace.") }, history = recorder(historyHost);
+export default defineWorker<FilesActions>({ ...history.wrap(actions), ...takeBackActions(historyHost, actions as unknown as AnyActions, history.inLine) });
