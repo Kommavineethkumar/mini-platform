@@ -1,9 +1,9 @@
 // The notes nobody has changed for a while (`notes.unchanged.v1`), to go through and clear out. Notes keeps when a note was last
 // changed, not when it was last opened, so that is all this says. Pure: bundled into worker.js.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { clampLimit, titleOf, type Note } from "./core";
 
 const DAY = 86_400_000;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const UNCHANGED_DAYS = 90;
 const LISTED = 50, LISTED_MOST = 200;
 
@@ -23,7 +23,7 @@ export function unchangedAsk(input: UnchangedInput | undefined, now: number): Un
 export const unchangedIn = (notes: readonly Note[], ask: UnchangedAsk): UnchangedNote[] =>
   notes.filter((n) => n.updatedAt <= ask.before && !n.pinned).map((n) => ({ id: n.id, title: titleOf(n.text), updatedAt: n.updatedAt }));
 
-const day = (ms: number): string => { const d = new Date(ms); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const day = (ms: number): string => { const d = new Date(ms); return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", d.getFullYear()); };
 /** The title as a link to the note, where a link can hold it. */
 const linked = (title: string): string => (/[[\]|]|…$/.test(title) ? title : `[[${title}]]`);
 

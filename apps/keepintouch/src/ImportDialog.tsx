@@ -1,4 +1,5 @@
 // Bringing people in from a contact file or a table: choose it, see who is in it, tick who matters. Nothing is added before that.
+import { homeDates } from "@mini/types/region";
 import { BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, SearchField, FilePicker, LinkButton, Segmented, Select, useAutoChunk, textPx } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
@@ -17,7 +18,7 @@ const SEARCH_FROM = 9;
 interface Read { people: (Contact & { key: number; here: boolean })[]; unnamed: number; table?: Table }
 
 /** Whether people here write the day before the month. */
-const dayFirstHere = (): boolean => { try { return new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "day") < new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "month"); } catch { return true; } };
+const dayFirstHere = (): boolean => { try { return new Intl.DateTimeFormat(homeDates()).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "day") < new Intl.DateTimeFormat(homeDates()).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "month"); } catch { return true; } };
 
 function readFile(text: string, today: string, names: ReadonlySet<string>, dayFirst?: boolean): Read {
   const table = isVcard(text) ? undefined : readTable(text, today, dayFirst, dayFirstHere()), { people, unnamed } = table ?? readVcards(text, today);

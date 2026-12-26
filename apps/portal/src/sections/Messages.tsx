@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell, reducedMotion } from "@mini/kit";
+import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell, arrive, reducedMotion } from "@mini/kit";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
@@ -26,7 +26,7 @@ import {
   MAX_ITEMS, itemsWords, mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, previewText, readSeqOf, resolveRecipient, rowKey, splitItems, suggest,
   unreadOf, upsert, viaWords, whoText, withItems, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
-import { Reveal, Rows, useArrive, useShown } from "../moves";
+import { Reveal, Rows, Unread, useArrive, useFades, useShown } from "../moves";
 import { useFold } from "../fold";
 import { aboutWords, named, openItem, openLinked, titleRefusal, useItemDiscussions, type About, type ItemNames } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
@@ -720,7 +720,7 @@ export function Messages() {
             {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{mine && DRAFT}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
               : <span class="msg-row-line ell">{mine ? DRAFT : app}{line || (head > 0 ? " " : "No messages yet")}</span>}
           </span>
-          {unread > 0 && <Badge kind="progress">{unread}</Badge>}
+          <Unread n={unread} />
         </button>
       </li>
     );
@@ -778,7 +778,7 @@ export function Messages() {
             {filtering ? <span class="msg-group-head">About items</span> : <button type="button" class="msg-group-head" aria-expanded={itemsOpen} onClick={foldItems}
               aria-label={`About items, ${items.length} discussion${items.length === 1 ? "" : "s"}${itemsUnread ? `, ${itemsUnread} unread` : ""}`}>
               <Icon name={itemsOpen ? "down" : "right"} size={12} />About items<span class="num">{items.length}</span>
-              {!itemsOpen && itemsUnread > 0 && <Badge kind="progress">{itemsUnread}</Badge>}
+              {!itemsOpen && <Unread n={itemsUnread} />}
             </button>}
           </li>}
           {itemsOpen && items.map(row)}
@@ -1422,7 +1422,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
           {items.map((m, i) => {
             const line = over?.get(i);
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
-            return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
+            return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} came={placed.current} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
               marks={m.pending ? [] : marksOn(m.id)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(writes && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
@@ -1430,7 +1430,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
           })}
         </ol>}
       </div>
-      {status === "ready" && !brief && up && (up.far || came > 0) && <ToNewest came={came} onPress={toNewest} />}
+      {status === "ready" && !brief && <ToNewest shown={!!up && (up.far || came > 0)} came={came} onPress={toNewest} />}
       {brief && later.held && <HeldStrip held={later.held} onUndo={() => { later.undo(); }} />}
       {brief && botLines && <GivingStrip bots={botLines} />}
       {brief && <Days b={b} names={names} me={me} />}
@@ -1475,13 +1475,16 @@ const JUST_SENT_MS = 10_000;
 /** What its writer can do about a message. */
 interface Change { /** Its words can be changed. */ correct: boolean; onPress: () => void; /** Its words in a box, while they are being changed. */ editor?: ComponentChildren }
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, change, onMark, onReply, onShowOriginal }: {
-  m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
+function Row({ m, came, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, change, onMark, onReply, onShowOriginal }: {
+  m: ChatMessage; /** The conversation was on screen already when this was first drawn. */ came: boolean; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
   onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
-  // The message this person just sent settles into the log; one that comes in by itself does not move.
-  const item = useRef<HTMLLIElement>(null);
-  useArrive(item, m.from === me && Math.abs(Date.now() - m.at) < JUST_SENT_MS);
+  // The message this person just sent settles into the log. One that comes in by itself does not move: it fades in where it stands.
+  const item = useRef<HTMLLIElement>(null), young = Math.abs(Date.now() - m.at) < JUST_SENT_MS;
+  useArrive(item, m.from === me && young);
+  useLayoutEffect(() => { if (came && young && m.from !== me && item.current) arrive(item.current); }, []);
+  // "Waiting to send" gives way to the time it went, or to why it did not.
+  useFades(item, m.pending ? failed ? "failed" : "waiting" : "sent", ":scope > .msg-meta > :is(.msg-state, time)");
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (

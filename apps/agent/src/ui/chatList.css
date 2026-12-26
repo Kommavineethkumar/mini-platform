@@ -59,10 +59,21 @@
   border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start;
 }
 .conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ag-list .row .t { flex: none; line-height: var(--lh-tight); }
+/* A chat that is read is quieter than one that is new, open or under the pointer: the eye goes down the new ones first. */
+.ag-list .row .t { flex: none; line-height: var(--lh-tight); color: var(--ink2); transition: color var(--dur-fast) var(--ease); }
+.ag-list .row:is(:hover, :focus-within, .unread, .is-bot, [aria-current="page"]) .t { color: var(--ink); }
 .ag-list .row:is(.unread, [aria-current="page"]) .t { font-weight: var(--fw-semibold); }
 .conv-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
-.ag-list .is-bot .conv-open { min-height: var(--hit-lg); padding-inline-start: var(--sp-15); }
+/* A bot is somebody: a face that shows its state, its name with when it was last heard, and under both what it is on or last said. */
+.ag-list .is-bot .conv-open { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: center; gap: 2px 0; min-height: 46px; padding-inline-start: var(--sp-15); } /* style-ok: the face with air above and below, its two lines close together */
+.ag-list .is-bot .conv-open > .ag-orb { grid-area: 1 / 1 / span 2; margin-inline-end: var(--sp-25); align-self: center; }
+.ag-list .is-bot .conv-open:not(:has(.conv-line)) > .ag-orb { grid-row-end: auto; }
+.ag-list .is-bot .conv-body { display: contents; }
+.ag-list .is-bot .conv-open .t { grid-area: 1 / 2; }
+.ag-list .is-bot .conv-line { grid-area: 2 / 2 / auto / -1; }
+.ag-list .is-bot .conv-open > :is(.status, .ubadge, .ag-status-dot, .ag-fork-badge, .conv-spin) { grid-row: 1; margin-inline-start: var(--sp-15); }
+.ag-list .is-bot.trouble .conv-line { color: var(--danger-ink); }
+.ag-list .is-bot.unread .conv-line { color: var(--ink2); }
 .ag-list .row:has(.conv-line) .conv-open { padding-block: var(--sp-1); }
 .ag-list .status { flex: none; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .ag-list .status:is(.needs, .working) { color: var(--agent-ink); }
@@ -84,16 +95,23 @@
 .ag-list .row.in-project.last::before { inset-block-end: 50%; width: 5px; border-block-end: 1px solid var(--hair2); border-end-start-radius: var(--r-xs); } /* style-ok: the turn at the end of the line */
 .ag-list .row.in-project[aria-current="page"]::before { border-color: var(--agent); }
 
-/* The row's actions show on hover, and always for the keyboard (focus inside the row) and for fingers (no hover there). */
+/* The row's actions show on hover, and always for the keyboard (focus inside the row) and for fingers (no hover there).
+   Archive is a short way for a pointer only; everybody has it in the row's menu. */
+.ag-list .put-away { display: none; }
 .ag-list .del { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .ag-list .row:hover .del, .ag-list .row:focus-within .del, .ag-list .row:has([aria-expanded="true"]) .del { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .ag-list .del { opacity: 1; } }
 /* With a pointer the button takes the place of what stands at the row's end, instead of a column of its own, so the title has that room. */
 @media (hover: hover) and (pointer: fine) {
-  .ag-list .row .del { position: absolute; inset-inline-end: var(--sp-05); inset-block: 0; display: flex; align-items: center; }
+  .ag-list .row :is(.del, .put-away) { position: absolute; inset-inline-end: var(--sp-05); inset-block: 0; display: flex; align-items: center; }
+  /* A press leaves the focus in the row: with a pointer only the keyboard's own focus counts, so the open chat keeps its whole title. */
+  .ag-list .row:not(:hover, :has(:focus-visible, [aria-expanded="true"])) .del { opacity: 0; }
+  .ag-list .put-away { margin-inline-end: var(--icon-hit); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) .put-away { opacity: 1; }
   .ag-list .conv-open > :not(.conv-body, .ag-orb) { transition: opacity var(--dur-fast) var(--ease); }
-  .ag-list .row:is(:hover, :focus-within, :has([aria-expanded="true"])) .conv-open > :not(.conv-body, .ag-orb) { opacity: 0; }
-  .ag-list .row:is(:hover, :focus-within, :has([aria-expanded="true"])) .conv-body { -webkit-mask-image: linear-gradient(to left, transparent 14px, black 30px); mask-image: linear-gradient(to left, transparent 14px, black 30px); } /* style-ok: the button's own width */
+  .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) .conv-open > :not(.conv-body, .ag-orb) { opacity: 0; }
+  .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) :is(.conv-body, .conv-line) { -webkit-mask-image: linear-gradient(to left, transparent 14px, black 30px); mask-image: linear-gradient(to left, transparent 14px, black 30px); } /* style-ok: the button's own width */
+  .ag-list .row:has(.put-away):is(:hover, :has(:focus-visible, [aria-expanded="true"])) .conv-body { -webkit-mask-image: linear-gradient(to left, transparent 42px, black 58px); mask-image: linear-gradient(to left, transparent 42px, black 58px); } /* style-ok: the two buttons' own width */
 }
 
 /* A word from the list itself, where its rows would be. */

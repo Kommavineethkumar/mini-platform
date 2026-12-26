@@ -10,7 +10,9 @@
 .inbox { max-height: min(calc(70 * var(--dvh)), 520px); display: flex; flex-direction: column; padding: var(--sp-15) 0; }
 .inbox-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) var(--sp-3); }
 .inbox-org { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-body { flex: 1; min-height: 0; overflow-y: auto; }
+/* Rows that leave fade inside it: placed against the panel, WebKit draws them away from where they are. */
+/* Never sideways: a row on its way, or one that fades, would draw a bar under the list. */
+.inbox-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .inbox-body .mini-empty { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
 .inbox-body .flow-state { padding: var(--sp-4); }
 /* A group's heading, as headings read elsewhere in Mini: sentence case, with the group's one action at its end. */

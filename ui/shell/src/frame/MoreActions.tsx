@@ -3,9 +3,9 @@
 // (TopbarActions.tsx) and the theme frames (frames/actions.tsx) draw their own button and open the same menu through
 // `useMoreActions`. A leaf: it imports state/ modules and the kit only, so frames may reach it (see frames/registry.ts).
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
-import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, Portal, formatShortcut, useListMotion } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, showAction, strip } from "../state/topbarActions";
@@ -87,7 +87,8 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>
           </Popover>
         )}
-        {(customize || customizing.value === appId) && <Customize appId={appId} appName={appName} onClose={() => { setCustomize(false); customizing.value = null; }} />}
+        {/* Over the whole window: drawn in the bar, the line between two panes lay across it and took its presses. */}
+        {(customize || customizing.value === appId) && <Portal><Customize appId={appId} appName={appName} onClose={() => { setCustomize(false); customizing.value = null; }} /></Portal>}
       </>
     ),
   };
@@ -97,13 +98,16 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
 function Customize({ appId, appName, onClose }: { appId: string; appName: string; onClose: () => void }) {
   const s = strip.value;
   const all = s?.appId === appId ? s.model.all : [];
+  // An action moved up or down is seen to change places with the one it passed.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, all.map((a) => a.id));
   const hidden = new Set((s?.appId === appId ? s.model.hidden : []).map((a) => a.id));
   return (
     <Dialog title="Customise actions" sub={`Choose which ${appName} actions show in the top bar, and their order. ${s?.capacity ? `The first ${s.capacity} fit; the rest are under More.` : "In a narrow window all of them are under More."}`} width={460} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasChoices(appId)} onClick={() => void resetActions(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
-      <ul class="tb-cust" aria-label="Actions">
+      <ul ref={list} class="tb-cust" aria-label="Actions">
         {all.map((a, i) => (
-          <li key={a.id} class="tb-cust-row">
+          <li key={a.id} data-flip-key={a.id} class="tb-cust-row">
             <Icon name={a.icon} size={15} />
             <span class="tb-cust-t">
               <Checkbox checked={!hidden.has(a.id)} label={a.title} onChange={(on) => void (on ? showAction(appId, a.id) : hideAction(appId, a.id))} />

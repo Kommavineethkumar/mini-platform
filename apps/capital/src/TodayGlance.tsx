@@ -1,3 +1,4 @@
+import { RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
@@ -60,6 +61,6 @@ export function TodaySoFar({ hours }: { hours: Row[] }) {
     if (!navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
   };
-  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}
+  return <p class="so-far quiet"><span><RollingFigures text={`Today so far: ${count(planned, "hour")} planned · ${closed} closed`}/></span>{planned === 1 && <span class="badge-new">First hour</span>}
     <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
 }

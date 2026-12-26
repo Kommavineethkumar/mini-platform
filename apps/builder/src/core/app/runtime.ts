@@ -29,6 +29,7 @@ import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
 import type { OpenedAt } from "./openRecord";
+import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
@@ -103,7 +104,7 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts) or `mini.web` (webData.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${agentWorkBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

@@ -1,0 +1,45 @@
+/* The work panel, the word check and the card at the end (ui/work/). The panel is a card like the checklist (agent.css, .todo). */
+/* On a new chat it stands in the card that holds what is above the box, so it has no frame of its own there. */
+.hero-notes > .wp.wp { padding: 0 var(--sp-1); background: none; box-shadow: none; }
+.wp-body { max-height: min(50vh, 28rem); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-05); }
+.wp-body > p { margin: 0; }
+.wp-part { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; }
+.wp h4, .wp-done h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.wp-small { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.wp-block { display: block; }
+.wp-time { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25); }
+.wp-time .lbl { margin: 0; }
+.wp-list.wp-list { list-style: none; max-height: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); overflow: visible; }
+.wp-list.wp-list > li { display: block; line-height: var(--lh); }
+.wp-list.wp-list > li.wp-row, .wp-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.wp-grow { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.wp-signs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.wp-sign { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.wp-sign:hover, .wp-sign[aria-expanded="true"] { background: var(--hover); box-shadow: inset 0 0 0 var(--bw) var(--hair3); }
+.wp-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wp-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.wp-way { height: 4px; margin: var(--sp-1) 0; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.wp-way > i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+.wp-ask.wp-ask, .wp-done .wp-list.wp-list > li.wp-row { align-items: center; }
+.wp .ag-fold > div { margin-top: var(--sp-2); }
+
+/* The words with room to guess: a copy of the text behind the box, seen only by its wavy lines. */
+.wp-marks { position: absolute; inset: 0; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.wp-marks mark { background: none; color: transparent; text-decoration: underline wavy var(--warn); text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.wp-words { margin: 0; padding: 0 var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
+.wp-words b { color: var(--ink); font-weight: var(--fw-semibold); }
+
+.wp-done { box-sizing: border-box; margin-top: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* Beside another app the message box needs its room too. */
+@media (max-width: 480px) { .wp-body { max-height: min(36vh, 20rem); } }
+@media (pointer: coarse) { .wp-sign { min-height: 44px; } }
+@media (forced-colors: active) { .wp-sign, .wp-done { border: 1px solid CanvasText; } .wp-way > i { background: Highlight; } }
+
+/* The editor of a setup: how to work. */
+.wp-editor { margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.wp-editor .lbl { margin-bottom: 0; }
+.wp-editor label.lbl { margin-bottom: var(--sp-1); }
+.wp-box { padding: var(--sp-1) 0; border-bottom: 1px solid var(--hair); }
+.wp-box > .wp-form { padding: var(--sp-1) 0 var(--sp-2); }
+.wp-pair > div { flex: 1 1 9rem; }

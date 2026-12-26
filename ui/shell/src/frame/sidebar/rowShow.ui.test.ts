@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // Row details (Settings › Appearance › Sidebar): a row draws from its facts and the person's show toggles (state/rowFacts.ts). With
 // the defaults a row is what it always was; a toggle removes its mark and its word, and a waiting permission is never hidden.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -138,6 +140,32 @@ it("Agent mark off: the mark leaves the row's icon; an icon drawn elsewhere stil
   expect(root.querySelector(".sb-fb")).not.toBeNull();
   act(() => render(h(EntryIcon, { e, agentMark: false }), root));
   expect(root.querySelector(".sb-fb")).toBeNull();
+});
+
+it("a site's moving icon plays on the selected row only, once it is decoded, with the still one kept beside it for reduced motion", () => {
+  const icon = "data:image/png;base64,AAAA", iconMotion = "data:image/gif;base64,BBBB", imgs = () => [...root.querySelectorAll<HTMLImageElement>(".sb-fw > img")];
+  draw(tab({ icon, iconMotion }));
+  expect(imgs().map((i) => i.getAttribute("src"))).toEqual([icon]);
+  draw(tab({ icon, iconMotion, selected: true }));
+  expect(imgs().map((i) => [i.getAttribute("src"), i.className, i.hidden])).toEqual([[icon, "", false], [iconMotion, "sb-moves", true]]);
+  act(() => { imgs()[1]?.dispatchEvent(new Event("load")); });
+  expect(imgs().map((i) => [i.className, i.hidden])).toEqual([["sb-still", false], ["sb-moves", false]]);
+  // Another moving icon starts from its still again, and one that is no picture never shows.
+  draw(tab({ icon, iconMotion: `${iconMotion}CCCC`, selected: true }));
+  expect(imgs().map((i) => [i.className, i.hidden])).toEqual([["", false], ["sb-moves", true]]);
+  draw(tab({ icon, iconMotion: "https://a.example/x.gif", selected: true }));
+  expect(imgs()).toHaveLength(1);
+  draw(tab({ icon, iconMotion, selected: false }));
+  expect(imgs()).toHaveLength(1);
+});
+
+it("with motion reduced, by the setting or the system, the still icon shows in place of the moving one", () => {
+  const css = readFileSync(join(process.cwd(), "src/sidebar.css"), "utf8");
+  for (const root of [':root[data-motion="reduced"]', ':root:not([data-motion="full"])']) {
+    expect(css).toContain(`${root} .sb-fw > .sb-still { display: block; }`);
+    expect(css).toContain(`${root} .sb-fw > .sb-moves { display: none; }`);
+  }
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.sb-fw > \.sb-still/);
 });
 
 it("a tab asking for permission keeps its mark with every toggle off", () => {

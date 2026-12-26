@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The view on the real worker and a stand-in host: what a person sees and does, from the first invoice to the year's file.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -585,5 +586,43 @@ describe("a list that could not be read again", () => {
     expect(page()).not.toContain("Mini did not answer.");
     expect(page()).toContain("Tern Films");
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("the list and one invoice settle in each other's place, and what was done to it is followed", async () => {
+    await run("invoices.setup.save.v1", { name: "Vetri", howToPay: "UPI" });
+    await run("invoices.create.v1", { client: "Tern Films", lines: [{ what: "Film", price: 250 }] });
+    await open(); applyMotion("full"); const seen = watchMoves();
+    await press(/^Tern Films/); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
+    seen.length = 0; await press("Mark as sent"); expect(seen).toContain("goes Mark as sent"); expect(seen).toContain("comes Mark as paid"); expect(seen.some((s) => s.startsWith("goes Print"))).toBe(false);
+    await press("Mark as paid"); await type(/^Amount/, "100"); seen.length = 0; await press("Save part payment");
+    expect(seen).toContain("comes Payments"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
+    seen.length = 0; await press("All invoices"); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
+    seen.length = 0; applyMotion("off"); await press(/^Tern Films/); await press("All invoices"); expect(seen).toEqual([]);
+  });
+  it("a line of the form comes and goes, and the total rolls for a press, not while a price is typed", async () => {
+    await open(); applyMotion("full"); const seen = watchMoves();
+    await press("New invoice"); await type("Line 1, description", "Poster"); typedLast(); seen.length = 0;
+    await type(/^Line 1, price/, "80"); expect(seen).toEqual([]);
+    await press("Add line"); expect(seen).toContainEqual(expect.stringMatching(/^slides Dates and number/)); expect(document.activeElement).toBe(control("Line 2, description"));
+    seen.length = 0; await press("Remove line 1"); expect(seen).toContainEqual(expect.stringMatching(/^goes .*80/)); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
   });
 });

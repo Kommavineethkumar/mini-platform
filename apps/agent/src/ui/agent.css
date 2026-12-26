@@ -234,6 +234,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 /* A box to type in keeps the fields' own line (3:1, WCAG 1.4.11) under its shadow: the shadow alone measured 1.3:1 in light and 1.1:1 in dark. */
 .composer { background: var(--raised); border-radius: var(--r-2xl); box-shadow: var(--field-ring), var(--card-lift); padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-15); }
 .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: var(--fs-title); color: var(--ink); line-height: 1.4; padding: var(--sp-1) var(--sp-05); min-height: 22px; max-height: 200px; }
+/* The box, with room behind it for the marks of the word check (ui/work/WordCheck.tsx). */
+.ag-write { position: relative; display: flex; min-width: 0; }
+.ag-write > textarea { flex: 1; min-width: 0; position: relative; }
 .composer:focus-within { box-shadow: 0 0 0 2px var(--progress), var(--card-lift); }
 .composer .bar { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .mini .send { width: 28px; height: 28px; border-radius: var(--c-btn-r, var(--r-md)); border: 0; background: var(--fill-sheen), var(--accent); color: var(--on-accent); box-shadow: var(--fill-shadow); display: inline-flex; align-items: center; justify-content: center; flex: none; }
@@ -246,10 +249,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
    the button's label and tip still say it). The chat and the side panel share this; the panel only dresses Send. */
 .composer:not(.hero) { container: ag-composer / inline-size; }
 .composer:not(.hero) .bar { flex-wrap: nowrap; min-width: 0; --ag-send: var(--hit); --ag-send-gap: var(--sp-15); position: relative; min-height: var(--ag-send); padding-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); }
-.composer:not(.hero) .bar:has(> .send.stop) { padding-inline-end: calc((var(--ag-send) + var(--ag-send-gap)) * 2); }
+.composer:not(.hero) .bar:has(> .send.stop:not(:where([data-exit]))) { padding-inline-end: calc((var(--ag-send) + var(--ag-send-gap)) * 2); }
 .composer:not(.hero) .bar > * { flex: none; }
 .composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--ag-send); height: var(--ag-send); }
-.composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); }
+/* Stop comes beside Send while an answer is being written, and shrinks away where it stood once it is done. */
+.composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); animation: ag-stop-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-scale: .8; }
+@keyframes ag-stop-in { from { opacity: 0; transform: scale(.8); } }
+:root[data-motion="reduced"] .composer .bar > .send.stop { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .composer .bar > .send.stop { animation-name: mini-fade; } }
 .composer:not(.hero) .bar > .pick-model { flex: 0 1 auto; min-width: 0; display: inline-flex; }
 .pick-model > .pick { max-width: 100%; min-width: 0; }
 .pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -280,9 +287,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
   .composer:not(.hero) .bar { --ag-send-gap: var(--sp-1); column-gap: var(--sp-1); }
   .composer:not(.hero) .bar .pick, .composer:not(.hero) .bar > .composer-review, .composer:not(.hero) .bar > .composer-talk { padding: 0 var(--sp-15); }
   .composer:not(.hero) .bar .meter-bar { display: none; }
-  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
-  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
-  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model .pick-model-ic { display: inline-flex; }
+  .composer:not(.hero) .bar:has(> .send.stop:not(:where([data-exit]))) > .pick-model { flex: none; min-width: 0; }
+  .composer:not(.hero) .bar:has(> .send.stop:not(:where([data-exit]))) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+  .composer:not(.hero) .bar:has(> .send.stop:not(:where([data-exit]))) > .pick-model .pick-model-ic { display: inline-flex; }
 }
 @container ag-composer (max-width: 325px) {
   .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
@@ -588,6 +595,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .setup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .setup-row { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .setup-row:last-child { border-bottom: 0; }
+.setup-group { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 /* The button names the model, and a model's name can be longer than a phone is wide. */
 .mc-switch > .btn { max-width: 100%; height: auto; padding-block: var(--sp-1); white-space: normal; }
 .setup-acts { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
@@ -878,6 +886,7 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- images: drop target, thumbnail chips, message thumbnails */
 .composer.drag { box-shadow: 0 0 0 2px var(--agent), var(--card-lift); background: var(--agent-wash); }
+.drop-hint { animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 .drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); text-align: center; padding-inline: var(--sp-4); background: linear-gradient(var(--agent-wash), var(--agent-wash)), var(--pop); /* style-ok: the wash on a solid ground, so the box's own words do not read through the hint */ pointer-events: none; }
 .composer .chip.mini-chip.img-chip { max-width: 280px; padding-inline-start: var(--sp-1); padding-block: var(--sp-1); gap: var(--sp-2); }
 .img-chip .mini-chip-body { padding-inline-start: 0; gap: var(--sp-15); }
@@ -2821,6 +2830,11 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 /* Jump to latest: a small pill floating over the thread's foot once the person scrolled well up. */
 /* It floats, so it has the popover's fill at rest and pointed at: the hover wash alone let the chat's words read through it. */
 .ag-jump-latest { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); z-index: 3; /* style-ok: above the thread, under its popovers */ display: inline-flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px) calc(var(--sp-25) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font: inherit; font-size: var(--fs-meta); box-shadow: var(--pop-shadow); cursor: pointer; }
+/* It comes and goes as the person scrolls: a soft rise in, and a fade where it stood. */
+.ag-jump-latest { animation: ag-jump-in var(--dur-enter) var(--ease); --exit: on; --exit-y: calc(var(--motion-shift) / 2); }
+@keyframes ag-jump-in { from { opacity: 0; transform: translate(-50%, var(--motion-shift)); } }
+:root[data-motion="reduced"] .ag-jump-latest { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ag-jump-latest { animation-name: mini-fade; } }
 @media (forced-colors: active) { .ag-jump-latest { border: 1px solid CanvasText; } }
 .ag-jump-latest:hover { background: color-mix(in srgb, var(--ink) 5%, var(--pop)); }
 .ag-jump-latest:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

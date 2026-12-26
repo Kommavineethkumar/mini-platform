@@ -33,7 +33,7 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
-  /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
+  /** What the app would read from other apps (core/app/crossApp.ts `usesLine`), while the engine waits for Allow or Not now. */
   uses?: string;
   /** Some of it is from a website (core/app/webData.ts): Mini asks about that itself when the app first reads it. */
   usesWeb?: boolean;
@@ -698,7 +698,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
-                <p>This lets the app {running.uses}. It can only read, never change anything there.{running.usesWeb ? " Mini asks you once more when the app first opens." : ""}</p>
+                <p>{running.uses}{running.usesWeb ? " Mini asks you once more when the app first opens." : ""}</p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>

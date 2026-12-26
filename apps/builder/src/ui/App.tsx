@@ -56,7 +56,7 @@ import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
-import { readCatalog, usesSentence } from "../core/app/crossApp";
+import { readCatalog, usesLine } from "../core/app/crossApp";
 import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
@@ -100,6 +100,8 @@ import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
+import { AGENT_SETUP_START } from "../core/app/agentSetup";
+import { setupStartParam } from "../core/handoff";
 import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
@@ -1193,7 +1195,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
-          setRunning((r) => r && { ...r, uses: usesSentence(added), usesWeb: added.some((u) => webIdOk(u.id)) });
+          setRunning((r) => r && { ...r, uses: usesLine(added), usesWeb: added.some((u) => webIdOk(u.id)) });
           tellAway("asks");
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
@@ -1953,6 +1955,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setStartedFor(project);
       setNotHere(false);
       if (project) setTeamKey(null);
+      if (setupStartParam(params)) { setArrivalProblem(undefined); setArrival({ id: `agent-setup-${Date.now()}`, from: "seed", title: "", prefill: AGENT_SETUP_START, quiet: true }); }
       toStart();
       return;
     }

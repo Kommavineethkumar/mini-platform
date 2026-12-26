@@ -1,6 +1,6 @@
 // "Back to page 12" (jumpBack.ts): remembers where the person was as a jump starts, and takes them back to that spot from the
 // button or Alt+Left. Forgotten when another PDF opens; nothing is stored.
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, useExit } from "@mini/kit";
 import { useCallback, useRef, useState } from "preact/hooks";
 import { type Place, type Stop, type Why, jumped, offered } from "./jumpBack";
 import { shownKeys } from "./keys";
@@ -75,8 +75,10 @@ export type JumpBack = ReturnType<typeof useJumpBack>;
 
 /** The button, in the corner across from the reading progress. `after`: where the keyboard goes on, as pressing takes it away. */
 export function JumpBackButton({ api, label, after }: { api: JumpBack; label: string; after: () => void }) {
+  const pill = useRef<HTMLDivElement>(null);
+  useExit(pill);
   return (
-    <div class="jump-back" data-mini-region="jump-back" data-mini-region-label="Way back">
+    <div ref={pill} class="jump-back" data-mini-region="jump-back" data-mini-region-label="Way back">
       <Button size="sm" kind="ghost" icon="left" title={`Back to where you were (${shownKeys("goBack")[0]})`} onClick={() => { api.back(); after(); }}>Back to page {label}</Button>
       <button type="button" class="tool plain" aria-label="Stay here" title="Stay here" onClick={() => { api.stay(); after(); }}><Icon name="x" size={12} /></button>
     </div>
