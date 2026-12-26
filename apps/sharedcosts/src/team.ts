@@ -171,7 +171,7 @@ export function readsAlone(id: string, value: unknown): string {
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {
   const out: Change[] = [], a = before.group, b = after.group;
-  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived || a.trip !== b.trip || a.settleBy !== b.settleBy || !sameBudget(a, b)) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b), ...(a.trip && !b.trip ? { trip: null } : {}), ...(a.settleBy && !b.settleBy ? { settleBy: null } : {}), ...(a.budget && !b.budget ? { budget: null } : {}), ...(b.plan ? {} : { plan: null }) }) });
+  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived || a.trip !== b.trip || a.settleBy !== b.settleBy || !sameBudget(a, b)) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b), ...(a.trip && !b.trip ? { trip: null } : {}), ...(a.settleBy && !b.settleBy ? { settleBy: null } : {}), ...(a.budget && !b.budget ? { budget: null } : {}), ...(!b.plan && there.plan ? { plan: null } : {}) }) });
   for (const p of b.people) {
     const was = a.people.find((x) => x.id === p.id);
     if (!was) out.push({ id: `p.${p.id}`, was: null, value: () => ({ v: 1, name: p.name, pos: Math.floor(b.changed / 1000), ...(p.user ? { user: p.user } : {}) }) });

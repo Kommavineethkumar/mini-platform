@@ -8,7 +8,8 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import { CostForm } from "../src/CostForm";
-import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
+import { BudgetDialog } from "../src/BudgetDialog";
+import { DayDialog, EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
 import { PaymentForm } from "../src/PaymentForm";
 import { AskDialog } from "../src/Questions";
 import type { Desk, EntryOut, GroupFull } from "../src/shared";
