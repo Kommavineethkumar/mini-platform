@@ -25,7 +25,7 @@ describe("platform defaults: make a stack, back to the last app and the workspac
       expect(checkChord("Mod+Shift+T", REOPEN_PANE, "key", assign({}, REOPEN_PANE, "key", null, o), o).kind).toBe("ok");
       expect(checkChord("Mod+Shift+T", "makeStack", "key", {}, o).kind).toBe("reserved");
     }
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 7);
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 10);
   });
 
   it("have a key for the menu bar window, listed with Mini's own and written as the desktop registers it", () => {

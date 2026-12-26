@@ -25,3 +25,11 @@
 .fl-boot-mark { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); animation: fl-boot-in var(--t-quick, 160ms) var(--e-quick, ease-out) 140ms backwards; }
 .fl-boot-slow { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); max-width: 36ch; padding: 0 var(--sp-4); text-align: center; pointer-events: auto; }
 @keyframes fl-boot-in { from { opacity: 0; } }
+
+/* "Switch apps" (frame/switcher/livePreviews.ts): each app's frame is drawn small over its card, where it is, and goes back when the
+   switcher closes. Its size stays, so nothing in it moves; it takes no pointer, and its `inert` and what it was told stay as they are. */
+.fl-host[data-small] { visibility: visible; content-visibility: visible; pointer-events: none; z-index: 63 !important; /* style-ok: one above the switcher (.aps), under menus (70) and toasts (80); zFor is set inline */
+  transform: var(--small-t) !important; transform-origin: 0 0 !important; clip-path: var(--small-c) !important; border-radius: 0 !important; opacity: 1 !important; }
+.fl-host[data-small="off"] { visibility: hidden; }
+.fl-host[data-small-in], .fl-host[data-small-out] { transition: transform var(--dur-slow) var(--e-glide, var(--ease)), clip-path var(--dur-slow) var(--e-glide, var(--ease)); }
+.fl-host[data-small-out] { pointer-events: none; z-index: 63 !important; /* style-ok: as above, on the way back */ }

@@ -10,6 +10,7 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
+import { closeSwitcher, switcherOpen } from "../state/switcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
@@ -145,6 +146,7 @@ const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const KeptWidgetsMount = lazyComponent(() => import("./KeptWidgets").then((m) => m.KeptWidgetsMount));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
+const Switcher = lazyComponent(() => import("./switcher/Switcher").then((m) => m.Switcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
 function DiscussionMount() {
@@ -209,6 +211,7 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <OverlayGuard name="All apps" close={launcher.hide}><Launcher /></OverlayGuard>}
+      {switcherOpen.value && <OverlayGuard name="Switch apps" close={closeSwitcher}><Switcher /></OverlayGuard>}
       {widgetGlanceOpen.value && <OverlayGuard name="Widgets at a glance" close={closeWidgetGlance}><WidgetGlance /></OverlayGuard>}
       <DiscussionMount />
       <ShelfMount />

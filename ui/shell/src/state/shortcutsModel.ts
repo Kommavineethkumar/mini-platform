@@ -241,6 +241,10 @@ export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
 /** The launcher on the list of every open view (frame/palette/openNow.ts). */
 export const GO_TO_OPEN = "openapps.goto";
+/** Every open app as a card (frame/switcher/), and back and forward through the places you have been (state/trail.ts). */
+export const SWITCH_APPS = "openapps.switch";
+export const TRAIL_BACK = "trail.back";
+export const TRAIL_FORWARD = "trail.forward";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
 /** To the newest notification's button (Undo), and back (frame/toastKey.ts). */
@@ -255,6 +259,10 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
     // Control on every platform: ⌘` is the Mac's own, for its windows.
     [LAST_APP]: "Ctrl+`",
+    // Off a Mac Alt alone, never with Ctrl: Ctrl+Alt is AltGr, which types these characters on many keyboards.
+    [SWITCH_APPS]: mac ? "Ctrl+Mod+S" : "Alt+Q",
+    [TRAIL_BACK]: mac ? "Ctrl+Mod+[" : "Alt+[",
+    [TRAIL_FORWARD]: mac ? "Ctrl+Mod+]" : "Alt+]",
     [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
     [SIDEBAR_GO]: "Ctrl+Shift+`",
     // Not F6, which brings back a hidden top bar (frame/ChromeSeam.tsx). No app, browser or system uses this one.
@@ -525,6 +533,9 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: SWITCH_APPS, title: "Switch apps", sub: "Every open app with a picture, your pairs, and where you've been", keywords: ["switch app", "app switcher", "overview", "alt tab", "previews", "pairs"] },
+  { name: TRAIL_BACK, title: "Back to where you were", sub: "The place before this one, in any app", keywords: ["back", "previous", "history", "where was I"] },
+  { name: TRAIL_FORWARD, title: "Forward again", sub: "After going back", keywords: ["forward", "next", "history"] },
   { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
@@ -552,7 +563,7 @@ export function groupOf(name: string): string {
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and page selection";
-  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|trail\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 
