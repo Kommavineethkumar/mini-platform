@@ -118,7 +118,7 @@ function Version({ path, name, commit, view, unsaved, onUsed, onBack }: { path: 
     return () => { here = false; };
   }, [path, commit]);
   const text = got && "text" in got ? got.text : null, doc = view.state.doc;
-  const rows = useMemo(() => (text === null ? [] : collapse(diffLines(text, doc.toString()))), [text, doc]), stats = diffStats(rows);
+  const rows = useMemo(() => (text === null ? [] : collapse(diffLines(text, doc.toString()), 3, true)), [text, doc]), stats = diffStats(rows);
   const time = when(commit.at);
   const copy = () => void copyText(text ?? "").then((ok) => { if (ok) mini.ui.toast("Copied this version of the file"); else mini.ui.toastError("Could not copy this version. Your browser did not allow it."); });
   const use = () => { if (text !== null) { putText(view, text); onUsed(time); } };

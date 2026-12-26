@@ -6,7 +6,7 @@ import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
 import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import { looksSignedIn, NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import type { PartRef } from "../core/pagePart";
-import { outlineScript, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
+import { outlineScript, type PageTree, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
 import { type PageTable, readTables } from "../core/pageTables";
 import { tablesOfHtml } from "../core/pageTablesHtml";
 import { pageTablesScript } from "../core/pageTablesScript";
@@ -20,7 +20,12 @@ import { get } from "./store";
 import { shopPage, shopScript } from "../shop/core/shopScript";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
-export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
+/**
+ * All that one look brought: the plain answer, and the page as it was opened, with its elements when they were asked for. Another watch of the
+ * same page is read from it (`fromLook`), so that the site is asked once.
+ */
+export interface OneLook { url: string; plain?: Extract<Loaded, { ok: true }>; page?: { reading: Reading; tree?: PageTree; shop?: NonNullable<Reading["shop"]> } }
+export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable; look?: OneLook } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
 const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
@@ -45,7 +50,7 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
 
 /** What an engine holds a page to by itself (`host.webview create {stayOut}`): the lists the organisation's rules are judged by. */
-export interface Held { sites?: readonly string[]; /** An agent's page goes nowhere else. */ only?: readonly string[]; httpsOnly?: true }
+export interface Held { sites?: readonly string[]; /** An agent's page goes nowhere else. With `https://` before a name, only over that. */ only?: readonly string[]; httpsOnly?: true }
 /** Whether the organisation keeps Mini from an address, and the same as lists. */
 export type Blocked = ((url: string) => boolean) & { held?: Held };
 /** What Mini asks of every address a page leads to: may it be asked for at all, and may anything of it be read. */
@@ -99,7 +104,7 @@ async function fetched(ctx: LoadCtx, url: string, rules: Rules): Promise<Loaded>
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; /** Its markup too, as it stands once it is drawn. */ html?: boolean; part?: PartRef; table?: TableRef; waiting?: boolean; drawn?: (r: Reading) => boolean; rules: Rules }): Promise<Loaded | null> {
+export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; /** Its markup too, as it stands once it is drawn. */ html?: boolean; part?: PartRef; table?: TableRef; waiting?: boolean; drawn?: (r: Reading) => boolean; /** What other watches of this page would open it for. */ also?: Also; look?: OneLook; rules: Rules }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
   if (rest) await wait(rest);
@@ -111,7 +116,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true, stayOut: { ownNetwork: true, ...want.rules.blocked.held } }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, only: Reading | null = null, grid: PageTable | undefined, no: ProblemCode | undefined;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, only: Reading | null = null, tree: PageTree | null = null, grid: PageTable | undefined, no: ProblemCode | undefined;
   const { part, table } = want;
   /** Its own script may have led the page away, to where the engine did not let it go (`stayOut`): then it stands where it was, mostly empty. */
   const keptFrom = async (): Promise<ProblemCode | undefined> => {
@@ -153,7 +158,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
     // The part may come only when a person gets to it: down the page, a screen at a time, until it is there or the page ends.
     if ((part || table) && last && !cut && !no) for (let step = 0; step <= SCREENS_MAX; step++) {
       if (table) ({ reading: only, table: grid } = onlyTable(last, await ask(TABLES_SCRIPT), table));
-      else if (part) { const tree = treeOfAnswer(await ask(OUTLINE_SCRIPT)); only = tree && onlyPart(last, tree, part); }
+      else if (part) { tree = treeOfAnswer(await ask(OUTLINE_SCRIPT)); only = tree && onlyPart(last, tree, part); }
       if (only) break;
       // Out of time before the page's end: nobody knows whether the part is there.
       cut = overLimit({ startedAt, bytes }, Date.now(), allowed);
@@ -161,7 +166,8 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
       await wait(POLL_MS);
     }
     // A price is read as in an open tab, where the page itself says what is struck through and which sizes can be chosen.
-    if (want.shop && last && !no) sold = shopPage(await ask(shopScript()), last.url);
+    if ((want.shop || want.also?.shop) && last && !no) sold = shopPage(await ask(shopScript()), last.url);
+    if (want.also?.parts && !tree && last && !no && !cut) tree = treeOfAnswer(await ask(OUTLINE_SCRIPT));
     if (want.html && last && !no) html = await ask(HTML_SCRIPT);
   } finally {
     await wv("close", { id }).catch(() => {});
@@ -170,16 +176,49 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
   if (no) return { ok: false, problem: no, bytes };
   if (cut) return { ok: false, problem: cut === "data" ? "too_large" : "slow", bytes };
   if (!last) return { ok: false, problem: "mini_error", bytes };
-  const { ready: _r, size: _s, bytes: _b, ...reading } = last;
+  const { ready: _r, size: _s, bytes: _b, ...reading } = last, { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
+  if (want.look) want.look.page = { reading, ...(tree ? { tree } : {}), ...(sold ? { shop: seen } : {}) };
   if ((part || table) && !readingProblem(reading, url)) return only ? { ok: true, reading: { ...only, via: "page" }, bytes, ...(grid ? { table: grid } : {}) } : { ok: false, problem: table ? "table_gone" : "part_gone", bytes };
-  const { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
-  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes, ...(typeof html === "string" ? { html } : {}) };
+  return { ok: true, reading: { ...reading, ...(sold && want.shop ? { shop: seen } : {}) }, bytes, ...(typeof html === "string" ? { html } : {}) };
 }
 
 /** What is asked of every address that the page at `url` leads to. */
 export async function rulesFor(ctx: LoadCtx, url: string, blocked: Blocked = () => false): Promise<Rules> {
   const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
   return { blocked, never: (at) => (!onNeverList(at, own) ? undefined : at !== url && looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept") };
+}
+
+/** How one watch reads its page. */
+export interface Ways { via?: Via; enough?: (r: Reading) => boolean; part?: PartRef; table?: TableRef; drawn?: (r: Reading) => boolean }
+/** What an opened page is asked for beside its text: what a price is read by, and the elements a part is found among. */
+export interface Also { shop?: boolean; parts?: boolean }
+
+/** What the plain answer comes to for one way of reading. `got` is set when it is enough, and nothing has to be opened. */
+function inText(plain: Loaded, url: string, o: Ways) {
+  const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
+  const one = !!(o.part || o.table), thin = plain.ok && !problem && !one && ((!!o.enough && !o.enough(plain.reading)) || (!!o.drawn && !o.drawn(plain.reading)));
+  const held = o.part && plain.ok && !problem ? onlyPart(plain.reading, treeOfHtml(plain.html ?? ""), o.part) : null;
+  const rows = o.table && plain.ok && !problem ? onlyTable(plain.reading, tablesOfHtml(plain.html ?? "", plain.reading.url), o.table) : null;
+  let got: Extract<Loaded, { ok: true }> | null = null;
+  if (o.via === "page") got = null;
+  else if (o.table) { if (rows?.reading && rows.table && (o.via || asSeen(rows.table, o.table))) got = { ok: true, reading: rows.reading, table: rows.table, bytes: plain.bytes }; }
+  else if (o.part) { if (held?.lines.length && (o.via || saysAsPicked(held, o.part))) got = { ok: true, reading: held, bytes: plain.bytes }; }
+  else if (plain.ok && !problem && !thin) got = plain;
+  return { problem, thin, held, rows, got };
+}
+
+/**
+ * The page for another watch of it, from a look that was taken already: as `loadPage` would read it now, or null when that takes a look of
+ * its own. A part that comes only further down the page and a table a script draws do.
+ */
+export function fromLook(look: OneLook, o: Ways): Extract<Loaded, { ok: true }> | null {
+  const got = look.plain && inText(look.plain, look.url, o).got;
+  if (got) return { ...got, bytes: 0 };
+  const page = look.page;
+  if (!page || o.table || readingProblem(page.reading, look.url) || (o.drawn && !o.drawn(page.reading)) || (o.enough && !page.shop)) return null;
+  if (!o.part) return { ok: true, reading: { ...page.reading, ...(o.enough && page.shop ? { shop: page.shop } : {}) }, bytes: 0 };
+  const only = page.tree && onlyPart(page.reading, page.tree, o.part);
+  return only ? { ok: true, reading: { ...only, via: "page" }, bytes: 0 } : null;
 }
 
 /**
@@ -194,22 +233,22 @@ export async function rulesFor(ctx: LoadCtx, url: string, blocked: Blocked = () 
  * With `table`, the reading is the rows of that table and `table` in the answer the table itself, by the same rules as a part.
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
+ *
+ * `look` in the answer is all that was read, for the other watches of the page; `also` says what they need of it should it be opened.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; table?: TableRef; drawn?: (r: Reading) => boolean; waiting?: boolean; html?: boolean; blocked?: Blocked } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: Ways & { allowed?: { loadMs: number; loadBytes: number }; waiting?: boolean; html?: boolean; blocked?: Blocked; also?: Also } = {}): Promise<Loaded> {
+  const look: OneLook = { url }, got = await loadOnce(ctx, url, o, look);
+  return got.ok ? { ...got, look } : got;
+}
+async function loadOnce(ctx: LoadCtx, url: string, o: Parameters<typeof loadPage>[2] & object, look: OneLook): Promise<Loaded> {
   const rules = await rulesFor(ctx, url, o.blocked);
   if (rules.never(url)) return { ok: false, problem: "never_kept", bytes: 0 };
   const plain = await fetched(ctx, url, rules);
-  const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
-  const one = !!(o.part || o.table), thin = plain.ok && !problem && !one && ((!!o.enough && !o.enough(plain.reading)) || (!!o.drawn && !o.drawn(plain.reading)));
-  const held = o.part && plain.ok && !problem ? onlyPart(plain.reading, treeOfHtml(plain.html ?? ""), o.part) : null;
-  const rows = o.table && plain.ok && !problem ? onlyTable(plain.reading, tablesOfHtml(plain.html ?? "", plain.reading.url), o.table) : null;
-  if (o.table) {
-    if (rows?.reading && rows.table && o.via !== "page" && (o.via || asSeen(rows.table, o.table))) return { ok: true, reading: rows.reading, table: rows.table, bytes: plain.bytes };
-  } else if (o.part) {
-    if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
-  } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
+  if (plain.ok) look.plain = plain;
+  const { problem, thin, held, rows, got } = inText(plain, url, o);
+  if (got) return got;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, ...(o.html ? { html: true } : {}), ...(o.table ? { table: o.table } : o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, look, ...(o.also ? { also: o.also } : {}), ...(o.html ? { html: true } : {}), ...(o.table ? { table: o.table } : o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);

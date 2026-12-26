@@ -27,6 +27,7 @@ import { labMakeApp, labsKnown } from "../state/labSignals";
 import { labOn } from "../state/labs";
 import { personalWorkspace } from "../state/miseStore";
 import { recordIntentSeam } from "../state/seamsSession";
+import { openOutside } from "../state/openOutside";
 import { recordWent, wireWentTo } from "../state/wentTo";
 import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -278,6 +279,7 @@ export function installIntents() {
   handleCentrally("intent.send", (ctx, msg) => { void onIntentSend(ctx, msg); });
   handleCentrally("links.of", onLinksOf);
   handleCentrally("links.open", (ctx, msg) => onLinkOpen(ctx, msg.handle, pressedIn(ctx.itemId)));
+  handleCentrally("open.outside", (ctx, msg) => post(ctx, { type: "open.outside.result", re: msg.id, ok: openOutside(appById.value.get(ctx.appId), msg.url, pressedIn(ctx.itemId)) }));
   wireWentTo(() => labsKnown.peek());
 }
 

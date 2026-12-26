@@ -74,6 +74,15 @@ describe("what is new", () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
     expect(titles()).toEqual(["Page b"]);
   });
+  it("says when there may be more new posts, and opens the site for them", async () => {
+    list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 or more new posts, the newest “Letter 5”", posts: { n: 8, more: true, list: [{ title: "Letter 5", url: "https://a.example/5" }] } })];
+    await show();
+    expect(need(root.querySelector(".pu-now")).textContent).toBe("8 or more new posts");
+    await press("There may be more. Open the site");
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a", url: "https://a.example/" }));
+    expect(onOpen.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+    expect(titles()).toEqual(["Page a"]);
+  });
   it("names several new posts, each a press away, and leaves the others when one is opened", async () => {
     const list_ = [{ title: "Letter 5", url: "https://a.example/5" }, { title: "Letter 4", url: "https://a.example/4" }];
     list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 new posts, the newest “Letter 5”", posts: { n: 8, list: list_ } }), update("b", { url: "https://b.example/1", now: "New post: “Only one”", posts: { n: 1, list: [{ title: "Only one", url: "https://b.example/1" }] } })];

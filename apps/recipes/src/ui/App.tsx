@@ -1,5 +1,5 @@
 // A6 Recipes: gallery by chore (Gallery.tsx), recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { Button, Card, Chip, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -62,6 +62,7 @@ import { AnswerSheet } from "./RunQuestion";
 import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { NEAR_MAX, findRecipes } from "../find";
+import { findRoutines } from "../findRoutines";
 import { searchRecipes } from "../gallery";
 import { useModel } from "./setup";
 import { inWords, lastRunWords, startWords } from "../routineWords";
@@ -104,7 +105,7 @@ type Panel =
   /** A run that stopped to ask, waiting for the person. */
   | { kind: "answer"; runId: string; routineId?: string }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
-  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
+  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** "Make a copy" of this one. */ like?: string; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
   /** A ready idea for an app the person made, filled in and not kept yet. */
   | { kind: "made"; idea: MadeIdea }
   /** A ready-made one for a watched page (../ready/pages.ts). */
@@ -208,6 +209,10 @@ export function App() {
     setPanel({ kind: "edit", key: newDraftKey(), draft: made.form, did: made.note });
   }, [ran, d.actions]);
   const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
+  /** The routine that was just made: the list goes to it. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  /** A routine's sheet saved: the list has it, and goes to it when it is new. */
+  const routineSaved = (made?: string) => { void d.refresh(); setTab("routines"); if (made) setFresh(made); };
   const [shownRun, setShownRun] = useState<string | null>(params.runId ?? null);
   const historyVersion = useRef(0);
   const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
@@ -325,14 +330,15 @@ export function App() {
     return () => { ro.disconnect(); off(); };
   }, []);
 
-  // "/" focuses the recipe search when nothing else is open and the person is not typing.
+  // "/" focuses the search of the tab on show when nothing else is open and the person is not typing.
   const barRef = useRef<HTMLDivElement>(null);
+  const routineBar = useRef<HTMLDivElement>(null);
   const slashReady = useRef(false);
-  slashReady.current = tab !== "routines" && panel.kind === "none" && headMenu === null && !files.open;
+  slashReady.current = panel.kind === "none" && headMenu === null && !files.open;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!slashReady.current || !isSlashToFocus(e)) return;
-      const input = barRef.current?.querySelector<HTMLInputElement>("input");
+      const input = (routineBar.current ?? barRef.current)?.querySelector<HTMLInputElement>("input");
       if (!input) return;
       e.preventDefault();
       input.focus();
@@ -521,7 +527,7 @@ export function App() {
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            </>) : <Routines away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
+            </>) : <Routines bar={routineBar} fresh={fresh} onFresh={() => setFresh(null)} onRecipe={(r) => setPanel({ kind: "detail", id: r.recipeId, inputs: r.inputs })} onCopy={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, like: r.id })} away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
               share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
               installed={d.installed} onLookDeleted={() => setShowDeleted(true)}
               onEdit={(r, fixing) => {
@@ -597,27 +603,27 @@ export function App() {
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
-          onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          onHeld={onHeld} onClose={close} onSaved={routineSaved} />
       )}
       {panel.kind === "routine" && !looking && find(panel.recipeId) && (
-        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} fixing={panel.fixing} presetInputs={panel.inputs} team={team}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
+        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""} ${panel.like ?? ""}`} like={panel.like ? d.routines?.find((x) => x.id === panel.like) : undefined} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} fixing={panel.fixing} presetInputs={panel.inputs} team={team}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={routineSaved} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
       {panel.kind === "cover" && team && covered && (
         <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { saying.current = panel.cover.id; try { await team.coverFor(panel.cover); } catch (e) { saying.current = null; throw e; } return async () => { await team.stopCovering(panel.cover); saying.current = null; }; }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={routineSaved} />
       )}
       {panel.kind === "start" && (
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={routineSaved} />
       )}
       {panel.kind === "page" && (
         <RoutineSheet key={`page ${panel.pick.id} ${panel.watch.id}`} recipe={find(panel.pick.id) ?? panel.pick.recipe} start={pageStart(panel.pick, panel.watch, find(panel.pick.id))} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={find(panel.pick.id) ? undefined : () => api.keepNew(panel.pick.recipe)}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={routineSaved} />
       )}
       {panel.kind === "made" && (
         <RoutineSheet key={`made ${panel.idea.key}`} recipe={panel.idea.recipe} start={panel.idea.start} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={() => api.keepNew(panel.idea.recipe)}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={routineSaved} />
       )}
       {panel.kind === "week" && d.recipes && d.routines && (d.actions.length > 0 || d.catalogue !== "pending") && (
         <SetUpWeek recipes={d.recipes} routines={d.routines} actions={d.actions} starts={starts} onHeld={onHeld} onChanged={() => void d.refresh()} onClose={close} onOther={() => setPanel({ kind: "choose" })} onDone={() => { close(); setTab("routines"); }} />
@@ -659,11 +665,16 @@ const MENU_WIDTH = 220;
 /** A row shows a status pill only when the last run needs the person: the rest is in the row's history. */
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
 const HEAD_MENU_WIDTH = 260;
+/** With this many routines or fewer all of them are in sight, and a search is one more thing to read. */
+const SEARCH_FROM = 7;
+/** How long the row of a routine that was just made is marked. */
+const MADE_MS = 4000;
 /** With this many recipes or fewer, there is nowhere to go to that is not in sight. */
 const GROUPS_FROM = 12;
 
-function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted, installed, onLookDeleted }: {
+function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted, installed, onLookDeleted }: {
   /** The apps with an action here; empty while it is not known. */ installed: ReadonlySet<string>; /** Open Recently deleted. */ onLookDeleted: () => void;
+  /** Where its search stands, for "/". */ bar: { current: HTMLDivElement | null }; /** The one just made, until the list has gone to it. */ fresh: string | null; onFresh: () => void; /** Open the recipe it runs, with its answers. */ onRecipe: (r: RoutineRow) => void; onCopy: (r: RoutineRow) => void;
   away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: readonly Begin[]; onStart: (s: Begin) => void; onEdit: (r: RoutineRow, fixing?: Fixing) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
@@ -696,7 +707,28 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
   }, [runningRows]);
   // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
   // So does what ran while nobody watched, once it is dismissed.
-  useListMotion(list, [...(rows && away.news ? ["away"] : []), ...(rows ?? []).map((r) => r.id)], { selector: ":scope > :is(.rc-away, .card)", layout: open ?? "" });
+  const [q, setQ] = useState(""), [needsOnly, setNeedsOnly] = useState(false);
+  /** Waits for an answer, or its last run did not finish. */
+  const needs = (r: RoutineRow): boolean => !!waitingIn(r.history, Date.now()) || !!runFailure(lastRan(r.history));
+  const needing = (rows ?? []).filter(needs).length, onlyNeeding = needsOnly && needing > 0;
+  const shown = findRoutines(onlyNeeding ? (rows ?? []).filter(needs) : rows ?? [], q, recipes), narrowed = !!q.trim() || onlyNeeding;
+  const showAll = () => { setQ(""); setNeedsOnly(false); };
+  // One that is opened from somewhere else, or was just made, is there whatever was looked for before.
+  useEffect(() => { if (open && rows?.some((r) => r.id === open) && !shown.some((r) => r.id === open)) showAll(); }, [open]);
+  const [made, setMade] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh || !rows?.some((r) => r.id === fresh)) return;
+    showAll(); setMade(fresh); onFresh();
+    // Once the sheet is gone and has given the keyboard back.
+    const t = setTimeout(() => {
+      const at = list.current?.querySelector<HTMLElement>(`.rc-row-open[aria-describedby="routine-${CSS.escape(fresh)}-when"]`);
+      at?.focus({ preventScroll: true }); at?.closest(".card")?.scrollIntoView?.({ block: "center" });
+    }, 50);
+    timers.current = [t, setTimeout(() => setMade(null), MADE_MS)];
+  }, [fresh, rows]);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
+  useListMotion(list, [...(rows && away.news && !narrowed ? ["away"] : []), ...shown.map((r) => r.id)], { selector: ":scope > :is(.rc-away, .card)", layout: open ?? "", view: `${q.trim()}|${onlyNeeding}` });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <RoutineOffers recipes={recipes} actions={actions} starts={starts} onOffer={onOffer} onStart={onStart} onBrowse={onNew} />;
@@ -733,7 +765,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     setBusy(r.id); setErr(null);
     try {
       const d = await api.deleteRoutine(r);
-      deletedAt.current = rows.findIndex((x) => x.id === r.id);
+      deletedAt.current = shown.findIndex((x) => x.id === r.id);
       setAsking(null);
       if (open === r.id) setOpen(null);
       onDeleted(d);
@@ -786,12 +818,25 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
   const told = new Set(away.news?.rows.flatMap((x) => (x.failed ? [x.routine.id] : [])));
 
   const otherBusy = busy;
-  return (
+  return (<>
+    {(rows.length > SEARCH_FROM || narrowed) && (
+      <div ref={bar} class="rc-bar rc-find">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the key is pressed in the field inside */}
+        <div class="rc-search" onKeyDown={escapeClears(q, () => setQ(""))}>
+          <Field value={q} onInput={setQ} ariaLabel="Search routines" placeholder="Search routines" icon="search" width="100%"
+            onEnter={() => { const only = shown.length === 1 && q.trim() ? shown[0] : undefined; if (only) setOpen(only.id); }}
+            trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={() => { setQ(""); bar.current?.querySelector("input")?.focus(); }} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+        </div>
+        {needing > 0 && needing < rows.length && <Chip pressed={onlyNeeding} count={needing} onClick={() => setNeedsOnly(!needsOnly)}>Needs you</Chip>}
+      </div>
+    )}
+    {(rows.length > SEARCH_FROM || narrowed) && <div class="sr-only" role="status">{narrowed ? (shown.length ? `${plural(shown.length, "routine")} found` : "") : ""}</div>}
+    {!shown.length && <Empty icon="search" title={`No routines fit “${q.trim()}”`} sub="Try a word of its name, its recipe or when it runs." action={<Button onClick={() => { showAll(); bar.current?.querySelector("input")?.focus(); }}>Show all routines</Button>} />}
     <div ref={list} class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
-      <Away away={away} actions={actions} refresh={refresh} button={putRight} />
+      {!narrowed && <Away away={away} actions={actions} refresh={refresh} button={putRight} />}
       {err && <ErrorNote error={err} />}
-      {starts.length > 0 && <StartsFold starts={starts} onStart={onStart} />}
-      {rows.map((r) => {
+      {!narrowed && starts.length > 0 && <StartsFold starts={starts} onStart={onStart} />}
+      {shown.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
         const mutating = togglePending.has(r.id) || otherBusy === r.id;
         const hb = isHeartbeat(r);
@@ -814,7 +859,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
-            <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>
+            <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}${made === r.id ? " made" : ""}`}>
               {/* The row's words are the history toggle. Pause and Run now show on hover or focus; More holds every row action. */}
               <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-describedby={`routine-${r.id}-when`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
                 <span class="chev"><Icon name={expanded ? "down" : "right"} size={14} /></span>
@@ -851,6 +896,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
                   : r.enabled && next && !isOnce(r) ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
                 <MenuItem icon={note ? "note" : "edit"} disabled={!editable} onClick={() => { setMenu(null); onEdit(r); }}>{note ? "Open the note" : "Edit"}</MenuItem>
+                {recipe && <MenuItem icon={recipe.icon} onClick={() => { setMenu(null); onRecipe(r); }}>Open its recipe</MenuItem>}
+                {recipe && !r.cover && <MenuItem icon="copy" onClick={() => { setMenu(null); onCopy(r); }}>Make a copy…</MenuItem>}
                 <MenuSep />
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
@@ -912,7 +959,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
           footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || runningRows.has(asking.id) || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
       )}
     </div>
-  );
+  </>);
 }
 
 function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: RoutineRow[], shared?: string): string {

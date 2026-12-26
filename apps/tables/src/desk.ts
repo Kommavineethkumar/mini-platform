@@ -3,7 +3,7 @@
 // without one. It owns no words of the start screen and no DOM.
 import type { Answer, FileSheet, Filter, Question, RowSort, TableFile, Work } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
-import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, unpackAsk, type Asked, type AskPlace } from "./asking";
+import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, turnOf, unpackAsk, type Asked, type AskPlace } from "./asking";
 import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
@@ -26,6 +26,10 @@ export interface Talk {
 }
 type Spot = { top: number; left: number };
 
+/** So many questions can be gone back over. */
+const MOST_PAST = 50;
+/** A question that was on screen, as it stood. */
+interface Passed extends Pick<AskPlace, "only" | "byModel"> { asked: Asked; hand: Filter[]; words: string }
 export interface SheetView extends SheetPlace, AskPlace {
   /** The sheet as the file had it when it was opened. */
   base: FileSheet;
@@ -40,6 +44,12 @@ export interface SheetView extends SheetPlace, AskPlace {
   /** Questions worth asking of it. Null until there was a quiet moment to look. */
   starters: Question[] | null;
   talk: Talk;
+  /** The questions before this one, the last one at the end: "Back to the last question". */
+  past: Passed[];
+  /** The words the question on screen was typed in. The field may say other ones by now. */
+  spoken: string;
+  /** What the last press on the sentence changed. Ticking six values of one condition is one change to go back over. */
+  turn: string;
   /** What `shown` was made with, to know when rows or columns came or went. */
   shape: Shape | undefined;
   /** The number of the last row the file had, by which its line of totals is known. */
@@ -268,7 +278,7 @@ export class Desk {
     if (again) return again;
     const v: SheetView = {
       base, shown: base, rows: [], sort: null, words: "", top: 0, left: 0, only: [], asked: null, chosen: null, was: [], hand: [], answer: null,
-      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {},
+      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {}, past: [], turn: "", spoken: "",
     };
     f.sheets.set(i, v);
     this.settle(v, at, `reckon:${f.id}:${i}`);
@@ -478,16 +488,33 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (now?.pick && !v.asked?.pick) { v.before.sort = v.sort; v.sort = null; }
     else if (!now?.pick && v.before.sort !== undefined) { v.sort ??= v.before.sort; v.before.sort = undefined; }
   }
+  /** Keeps the question on screen to come back to, before another takes its place. */
+  private pass(v: SheetView, next: Question, turn = ""): void {
+    const now = questionOf(v);
+    if (v.asked && now && JSON.stringify(now) !== JSON.stringify(next) && !(turn && turn === v.turn)) v.past = [...v.past, { asked: v.asked, only: v.only, hand: v.hand, byModel: v.byModel, words: v.spoken }].slice(-MOST_PAST);
+    v.turn = turn;
+  }
+  /** The question before this one, with its conditions. */
+  back(): void {
+    const f = this.front, v = this.view(), last = v?.past.at(-1);
+    if (!f || !v || !last) return;
+    v.past = v.past.slice(0, -1); v.turn = "";
+    this.inOrder(v, last.asked);
+    v.before.group = undefined;
+    Object.assign(v, { asked: last.asked, only: last.only, hand: last.hand, byModel: last.byModel, chosen: null, spoken: last.words, talk: { words: last.words } });
+    this.counted(f, v);
+  }
   private counted(f: OpenFile, v: SheetView): void { this.reckon(v); this.arrange(v); this.note(f); this.tell(); }
 
   /** Shows the answer to a question over the rows the person narrowed the table to. `v` may be behind another sheet by now. */
   ask(q: Question, how: { words?: string; byModel?: boolean; note?: string; sent?: boolean } = {}, f = this.front, v = this.view(f)): void {
     if (!f || !v) return;
     const { only, ...asked } = together(v.hand, q);
+    this.pass(v, { ...asked, only });
     if (!v.asked) { v.was = v.only; v.before.answer = { top: v.top, left: v.left }; }
     v.before.group = undefined;
     this.inOrder(v, asked);
-    Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
+    Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, spoken: how.words?.trim() ?? "", talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
   }
   /**
@@ -518,8 +545,9 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   change(q: Question): void {
     const f = this.front, v = this.view(), { only, ...asked } = q;
     if (!f || !v) return;
+    this.pass(v, q, turnOf(questionOf(v), q));
     this.inOrder(v, asked);
-    Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, talk: { words: "" } });
+    Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, spoken: "", talk: { words: "" } });
     this.counted(f, v);
   }
   /** The conditions on the rows, set on the table itself. They are the question's too. */
@@ -549,7 +577,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     v.talk = talk;
     if (asked) {
       this.inOrder(v, null);
-      Object.assign(v, { asked: null, only: v.was, hand: v.was, was: [], chosen: null, byModel: undefined });
+      Object.assign(v, { asked: null, only: v.was, hand: v.was, was: [], chosen: null, byModel: undefined, past: [], turn: "" });
       if (v.before.answer) v.at = v.before.answer;
       v.before = {};
       this.counted(f, v);
@@ -627,13 +655,13 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
    * Changes which rows and columns a sheet has, once the file says that it can: a workbook may have formulas, charts or comments that
    * would be spoilt. `next` is worked out again after that answer, for the person may have typed on meanwhile.
    */
-  private async reshape(next: (e: Edits, sheet: number) => { shape: Shape; at: { row: number; col: number } } | null): Promise<boolean> {
+  private async reshape(next: (e: Edits, sheet: number) => { shape: Shape; at: { row: number; col: number }; typed?: Typed[] } | null): Promise<boolean> {
     const f = this.front, v = this.view();
     if (!f?.table || !v || !this.canType(f) || f.checking) return false;
     const sheet = f.sheet, first = next(f.edits, sheet);
     if (!first || !(await this.allows(f, v, first.shape))) return false;
     const now = next(f.edits, sheet);
-    if (!now || !this.files.includes(f) || !f.edits.reshape(sheet, now.shape, now.at)) { this.tell(); return false; }
+    if (!now || !this.files.includes(f) || !f.edits.reshape(sheet, now.shape, now.at, now.typed)) { this.tell(); return false; }
     this.redraw(f);
     this.typed(f);
     return true;
@@ -671,6 +699,27 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const rows = v.rows.filter((r) => r !== at), i = rows.indexOf(old);
     v.rows = i < 0 ? v.rows : [...rows.slice(0, i + (below ? 1 : 0)), at, ...rows.slice(i + (below ? 1 : 0))];
     this.tell();
+    return at;
+  }
+  /** The same rows once more, under the last of them and in the same order, as one step. By their places on screen; says where the first one is. */
+  async duplicateRows(places: readonly number[]): Promise<number | null> {
+    const f = this.front, v = this.view(), last = places.at(-1);
+    if (!f || !v || last === undefined) return null;
+    const { shown } = v, beside = f.edits.rowAt(f.sheet, last);
+    // A column that works itself out does so in the new rows too. The formulas of a workbook are not written anew: what they come to is.
+    let first = -1, figures = false;
+    const says = places.map((p) => shown.columns.map((c, col) => { if (c.work) return ""; if (shown.formula(p, col) !== null) figures = true; return shown.text(p, col); }));
+    if (!(await this.reshape((e, sheet) => {
+      const made = e.under(sheet, beside, places.length), columns = e.columns(sheet);
+      ({ first } = made);
+      return { shape: { rows: made.rows }, at: { row: first, col: 0 }, typed: says.flatMap((line, i) => line.flatMap((text, k) => (text ? [{ sheet, row: made.first + i, col: columns[k].col, text }] : []))) };
+    }))) return null;
+    const at = f.edits.placeOf(f.sheet, first), old = f.edits.placeOf(f.sheet, beside), mine = (r: number): boolean => r >= at && r < at + places.length;
+    // In a table that is in another order, or shows only some rows, they still come right under the ones they were made from.
+    const rows = v.rows.filter((r) => !mine(r)), i = rows.indexOf(old);
+    if (i >= 0) v.rows = [...rows.slice(0, i + 1), ...places.map((_, k) => at + k), ...rows.slice(i + 1)];
+    this.tell();
+    if (figures) this.done(f, `Duplicated ${count(places.length, "row")}, with results in place of formulas`);
     return at;
   }
   async renameColumn(col: number, name: string): Promise<boolean> {
@@ -837,6 +886,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const own = base.columns.map((_, i) => i), old = was?.columns?.map((c) => c.col) ?? own.slice(0, wide), next = now?.columns?.map((c) => c.col) ?? own, to = (c: number): number => next.indexOf(old[c]);
     v.sort = v.sort && to(v.sort.column) >= 0 ? { ...v.sort, column: to(v.sort.column) } : null;
     if (v.before.sort) v.before.sort = to(v.before.sort.column) >= 0 ? { ...v.before.sort, column: to(v.before.sort.column) } : null;
+    // The questions before this one speak of columns by where they stood.
+    v.past = []; v.turn = "";
     v.widths = next.map((id) => v.widths[old.indexOf(id)]);
     const kept = v.only.length;
     v.only = filtersTo(v.only, to); v.hand = filtersTo(v.hand, to); v.was = filtersTo(v.was, to);

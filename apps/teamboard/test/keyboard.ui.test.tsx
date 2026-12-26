@@ -35,6 +35,7 @@ async function mount(tasks: Task[]) {
       tasks, people: [], can: { write: true, columns: true },
     };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
+    if (method === "POST" && path.endsWith("/move")) return { task: { ...tasks.find((t) => path.includes(`/${t.id}/`)), ...body as object, order: 9, updatedAt: 2 } };
     if (method === "PATCH") { patched(body); return { task: { ...tasks[0], ...body as object, updatedAt: 2 } }; }
     if (method === "GET" && path.includes("/comments")) return { comments: [] };
     if (method === "GET" && path.includes("/notifications")) return { notifications: [] };
@@ -86,4 +87,19 @@ it("saves the open task with Ctrl and Enter while typing, and only when somethin
   await key(notes, "Enter", { ctrlKey: true });
   expect(patched).toHaveBeenCalledTimes(1);
   expect(patched.mock.calls[0]?.[0]).toMatchObject({ notes: "Totals first" });
+});
+
+it("goes to the ends of a column with Home and End, and takes the card there with Alt", async () => {
+  await mount([task(0), task(1), task(2)]);
+  card("task-1").focus();
+  await key(card("task-1"), "End");
+  expect(document.activeElement).toBe(card("task-2"));
+  await key(card("task-2"), "Home");
+  expect(document.activeElement).toBe(card("task-0"));
+  await key(card("task-0"), "End", { altKey: true });
+  const moves = () => request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/move"));
+  expect(moves().at(-1)?.[3]).toMatchObject({ column: "todo", index: 2 });
+  // At the end already: there is nothing to save.
+  await key(card("task-0"), "End", { altKey: true });
+  expect(moves()).toHaveLength(1);
 });

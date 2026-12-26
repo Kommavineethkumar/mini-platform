@@ -59,6 +59,8 @@ export interface Listing {
   sha256?: string; size?: number; scan?: { ok?: boolean; findings?: ScanFinding[] } | null; capabilities?: any[];
   /** Set when the portal operator blocked this version everywhere (who did it is only in the audit log). */
   versionBlockedAt?: number | null;
+  /** The vibe check: what the place asks for and what was found (`readListingVibe`). */
+  vibe?: unknown;
 }
 export interface ScanFinding { level: "info" | "warn" | "block" | string; code: string; message: string }
 export interface PackageInfo { id: string; name: string; description?: string; category?: string; iconSvg?: string | null; publisherUserId?: string }

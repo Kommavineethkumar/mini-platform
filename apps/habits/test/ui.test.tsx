@@ -544,3 +544,93 @@ it("says which year a month beside the calendar is in, once two are in view", ()
   expect(weekLabels(from("2026-11-02", 6))).toEqual(["Nov", "", "", "", "Dec", ""]);
   expect(weekLabels(from("2025-12-08", 10))).toEqual(["Dec", "2025", "", "Jan", "2026", "", "", "Feb", "", ""]);
 });
+
+describe("fewer steps", () => {
+  const list = async () => (await run("habits.list.v1", {})).habits;
+  const add = async (...all: string[]) => { for (const name of all) await run("habits.add.v1", { name }); };
+  const alt = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: true, bubbles: true, cancelable: true })); }); await settle(); };
+  const picked = () => [...document.querySelectorAll<HTMLElement>('[role=dialog] [aria-pressed="true"]')].map(nameOf);
+
+  it("reads days and an amount in the name of a new habit, and shows them as its choices", async () => {
+    await add("Read"); await open(); await press("Add habit");
+    await type("Name", "Gym on Mon and Thu");
+    expect(document.querySelector(".says")?.textContent).toContain("Gym · Mon and Thu.");
+    expect(picked()).toEqual(["Monday", "Thursday"]);
+    // A day more by hand is on top of what was typed, and the name stays the name.
+    await press("Saturday"); await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect((await list())[1]).toMatchObject({ name: "Gym", days: ["mon", "thu", "sat"] });
+  });
+  it("saves what the line said with one Enter, and keeps it all as the name when asked", async () => {
+    await add("Read"); await open(); await press("Add habit");
+    await type("Name", "Drink water, 8 glasses"); await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect((await list())[1]).toMatchObject({ name: "Drink water", every: "day", amount: 8, unit: "glasses" });
+    await press("Add habit"); await type("Name", "Review weekly"); await press("Keep it all as the name");
+    expect(document.querySelector(".says")?.textContent).toBe("");
+    await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect((await list())[2]).toMatchObject({ name: "Review weekly", every: "day" });
+  });
+  it("shows a new habit that is not due today, instead of leaving it folded away", async () => {
+    await add("Read"); await open(); await press("Add habit");
+    await type("Name", "Swim on Sat"); await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect(rows()).toEqual(["Read", "Swim"]);
+    expect(focused()).toContain("Swim");
+  });
+  it("only renames a habit that is there already", async () => {
+    await add("Read"); await open(); await press("More for Read"); await press("Edit");
+    await type("Name", "Gym on Mon"); await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect((await list())[0]).toMatchObject({ name: "Gym on Mon", every: "day" });
+  });
+  it("pauses one until a day, says which, and goes back to what it was", async () => {
+    await add("Read"); await open(); await press("More for Read"); await press("Pause until a day…");
+    await type("Start again on", back(-3)); await key("Enter");
+    expect((await list())[0]).toMatchObject({ status: "paused", pausedUntil: back(-3) });
+    expect(document.body.textContent).toContain("Read is paused until Sunday 27 December.");
+    await press("More for Read"); await press("Change when it starts again…");
+    expect((control("Start again on") as HTMLInputElement).value).toBe(back(-3));
+    await type("Start again on", back(0)); await key("Enter");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Choose a day that is still to come.");
+    await press("Cancel"); if (document.body.textContent?.includes("Leave without saving?")) await press("Leave without saving");
+    await press("Undo");
+    expect((await list())[0]).toMatchObject({ status: "active" });
+  });
+  it("pauses every habit at once and starts them all again, and Undo leaves a pause planned for later as it was", async () => {
+    await add("Read", "Walk", "Sing");
+    await run("habits.update.v1", { habit: "Walk", pausedFrom: back(-10) });
+    const was = (await list()).map((h) => h.nextPause);
+    await open(); await press("More"); await press("Pause all until a day…"); await press("Pause");
+    expect((await list()).map((h) => h.status)).toEqual(["paused", "paused", "paused"]);
+    expect(document.body.textContent).toContain("3 habits are paused until Thursday 31 December.");
+    await press("Undo");
+    expect((await list()).map((h) => h.status)).toEqual(["active", "active", "active"]);
+    expect((await list()).map((h) => h.nextPause)).toEqual(was);
+    await press("More"); await press("Pause all until a day…"); await press("Pause");
+    await press("More"); await press("Start all again");
+    expect((await list()).map((h) => h.status)).toEqual(["active", "active", "active"]);
+  });
+  it("moves a habit to either end in one press, and along with Alt and an arrow", async () => {
+    await add("A", "B", "C", "D"); await open();
+    await press("More for D"); await press("Move to the top");
+    expect(rows()).toEqual(["D", "A", "B", "C"]);
+    await press("More for A");
+    expect(names()).not.toContain("Move to the top");
+    await press("Move to the end");
+    expect(rows()).toEqual(["D", "B", "C", "A"]);
+    const tick = () => root.querySelector<HTMLElement>(".habit .tick"); tick()?.focus();
+    await alt("ArrowDown");
+    expect(rows()).toEqual(["B", "D", "C", "A"]);
+    expect(focused()).toBe("D, today");
+    await alt("ArrowUp"); await alt("ArrowUp");
+    expect(rows()).toEqual(["D", "B", "C", "A"]);
+  });
+  it("adds more to an amount without a sum in the head", async () => {
+    await run("habits.add.v1", { name: "Piano", amount: 60, unit: "minutes" }); await run("habits.tick.v1", { name: "Piano", amount: 30 });
+    await open(); await press("More for Piano"); await press("Enter an amount…");
+    await press("Add it to the 30 so far");
+    expect((control("How much more") as HTMLInputElement).value).toBe("30");
+    expect(focused()).toBe("How much more");
+    await type("How much more", "20");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("makes 50 of 60 minutes");
+    await act(async () => { control("How much more").focus(); }); await key("Enter");
+    expect((await list())[0]?.today.amount).toBe(50);
+  });
+});

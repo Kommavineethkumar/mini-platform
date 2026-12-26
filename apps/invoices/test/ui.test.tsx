@@ -308,7 +308,7 @@ describe("the list", () => {
     expect(said?.textContent).toBe("");
     await type("Find by client or number", "tern"); await settle(220);
     expect(rows()).toHaveLength(1);
-    expect(said?.textContent).toBe("1 found");
+    expect(said?.textContent).toBe("1 invoice, €13 to be paid");
     await type("Find by client or number", "zzz"); await settle(220);
     expect(said?.textContent).toBe("No invoice has those words");
     await press("Show all"); await settle(60);
@@ -625,4 +625,61 @@ describe("what moves", () => {
     await press("Add line"); expect(seen).toContainEqual(expect.stringMatching(/^slides Dates and number/)); expect(document.activeElement).toBe(control("Line 2, description"));
     seen.length = 0; await press("Remove line 1"); expect(seen).toContainEqual(expect.stringMatching(/^goes .*80/)); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
   });
+});
+
+describe("the next invoice for the same client", () => {
+  const first = async (): Promise<string> => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", clientAddress: "2 Quay Street", clientTaxNumber: "GB 1", date: "2026-11-20", currency: "GBP", taxes: [{ name: "VAT", rate: 20 }], lines: [{ what: "Menu design", quantity: 1.5, price: 80.25 }, { what: "Printing", price: 40 }] });
+    await run("invoices.sent.v1", { id: invoice.id, date: "2026-11-20" });
+    return invoice.id;
+  };
+  it("takes the client's details along when the name is typed in full, and leaves alone what was typed", async () => {
+    await first(); await open();
+    await press("New invoice");
+    await type("Client", "blue door"); await type("Line 1, description", "");
+    await settle();
+    expect([(control("Client") as HTMLInputElement).value, (control("Their address") as HTMLInputElement).value]).toEqual(["Blue Door", "2 Quay Street"]);
+    await press("All invoices"); await press("Discard");
+    await press("New invoice");
+    await type("Their address", "Somewhere new"); await type("Client", "Blue Door"); await type("Line 1, description", "");
+    expect((control("Their address") as HTMLInputElement).value).toBe("Somewhere new");
+  });
+  it("puts in the lines of the last one with a press, to the penny, and takes them out again", async () => {
+    await first(); await open();
+    await press("New invoice"); await press("Blue Door");
+    await press("Same lines as 2026-001, 20 Nov");
+    expect(["Line 1, description", "Line 1, quantity", "Line 1, price of one in British pounds", "Line 2, price of one in British pounds"].map((n) => (control(n) as HTMLInputElement).value)).toEqual(["Menu design", "1.5", "80.25", "40"]);
+    expect(all(".total b")[0]?.textContent).toBe("£192.46"); // 120.38 + 40, and 20% of it
+    expect(page()).not.toContain("Same lines as");
+    await press("Take out the lines of 2026-001");
+    expect((control("Line 1, description") as HTMLInputElement).value).toBe("");
+    expect(page()).toContain("Same lines as 2026-001");
+  });
+  it("chooses the days to pay in with a press", async () => {
+    await open(); await press("New invoice");
+    expect(all('[aria-label="Days to pay in"] button').map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["The same day", "false"], ["7 days", "false"], ["14 days", "true"], ["30 days", "false"]]);
+    await press("30 days");
+    await type("Client", "Ana"); await type("Line 1, description", "Work"); await type("Line 1, price of one in euros", "10");
+    await press("Save invoice");
+    expect((await run<{ invoices: { due: string }[] }>("invoices.list.v1", {})).invoices[0]?.due).toBe("2027-01-19");
+  });
+});
+
+it("says what a search found comes to, and Down goes on to the first of them", async () => {
+  for (let i = 0; i < 6; i++) await sent(i < 2 ? "Ana" : `Client ${i}`, "2026-12-10", 10.1 + i);
+  await open();
+  await type("Find by client or number", "ana"); await settle(200);
+  expect(document.querySelector(".found")?.textContent).toBe("2 invoices, €21.20 to be paid");
+  control("Find by client or number").focus(); await key("ArrowDown");
+  expect(at()).toMatch(/^Ana, /);
+});
+
+it("tries again when one invoice could not be read", async () => {
+  await sent("Ana", "2026-12-10", 10);
+  const { call } = shell; let down = true;
+  shell.call = async (action, input) => { if (down && action === "invoices.get.v1") throw new Error("Mini did not answer."); return call?.(action, input); };
+  await open(); await press(/^Ana, /);
+  expect(page()).toContain("This invoice could not be read");
+  down = false; await press("Try again");
+  expect(paper()).toContain("Work");
 });

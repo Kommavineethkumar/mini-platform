@@ -142,7 +142,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           </section>
         ))}
       </div>
-      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place, notFor } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
+      {adding && <PlanDialog day={adding} next={(day) => week.days.find((d) => d.date > day && !d.meals.length)?.date} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place, notFor } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
       {bringing && bring && <BringDialog meal={bringing} place={place ?? ""} onClose={() => setBringing(null)} onSave={async (what) => { const m = bringing, r = await bring(m, what); setBringing(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {inviting && guests && <CountDialog title={`Bring guests to ${inviting.name}`} sub={`People from outside ${place}. Everyone here sees how many come, not who.`} label="Guests" hint={inviting.eats?.mine || inviting.cooks?.mine ? undefined : "You are in too, then."} was={inviting.eats?.guests ?? 0} max={GUESTS_MAX} none="No guests" onClose={() => setInviting(null)} onSave={async (n) => { const m = inviting, r = await guests(m, n); setInviting(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {timing && readyAt && <ReadyDialog meal={timing} place={place ?? ""} onClose={() => setTiming(null)} onSave={async (at) => { const m = timing, r = await readyAt(m, at); setTiming(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}

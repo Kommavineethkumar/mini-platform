@@ -131,3 +131,13 @@ it("shows a file brought in from Mini in the same window, adds nothing by itself
   await press("More"); await press("Export");
   expect(await bring("set.txt", "a\tb\n", "2")).toEqual({ taken: false, why: "Finish or close what is open in Flashcards first." });
 });
+
+it("reads a file that has the answer first the right way round", async () => {
+  await importing();
+  await give("words.csv", "salt,la sal\nmilk,la leche\n");
+  await press(/^Swap front and back/);
+  expect(document.querySelector("[role=dialog] tbody")?.textContent).toContain("la salsalt");
+  await press("Add 2 cards");
+  const id = (await h.host.run<{ decks: { id: string; name: string }[] }>(worker, "flashcards.decks.list.v1", {})).decks.find((d) => d.name === "words")?.id;
+  expect((await h.host.run<{ cards: { front: string }[] }>(worker, "flashcards.deck.get.v1", { deck: id })).cards.map((c) => c.front)).toEqual(["la sal", "la leche"]);
+});

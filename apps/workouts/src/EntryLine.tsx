@@ -3,7 +3,7 @@
 import { Button, Icon } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call, type Desk, messageOf } from "./api";
+import { call, type Desk, messageOf, newBests } from "./api";
 import { dayTitle } from "./days";
 import { exampleIn, readLine } from "./line";
 import { Words } from "./parts";
@@ -27,7 +27,7 @@ export function EntryLine({ desk, text, setText, inputRef, onAdded }: { desk: De
       const r = await call("workouts.log.v1", { text });
       setText("");
       setError(null);
-      desk.tell(r.message, r.undo ?? undefined);
+      desk.tell(r.message + await newBests(r.workout), r.undo ?? undefined);
       onAdded(r.workout.id);
       await desk.refresh();
     } catch (e) { setError(messageOf(e)); } finally { busy.current = false; inputRef.current?.focus(); }

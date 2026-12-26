@@ -263,7 +263,11 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
       case "text": if (typeof raw === "string") values[f.key] = raw; else bad(); break;
       case "select": if (typeof raw === "string" && f.options.some((o) => o.value === raw)) values[f.key] = raw; else bad(); break;
       case "multi": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x)); else bad(); break;
-      case "tags": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]; else bad(); break;
+      case "tags":
+        // Of the agent's sites, what is no text is shown as it stands: Mini holds agents to that list all the same, so "any site" would be wrong.
+        if (Array.isArray(raw) && (f.key === "domains" || raw.every((x) => typeof x === "string"))) values[f.key] = [...new Set(raw.map((x) => (typeof x === "string" ? x.trim() : JSON.stringify(x))).filter(Boolean))];
+        else bad();
+        break;
       case "stain": {
         const { rule, known } = parseStain(raw);
         if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);

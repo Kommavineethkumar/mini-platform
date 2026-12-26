@@ -83,7 +83,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   return <>
     {/* Once the trip is on there is no before: it waits, folded away. */}
     {trip.status === "now" || trip.status === "past" ? items.length > 0 && <Disclosure title={done < all.length ? `${TITLE} (${all.length - done} not done)` : TITLE}>{list(all)}</Disclosure>
-      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" reads={(typed) => dayRead(read(typed).day, today)} onAdd={fixed ? undefined : add}
+      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" keep={`${data.trip.id} to do`} reads={(typed) => dayRead(read(typed).day, today)} onAdd={fixed ? undefined : add}
         aside={all.length > 0 && <span class="tr-aside num">{`${done} of ${all.length} done`}</span>}>
         {list(front)}
         {back.length > 0 && <Disclosure title={`Done before (${back.length})`}>{list(back)}</Disclosure>}

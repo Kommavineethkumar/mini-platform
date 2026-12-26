@@ -22,18 +22,19 @@ export function timesWords(p: UpdatePrefs): string {
 /** What the page says now, and what it said before when that is one short line too. The page's own words. */
 function Words({ u }: { u: PageUpdate }) {
   const now = u.quote ?? u.added?.[0], before = u.gone?.length === 1 && u.added?.length === 1 ? u.gone[0] : undefined;
-  if (u.posts) return <span class="pu-now" dir="auto">{u.posts.n > 1 ? newWords(u.posts, u.ask) : u.now}</span>;
+  if (u.posts) return <span class="pu-now" dir="auto">{u.posts.n > 1 || u.posts.more ? newWords(u.posts, u.ask) : u.now}</span>;
   if (!now) return <span class="pu-now">{u.gone?.[0] ? <>No longer says “<span dir="auto">{u.gone[0]}</span>”</> : "Changed"}</span>;
   return <><span class="pu-now" dir="auto">{now}</span>{before && <span class="pu-was">Before: <span dir="auto">{before}</span></span>}</>;
 }
 
 /** Several new posts, each a press away. Reading one leaves the others here. */
 function Posts({ u, onOpen }: { u: PageUpdate; onOpen(u: PageUpdate): void }) {
-  const list = u.posts?.list.filter((p) => p.url) ?? [], more = (u.posts?.n ?? 0) - list.length;
+  const list = u.posts?.list.filter((p) => p.url) ?? [], more = (u.posts?.n ?? 0) - list.length, { quote: _q, ...rest } = u;
   return (
     <ul class="pu-posts" aria-label={`New on ${u.title}`}>
-      {list.map((p) => { const { quote: _q, ...rest } = u; return <li key={p.url}><button type="button" dir="auto" onClick={() => onOpen({ ...rest, url: p.url ?? u.url, title: p.title })}>{p.title}</button></li>; })}
+      {list.map((p) => <li key={p.url}><button type="button" dir="auto" onClick={() => onOpen({ ...rest, url: p.url ?? u.url, title: p.title })}>{p.title}</button></li>)}
       {more > 0 && <li class="muted">and {more} more</li>}
+      {u.posts?.more && <li><button type="button" onClick={() => onOpen(rest)}>There may be more. Open the site</button></li>}
     </ul>
   );
 }
@@ -77,7 +78,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
               </button>
               <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon="check" label={`Mark ${u.title} as seen`} title="Mark as seen" onClick={() => void seen([u], `Marked “${u.title}” as seen.`)}><span class="rl-word">Mark as seen</span></Button></span>
               {(u.goesOn || hasMore(u)) && <span class="row-acts rl-done"><IconButton icon="more" size={13} label={`More for ${u.title}`} haspopup="menu" expanded={menu?.id === u.id} onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === u.id ? null : { id: u.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} /></span>}
-              {u.posts && u.posts.n > 1 && <Posts u={u} onOpen={onOpen} />}
+              {u.posts && (u.posts.n > 1 || u.posts.more) && <Posts u={u} onOpen={onOpen} />}
             </li>
           ))}
         </ul>

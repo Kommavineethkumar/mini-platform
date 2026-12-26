@@ -1,3 +1,4 @@
+import { mustPassFirst, readListingVibe, yesSays } from "@mini/types/vibe";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
@@ -13,7 +14,7 @@ import { requesterName } from "../approvalsQueue";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import "./admin.css";
-import { CapabilitiesCard, ScanCard } from "./ListingFacts";
+import { CapabilitiesCard, ScanCard, VibeCard } from "./ListingFacts";
 import { templatePreview, templateSummary, templateVersionLabel, type SavedRequiredTemplate } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
@@ -262,7 +263,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
     const w = t.scopeKind === "workspace" ? s.org.workspaces.find(w => bare(w.id) === t.scopeId) : undefined;
     return w?.slug && s.org.workspaces.some(other => other.id !== w.id && other.name === w.name) ? `${label} (${w.slug})` : label;
   };
-  const pending = listing.status === "pending";
+  const pending = listing.status === "pending", checked = readListingVibe(listing.vibe), vibe = yesSays(checked), held = mustPassFirst(checked);
   const name = listing.name ?? listing.packageId;
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
@@ -272,6 +273,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
     const reviewed = {
       decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
+      ...(decision === "approve" && vibe ? { vibe } : {}),
     };
     return mutate(`${name} ${label}`, () => api.decideListing(listing.id, reviewed), decision === "block" ? {
       title: `Block this listing for ${name} ${listing.version}?`,
@@ -290,7 +292,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
 
   return (
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={() => { if (retire()) onClose(); }}
-      footer={pending ? <><Button kind="danger" disabled={busy || unfinishedNote} onClick={() => decide("block")}>Block</Button><Button disabled={busy || unfinishedNote} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy || unfinishedNote} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
+      footer={pending ? <><Button kind="danger" disabled={busy || unfinishedNote} onClick={() => decide("block")}>Block</Button><Button disabled={busy || unfinishedNote} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy || unfinishedNote || held} onClick={() => decide("approve")}>{vibe === "skipped" && !held ? "Approve without a check" : "Approve"} for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
       {listing.versionBlockedAt ? <Note icon="lock" tone="err" action={s.isOperator && <Button size="sm" disabled={busy} onClick={() => void unblock()}>Unblock version</Button>}>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</Note> : null}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
@@ -303,6 +305,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       </div>
       {listing.description && <div style={{ fontSize: "var(--fs-body)" }}>{listing.description}</div>}
 
+      <VibeCard listing={listing} />
       {/* The package facts fold away; a scan warning opens them, because it bears on the decision. */}
       <Fold id="catalog-listing-details" title="Details" sub="Security scan, what it can use, onboarding templates"
         autoOpen={(listing.scan?.findings ?? []).some((f) => f.level !== "info")}>

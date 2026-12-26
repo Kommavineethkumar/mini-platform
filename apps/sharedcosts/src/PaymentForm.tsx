@@ -16,6 +16,10 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const [next] = g.payments, write = (n: number): string => n.toFixed(decimalsToShow(minorOf(n, g.currency), g.currency));
   const [from, setFrom] = useState(entry?.from ?? next?.from ?? g.people[0]?.name ?? ""), [to, setTo] = useState(entry?.to ?? next?.to ?? g.people[1]?.name ?? "");
   const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
+  /** What `f` is to give `t` by the group's own sums, as it is typed; empty when that is nothing. */
+  const owed = (f: string, t: string): string => { const p = g.payments.find((x) => x.from === f && x.to === t); return p ? write(p.amount) : ""; };
+  /** The amount the form put in itself: it follows the two people until another one is typed. */
+  const [offered, setOffered] = useState(entry ? null : amount);
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving(), form = useRef<HTMLFormElement>(null);
   const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
   const [asOpened] = useState(fields);
@@ -36,6 +40,11 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
     // Of a payment there is already, only what was changed here: what another window or the Agent changed meanwhile stays.
     try { await onSave(entry ? Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== asOpened[k as keyof PaymentFields])) : fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
+  /** Nobody pays themselves: picking the other one turns the two round. */
+  function between(f: string, t: string): void {
+    setProblem(null); setFrom(f); setTo(t);
+    if (offered !== null && amount === offered) { setAmount(owed(f, t)); setOffered(owed(f, t)); }
+  }
   const change = (run: () => void): void => { setProblem(null); run(); };
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
   const after = "ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "", said = useSaid(problem ? "" : after);
@@ -54,8 +63,8 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {problem?.at === "all" && <ErrorNote error={problem.help} />}
         <div class="pair">
-          <Select label="Who paid" value={from} options={people} onChange={(v) => change(() => setFrom(v))} {...marks("paid")} />
-          <Select label="Who got it" value={to} options={people} onChange={(v) => change(() => setTo(v))} {...(problem?.at === "to" ? { invalid: true } : {})} />
+          <Select label="Who paid" value={from} options={people} onChange={(v) => between(v, v === to ? from : to)} {...marks("paid")} />
+          <Select label="Who got it" value={to} options={people} onChange={(v) => between(v === from ? to : from, v)} {...(problem?.at === "to" ? { invalid: true } : {})} />
         </div>
         <div class="pair">
           <Field label={`Amount (${currencyOf(g.currency).symbol})`} value={amount} placeholder={example(g.currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")} />

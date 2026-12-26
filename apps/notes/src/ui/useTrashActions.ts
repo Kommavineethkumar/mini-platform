@@ -12,8 +12,8 @@ export function useTrashActions(
   { selRef, workspace, navigation, pending }: NotesRefs,
   { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge }: {
     roomRef: Ref<NotesRoom | null>; connectGen: Ref<number>; connecting: Ref<boolean>; trashRequest: Ref<number>;
-    /** The note the "Undo" in the last delete toast brings back. */
-    lastTrashed: Ref<{ id: string; ws: string | undefined } | null>;
+    /** The notes the "Undo" of each delete toast brings back, the last deleted at the end. */
+    lastTrashed: Ref<{ id: string; ws: string | undefined }[]>;
     purgeReview: Ref<PurgeChoice | null>; trash: NoteView[] | null; trashError: string | null;
     loadTrash: () => Promise<void>; flush: () => Promise<boolean>; upsert: (n: NoteView) => void;
     setViewScope: (scope: "notes" | "trash") => void; setTag: (tag: string | null) => void; setSel: (sel: Sel) => void;
@@ -60,7 +60,7 @@ export function useTrashActions(
       upsert(note);
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
-      if (lastTrashed.current?.id === id) lastTrashed.current = null;
+      lastTrashed.current = lastTrashed.current.filter((x) => x.id !== id);
       // Restore the list even after navigation, but open the note only if the user is still in the original view.
       const s = selRef.current;
       if (nav === navigation.current && (s.kind === "none" || (s.kind === "trash" && s.id === id))) {
@@ -74,9 +74,9 @@ export function useTrashActions(
     } finally { restoringTrash.current.delete(key); }
   };
   const undoDelete = async () => {
-    const last = lastTrashed.current;
+    const last = lastTrashed.current.at(-1);
     if (!last || last.ws !== workspace.current || last.ws !== mini.context?.workspace) return;
-    lastTrashed.current = null;
+    lastTrashed.current = lastTrashed.current.slice(0, -1);
     await restoreNote(last.id);
   };
   const purge = async (target: PurgeChoice) => {
@@ -124,7 +124,7 @@ export function useTrashActions(
       if (gone.length && ws === workspace.current && ws === mini.context?.workspace) {
         trashRequest.current++;
         setTrash((c) => (c ? c.filter((n) => !gone.includes(n.id)) : c));
-        if (lastTrashed.current && gone.includes(lastTrashed.current.id)) lastTrashed.current = null;
+        lastTrashed.current = lastTrashed.current.filter((x) => !gone.includes(x.id));
         const s = selRef.current;
         if (s.kind === "trash" && gone.includes(s.id)) { selRef.current = { kind: "none" }; setSel({ kind: "none" }); }
       }
