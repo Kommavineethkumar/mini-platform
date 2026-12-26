@@ -174,7 +174,7 @@ function Sum({ l, few, category, going }: { l: Look; few: boolean; category: str
   if (!l.closed.length) return <><p class="quiet mo-sub">{l.open.length ? `${hoursWord(l.open.length)} ${l.open.length === 1 ? "is" : "are"} planned${l.over ? " and not closed out" : ""}.` : category ? "Nothing of this category. Choose All to see the others." : "A rest counts too."}</p>{!category && going}</>;
   const lived = new Set(l.closed.map((h) => h.date)).size, value = valueVersus(l), change = category ? "" : moved(l);
   return <>
-    <p class="quiet mo-sub">{few ? "It says more once a few more hours are closed." : `${versus(l)}${change ? ` ${change}` : ""}`}</p>
+    <p class="quiet mo-sub">{few ? "This page says more once a few more hours are closed." : `${versus(l)}${change ? ` ${change}` : ""}`}</p>
     <dl class="kpis" aria-label={`${periodName(l.period)} in numbers`}>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v">{l.average === null ? <><span aria-hidden="true">–</span><span class="sr-only">No value yet</span></> : <>{valueWord(Math.round(l.average * 10) / 10)}<span class="pt-of"> of 5</span></>}</dd>{value && !few && <dd class="pt-vs">{value}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">With an output</dt><dd class="kpi-v">{l.withOutput}<span class="pt-of"> of {l.closed.length}</span></dd></div>

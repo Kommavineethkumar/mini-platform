@@ -109,7 +109,7 @@ it("says what to do with nothing closed, and goes to the last month that has som
   render(null, root); seed("2026-10-06", "09:00", "Read"); await open(); await key("m", { code: "KeyM", altKey: true });
   expect(text()).toContain("No hours closed in December yet");
   await press("Go to October 2026");
-  expect(text()).toContain("1 hour in October"); expect(text()).toContain("It says more once a few more hours are closed.");
+  expect(text()).toContain("1 hour in October"); expect(text()).toContain("This page says more once a few more hours are closed.");
 });
 
 it("says when the hours cannot be read, and reads them again", async () => {

@@ -35,7 +35,7 @@ button.mo-day:hover:not(:disabled), button.mo-week:hover:not(:disabled) { backgr
 .mo-count { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .mo-unit { font-weight: var(--fw-regular); color: var(--muted); }
 .mo-bars { display: flex; align-items: flex-end; gap: 2px; height: var(--sp-6); } /* style-ok: the gap between two bars */
-.mo-bars > i { flex: 0 1 var(--sp-2); min-width: 2px; border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--ud-c); }
+.mo-bars > i { flex: 0 1 var(--sp-2); min-width: 2px; border-radius: 2px 2px 0 0; background: var(--ud-c); } /* style-ok: a bar this narrow turns into a dome with a token's corner */
 .mo-bars > .is-plain { opacity: var(--op-soft); }
 .mo-bars > .is-open { background: transparent; box-shadow: inset 0 0 0 1px var(--ud-c); }
 .mo-words { display: grid; margin-top: auto; font-size: var(--fs-meta); line-height: 1.35; color: var(--muted); }
