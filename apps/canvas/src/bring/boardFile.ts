@@ -26,6 +26,7 @@ const SHAPE_CHARS = 32 * 1024;
 const BOX_FIELDS: Record<keyof BoxShape, boolean> = {
   kind: true, parent: true, x: true, y: true, w: true, h: true, rot: true, fill: true, stroke: true, text: true, textSize: true, mind: true, skip: true, clip: true,
   notes: true, card: true, source: true, page: true, code: true, timeline: true, picture: true, table: true, locked: true, hidden: true,
+  proto: true, starts: true,
   // About an app, a talk or a thing on this computer.
   notInApp: false, madeIn: false, sketched: false, talk: false, review: false, thing: false,
   // The library a part follows (parts.ts) is this place's own.

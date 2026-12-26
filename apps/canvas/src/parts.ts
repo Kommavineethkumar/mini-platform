@@ -398,7 +398,7 @@ export function resetOps(w: World, ids: readonly ShapeId[], d?: PartDrawing): Do
 
 // ------------------------------------------------------------------ what an edit may do to a copy
 
-const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "x", "y", "rot", "parent", "skip", "notes", "source"]);
+const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "proto"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "proto", "starts", "x", "y", "rot", "parent", "skip", "notes", "source"]);
 const ROOM: ReadonlySet<string> = new Set(["y", "h"]);
 /**
  * An edit as the copies on the board allow it: a piece may have its own words, colours and size of words, and may be hidden (which
