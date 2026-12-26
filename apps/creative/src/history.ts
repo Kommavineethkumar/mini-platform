@@ -162,7 +162,7 @@ export function cardOf(t: Touch): string | null {
   const v = t.after ?? t.before;
   if (!v) return null;
   if (v.t === "card") return t.id;
-  if (v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "detail") return v.card;
+  if (v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "detail" || v.t === "when") return v.card;
   return null;
 }
 
@@ -208,6 +208,14 @@ export function sayStep(step: Step, laneTitle: (lane: string) => string, textOf:
     const ticked = b?.t === "detail" && a?.t === "detail" && b.part === "step" && a.part === "step" && b.done !== a.done;
     return { what: !b ? "added a step to" : !a ? "removed a step from" : ticked ? (v.done ? "ticked a step on" : "unticked a step on") : "changed a step on", card: short, id, kind: "edit" };
   }
+  if (v.t === "when") {
+    const off = (x: Item | undefined) => x?.t !== "when" || x.off === true;
+    return { what: off(main.after) ? "took off the timeline" : off(main.before) ? "put on the timeline" : "changed the dates of", card: short, id, kind: "edit" };
+  }
+  if (v.t === "lane") {
+    const was = main.before?.t === "lane" ? main.before : undefined, now = main.after?.t === "lane" ? main.after : undefined, name = `the lane “${v.title}”`;
+    return { what: now?.gone && !was?.gone ? `removed ${name}` : was?.gone && now && !now.gone ? `brought back ${name}` : `changed ${name}`, card: null, id: null, kind: "other" };
+  }
   return { what: "changed the board", card: short, id, kind: "other" };
 }
 const cardText = (step: Step, id: string): string | undefined => {
@@ -246,7 +254,7 @@ export const SHELF_CHARS = 30_000;
 
 const isRec = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const KEYS = new Set(["t", "card", "items", "by", "at"]);
-const HANGS = new Set(["vote", "react", "stack", "stackname", "detail"]);
+const HANGS = new Set(["vote", "react", "stack", "stackname", "detail", "when"]);
 
 /** Why a value cannot be kept on the shelf; null when it can. Strict: a card first, then only what hangs on that card. */
 export function shelfProblem(x: unknown): string | null {

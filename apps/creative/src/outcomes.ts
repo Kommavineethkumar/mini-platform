@@ -18,6 +18,7 @@ import { agreementOf } from "./agree";
 import { questionsOf } from "./answers";
 import { breakoutOf, breakoutOn, cardTables, joinsOf, seatsOf, withoutOtherTables } from "./breakout";
 import { askedOut, calmOf, mayJoin, withoutCalm } from "./calm";
+import { doorSide } from "./door";
 import { shortLinks } from "./CardWords";
 import { standing, tasksOf, type BoardRead, type Standing, type TaskEntry } from "./cardTasks";
 import type { CardTaskHere } from "./cardTaskItems";
@@ -126,6 +127,8 @@ export function foundIn({ row, entries, arrangement = {}, me, now, park = false,
   return { session: row.session, items: items_, cards: board.cards, ...(open.length ? { until: Math.min(...open) } : {}) };
 }
 
+/** A session whose host asks people to knock is looked at again after this long, for one who has not been let in. */
+const DOOR_AGAIN_MS = 30_000;
 /** How long a room may take to say what it holds. */
 const SETTLE_MS = 4000;
 /** Reads one session with presence off, so nobody sees this person in it. Null when it cannot be read now. */
@@ -139,7 +142,10 @@ export async function readSession(collab: Pick<MiniCollab, "room"> | undefined, 
     const entries = room.entries();
     // Offline a session can look empty because it was never read here.
     if (entries.length === 0 && room.status !== "live") return null;
-    return foundIn({ ...o, entries: [...entries], arrangement: room.arrangement(), me: (room.scope.self ?? ME).id, now: Date.now() });
+    const me = (room.scope.self ?? ME).id, now = Date.now();
+    // Its host asks people to knock, and this person is not in: nothing of it is told before they are, as at its door.
+    if (doorSide(me, null, null, (room.presence?.() ?? []) as Parameters<typeof doorSide>[3], now).kind === "outside") return { session: o.row.session, items: [], cards: 0, until: now + DOOR_AGAIN_MS };
+    return foundIn({ ...o, entries: [...entries], arrangement: room.arrangement(), me, now });
   } catch { return null; } finally { room?.close(); }
 }
 

@@ -24,8 +24,9 @@
 //
 // Pure but for `askRoom` and `askSession`, which are handed the rooms.
 import { feedbackNoteId, type MiniCollab, type WorkQuestion } from "@mini/sdk";
-import { CARD_APP_NAME, LANES, oneLine, roomOf, validItem, type Card, type Item, type Kind } from "./model";
+import { CARD_APP_NAME, LANES, oneLine, roomOf, validItem, type Card, type Entry, type Item, type Kind, type Lane } from "./model";
 import { IN_STEP_APP, isTellRoom, newestSessionFrom, sayTold, sessionEnded, takenUp, type InStepPane, type TellRoom } from "./sessionInStep";
+import { lanesIn } from "./laneItems";
 import { roomSettled } from "./trail";
 import { readLinkedBook } from "./reviewFollows";
 
@@ -40,9 +41,8 @@ export const questionId = (session: string, card: string): string => feedbackNot
 /** Whether a card is a question an app put to the session. */
 export const isQuestion = (c: Pick<Card, "fromApp">): boolean => c.fromApp?.ask === true;
 
-/** Where a question goes in a session of this kind: its "Questions" lane when it has one, else its first lane. */
-export function questionLane(kind: Kind): string {
-  const lanes = LANES[kind];
+/** Where a question goes in a session of this kind, or one with these lanes: its "Questions" lane when it has one, else its first lane. */
+export function questionLane(kind: Kind, lanes: readonly Lane[] = LANES[kind]): string {
   return (lanes.find((l) => l.id === "question") ?? lanes[0])?.id ?? "";
 }
 
@@ -134,7 +134,7 @@ export async function askRoom(
   if (clock() > until) return null;
   const at = clock();
   const id = newId();
-  const card: Card = { t: "card", text: question, lane: questionLane(kind), at, fromApp: { app: IN_STEP_APP, at, ask: true } };
+  const card: Card = { t: "card", text: question, lane: questionLane(kind, lanesIn(room.entries() as Iterable<Entry<Item>>, kind)), at, fromApp: { app: IN_STEP_APP, at, ask: true } };
   let seq: number | undefined;
   try {
     await room.batch([{ op: "set", id, value: card, ifSeq: 0 }], { onApplied: (_i, s) => { seq = s; } });
