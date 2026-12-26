@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstallReview } from "../../../api/client";
-import { asListed, askGroups, eachOf, planFromListing, planFromReview, sameAsk } from "./addTogether";
+import { asListed, askGroups, eachOf, planFromListing, planFromReview, sameAsk } from "./addTogetherPlan";
 import { countWords, memberOf, type Around, type Entry } from "./members";
 
 const entry = (id: string, x: object = {}): Entry => ({ packageId: `dev.test.${id}`, name: id, version: "1.0.0", publisher: "Test", source: "local", scopeKind: "public", availability: "available", ...x }) as unknown as Entry;

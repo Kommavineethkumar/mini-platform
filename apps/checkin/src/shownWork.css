@@ -1,4 +1,4 @@
-/* "Show your work" (shownWork.ts): cards under a check-in, a picture as wide as a card's side, and the box to add one. */
+/* "Show your work" (shownWorkRules.ts): cards under a check-in, a picture as wide as a card's side, and the box to add one. */
 .wk { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin-block-start: var(--sp-2); }
 .wk p { margin: 0; }
 .wk[data-over] { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-md); }
