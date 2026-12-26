@@ -1,7 +1,7 @@
 // Before the first deck: one card of an example to turn over and answer, right on the page. The answer is what adds the example
 // (through the same actions as any deck), counts for its card, and goes on to the next one. It says so before the press, and
 // the example is named as one wherever it shows, with one press that removes it.
-import { Button, ErrorNote } from "@mini/kit";
+import { Button, ErrorNote, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { addAll, call, words } from "./api";
 import type { DeckRow } from "./decks";
@@ -16,7 +16,9 @@ export const focusTry = (root: HTMLElement | null): void => root?.querySelector<
 
 export function TryCard({ onGoOn }: { /** The example is there, and its first card is answered. */ onGoOn: (deck: string) => Promise<void> }) {
   const [shown, setShown] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const back = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null), back = useRef<HTMLDivElement>(null);
+  // As in a review: the answer drops in under the question, which makes room for it.
+  useMakesRoom(box, shown ? "answer" : "", ":scope > .answer, :scope > .answer ~ *");
   useEffect(() => { if (shown) back.current?.focus({ preventScroll: true }); }, [shown]);
   async function answer(a: Answer) {
     if (busy) return;
@@ -29,7 +31,7 @@ export function TryCard({ onGoOn }: { /** The example is there, and its first ca
     } catch (e) { setError(words(e)); setBusy(false); }
   }
   return (
-    <section class="try" aria-label="Try a card">
+    <section ref={box} class="try" aria-label="Try a card">
       <p class="muted">Try a card: what is the capital?</p>
       <div class="side" data-size="m"><Words>{TRY.front}</Words></div>
       {shown ? <>

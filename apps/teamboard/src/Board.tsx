@@ -44,7 +44,8 @@ import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, 
 import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
 import type { Sort, ViewMode, ViewPrefs } from "./table";
-import { useBoardMotion } from "./boardMotion";
+import { edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
+import { useBoardMotion, useLineGlide } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, addedBack, addedLeft, addedWords, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
 import type { UndoAdded, UndoDelete, UndoDue, UndoProject, UndoStep } from "./undo";
 import { onlySamples, untouchedSample, type ProjectPlan } from "./projectPlan";
@@ -1995,6 +1996,26 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const colMids = useRef<{ column: string; scrollTop: number; mids: number[] } | null>(null);
   const dragRaf = useRef(0);
   const dragPending = useRef<{ column: string; el: HTMLElement; y: number } | null>(null);
+  /** A column that holds more than it shows, and a board wider than its pane, go on while a card is held near their edge. */
+  const heldAt = useRef({ x: 0, y: 0 });
+  const edge = useRef<EdgeScroll>();
+  useEffect(() => () => edge.current?.stop(), []);
+  /** The column at a place of the window, whichever one last heard of the card: they move under a pointer that rests. The empty room under a short column is that column's too. */
+  const columnAt = (x: number, y: number): { id: string; el: HTMLElement } | null => {
+    const hit = document.elementFromPoint?.(x, y), cols = colsRef.current;
+    const el = hit?.closest<HTMLElement>("[data-col]") ?? (hit && cols?.contains(hit) ? [...cols.querySelectorAll<HTMLElement>("[data-col]")].find((c) => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top; }) : null), id = el?.dataset.col;
+    return el && id !== undefined ? { id, el } : null;
+  };
+  const holdAt = (x: number, y: number) => {
+    heldAt.current = { x, y };
+    const body = columnAt(x, y)?.el.querySelector<HTMLElement>(".col-body"), cols = colsRef.current;
+    edge.current ??= edgeScroll(() => { const { x, y } = heldAt.current, at = columnAt(x, y); if (at) lineAt(at.id, at.el, y); else setDropAt(null); });
+    edge.current.over(x, y, [...(cols ? [{ el: cols, axis: "x" as const }] : []), ...(body ? [{ el: body, axis: "y" as const }] : [])]);
+  };
+  const lineAt = (column: string, el: HTMLElement, y: number) => {
+    const index = indexFromY(measureColumnMids(column, el), y);
+    setDropAt((prev) => (prev && prev.column === column && prev.index === index ? prev : { column, index }));
+  };
   const measureColumnMids = (column: string, el: HTMLElement): number[] => {
     const body = el.querySelector<HTMLElement>(".col-body");
     const scrollTop = body ? body.scrollTop : el.scrollTop;
@@ -2021,32 +2042,37 @@ export function Board({ ctx }: { ctx: Ctx }) {
     cancelDragRaf();
     setDrag({ id: t.id });
   };
-  const endDrag = () => { dragRef.current = null; colMids.current = null; cancelDragRaf(); setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
+  const endDrag = () => { edge.current?.stop(); dragRef.current = null; colMids.current = null; cancelDragRaf(); setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
   /** Also for dragenter: on Linux a drop is refused after one that nobody took, until the pointer moves again. */
-  const overColumn = (e: DragEvent, column: string) => {
+  const overColumn = (e: DragEvent, column: string, el = e.currentTarget as HTMLElement) => {
     if (!dragRef.current) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    dragPending.current = { column, el: e.currentTarget as HTMLElement, y: e.clientY };
+    dragPending.current = { column, el, y: e.clientY };
     if (!dragRaf.current) {
       dragRaf.current = requestAnimationFrame(() => {
         dragRaf.current = 0;
         const p = dragPending.current;
         dragPending.current = null;
         if (!p || !dragRef.current) return;
-        const mids = measureColumnMids(p.column, p.el);
-        const index = indexFromY(mids, p.y);
-        setDropAt((prev) => (prev && prev.column === p.column && prev.index === index ? prev : { column: p.column, index }));
+        lineAt(p.column, p.el, p.y);
       });
     }
   };
-  const dropOn = (e: DragEvent, column: string) => {
+  /** After a column heard of it, or beside all of them. */
+  const overBoard = (e: DragEvent) => {
+    if (!dragRef.current) return;
+    if (!(e.target as Element | null)?.closest?.("[data-col]")) { const at = columnAt(e.clientX, e.clientY); if (at) overColumn(e, at.id, at.el); else { cancelDragRaf(); setDropAt(null); } }
+    holdAt(e.clientX, e.clientY);
+  };
+  const dropOn = (e: DragEvent, told: string) => {
     const id = dragRef.current;
     if (!id) return;
     e.preventDefault();
+    const under = columnAt(e.clientX, e.clientY), column = under?.id ?? told;
     // The line is a preview. At release, use the actual drop and current card geometry.
     colMids.current = null;
-    const at = indexFromY(measureColumnMids(column, e.currentTarget as HTMLElement), e.clientY);
+    const at = indexFromY(measureColumnMids(column, under?.el ?? e.currentTarget as HTMLElement), e.clientY);
     endDrag();
     landCard(id, { x: e.clientX - grip.current.x, y: e.clientY - grip.current.y });
     void doMove(id, column, at);
@@ -2418,7 +2444,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* Nothing matches: say so once, above the columns. */}
       {view === "board" && nothingMatches && noMatches}
       {view === "board" && (
-        <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
+        <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue} onDragOver={overBoard} onDragEnter={overBoard} onDrop={(e) => { const at = dragRef.current ? columnAt(e.clientX, e.clientY) : null; if (at) dropOn(e, at.id); }}>
           <OpenBy.Provider value={openBy}>
           {columns.map((c) => (
             <ColumnView key={c.id} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
@@ -2777,6 +2803,7 @@ function ColumnView(p: {
   onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
+  useLineGlide(body, p.dropIndex);
   useViewPlace(body, p.view, p.filtered);
   // A long column draws a part of itself. Its foot too while a task is added there.
   const drawn = useDrawn(p.tasks, { scroller: body, guessPx: 92, keep: p.bring, foot: p.adding, itemOf: (el) => el.closest<HTMLElement>(".task-wrap")?.dataset.flipKey });
@@ -2817,7 +2844,7 @@ function ColumnView(p: {
   }, [cue]);
   const over = overBy(p.total, p.room);
   return (
-    <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragEnter={p.onDragOver} onDragOver={p.onDragOver} onDrop={p.onDrop}>
+    <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-col={p.column.id} data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragEnter={p.onDragOver} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
         <h2 class="name" title={p.column.name}>{p.column.name}</h2>

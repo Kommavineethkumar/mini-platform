@@ -14,7 +14,9 @@ import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
+import { leaveGhost } from "@mini/kit";
 import { SecretCovers } from "./coverSecrets";
+import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { LastCommand } from "./lastCommand";
@@ -389,6 +391,8 @@ export class LiveSession {
   private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
+  /** The way back to the newest output while the pane is scrolled back (latest.ts). */
+  private latest: LatestPill;
 
   /** Labs: this session's commands (sessionLog.ts) and the pinned one (stickyCommand.tsx). Null while no lab needs them. */
   log: SessionLog | null = null;
@@ -434,6 +438,7 @@ export class LiveSession {
     if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
+    this.latest = new LatestPill(this.el, this.term, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); });
     this.last = new LastCommand(this.term, () => this.cwd);
     this.shellIntegration();
     this.syncCommandLabs();
@@ -800,7 +805,7 @@ export class LiveSession {
     if (this.dropCue.textContent !== label) this.dropCue.textContent = label;
   }
 
-  private hideDropCue(): void { this.dropCue?.remove(); this.dropCue = null; }
+  private hideDropCue(): void { if (this.dropCue) leaveGhost(this.dropCue); this.dropCue?.remove(); this.dropCue = null; }
 
   /** Is the drop cue showing (tests)? */
   get dropCueLabel(): string | null { return this.dropCue?.textContent ?? null; }
@@ -1311,6 +1316,7 @@ export class LiveSession {
     this.hideDropCue();
     this.scheduleFit.cancel();
     this.copilotUi?.clear();
+    this.latest.dispose();
     this.sticky?.dispose(); this.sticky = null;
     this.log?.dispose(); this.log = null;
     this.afterFail?.dispose(); this.afterFail = null;
