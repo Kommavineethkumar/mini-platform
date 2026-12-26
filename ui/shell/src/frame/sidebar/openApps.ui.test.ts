@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
+import { idleApps, openRows, resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
+import { parked } from "../../state/frames";
+import { setUnsaved } from "../../state/unsaved";
 import { apps, badges, boot, focusedId, layout, openView, toasts, winH } from "../../state/store";
 import { launcher } from "../../state/launcher";
 import { folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
@@ -12,6 +14,7 @@ import { must } from "../../testSupport";
 import { Sidebar } from "../Sidebar";
 import { ArcList } from "./Arc";
 import { sidebarCommand } from "./commands";
+import { OpenAppsAbove } from "./OpenApps";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
@@ -50,6 +53,15 @@ describe("in the Browser layout", () => {
     expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
     expect(rows()).toEqual(["notes", "canvas", "builder"]);
     expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("a middle press on a row closes that app, as on its icon, and another button does not", () => {
+    open("notes", "canvas");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    const middle = (button: number) => act(() => { row("notes").querySelector(".sb-r")?.dispatchEvent(new MouseEvent("auxclick", { button, bubbles: true, cancelable: true })); });
+    middle(2); expect(rows()).toEqual(["notes", "canvas"]);
+    middle(1); expect(rows()).toEqual(["canvas"]);
+    expect(toasts.value.at(-1)?.action).toBe("Undo");
   });
 
   it("lists an app's other rows over its tabs, so a changed page is not below a long list of them", () => {
@@ -380,5 +392,48 @@ describe("many open apps above a list", () => {
     expect(document.activeElement?.classList.contains("sb-sechead")).toBe(true);
     key("ArrowDown");
     expect(document.activeElement).toBe(tile("notes"));
+  });
+});
+
+describe("the heading's menu", () => {
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  const item = (words: string) => must(items().find((el) => el.textContent?.startsWith(words)), words);
+  const ask = () => act(() => { must(root.querySelector(".sb-openhead"), "heading").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 })); });
+
+  it("closes the apps that are not on screen in one go, and Undo brings their rows back in their places", () => {
+    open("notes", "canvas", "builder");
+    act(() => render(h(OpenAppsAbove, {}), root));
+    expect(root.querySelector('[aria-label="More for open apps"]')).not.toBeNull();
+    ask();
+    press(item("Close the 2 apps not on screen"));
+    expect(openRows.value.map((r) => r.appId)).toEqual(["builder"]);
+    expect(toasts.value.at(-1)?.text).toBe("Closed 2 apps.");
+    act(() => toasts.value.at(-1)?.onAction?.());
+    expect(openRows.value.map((r) => r.appId)).toEqual(["notes", "canvas", "builder"]);
+  });
+
+  it("leaves out an app with something new, and has no close row when nothing can go", () => {
+    badges.value = { notes: 2 };
+    open("notes", "canvas", "builder");
+    act(() => render(h(OpenAppsAbove, {}), root));
+    expect(root.querySelector('[aria-label="More for open apps"]')).toBeNull(); // one app: its own row closes it
+    ask();
+    expect(items().map((el) => el.textContent)).toContain("Close the app not on screen");
+    press(item("Close the app"));
+    expect(openRows.value.map((r) => r.appId)).toEqual(["notes", "builder"]);
+    ask();
+    expect(items().some((el) => el.textContent?.startsWith("Close"))).toBe(false);
+    press(item("Collapse"));
+    expect(rows()).toEqual([]);
+  });
+
+  it("leaves out an app with unsaved changes", () => {
+    open("notes", "canvas", "builder");
+    parked.value = [{ item: { id: "n1", appId: "notes", viewId: "main", slot: "pane" } as never, lastActive: 5 }];
+    act(() => { setUnsaved("n1", true); });
+    expect(idleApps.value).toEqual(["canvas"]);
+    act(() => { setUnsaved("n1", false); });
+    expect(idleApps.value).toEqual(["notes", "canvas"]);
+    parked.value = [];
   });
 });

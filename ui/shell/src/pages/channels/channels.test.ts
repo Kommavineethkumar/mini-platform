@@ -398,7 +398,7 @@ describe("Channels settings", () => {
   it("offers Remove for an unavailable channel that still holds a credential", async () => {
     channels = [ready({ available: false, unavailableReason: "Sign in to a portal first", enabled: false, state: "off" })];
     await mount();
-    expect(root.textContent).toContain("Not available on this computer: Sign in to a portal first");
+    expect(root.textContent).toContain("Join an organisation first, in Settings › Accounts › Accounts and organisations.");
     expect((button("Telegram") as HTMLButtonElement).disabled).toBe(true);
     expect(root.querySelectorAll("input").length).toBe(0);
     await click("Remove");
