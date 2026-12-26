@@ -211,6 +211,20 @@ describe("refreshing", () => {
     expect(got.post.partial).toBeUndefined();
   });
 
+  it("gives a post from before its picture, and neither makes it new nor unread by that", async () => {
+    const one = (text: string) => rss([{ n: 1, daysAgo: 1, text }]), f = fake({ web: { [FEED]: one('<img src="/boat.jpg">Water') } });
+    const { site } = await f.worker["articles.site.follow.v1"]({ feed: FEED }, f.ctx);
+    const [post] = await listed(f);
+    expect(post?.picture).toBe("https://river.example/boat.jpg");
+    await f.worker["articles.posts.mark.v1"]({ items: [{ siteId: site.id, id: post?.id ?? "" }], read: true }, f.ctx);
+    // As an older version kept it, with what it had no word for.
+    f.store.set(KEYS.posts(site.id), (f.store.get(KEYS.posts(site.id)) as Post[]).map(({ picture: _p, ...p }) => p));
+    f.store.set(KEYS.site(site.id), (({ body: _b, ...s }) => s)(f.store.get(KEYS.site(site.id)) as Site & { body?: string }));
+    age(f, site.id, 2 * HOUR);
+    expect(await f.worker["articles.refresh.v1"]({ force: true }, f.ctx)).toMatchObject({ added: 0 });
+    expect(await listed(f, "site", site.id)).toMatchObject([{ id: post?.id, picture: "https://river.example/boat.jpg", readAt: expect.any(Number) }]);
+  });
+
   it("says what is wrong in words, and asks less and less often", async () => {
     const { f, site } = await setUp();
     const stored = () => f.store.get(KEYS.site(site.id)) as Site & { nextAt: number };

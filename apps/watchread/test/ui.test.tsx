@@ -399,3 +399,24 @@ describe("lists of their own", () => {
     await press("Undo"); await type("Your lists", "Book club"); expect(rows("To watch or read")).toEqual(["Dune", "Emma"]);
   });
 });
+
+describe("thoughts and lines", () => {
+  const changed = () => send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "said:x" });
+  const kept = () => [...(top()?.querySelectorAll(".wr-thoughts > li") ?? [])].map((li) => [li.querySelector(".wr-thought")?.textContent, li.querySelector(".wr-thought-foot .muted")?.textContent]);
+  it("keeps one with where they are now, changes it, and brings a deleted one back", async () => {
+    await seed("Dune book"); await mount(); await press("Dune"); expect(top()?.textContent).not.toContain("Thoughts and lines"); await press("Start", top() ?? undefined); await run("watchread.update.v1", { id: await idOf("Dune"), page: 143 }); await send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "u:x" });
+    await press("Keep one"); expect(document.activeElement).toBe(field("What do you want to keep")); expect(field("Where in it (optional)").value).toBe("Page 143"); await press("Keep it"); expect(top()?.textContent).toContain("Write down what you want to keep first.");
+    await type("What do you want to keep", "Fear is the mind-killer."); await act(async () => { field("These are its own words").click(); }); await press("Keep it");
+    expect(kept()).toEqual([["“Fear is the mind-killer.”", "Page 143 · today"]]); await settle(30); expect(document.activeElement?.textContent).toBe("Keep one");
+    await press("Change: Fear is"); await type("Where in it (optional)", "Page 12"); await press("Save changes"); expect(kept()[0]?.[1]).toBe("Page 12 · today"); await press("Undo"); await changed(); expect(kept()[0]?.[1]).toBe("Page 143 · today");
+    await press("Delete: Fear is"); expect(kept()).toEqual([]); await press("Undo"); await changed(); expect(kept()).toHaveLength(1);
+  });
+  it("puts Escape on an empty box back to its button, and shows the last few of many", async () => {
+    await seed("Dune book"); const id = await idOf("Dune"); await run("watchread.move.v1", { id, to: "underway" }); for (let i = 1; i <= 8; i++) await run("watchread.thoughts.add.v1", { id, text: `Thought ${i}` });
+    await mount(); await press("Dune"); expect(kept().map((k) => k[0])).toEqual(["Thought 8", "Thought 7", "Thought 6", "Thought 5"]); await press("Show 4 more"); expect(kept()).toHaveLength(8);
+    await press("Keep one"); await key(field("What do you want to keep"), "Escape"); await settle(30); expect(top()?.textContent).toContain("Thoughts and lines"); expect(document.activeElement?.textContent).toBe("Keep one");
+    // What was typed is not lost by Escape, nor when the page is closed over it.
+    await press("Keep one"); await key(await type("What do you want to keep", "Half a thou"), "Escape"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Close"); await press("Dune"); await press("Keep one"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Cancel");
+    await press("New list"); await key(await type("Name of the new list", "Boo"), "Escape"); expect(document.activeElement?.textContent).toBe("New list");
+  });
+});
