@@ -2,6 +2,7 @@
 // which rows stand under each. Pure; drawing and moving are the views' own.
 import type { Column, Sheet } from "@mini/tables";
 import { canMeasure, compareWords, figure, keysOf, OTHER, showNumber, wordsOf } from "@mini/tables/ask";
+import { huesAmong } from "../hues";
 import { sample } from "./calendar/months";
 import { colOf, type Ref, refOf } from "./look";
 
@@ -21,7 +22,7 @@ export const REST = "\n";
 /** So many values get a place of their own; with more, the most common ones do. */
 export const MOST = 30;
 /** What is kept of an order that was set by hand. */
-const KEEP = 60, LONG = 100;
+const KEEP = 40, LONG = 80;
 export const foldOf = (s: string): string => s.trim().toLowerCase();
 
 // Well known words in the order they are gone through, so that "Done" does not stand before "Open" because of the alphabet.
@@ -65,6 +66,9 @@ export function lanesOf(sheet: Sheet, rows: readonly number[], col: number, orde
   for (const r of rows) lanes[place[code[r]]].rows.push(r);
   return lanes;
 }
+
+/** The colours of the values that stand here, an emptied one among them, so that none changes its colour when its last card leaves. */
+export const lanesHues = (lanes: readonly Lane[]): ((value: string) => number | null) => huesAmong([...new Set(lanes.filter((l) => l.key && l.key !== REST).map((l) => l.key))]);
 
 // ---- the figure on top of them -------------------------------------------------------------------------------------
 export const adding = (c: Column | undefined): c is Column => !!c && canMeasure(c, "sum");

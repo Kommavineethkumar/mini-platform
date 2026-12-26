@@ -12,6 +12,7 @@ interface How {
   /** The column whose values the cards stand under, or -1. */
   by: number;
   lanes: readonly Lane[];
+  hue(value: string): number | null;
   /** The column that was found, and its values, stay the ones from the first change on: emptying a value must not take its place away. */
   pin(): void;
   /** Brings a card on screen, where not every one is drawn. */
@@ -37,7 +38,7 @@ export interface CardWork {
   over: ComponentChildren;
 }
 
-export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by, lanes, pin, seek }: How): CardWork {
+export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by, lanes, hue, pin, seek }: How): CardWork {
   const { desk, canType, view: { shown, rows } } = p, column = shown.columns[by], works = !!column?.work;
   const [held, setHeld] = useState<number>(), [told, tell] = useState(""), [still, setStill] = useState<"" | "say" | "said">("");
   const [menu, setMenu] = useState<{ row: number; at: { x: number; y: number }; from: HTMLElement }>(), [moving, setMoving] = useState<{ row: number; at: { x: number; y: number } }>();
@@ -96,7 +97,7 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
       <span class="sr-only" role="status">{told}</span>
       {menu && <CardMenu at={menu.at} from={menu.from} onClose={() => setMenu(undefined)} onTable={() => p.onRow(menu.row)} onOpen={p.onOpen === p.onRow ? undefined : () => p.onOpen(menu.row)}
         onMove={movable(menu.row) ? () => setMoving({ row: menu.row, at: menu.at }) : undefined} onDuplicate={canType ? () => void duplicate(menu.row) : undefined} onRemove={canType ? () => void remove(menu.row) : undefined} />}
-      {moving && <MoveMenu at={moving.at} lanes={targets} now={movedTo ?? ""} hue={(v) => deck.hue(by, v)} onMove={(key) => put(moving.row, key, true)} onClose={() => setMoving(undefined)} />}
+      {moving && <MoveMenu at={moving.at} lanes={targets} now={movedTo ?? ""} hue={hue} onMove={(key) => put(moving.row, key, true)} onClose={() => setMoving(undefined)} />}
     </>,
   };
 }

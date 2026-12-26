@@ -7,7 +7,7 @@ export const SIZES: readonly Size[] = ["small", "medium", "large"];
 export const GAP = 10, SIDE = 14, HEAD = 40;
 /** Per size: the least width of a card, the lines of its name and how high one is, and the line of the large figure. cards.css has the same type sizes. */
 const OF: Record<Size, { wide: number; lines: number; line: number; figure: number }> = {
-  small: { wide: 156, lines: 1, line: 17, figure: 23 }, medium: { wide: 232, lines: 2, line: 17, figure: 26 }, large: { wide: 330, lines: 3, line: 20, figure: 36 },
+  small: { wide: 156, lines: 1, line: 17, figure: 23 }, medium: { wide: 232, lines: 2, line: 17, figure: 26 }, large: { wide: 330, lines: 2, line: 20, figure: 36 },
 };
 const PAD = 20, BETWEEN = 6, FIELD = 21, SORT = 18;
 export const titleLines = (size: Size): number => OF[size].lines;

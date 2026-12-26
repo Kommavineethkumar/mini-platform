@@ -109,6 +109,8 @@ stand in the order the table is in. The columns are the values of the best text 
 well known words, of numbered steps, or as they come. From the first change on, the order is kept with the view (`per` in its choices), so a value that was
 emptied keeps its column, and a new column is in the table only once a card is in it. With more than 30 values the most common have a column and the rest
 are together under "Everything else". Sums come from `figure()`, the code of every answer. A heading is carried by `carry.ts` as a card with a number below 0.
+The cards (`views/cards/`) are all of one height, which `layout.ts` counts from what stands on them: whoever changes a line height in `gallery.css`
+changes it there too.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

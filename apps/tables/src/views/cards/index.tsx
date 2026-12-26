@@ -3,14 +3,13 @@
 // is layout.ts, a card is ../cardParts.tsx, what is done to it ../useCards.tsx. It follows the order, Find and the conditions of the table.
 import { Button, EmptyPanel, Icon, MenuItem, MenuSep, Popover, Segmented, textScaleNow } from "@mini/kit";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { huesOf } from "../../hues";
 import { count } from "../../words";
 import { beenOn } from "../been";
 import { useCarry } from "../calendar/carry";
 import { useRoom } from "../calendar/Weeks";
 import { CardChoices, ColumnPick, deckOf, type Found, foundFor, laneOfRow, RowCard, under } from "../cardParts";
 import { Chip } from "../Chip";
-import { adding, keeping, type Kept, keptOf, type Lane, lanesOf, REST, sortingColumns, sumOn } from "../lanes";
+import { adding, keeping, type Kept, keptOf, type Lane, lanesHues, lanesOf, REST, sortingColumns, sumOn } from "../lanes";
 import { colOf, refOf } from "../look";
 import type { ViewProps } from "../registry";
 import { useCards, useOneStop } from "../useCards";
@@ -41,7 +40,7 @@ function Gallery({ by, ...p }: ViewProps & { by: number }) {
   const mixed = lanes.some((l) => l.key === REST);
   const deck = useMemo(() => { const d = deckOf(shown, set, foundFor(b, shown, -1, 4), grouped ? [by] : []); return mixed ? { ...d, show: [by, ...d.show] } : d; }, [shown, by, mixed, set.title, set.show, set.edge, set.figure]);
   const sums = useMemo(() => (grouped && adding(shown.columns[deck.figure]) ? new Map(lanes.map((l) => [l.key, sumOn(shown, deck.figure, l.rows)])) : undefined), [lanes, deck.figure]);
-  const order = lanes.filter((l) => l.key !== REST).map((l) => l.label), hue = grouped ? huesOf(shown, by) : () => null;
+  const order = lanes.filter((l) => l.key !== REST).map((l) => l.label), hue = lanesHues(lanes);
   const keep = (change: Partial<Kept>) => onSet({ per: keeping(shown, set.per, by, { order, ...change }) });
   const pin = () => { if (order.join("\n") !== kept.order.join("\n")) keep({}); };
   const isShut = (key: string): boolean => grouped && kept.shut.includes(key), fold = (key: string) => keep({ shut: isShut(key) ? kept.shut.filter((k) => k !== key) : [...kept.shut, key] });
@@ -54,7 +53,7 @@ function Gallery({ by, ...p }: ViewProps & { by: number }) {
   const scrollTo = (s: Spot) => { const el = box.current, to = el && scrollFor(plan, s, el.scrollTop, room.h, head); if (el && to !== null) { el.scrollTop = to; look(); } };
   /** A card that was just moved stands elsewhere once this is drawn, so it is looked for then. */
   const sought = useRef<number | null>(null);
-  const work = useCards(p, root, { deck, by, lanes, pin, seek: (row) => { sought.current = row; } });
+  const work = useCards(p, root, { deck, by, lanes, hue, pin, seek: (row) => { sought.current = row; } });
   useLayoutEffect(() => { const row = sought.current, s = row === null ? null : spotOf(plan, row); sought.current = null; if (s) scrollTo(s); });
   useCarry(root, { may: work.movable, no: work.cannot, drop: (row, where) => work.put(row, where, false) });
   useOneStop(root);

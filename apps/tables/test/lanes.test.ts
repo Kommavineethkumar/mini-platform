@@ -2,8 +2,9 @@
 import { newTable } from "@mini/tables/file";
 import { answer } from "@mini/tables/ask";
 import { describe, expect, it } from "vitest";
+import { huesOf } from "../src/hues";
 import { guess } from "../src/views/cardParts";
-import { bestLanes, keeping, keptOf, lanesOf, MOST, REST, sumOn, usual } from "../src/views/lanes";
+import { bestLanes, keeping, keptOf, lanesHues, lanesOf, MOST, REST, sumOn, usual } from "../src/views/lanes";
 
 const sheet = async (columns: string[], rows: string[][]) => (await newTable({ columns, rows }, { dayFirst: true })).sheet(0);
 const all = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -31,6 +32,13 @@ describe("rows under the values of a column", () => {
     expect(lanes.reduce((n, l) => n + l.rows.length, 0)).toBe(s.rows);
     // One that the person asked for has its place all the same.
     expect(lanesOf(s, all(s.rows), 1, ["P99"])[0]).toMatchObject({ name: "P99", rows: [139] });
+  });
+  it("keeps every value's colour when one of them is emptied, and gives the same as the rest of the app while none is", async () => {
+    const at = async (...states: string[]) => sheet(["Task", "Status"], states.map((x, i) => [`t${i}`, x])), full = await at("Open", "Done", "Late", "Review"), less = await at("Open", "Open", "Late", "Review"), order = ["Open", "Late", "Review", "Done"];
+    const hues = (s: Awaited<ReturnType<typeof at>>) => { const h = lanesHues(lanesOf(s, all(4), 1, order)); return order.map(h); };
+    expect(hues(less)).toEqual(hues(full));
+    expect(hues(full)).toEqual(order.map(huesOf(full, 1)));
+    expect(new Set(hues(full)).size).toBe(4);
   });
   it("adds up exactly, as an answer does, in the look of the column", async () => {
     const s = await sheet(["Status", "Amount"], [["Open", "$0.10"], ["Open", "$0.20"], ["Done", "$1,204.50"], ["Open", "TBC"], ["Late", ""], ...all(8).map((i) => ["Later", `$${i}.05`])]), lanes = lanesOf(s, all(s.rows), 0);

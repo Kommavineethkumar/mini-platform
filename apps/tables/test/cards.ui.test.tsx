@@ -119,6 +119,23 @@ describe("a table as cards", () => {
     expect([cell(3), at()]).toEqual(["Sold out", 3]);
   });
 
+  it("shows what the person chooses, and keeps it with the file", async () => {
+    await open(PLAN);
+    await press(all(".vb button").find((x) => words(x) === "Cards"));
+    look("choices");
+    await press(all('[role="radio"]').find((x) => words(x) === "Large"));
+    const box = all("label").find((x) => words(x) === "Stock")?.querySelector("input");
+    await act(async () => { box?.click(); });
+    await wait();
+    expect([one(".cg")?.dataset.size, card(0)?.getAttribute("aria-label")]).toEqual(["large", "Oak table, Status In stock, Kind Furniture, Price $420.00"]);
+    expect(desk().view()?.look.sets.cards).toEqual({ size: "large", show: [{ col: "Kind" }, { col: "Price" }] });
+    look("large");
+    // Under many values the rest stand together, and say which one they have.
+    await act(async () => { desk().setChoices("cards", { group: { col: "Product" } }); });
+    await wait();
+    expect(all(".cg-group")).toHaveLength(7);
+  });
+
   it("draws only what is near of 200,000 rows, and goes to the last one", async () => {
     await open(`Task,Status\n${Array.from({ length: 200_000 }, (_, i) => `Task ${i},${["Open", "Done", "Late"][i % 3]}`).join("\n")}\n`);
     expect(all(".rc").length).toBeLessThan(60);

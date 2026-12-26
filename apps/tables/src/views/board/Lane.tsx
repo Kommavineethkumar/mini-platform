@@ -7,7 +7,7 @@ import { type CardActs, type Deck, RowCard } from "../cardParts";
 import { Chip } from "../Chip";
 import { type Lane as Value, REST } from "../lanes";
 
-const STEP = 20, NEAR = 800;
+const STEP = 20, NEAR = 400;
 export interface LaneActs { menu(key: string, el: HTMLElement): void; open(key: string): void; add(key: string): void }
 
 function CardList({ rows, held, ...card }: { rows: readonly number[]; held?: number; deck: Deck; acts: CardActs; movable: (row: number) => boolean; extra?: number }) {

@@ -4,12 +4,11 @@
 import { Button, Checkbox, EmptyPanel, Field, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { codeOf, wordsOf } from "@mini/tables/ask";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { huesOf } from "../../hues";
 import { count } from "../../words";
 import { beenOn } from "../been";
 import { useCarry } from "../calendar/carry";
 import { CardChoices, ColumnPick, deckOf, type Found, foundFor, laneOfRow, under } from "../cardParts";
-import { adding, bestLanes, foldOf, keeping, type Kept, keptOf, lanesOf, REST, sortingColumns, sumOn } from "../lanes";
+import { adding, bestLanes, foldOf, keeping, type Kept, keptOf, lanesHues, lanesOf, REST, sortingColumns, sumOn } from "../lanes";
 import { colOf, type Ref, refOf, TABLE } from "../look";
 import type { ViewProps } from "../registry";
 import { useCards, useOneStop } from "../useCards";
@@ -34,7 +33,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
   const kept = useMemo(() => keptOf(shown, set.per, by), [shown, set.per, by]), lanes = useMemo(() => lanesOf(shown, rows, by, kept.order), [shown, rows, by, kept.order.join("\n")]);
   const deck = useMemo(() => deckOf(shown, set, foundFor(b, shown, by), [by]), [shown, by, set.title, set.show]);
   const total = colOf(shown, set.sum), sums = useMemo(() => (adding(shown.columns[total]) ? new Map(lanes.map((l) => [l.key, { name: shown.columns[total].name, ...sumOn(shown, total, l.rows) }])) : undefined), [lanes, total]);
-  const hue = huesOf(shown, by), hides = set.empty === false, rest = lanes.find((l) => l.key === REST);
+  const hue = lanesHues(lanes), hides = set.empty === false, rest = lanes.find((l) => l.key === REST);
 
   // ---- what is kept of the columns -----------------------------------------------------------------------------
   const named = lanes.filter((l) => l.key !== REST), order = named.map((l) => l.label);
@@ -51,7 +50,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
   const fold = (key: string, on: boolean) => { keep({ shut: on ? [...kept.shut, key] : kept.shut.filter((k) => k !== key) }); toLane.current = key; };
   /** Where the keyboard goes once a column was folded, opened or made. */
   const toLane = useRef<string | null>(null);
-  const work = useCards(p, root, { deck, by, lanes, pin });
+  const work = useCards(p, root, { deck, by, lanes, hue, pin });
   const seen = lanes.filter((l) => !hides || l.rows.length > 0);
 
   // ---- moving ----------------------------------------------------------------------------------------------------
@@ -130,7 +129,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
 
 /** A new value: its column is there at once, and the value is in the table with the first card that comes to it. */
 function NewLane({ at, name, onStart, onClose }: { at: At; name: string; onStart: (value: string) => void; onClose: () => void }) {
-  const [value, setValue] = useState(""), [tried, setTried] = useState(false), go = () => { setTried(true); if (value.trim()) onStart(value.slice(0, 100)); };
+  const [value, setValue] = useState(""), [tried, setTried] = useState(false), go = () => { setTried(true); if (value.trim()) onStart(value.trim().slice(0, 80)); };
   return (
     <Popover x={at.x} y={at.y} width={260} role="dialog" label="New column" onClose={onClose}>
       <div class="rc-choices bd-make"><Field label={`New ${name}`} value={value} onInput={setValue} onEnter={go} autoFocus placeholder="In review" error={tried && !value.trim() ? "Give it a name." : undefined} /><Button kind="primary" onClick={go}>Add column</Button></div>
