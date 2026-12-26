@@ -2143,7 +2143,10 @@ export function App() {
     folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, show: (to) => guard(() => showItem(to, "dir")),
     newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"),
   });
+  // What stands in place of the list has its own files: quick look and details go by those, not by the rows behind it.
+  const covered = start.open ? { spots: [], noPanel: true } : fresh.panel || finder.panel || ask.panel || flags.panel ? { spots: [] } : collections.panel ? { spots: collections.spots } : undefined;
   const look = useLook({ // Quick look and details (Labs: look/)
+    cover: covered,
     workspace: itemWorkspace, folder: path, shown, picked: picking.active ? picking.has : undefined, cursor: selectedRow, file: (preview && openedWorkspace.current !== mini.context?.workspace) || changed.gone ? null : selection,
     open: (target, kind) => { const row = shown.find((item) => item.path === target); if (row) { pointAtRow(); selectEntry(row, narrow); } else guard(() => showItem(target, kind)); },
     point: (target) => { rowCursor(target); showRow(shownPaths.indexOf(target)); }, list: () => listRef.current, about: (file) => story.rows(file)[0],
@@ -2166,12 +2169,12 @@ export function App() {
     },
   };
   const rowMenu = useRowMenu(rowHost);
-  collections.wire({ jobs: picking.jobs, available: itemsAvailable, picked: () => picking.active ? pickRows.filter((row) => picking.has(row.path)) : [], rows: (row) => rowHost.rows({ path: row.path, name: row.name, kind: row.kind, size: row.size, mtime: row.mtime, hidden: false, blocked: false }) });;
+  collections.wire({ jobs: picking.jobs, available: itemsAvailable, picked: () => picking.active ? pickRows.filter((row) => picking.has(row.path)) : [], rows: (row) => rowHost.rows({ path: row.path, name: row.name, kind: row.kind, size: row.size, mtime: row.mtime, hidden: false, blocked: false }), ...(look.on ? { look } : {}) });
   const onBoards = useOnBoards(selection, itemWorkspace);
   const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
   const rules = useRules({ // Folder rules (Labs: rules/)
     folder: path, workspace: itemWorkspace, noFolder: !!noFolder, drafts: () => selectionRef.current && (dirtyRef.current || fileTextComposing()) ? [selectionRef.current] : [], moved: (from, to) => followItem(from, to), refresh: refreshShownFolder,
-    go: (to) => guard(() => void enterFolder(to)), list: () => listRef.current,
+    go: (to) => guard(() => { start.leave(); void enterFolder(to); }), list: () => listRef.current, atStart: start.open,
   });
   const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
   openTidy.current = tidy.openFor;
@@ -2451,7 +2454,8 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   // The Changed view has its own order, the last to change first, and is no tree.
   const inChanged = filter === "changed" && !searching;
-  const sortRows: MoreRow[] = inChanged || start.open ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
+  // The order is the list's own, and what stands in its place has one of its own or none.
+  const sortRows: MoreRow[] = inChanged || covered ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
   const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
@@ -2587,6 +2591,7 @@ export function App() {
       unbookmark: async (folder) => { const out = await api.removeBookmark(folder); if (readableBookmarks(out?.bookmarks)) setBookmarks(out.bookmarks); },
       marked: flags.folderRows[0] && (() => { start.leave(); flags.folderRows[0]?.onSelect(); }), fresh: fresh.rows[0] && (() => { start.leave(); fresh.rows[0]?.onSelect(); }),
       search: (asked) => { start.leave(); finder.again(asked); }, checkpoint: (file) => { start.leave(); setAutoFile(null); void loadFolder(parent(file), true); void openFile(file, true); setCheckpointOpen(true); void loadCheckpointList(file); },
+      showIn: (at) => guard(() => { start.leave(); rowInSight(at); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false); void loadFolder(parent(at), true).then(() => listRef.current?.focus({ preventScroll: true })); }), ...(look.on ? { look } : {}), collections: collections.home, more: collections.rows, rules: rules.home,
     })}
     <div class={`browser-body${start.open ? " start-away" : ""}`} data-mini-region="browser" data-mini-region-label="Browser">
       {fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel}
@@ -2601,8 +2606,8 @@ export function App() {
         {/* What waits behind "{n} more" is not on the page, so nothing told a screen reader that it came. */}
         <span class="sr-only" role="status">{bannersOpen ? "" : banners.slice(1).map((b) => b.said).join(" ")}</span>
         {banners.length > 1 && <button type="button" class="banner-more" aria-expanded={bannersOpen} onClick={() => setBannersOpen((v) => !v)}>{bannersOpen ? "Show fewer" : `${banners.length - 1} more`}</button>}
-        {!listLoading && !searching && !inChanged && !picking.active && fresh.strip}
-        {!listLoading && !searching && !inChanged && !picking.active && rules.strip}
+        {/* One line at a time: what the rules did just now says more than that files are new. */}
+        {!listLoading && !searching && !inChanged && !picking.active && ((rules.news && rules.strip) || fresh.strip || rules.strip)}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : !listDrawn ? <PicturesGrid entries={shown as FileEntry[]} selection={selection} listRef={listRef} onOpen={(entry) => { pointAtRow(); selectEntry(entry, narrow); }} /> : <div class={`file-list mini-scroll-fade${picking.active ? " picking" : ""}${tree.on ? " tree" : ""}`} id={`${listId}-list`} ref={listRef} onScroll={keepPlace} role="listbox" {...tree.box} aria-multiselectable={picking.on || undefined} aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onContextMenu={rowMenu.onMenu} onKeyDown={(e) => { if (!rowMenu.onKey(e, listKeyRow(e))) onListKey(e); }}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
           {runs.flatMap((run, n) => [inSight.long && <div key={`skip:${run.key}`} aria-hidden="true" style={{ height: `${inSight.room(run.skip, n > 0)}px` }} />, ...shown.slice(run.from, run.to).map((entry, i) => {

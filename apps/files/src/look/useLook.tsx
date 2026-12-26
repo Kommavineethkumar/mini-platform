@@ -30,11 +30,31 @@ export interface LookHost {
   open: (path: string, kind: "dir" | "file") => void;
   point: (path: string) => void;
   list: () => HTMLElement | null;
+  /** Something stands in place of the list (a collection, the start page, what was found): the rows behind it say nothing of what is on
+   *  screen. `spots`: what the keys are on there, or what is picked. `noPanel`: no room beside it, so details go with the large view. */
+  cover?: { spots: readonly Listed[]; noPanel?: boolean };
   /** The row that opens "About this file", where there is one for this file. */
   about: (path: string) => MoreRow | undefined;
 }
+/** Another page with files of its own, looked through in its own order. */
+export interface LookAt {
+  path: string;
+  several?: boolean;
+  /** With its details beside it. */
+  details?: boolean;
+  /** The one that shows now. */
+  onAt?: (path: string) => void;
+  /** It is closed: the keyboard goes back to that one. */
+  back: (path: string) => void;
+  /** Where Open goes. Without it, as from the list. */
+  open?: (path: string, kind: "dir" | "file") => void;
+}
 export interface Look {
   on: boolean;
+  /** Look at these, from a page that has no list. */
+  at: (items: readonly Listed[], how: LookAt) => void;
+  /** Tell of these in the panel beside the preview. */
+  tell: (items: readonly Listed[]) => void;
   /** A key on the list. True when it was one of these. */
   key: (e: KeyboardEvent, current: string | null | undefined, typing: boolean) => boolean;
   rows: (path: string, kind: string) => MoreRow[];
@@ -51,14 +71,28 @@ const quietly = async <T,>(run: () => Promise<T> | undefined): Promise<T | undef
 const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 const DETAILS_SHORTCUT = "Alt+Enter";
 
+/** While a key is held in the list, the panel waits for it to come to rest: each file it passed would be read for nothing, and hold up the keys. */
+const PASSING_MS = 450, REST_MS = 160;
+function Resting({ target, ...rest }: DetailsProps) {
+  const key = JSON.stringify(target.kind === "one" ? [target.item.path] : target.items.map((one) => one.path)), [held, setHeld] = useState({ key, target }), last = useRef(0);
+  useEffect(() => {
+    const now = performance.now(), passing = now - last.current < PASSING_MS;
+    last.current = now;
+    if (!passing) { setHeld({ key, target }); return; }
+    const timer = setTimeout(() => setHeld({ key, target }), REST_MS);
+    return () => clearTimeout(timer);
+  }, [key]);
+  return <Details target={held.key === key ? target : held.target} {...rest} />;
+}
+
 export function useLook(host: LookHost): Look {
   const on = useLabSwitch(LOOK_KEY), { shown, workspace, folder, cursor, file } = host;
   const now = useRef(host);
   now.current = host;
-  const [open, setOpen] = useState<{ paths: LookItem[]; at: number; several: boolean; workspace: string | undefined; fromList: boolean }>();
-  const [panel, paintPanel] = useState(false), [side, paintSide] = useState(false), [pinned, setPinned] = useState<{ item: LookItem; key: string }>();
+  const [open, setOpen] = useState<{ paths: LookItem[]; at: number; several: boolean; workspace: string | undefined; fromList: boolean; how?: LookAt }>();
+  const [panel, paintPanel] = useState(false), [side, paintSide] = useState(false), [pinned, setPinned] = useState<{ item: LookItem; key: string }>(), cover = host.cover;
   const byPath = useMemo(() => new Map(on ? shown.map((row) => [row.path, row] as const) : []), [on, shown]);
-  const picks = useMemo(() => on && host.picked ? shown.filter((row) => !row.gone && host.picked?.(row.path)) : [], [on, shown, host.picked]);
+  const picks = useMemo(() => cover ? cover.spots.length > 1 ? [...cover.spots] : [] : on && host.picked ? shown.filter((row) => !row.gone && host.picked?.(row.path)) : [], [on, shown, host.picked, cover]);
 
   // What was open the last time is open again.
   useEffect(() => {
@@ -89,14 +123,23 @@ export function useLook(host: LookHost): Look {
   const close = () => {
     const was = open;
     setOpen(undefined);
-    if (was?.fromList) setTimeout(() => now.current.list()?.focus({ preventScroll: true }), 0);
+    if (was?.how) { const last = was.paths[was.at]?.path ?? was.how.path; setTimeout(() => was.how?.back(last), 0); }
+    else if (was?.fromList) setTimeout(() => now.current.list()?.focus({ preventScroll: true }), 0);
+  };
+  const lookAt = (items: readonly Listed[], how: LookAt) => {
+    for (const media of document.querySelectorAll<HTMLMediaElement>("audio, video")) media.pause();
+    if (how.details) setSide(true);
+    // How large each is has to be known before it is drawn, so what the page can't say is asked first.
+    const asked = items.some((one) => one.kind !== "dir" && !one.mtime) ? import("./facts").then((m) => Promise.all(items.map((one) => one.mtime ? itemOf(one) : m.freshItem(itemOf(one))))) : Promise.resolve(items.map(itemOf));
+    const from = workspace;
+    void asked.then((paths) => { if (paths.length && now.current.workspace === from) setOpen({ paths, at: Math.max(0, paths.findIndex((one) => one.path === how.path)), several: !!how.several, workspace: from, fromList: false, how }); });
   };
   const leave = (go: () => void) => { setOpen(undefined); go(); };
   const about = (path: string) => { const row = now.current.about(path); return row && (() => { if (!row.selected) row.onSelect?.(); }); };
 
   // The same keys from the preview, where there is no row to press Space on.
   const asked = useRef<{ look: () => void; details: () => void }>({ look: () => {}, details: () => {} });
-  asked.current = { look: () => { const path = picks[0]?.path ?? cursor ?? file; if (path !== null && path !== undefined) look(path, byPath.get(path)?.kind); }, details: () => setPanel(!panel) };
+  asked.current = { look: () => { const path = cover ? file : picks[0]?.path ?? cursor ?? file; if (path !== null && path !== undefined) look(path, byPath.get(path)?.kind); }, details: () => { if (!cover?.noPanel) setPanel(!panel); } };
   useEffect(() => {
     if (!on) return;
     const key = (e: KeyboardEvent) => {
@@ -108,21 +151,22 @@ export function useLook(host: LookHost): Look {
     return () => window.removeEventListener("keydown", key);
   }, [on]);
 
-  if (!on) return { on, key: () => false, rows: () => [], folderRows: [], pickRows: () => [], buttons: () => null, panel: null, layer: null };
+  if (!on) return { on, at: () => {}, tell: () => {}, key: () => false, rows: () => [], folderRows: [], pickRows: () => [], buttons: () => null, panel: null, layer: null };
 
   // What the panel tells of: what was asked for by name, while nothing else was gone to since; the picked; the row; the open file; the folder.
-  const place = JSON.stringify([workspace, folder, cursor, file, picks.length]);
+  const place = JSON.stringify([workspace, folder, cursor, file, picks.length, cover?.spots.map((one) => one.path)]), spot = cover?.spots[0];
   const here: LookItem = { path: folder, kind: "dir", size: 0, stamp: String(shown.length) };
   const ofPath = (path: string, kind = "file"): LookItem => { const row = byPath.get(path); return row ? itemOf(row) : { path, kind, size: 0 }; };
   const pin = pinned?.key === place ? pinned.item : undefined;
-  const cursorRow = cursor === null ? undefined : byPath.get(cursor);
-  const target: Target = pin ? { kind: "one", item: pin } : picks.length > 1 ? { kind: "many", items: picks.map(itemOf) } : { kind: "one", item: picks[0] ? itemOf(picks[0]) : cursorRow && !cursorRow.gone ? itemOf(cursorRow) : file ? ofPath(file) : here };
+  const cursorRow = cover ? spot : cursor === null ? undefined : byPath.get(cursor);
+  const target: Target = pin ? { kind: "one", item: pin } : picks.length > 1 ? { kind: "many", items: picks.map(itemOf) } : { kind: "one", item: !cover && picks[0] ? itemOf(picks[0]) : cursorRow && !cursorRow.gone ? itemOf(cursorRow) : file ? ofPath(file) : here };
   const details = (item: LookItem) => { setPinned({ item, key: place }); setPanel(true); };
   const one = target.kind === "one" ? target.item : undefined;
   const shut = () => { const inside = document.activeElement?.closest(".look-panel"); setPanel(false); if (inside) host.list()?.focus({ preventScroll: true }); };
 
   return {
-    on,
+    on, at: lookAt,
+    tell: (items) => { const one = items[0]; if (items.length === 1 && one) details(itemOf(one)); else { setPinned(undefined); setPanel(true); } },
     key(e, current, inField) {
       if (inField || e.defaultPrevented || e.isComposing || e.key !== " " || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
       // Also with nothing under the cursor, so Space does not press the row button it is on.
@@ -145,10 +189,10 @@ export function useLook(host: LookHost): Look {
     panel: panel && <aside class="look-panel" aria-label="Details" data-mini-region="details" data-mini-region-label="Details"
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); shut(); } }}>
       <header class="look-panel-head"><h2>Details</h2><IconButton icon="x" label="Close details" onClick={shut} /></header>
-      <div class="look-panel-body mini-scroll-fade"><Details target={target} workspace={workspace} show={(path) => host.open(path, "file")} about={one ? about(one.path) : undefined} /></div>
+      <div class="look-panel-body mini-scroll-fade"><Resting target={target} workspace={workspace} show={(path) => host.open(path, "file")} about={one ? about(one.path) : undefined} /></div>
     </aside>,
-    layer: mine && <QuickLook items={mine.paths} at={mine.at} several={mine.several} workspace={workspace} details={side} onDetails={setSide} mayRestore={() => !mine.fromList}
-      onAt={(at) => { setOpen({ ...mine, at }); const next = mine.paths[at]; if (next && !mine.several && byPath.has(next.path)) host.point(next.path); }}
-      onClose={close} onOpen={(item) => leave(() => host.open(item.path, item.kind === "dir" ? "dir" : "file"))} onShow={(path) => leave(() => host.open(path, "file"))} about={(path) => { const go = about(path); return go && (() => leave(go)); }} />,
+    layer: mine && <QuickLook items={mine.paths} at={mine.at} several={mine.several} workspace={workspace} details={side} onDetails={setSide} mayRestore={() => !mine.fromList && !mine.how}
+      onAt={(at) => { setOpen({ ...mine, at }); const next = mine.paths[at]; if (next && mine.how) mine.how.onAt?.(next.path); else if (next && !mine.several && byPath.has(next.path)) host.point(next.path); }}
+      onClose={close} onOpen={(item) => leave(() => (mine.how?.open ?? host.open)(item.path, item.kind === "dir" ? "dir" : "file"))} onShow={(path) => leave(() => host.open(path, "file"))} about={(path) => { const go = about(path); return go && (() => leave(go)); }} />,
   };
 }
