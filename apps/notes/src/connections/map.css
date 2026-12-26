@@ -1,0 +1,36 @@
+/* The map of all notes (NotesMap.tsx). The canvas takes its colours from here: ink, ground and, as an outline that is not drawn, the accent. */
+.notes .map { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes .map-stage { position: relative; flex: 1; min-height: 200px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.notes .map-stage:active { cursor: grabbing; }
+.notes .map-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .map-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); background-color: var(--ground-solid); outline: 0 none var(--accent-text); pointer-events: none; }
+.notes .map-over { position: absolute; cursor: default; }
+.notes .map-top { left: var(--sp-35); top: var(--sp-3); display: flex; align-items: center; gap: var(--sp-25); max-width: calc(100% - 2 * var(--sp-35)); }
+.notes .map-top .inp { width: auto; max-width: 180px; }
+.notes .map-legend { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: color-mix(in srgb, var(--pop) 88%, transparent); box-shadow: var(--card-lift); }
+.notes .map-tag { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 130px; min-height: 26px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.notes .map-tag > i { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--peer); }
+.notes .map-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .map-tag:hover { background: var(--hover); color: var(--ink); }
+.notes .map-tag[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-medium); }
+.notes .map-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .map-count { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground-solid) 82%, transparent); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .map-zoom { right: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--card-lift); }
+.notes .map-percent { min-width: 48px; min-height: 26px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.notes .map-percent:hover { background: var(--hover); }
+.notes .map-percent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .map-card { left: var(--sp-3); bottom: var(--sp-3); width: 280px; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-3) var(--sp-35) var(--sp-35); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); user-select: text; -webkit-user-select: text; }
+.notes .map-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.notes .map-head h3 { flex: 1; min-width: 0; margin: 0; padding-top: var(--sp-05); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.notes .map-head .ib { margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-15)) 0 0; }
+.notes .map-card p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.notes .map-meta { color: var(--muted); }
+.notes .map-opening { color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.notes .map-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-25); }
+.notes .map-none { left: 50%; bottom: calc(var(--sp-12) + var(--sp-6)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 2 * var(--sp-6)); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--card-lift); font-size: var(--fs-sm); color: var(--ink2); text-align: center; }
+/* The list of tags has them all; their colours are named where there is room. */
+@container links (max-width: 819.9px) { .notes .map-legend { display: none; } }
+/* The card takes the foot of a narrow pane, with the zoom above it. */
+@container links (max-width: 519.9px) { .notes .map-card { right: var(--sp-3); width: auto; } .notes .map-stage:has(.map-card) .map-zoom { bottom: auto; top: calc(var(--sp-12) + var(--sp-3)); } }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .notes .map-card { animation: mini-fade var(--dur-base) var(--ease); } }
+@media (forced-colors: active) { .notes :is(.map-card, .map-zoom, .map-none, .map-legend) { border: 1px solid CanvasText; } .notes .map-tag[aria-pressed="true"] { outline: 2px solid Highlight; } }
