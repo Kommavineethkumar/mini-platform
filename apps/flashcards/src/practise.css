@@ -1,0 +1,104 @@
+/* Practice: the Match board, and a test with its score. Tokens only; what it shares with a review is in styles.css. */
+
+/* Every tile has its place from the first press to the last: one that is paired leaves a gap, and nothing moves up. */
+.match > .match-how { padding-bottom: var(--sp-3); font-size: var(--fs-sm); }
+.match-clock { position: relative; display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-inline-start: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.match-clock > svg { color: var(--muted); }
+.match-clock .added { position: absolute; inset-inline-end: 0; top: 100%; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); opacity: 0; animation: match-added 1.4s var(--ease) backwards; pointer-events: none; }
+@keyframes match-added { 0% { opacity: 0; } 12%, 65% { opacity: 1; } 100% { opacity: 0; } }
+.tiles { display: grid; grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--sp-25); padding-bottom: calc(var(--sp-5) + var(--safe-bottom)); }
+.tile {
+  position: relative; display: grid; place-items: center; min-width: 0; min-height: clamp(76px, calc((100 * var(--dvh) - 150px) / var(--wide-rows)), 190px); padding: var(--sp-25) var(--sp-3);
+  border: 2px solid transparent; border-radius: var(--r-xl); background: var(--raised) border-box; color: var(--ink); box-shadow: var(--card-shadow);
+  font: inherit; line-height: var(--lh-tight); text-align: center; text-wrap: balance; cursor: pointer; touch-action: manipulation; user-select: none;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease);
+}
+/* A front reads as the question it is on a card, a back as its answer. */
+.tile[data-side="front"] { font-weight: var(--fw-semibold); }
+.tile[data-side="back"] { background: var(--wash) border-box; color: var(--ink2); }
+.tile[data-size="l"] { font-size: var(--fs-head); letter-spacing: var(--track-head); }
+.tile[data-size="m"] { font-size: var(--fs-title); }
+.tile[data-size="s"] { font-size: var(--fs-sm); line-height: var(--lh); text-wrap: wrap; }
+.tile > .words { max-width: 100%; }
+.tile:hover { background: linear-gradient(var(--hover), var(--hover)) border-box, var(--raised) border-box; }
+.tile:active { transform: scale(var(--press-scale)); }
+.tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tile[aria-pressed="true"] { border-color: var(--accent); background: linear-gradient(color-mix(in srgb, var(--accent), transparent 90%), color-mix(in srgb, var(--accent), transparent 90%)) border-box, var(--raised) border-box; color: var(--ink); }
+/* No pair: both say so for a moment. Two names for one motion, so that a second wrong press plays it again. */
+.tile[data-off="a"] { animation: match-off-a var(--match-off, 520ms) var(--ease-in-out); }
+.tile[data-off="b"] { animation: match-off-b var(--match-off, 520ms) var(--ease-in-out); }
+@keyframes match-off-a { 0%, 70% { border-color: var(--danger); background-color: var(--danger-wash); } 15%, 45% { transform: translateX(-4px); } 30%, 60% { transform: translateX(4px); } 75% { transform: none; } }
+@keyframes match-off-b { 0%, 70% { border-color: var(--danger); background-color: var(--danger-wash); } 15%, 45% { transform: translateX(-4px); } 30%, 60% { transform: translateX(4px); } 75% { transform: none; } }
+@keyframes match-off-still { 0%, 70% { border-color: var(--danger); background-color: var(--danger-wash); } }
+/* A pair lights up with a tick, and goes. */
+.tile[data-gone] { visibility: hidden; opacity: 0; border-color: var(--ok); background: linear-gradient(var(--ok-wash), var(--ok-wash)) border-box, var(--raised) border-box; color: var(--ok-ink); pointer-events: none; animation: match-gone 460ms var(--ease); }
+.tile[data-gone] > svg { position: absolute; inset-block-start: var(--sp-15); inset-inline-end: var(--sp-15); }
+@keyframes match-gone { 0%, 45% { visibility: visible; opacity: 1; transform: none; } 100% { visibility: visible; opacity: 0; transform: scale(.94); } }
+@keyframes match-gone-still { 0%, 45% { visibility: visible; opacity: 1; } 100% { visibility: visible; opacity: 0; } }
+:root[data-motion="reduced"] .tile[data-off] { animation-name: match-off-still; }
+:root[data-motion="reduced"] .tile[data-gone] { animation-name: match-gone-still; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .tile[data-off] { animation-name: match-off-still; }
+  :root:not([data-motion="full"]) .tile[data-gone] { animation-name: match-gone-still; }
+}
+
+/* How it went, in figures. */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--sp-2); width: 100%; margin: 0; }
+.facts > div { display: grid; align-content: start; gap: var(--sp-05); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.facts dt { font-size: var(--fs-sm); color: var(--muted); }
+.facts dd { margin: 0; font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
+.facts dd .muted { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.best-line > span { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.flashcards .match-end h1, .flashcards .test-end h1 { font-size: calc(var(--fs-head) * 1.5); }
+.match-end:not(:has(.pairs)) > .facts { max-width: 480px; margin-inline: auto; }
+.match-end:not(:has(.pairs)) > p { margin-inline: auto; }
+
+/* Before a test */
+.column > .test-of { margin-top: calc(-1 * var(--sp-3)); }
+.kinds { display: grid; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+
+/* During it: the way on keeps one place, so the card takes the room that this question's answers leave. */
+@media (min-width: 461px) {
+  .test .stage { min-height: var(--test-stage); --test-stage: clamp(140px, calc(100 * var(--dvh) - 310px * var(--text-scale)), 340px); }
+  .test[data-kind="tf"] .stage { min-height: calc(var(--test-stage) + 56px); }
+  .test[data-kind="type"] .stage { min-height: calc(var(--test-stage) + 120px); }
+}
+.test-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-lg); }
+.test-nav .onward { min-width: 104px; }
+.truths button { border: 2px solid transparent; background-clip: border-box; }
+.truths button[data-own] { border-color: var(--accent); }
+
+.test[data-long] .stage { flex: 0 0 auto; min-height: 120px; padding-block: var(--sp-5); }
+
+/* After it: one mark for each question, then each answer beside the right one. */
+.score { display: flex; gap: 3px; width: 100%; height: 10px; }
+.score > span { flex: 1 1 0; min-width: 1px; border-radius: var(--r-pill); background: var(--hair2); }
+.score > [data-is="right"] { background: var(--ok); }
+.score > [data-is="missed"] { background: var(--danger); }
+.score:has(> :nth-child(61)) { gap: 0; }
+.test-end > section { margin-top: var(--sp-3); }
+.marks { display: grid; }
+.marks > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) 0; }
+.marks > li + li { border-top: var(--bw) solid var(--hair-0); }
+.mark-sign { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.marks > [data-ok] .mark-sign { background: var(--ok-wash); color: var(--ok-ink); }
+.mark-body { display: grid; justify-items: start; gap: var(--sp-1); overflow-wrap: anywhere; }
+.mark-body .lines { display: inline-block; vertical-align: top; }
+.mark-body > .mark-front { padding-top: var(--sp-05); font-weight: var(--fw-semibold); }
+.mark-body .typed { justify-items: start; min-width: 0; padding: var(--sp-2) var(--sp-3); }
+.mark-body .typed-text { font-size: var(--fs-body); }
+.mark-answer mark { padding-inline: .1em; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn), transparent 72%); color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .18em; }
+.test-end:not(:has(.pairs)) { min-height: 0; justify-content: flex-start; text-align: start; }
+.test-end:not(:has(.pairs)) > .do { justify-content: flex-start; }
+
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: repeat(var(--narrow), minmax(0, 1fr)); gap: var(--sp-2); }
+  .tile { min-height: clamp(72px, calc((100 * var(--dvh) - 150px) / var(--narrow-rows)), 140px); padding: var(--sp-2); }
+  .tile[data-size="l"] { font-size: var(--fs-title); }
+  .marks > li > .btn { grid-column: 2; justify-self: start; }
+}
+@media (forced-colors: active) {
+  .tile, .facts > div, .kinds, .score > span { border: 1px solid CanvasText; }
+  .tile[aria-pressed="true"], .truths button[data-own] { border: 2px solid Highlight; }
+  .score > span { forced-color-adjust: none; }
+}

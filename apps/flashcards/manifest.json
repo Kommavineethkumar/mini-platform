@@ -4404,6 +4404,26 @@
             "title": "Deck"
           }
         ]
+      },
+      {
+        "id": "practise",
+        "title": "Practise my cards",
+        "subtitle": "A matching game or a test, from the deck used last",
+        "icon": "puzzle",
+        "keywords": [
+          "flashcards",
+          "practise",
+          "practice",
+          "match",
+          "game",
+          "test",
+          "quiz"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "practise": true
+        }
       }
     ]
   },
