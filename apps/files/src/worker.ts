@@ -8,6 +8,7 @@ import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstByt
 import { RECORDINGS_FOLDER, isRecordingType, recordingName, recordingTypeOf, type RecordingType } from "./recordings/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { PINS_KEY, readPins } from "./start/pins";
+import { DAYS_KEY, movedDays } from "./overtime/record";
 import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
@@ -310,6 +311,9 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     // How each folder is shown (views/).
     const views = movedViews(await kv.get<unknown>(ctx, VIEWS_KEY), moved);
     if (views) writes.push(kv.set(ctx, VIEWS_KEY, { v: 1, ...views }));
+    // How the space changed (overtime/).
+    const days = movedDays(await kv.get<unknown>(ctx, DAYS_KEY), moved);
+    if (days) writes.push(kv.set(ctx, DAYS_KEY, days));
     if (recent?.some((r) => moved(r.path) !== r.path)) {
       writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
     }

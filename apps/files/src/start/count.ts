@@ -19,6 +19,8 @@ export interface CountIo {
   rest(): Promise<void>;
   load(): Promise<unknown>;
   save(value: unknown): Promise<void>;
+  /** Every file of a count that has ended, for whoever keeps something of it (overtime/). */
+  ended?(files: readonly Fact[], at: number, partly: boolean): void;
   now?(): number;
 }
 export interface CountState {
@@ -105,6 +107,7 @@ export class Count {
       if (!live()) return;
       const counted = countedOf(files, folders, seen.ended !== "all" || seen.failed > 0, this.now(), this.now() - began - rested, top);
       this.put({ counting: false, seen: files.length, counted, files, whole: true });
+      io.ended?.(files, counted.at, !!counted.partly);
       await io.save({ v: 1, ...counted }).catch(() => undefined);
     } catch (failed) { if (live()) this.put({ counting: false, failed }); }
   }
