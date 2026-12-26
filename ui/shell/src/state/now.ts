@@ -18,12 +18,13 @@ import { DATES_DAY, REMINDERS_LIST, askGlance } from "./dayGlanceAsk";
 import { EVENTS_LIST, ROUTINES_LIST } from "./crossSources";
 import { glanceRequest, shields } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
+import { mayShow } from "./inProgress";
 import { activityNow, activityState, routeAct } from "./islandActivities";
 import { nameOf, presented } from "./islandPresented";
 import {
-  GROUP_INFO, NOW_DEFAULT, barItems, comingUp, countsOf, hideApp, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
-  type NowEnded, type NowGroup, type NowItem, type NowPrefs,
+  GROUP_INFO, barItems, comingUp, countsOf, nowSections, withEnded, type NowEnded, type NowItem,
 } from "./nowModel";
+import { NOW_KEY, keptPrefs, nowPrefs } from "./nowPrefs";
 import { PREVIEW } from "./packPreview";
 import { AGENT_APP, runsFrom, type TailRun } from "./pointerTail";
 import { STEER_ACTION, STEER_MAX, islandTailed } from "./pointerTailStore";
@@ -37,22 +38,7 @@ import { visibleInterval } from "./visibleInterval";
 
 // ---------------------------------------------------------------- what the person chose
 
-const KEY = "mini.now.v1";
-const kept = (raw: string | null): NowPrefs => { try { return readPrefs(raw ? JSON.parse(raw) : null); } catch { return readPrefs(null); } };
-const stored = (): NowPrefs => { try { return kept(localStorage.getItem(KEY)); } catch { return readPrefs(null); } };
-/** On this device, the same in every window of Mini. */
-export const nowPrefs = signal<NowPrefs>(stored());
-function save(next: NowPrefs): void {
-  nowPrefs.value = next;
-  if (PREVIEW) return;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode: until this window closes */ }
-}
-export const setNow = (patch: Partial<Pick<NowPrefs, "most" | "icons" | "soon">>): void => save({ ...nowPrefs.peek(), ...patch });
-export const setGroupShown = (g: NowGroup, on: boolean): void => save(showGroup(nowPrefs.peek(), g, on));
-export const setGroupPlace = (g: NowGroup, to: number): void => save(moveGroup(nowPrefs.peek(), g, to));
-export const setAppHidden = (appId: string, on: boolean): void => save(hideApp(nowPrefs.peek(), appId, on));
-export const setKept = (key: string, on: boolean): void => save(keepInBar(nowPrefs.peek(), key, on));
-export const resetNow = (): void => save({ ...NOW_DEFAULT, pins: nowPrefs.peek().pins });
+export { resetNow, setAppHidden, setGroupPlace, setGroupShown, setKept, setNow, nowPrefs } from "./nowPrefs";
 
 /** What the bar shows, in a line for Settings. */
 export const barSummary = (): string => {
@@ -71,7 +57,7 @@ const minute = signal(Date.now());
 const clock = computed(() => Math.max(minute.value, activityNow.value));
 
 const covered = computed(() => shields(glanceAudience.value) || !!audienceContext.value.presenting);
-const runs = computed(() => runsFrom(entries.value.filter((e) => appById.value.get(e.appId)?.enabled)));
+const runs = computed(() => runsFrom(entries.value.filter((e) => appById.value.get(e.appId)?.enabled)).filter((r) => r.waiting || mayShow(r.appId)));
 
 export const nowList = computed(() => {
   if (lockedNow.value) return [];
@@ -234,7 +220,7 @@ export function wireNow(): void {
   if (wired) return;
   wired = true;
   wireStatus();
-  if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === KEY) nowPrefs.value = kept(e.newValue); });
+  if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === NOW_KEY) nowPrefs.value = keptPrefs(e.newValue); });
   // What ends keeps a line here for a while: the island lets go of it after a few seconds.
   const seen = new Set<string>();
   effect(() => {

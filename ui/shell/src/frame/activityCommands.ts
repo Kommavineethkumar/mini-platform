@@ -10,7 +10,7 @@ export const ACTIVITY_COMMANDS: Record<string, () => void> = {
   openByTask: () => { paletteOpen.value = false; openCore("activity", "", { view: "tasks" }); },
 };
 export const ACTIVITY_PALETTE_COMMANDS = [{
-  name: "openInProgress", title: "In progress", sub: "Everything that is running now, and what ended lately",
+  name: "openInProgress", title: "In progress", sub: "The page with everything that is running, its steps, and what ended lately",
   keywords: ["in", "progress", "live", "activities", "activity", "running", "now", "working", "download", "downloads", "timer", "countdown", "background", "tasks", "ended", "finished"], icon: "layers", available: () => true,
 }, {
   name: "openWhatChanged", title: "What changed", sub: "What your teammates did in this workspace, in every app",

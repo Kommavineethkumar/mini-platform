@@ -15,6 +15,7 @@ import {
 } from "../state/now";
 import { BAR_MOST, GROUP_INFO, SOON_CHOICES, isDefault, summaryWords, type NowEnded, type NowGroup, type NowItem } from "../state/nowModel";
 import { canStartTimers, startTimer } from "../state/reminderTimers";
+import { navigate } from "../state/store";
 import { startStopwatch, stopwatch } from "../state/stopwatch";
 import { NowRing } from "./NowRing";
 import "./now.css";
@@ -195,6 +196,7 @@ function Everything({ onChoose, onClose }: { onChoose: () => void; onClose: () =
           </section>
         )}
       </div>
+      <button type="button" class="now-all" onClick={() => { closeNow(); navigate("progress"); }}><span>See everything in progress</span><Icon name="right" size={14} /></button>
       <StartTimer />
     </div>
   );

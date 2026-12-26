@@ -5,8 +5,11 @@ import type { EndedEntry } from "../../state/islandKept";
 import type { GlanceWork } from "../../state/glanceModel";
 import { clock, dayHeading, plural } from "../common/format";
 
+/** The name "Right now" has for a run (state/nowModel.ts), so one pin counts in both. */
+export const pinOfRun = (run: GlanceWork): string => `run:${run.appId}/${run.key.slice(run.key.lastIndexOf("run:") + 4)}`;
+
 /** A card: a live entry, or a run of an agent (which has its row in the sidebar and is not a live entry). */
-export type Card = { key: string; entry: ShownEntry; pinned: boolean; run?: undefined } | { key: string; run: GlanceWork; pinned: false; entry?: undefined };
+export type Card = { key: string; entry: ShownEntry; pinned: boolean; run?: undefined } | { key: string; run: GlanceWork; pinned: boolean; entry?: undefined };
 
 /**
  * The cards in their order: what the person pinned, runs that wait for them with whatever else is urgent, then the rest. An app whose
@@ -16,7 +19,7 @@ export function cardsOf(entries: readonly ShownEntry[], runs: readonly GlanceWor
   const running = new Set(runs.map((r) => r.appId));
   const list = entries.filter((a) => a.appId !== "core.requests" && a.legacy?.state !== "needs" && !(a.legacy?.state === "working" && running.has(a.appId)))
     .map((entry): Card => ({ key: entry.key, entry, pinned: pinned.has(entry.key) }));
-  const work = runs.map((run): Card => ({ key: `run ${run.key}`, run, pinned: false }));
+  const work = runs.map((run): Card => ({ key: `run ${run.key}`, run, pinned: pinned.has(pinOfRun(run)) }));
   const place = (c: Card) => (c.pinned ? 0 : c.run ? (c.run.waiting ? 1 : 3) : c.entry?.endedAt || c.entry?.stale ? 5 : c.entry?.priority === "urgent" ? 2 : c.entry?.priority === "low" ? 4 : 3);
   return [...list, ...work].map((c, i) => ({ c, i, p: place(c) })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.c);
 }

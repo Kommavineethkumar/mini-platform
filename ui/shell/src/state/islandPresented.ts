@@ -2,7 +2,7 @@
 // and the Pointer tail (labs.pointertail, state/pointerTail.ts) draw, so the two never disagree about what is running.
 import type { PresentedActivity } from "@mini/sdk/island";
 import { activityNow, activityState, buildPresented, givenBack, type ShownEntry } from "./islandActivities";
-import { pinnedKeys, pinsFirst, quietInBand, shownLegacy, shownState } from "./inProgress";
+import { quietInBand, shownLegacy, shownState } from "./inProgress";
 import { audienceContext } from "./audience";
 import { glanceRequest, shields } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
@@ -13,9 +13,9 @@ export const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appWords
 
 /** While anyone else may be looking, a request says only who asks, and an app's own line (a page title, a step, a file) is just the app's
  *  name. Mini's own lines and the count of several requests stay: they carry no words from an app. */
-export function forGlance<T extends PresentedActivity>(list: T[]): T[] {
+export function forGlance<T extends PresentedActivity>(list: T[], covered = false): T[] {
   const who = glanceAudience.value;
-  if (!shields(who)) return list;
+  if (!covered && !shields(who)) return list;
   return list.map((a) => {
     if (a.legacy?.state === "needs") {
       const id = a.legacy.requestId;
@@ -27,10 +27,10 @@ export function forGlance<T extends PresentedActivity>(list: T[]): T[] {
   });
 }
 
-/** The band's list now, in its own words: what the person lets it show, pinned first. */
+/** The band's list now, in its own words: what the person lets it show. */
 export const bandNow = (): ShownEntry[] => {
   const st = shownState.value, back = givenBack.value, now = activityNow.value;
-  return pinsFirst(buildPresented(st, shownLegacy.value, nameOf, now, audienceContext.value).filter((a) => !quietInBand(a, back, now)), pinnedKeys.value);
+  return buildPresented(st, shownLegacy.value, nameOf, now, audienceContext.value).filter((a) => !quietInBand(a, back, now));
 };
 /** The island's list now. Reads signals, so a component or computed that calls it follows every change. */
 export const presented = () => forGlance(bandNow());

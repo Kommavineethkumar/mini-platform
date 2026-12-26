@@ -6,7 +6,6 @@ import { heartbeat, LinkBroker } from "./islandLink";
 import { api } from "../api/client";
 import { CLOSED_KEY } from "./islandKept";
 import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, shellActivities, sweepEnded, sweepNow } from "./islandActivities";
-import { wireInProgress } from "./inProgress";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, navigate, toast } from "./store";
@@ -81,7 +80,6 @@ export function wireIsland() {
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
   shellActivities.set(PLACE_OWNER, () => navigate("progress"));
-  wireInProgress(); // What the person pinned goes with its entry
   // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
   // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
   // Each has its usual time for that (`awake`), since its next word may be a few seconds away.

@@ -13,10 +13,11 @@ import { workFrom } from "../../state/glanceRows";
 import type { GlanceWork } from "../../state/glanceModel";
 import { shields } from "../../state/glanceSafe";
 import { glanceAudience } from "../../state/glanceSafeStore";
-import { mayShow, pinnedKeys, pressing, setPinned, shownLegacy, shownState } from "../../state/inProgress";
+import { mayShow, pinnedKeys, pressing, shownLegacy, shownState } from "../../state/inProgress";
 import { activityNow, activityState, buildPresented, catchUp, endedLately, routeAct, shellActivities, showClosed, startOf, type ShownEntry } from "../../state/islandActivities";
 import type { EndedEntry } from "../../state/islandKept";
 import { forGlance, nameOf } from "../../state/islandPresented";
+import { setKept } from "../../state/nowPrefs";
 import { setAppAlerts } from "../../state/proactive";
 import { canStartTimers, startTimer } from "../../state/reminderTimers";
 import { entries } from "../../state/sidebar";
@@ -27,7 +28,7 @@ import { useAction, useNow, useRowMotion } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { AppIcon, Body, Page } from "../common/ui";
 import { LongList } from "../settings/LongList";
-import { cardsOf, figure, footOf, holdOrder, howEnded, layoutOf, percent, ringLeft, stepNow, summary, ticks, whenEnded } from "./model";
+import { cardsOf, figure, footOf, holdOrder, howEnded, layoutOf, percent, pinOfRun, ringLeft, stepNow, summary, ticks, whenEnded } from "./model";
 import "./progress.css";
 
 const act = (op: string, key: string, action?: string) => routeAct(routeEnv, op, key, action, activityState.peek(), islandEntries.peek(), audienceContext.peek());
@@ -51,13 +52,15 @@ export function ProgressPage(props: PageProps) {
   const up = Object.keys(activityState.value.items).length, was = useRef(up);
   useEffect(() => { if (up < was.current) void catchUp(api.liveActivities); was.current = up; }, [up]);
 
-  const covered = shields(glanceAudience.value);
+  // Whoever else may be looking gets the app and how far it is, never what it is (as in "Right now").
+  const covered = shields(glanceAudience.value) || !!audienceContext.value.presenting;
   const pinned = pinnedKeys.value, ended = endedLately.value;
-  const live = forGlance(pressing(buildPresented(shownState.value, shownLegacy.value, nameOf, activityNow.value, audienceContext.value), pinned))
+  const live = forGlance(pressing(buildPresented(shownState.value, shownLegacy.value, nameOf, activityNow.value, audienceContext.value), pinned), covered)
     // Its last words are in "Ended lately" by now: once is enough.
     .filter((a) => !(a.endedAt && ended.some((e) => e.key === a.key && Math.abs(e.endedAt - (a.endedAt ?? 0)) < 5_000)));
-  const rows = entries.value.filter((e) => appById.value.get(e.appId)?.enabled && mayShow(e.appId));
-  const runs = workFrom(rows, nameOf).map((w) => (covered ? { ...w, title: w.appName, line: w.waiting ? w.line : "Working…" } : w));
+  const rows = entries.value.filter((e) => appById.value.get(e.appId)?.enabled);
+  // A run that waits for an answer shows in any case, as a request does.
+  const runs = workFrom(rows, nameOf).filter((w) => w.waiting || mayShow(w.appId)).map((w) => (covered ? { ...w, title: w.appName, line: w.waiting ? w.line : "Working…" } : w));
   // While the pointer or the keyboard is on the cards they keep their places; a pin is the person's own move.
   const [held, setHeld] = useState(false);
   const order = useRef<{ keys: string[]; pins: string }>({ keys: [], pins: "" }), pins = [...pinned].join(" ");
@@ -109,7 +112,7 @@ export function ProgressPage(props: PageProps) {
           onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(!!grid.current?.contains(document.activeElement) && document.activeElement !== grid.current)}
           onFocusIn={(e) => { if (e.target !== grid.current) setHeld(true); }} onFocusOut={(e) => { if (!grid.current?.contains(e.relatedTarget as Node | null) && !grid.current?.matches(":hover")) setHeld(false); }}>
           {cards.map((c, i) => (c.run
-            ? <RunCard key={c.key} run={c.run} lead={i === 0} />
+            ? <RunCard key={c.key} run={c.run} lead={i === 0} pinned={c.pinned} />
             : <EntryCard key={c.key} a={c.entry} now={now} lead={i === 0} pinned={c.pinned} covered={covered} onHide={() => hide(c.entry)} onTurnOff={() => turnOff(c.entry.appId, c.entry.appName ?? nameOf(c.entry.appId))} />))}
         </div>
         {hidden > 0 && <div class="prg-hidden"><span class="muted">{hidden} hidden</span><Button size="sm" kind="ghost" onClick={() => void showClosed(api.liveActivities)}>Show {hidden === 1 ? "it" : "them"}</Button></div>}
@@ -148,7 +151,7 @@ function EntryCard({ a, now, lead, pinned, covered, onHide, onTurnOff }: { a: Sh
         </div>
         <Shape a={a} now={now} lead={lead} />
       </div>
-      {a.steps && layout === "steps" && <Steps s={a.steps} stale={!!a.stale} />}
+      {a.steps && layout === "steps" && <Steps s={a.steps} stale={!!a.stale} said={a.subtitle} />}
       {layout === "bar" && <div class="prg-bar" data-still={a.stale || undefined}><ProgressLine value={a.progress ?? (a.stale ? 0 : undefined)} color="var(--hue)" label={`${a.title}, progress`} /></div>}
       {a.expanded && <Details a={a} />}
       <footer class="prg-foot">
@@ -159,7 +162,7 @@ function EntryCard({ a, now, lead, pinned, covered, onHide, onTurnOff }: { a: Sh
       </footer>
       {menu && <Popover x={menu.x} y={menu.y} width={240} label={`More for ${a.title}`} onClose={() => setMenu(undefined)}>
         {canOpen && <MenuItem icon="right" onClick={close(() => act("open", a.key))}>Open {name}</MenuItem>}
-        {!a.legacy && !a.endedAt && <MenuItem icon="pin" onClick={close(() => setPinned(a.key, !pinned))}>{pinned ? "Unpin" : "Pin to the top"}</MenuItem>}
+        {!a.legacy && !a.endedAt && <MenuItem icon="pin" check={pinned} sub="First here, and kept in the top bar" onClick={close(() => setKept(a.key, !pinned))}>Pin to the top</MenuItem>}
         {(!a.legacy || !own) && <><MenuSep /><MenuItem icon="eyeoff" onClick={close(onHide)}>{own ? "Close" : "Hide this one"}</MenuItem></>}
         {!own && <MenuItem icon="x" onClick={close(onTurnOff)}>Turn off for {name}</MenuItem>}
       </Popover>}
@@ -189,13 +192,13 @@ function Ring({ left, text, said, size }: { left: number; text: string; said: st
   );
 }
 
-function Steps({ s, stale }: { s: NonNullable<ShownEntry["steps"]>; stale: boolean }) {
+function Steps({ s, stale, said }: { s: NonNullable<ShownEntry["steps"]>; stale: boolean; /** The card says it already. */ said?: string }) {
   return (
     <div class="prg-steps">
       <ol class="prg-track" aria-hidden="true">
         {Array.from({ length: s.total }, (_, i) => <li key={i} data-is={i < s.done ? "done" : i === s.done ? (stale ? "paused" : "now") : "next"} title={s.labels?.[i]}>{i < s.done ? <Icon name="check" size={10} /> : <span>{i + 1}</span>}</li>)}
       </ol>
-      <p class="prg-step-now"><b dir="auto">{stepNow(s)}</b>{s.labels?.[s.done + 1] && <span class="muted" dir="auto">Next: {s.labels[s.done + 1]}</span>}</p>
+      {stepNow(s) !== said && <p class="prg-step-now"><b dir="auto">{stepNow(s)}</b>{s.labels?.[s.done + 1] && <span class="muted" dir="auto">Next: {s.labels[s.done + 1]}</span>}</p>}
     </div>
   );
 }
@@ -210,7 +213,7 @@ function Details({ a }: { a: ShownEntry }) {
 }
 
 const rowOfRun = (key: string) => entries.peek().find((e) => keyOf(e) === key);
-function RunCard({ run, lead }: { run: GlanceWork; lead: boolean }) {
+function RunCard({ run, lead, pinned }: { run: GlanceWork; lead: boolean; pinned: boolean }) {
   const id = useId(), { run: go, busy } = useAction();
   const open = () => {
     const row = rowOfRun(run.key), chat = row?.parentId ? entries.peek().find((e) => e.appId === row.appId && e.id === row.parentId) : undefined;
@@ -219,7 +222,9 @@ function RunCard({ run, lead }: { run: GlanceWork; lead: boolean }) {
   const stop = () => void go(async () => { const row = rowOfRun(run.key); if (row) await sidebarCommand(row, "action", { action: "stop" }); });
   return (
     <article class="prg-card" role="listitem" data-card={`run ${run.key}`} data-kind="agent" data-layout="run" data-lead={lead || undefined} data-waiting={run.waiting || undefined} aria-labelledby={`${id}-t`} style={{ "--hue": "var(--agent)", "--hue-ink": "var(--agent-ink)" } as JSX.CSSProperties}>
-      <header class="prg-top"><span class="prg-app"><AppIcon appId={run.appId} name={run.appName} size={20} /><span class="nm">{run.appName}</span></span></header>
+      <header class="prg-top"><span class="prg-app"><AppIcon appId={run.appId} name={run.appName} size={20} /><span class="nm">{run.appName}</span></span>
+        {pinned && <span class="prg-pin"><Icon name="pin" size={12} /> Pinned</span>}
+        <IconButton icon="pin" pressed={pinned} label={pinned ? `Unpin ${run.title}` : `Pin ${run.title} to the top`} onClick={() => setKept(pinOfRun(run), !pinned)} /></header>
       <div class="prg-main">
         <div class="prg-words"><h2 id={`${id}-t`} class="prg-title" dir="auto">{run.title}</h2><p class="prg-sub" dir="auto">{run.line}</p></div>
         <span class="prg-badge" data-tone="kind" aria-hidden="true"><Icon name={run.waiting ? "bell" : "agent"} size={18} /></span>

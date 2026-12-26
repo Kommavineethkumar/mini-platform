@@ -132,3 +132,7 @@ p.now-body { margin-bottom: 0; }
   :root:not([data-motion="full"]) .now-box { animation-name: now-in-still; }
   :root:not([data-motion="full"]) .now-ring-a { transition: none; }
 }
+/* The way to the page with all of it, its steps and what ended before this window opened (pages/progress). */
+.now-all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: var(--sp-15) var(--sp-4); border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.now-all:hover { background: var(--hover); color: var(--ink); }
+.now-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { GlanceWork } from "../../state/glanceModel";
 import type { ShownEntry } from "../../state/islandActivities";
-import { withoutHidden, pinsFirst, pressing } from "../../state/inProgress";
+import { withoutHidden, pressing } from "../../state/inProgress";
 import { cardsOf, figure, footOf, holdOrder, howEnded, layoutOf, ringLeft, sinceWords, stepNow, summary } from "./model";
 
 const T = 1_790_000_000_000, MIN = 60_000;
@@ -18,9 +18,9 @@ describe("the order", () => {
     expect(ids(pressing(list, new Set()))).toEqual(["now", "soon", "late", "copy", "low", "old", "over"]);
     expect(ids(pressing(list, new Set(["a.b/low"])))[0]).toBe("low");
   });
-  it("in the band something urgent still comes before a pin", () => {
-    const list = [entry("now", { priority: "urgent" }), entry("a"), entry("b")];
-    expect(ids(pinsFirst(list, new Set(["a.b/b"])))).toEqual(["now", "b", "a"]);
+  it("knows a run by the name its pin has in Right now", () => {
+    const r = { ...run("x"), key: "x.agent\u001frun:r9" };
+    expect(cardsOf([entry("copy")], [r], new Set(["run:x.agent/r9"]))[0]).toMatchObject({ pinned: true, run: r });
   });
   it("puts a run that waits for the person near the top, and says one app's run once", () => {
     const working = entry("@island", { appId: "x.agent", key: "x.agent/@island", legacy: { state: "working" } });
