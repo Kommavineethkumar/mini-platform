@@ -8,7 +8,7 @@ export function TrialBar({ id, more, onStep, onKeep, onBack }: { id: string; mor
   useEffect(() => { box.current?.querySelector<HTMLElement>(".btn.primary")?.focus(); }, []);
   const name = themeName(id);
   return (
-    <div ref={box} class="ttry" role="group" aria-label="Trying a theme" onKeyDown={(e) => {
+    <div ref={box} class="ttry" role="toolbar" aria-label="Trying a theme" onKeyDown={(e) => {
       const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onBack(); }
       else if (by && more && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onStep(by); }

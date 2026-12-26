@@ -84,7 +84,7 @@ function fromJson(text: string, name: string): ReadResult {
 function fromItermXml(text: string, name: string): ReadResult {
   const sets: Record<"" | "Dark" | "Light", Loose> = { "": {}, Dark: {}, Light: {} };
   const PLACE: Record<string, ColorKey> = { "Background Color": "background", "Foreground Color": "foreground", "Cursor Color": "cursor", "Selection Color": "selection" };
-  for (const m of text.matchAll(/<key>\s*([^<]{3,60}?)\s*<\/key>\s*<dict>([^]*?)<\/dict>/g)) {
+  for (const m of text.matchAll(/<key>\s*([^<]{3,60}?)\s*<\/key>\s*<dict>([\s\S]*?)<\/dict>/g)) {
     const mode = / \((Dark|Light)\)$/.exec(m[1]!)?.[1] as "Dark" | "Light" | undefined;
     const label = m[1]!.replace(/ \((?:Dark|Light)\)$/, "");
     const n = /^Ansi (\d+) Color$/.exec(label)?.[1];
