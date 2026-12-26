@@ -8,6 +8,7 @@ import { agreedDays, blockersIn, byPerson, cellsOf, dateOf, dayFrom, dayIn, isFi
 import { MonthGrid, TeamGrid, type Picked } from "./CalendarGrid";
 import { CalendarSave } from "./CalendarSave";
 import { DayView, HistoryView, SideHead, StepButtons, type Steps } from "./CalendarSide";
+import { DecideButton } from "./DecideButton";
 import { zoneName, type DaysEntry, type Plan } from "./checkinDays";
 import { healthLabel, type Context, type Health, type Update } from "./core";
 import { plusDays } from "./days";
@@ -47,7 +48,9 @@ interface Props {
   /** How many were read when there may be more, else 0; and whether the earlier ones were asked for. */
   readTo: number; asked: boolean; onEarlier(): void;
   error: string | null; retrying: boolean; onRetry(): void;
-  place: { current: Place }; /** `past`: it is older than the ones in the list, so what is under it can only be read. */ talk(u: Update, past: boolean): ComponentChildren; onList(id: string): void; onWrite: (() => void) | null;
+  place: { current: Place };
+  /** A check-in to go to, and whether it was there. */ sought: { id: string; at: number } | null; onSought(there: boolean): void; onNotice(text: string): void;
+  /** `past`: it is older than the ones in the list, so what is under it can only be read. */ talk(u: Update, past: boolean): ComponentChildren; onList(id: string): void; onWrite: (() => void) | null;
 }
 
 export function CalendarPage(p: Props) {
@@ -58,7 +61,7 @@ export function CalendarPage(p: Props) {
   return <Calendar {...p} feed={feed} />;
 }
 
-function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, plan, dayEntries, wayEntries, readTo, asked, onEarlier, error, retrying, onRetry, place, talk, onList, onWrite }: Props & { feed: Update[] }) {
+function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, plan, dayEntries, wayEntries, readTo, asked, onEarlier, error, retrying, onRetry, place, sought, onSought, onNotice, talk, onList, onWrite }: Props & { feed: Update[] }) {
   const here = myZone(), zone = shared && plan ? plan.zone : here, now = useNow(zone), today = dayIn(now, zone), beside = useBeside();
   const [span, setSpan] = useState(place.current.span ?? "fortnight"), [day, setDay] = useState(place.current.day ?? today);
   const [picked, setPicked] = useState<Picked | null>(place.current.picked ?? null), [filter, setFilter] = useState(place.current.filter ?? NO_FILTER), [saving, setSaving] = useState(false);
@@ -95,6 +98,14 @@ function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, pl
 
   // ---------------------------------------------------------------- the day or the history that is open
   const box = useRef<HTMLDivElement>(null), side = useRef<HTMLElement>(null), into = useRef(false), [heard, setHeard] = useState("");
+  // Somebody comes from a discussion or a decision: to the day first, and to the check-in once that is read.
+  useEffect(() => { if (sought) { setFilter(NO_FILTER); setPicked(null); setDay(dayIn(sought.at, zone)); } }, [sought, zone]);
+  useEffect(() => {
+    if (!sought) return;
+    const found = feed.find(u => u.id === sought.id), who = found && [...posts].find(([, list]) => list.includes(found))?.[0];
+    if (found && who) { setPicked({ who, day: dayIn(found.createdAt, zone) }); onSought(true); }
+    else if (!(more && sought.at <= oldest) || (readTo >= FEED_MOST && !older.more && !older.reading)) onSought(false);
+  }, [sought, feed, posts, zone, more, oldest, readTo, older.more, older.reading]);
   const inList = useMemo(() => new Set(newest.map(u => u.id)), [newest]);
   const row = picked ? rows.find(r => r.id === picked.who) ?? null : null;
   const cell: Cell | null = row && picked?.day ? row.cells.find(c => c.day === picked.day) ?? cellsOf(row.id, posts.get(row.id) ?? [], [picked.day], { ...base, filter })[0] ?? null : null;
@@ -129,7 +140,7 @@ function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, pl
     },
     ...(shared ? { person: (by: 1 | -1) => { const to = at < 0 ? undefined : seen[at + by]; return to && picked ? () => setPicked({ who: to.id, day: picked.day }) : null; } } : {}),
   };
-  const body = row && (cell ? <DayView key={`${row.id}:${cell.day}`} row={row} cell={cell} today={today} shared={shared} plan={agreed.size > 0} talk={u => talk(u, !inList.has(u.id))} onList={id => inList.has(id) ? () => onList(id) : null} onWrite={onWrite} onOpen={go} />
+  const body = row && (cell ? <DayView key={`${row.id}:${cell.day}`} row={row} cell={cell} today={today} shared={shared} plan={agreed.size > 0} talk={u => <>{talk(u, !inList.has(u.id))}{shared && canWrite && <DecideButton u={u} title={`${u.author?.name.trim() || "A"}${u.author?.name.trim() ? "’s" : ""} check-in, ${dateOf(dayIn(u.createdAt, zone), today)}`} onNotice={onNotice} />}</>} onList={id => inList.has(id) ? () => onList(id) : null} onWrite={onWrite} onOpen={go} />
     : <HistoryView key={row.id} row={row} posts={posts.get(row.id) ?? []} zone={zone} today={today} entries={wayEntries} all={!more} shared={shared} onOpen={go} earlier={older.more && readTo >= FEED_MOST ? { reading: older.reading, read: older.read } : null} />);
   const tools = row && <div class="cal-side-tools">{cell && <StepButtons steps={steps} />}{cell ? <Button size="sm" kind="ghost" onClick={() => setPicked({ who: row.id, day: null })}>{shared && !row.me ? "Their history" : "Your history"}</Button> : null}</div>;
 

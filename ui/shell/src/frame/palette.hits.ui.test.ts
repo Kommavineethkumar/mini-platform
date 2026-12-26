@@ -122,7 +122,7 @@ describe("Palette · hit actions", () => {
   describe("the Actions menu of a found thing", () => {
     it("lists what can be done with it, with its keys, and what takes it away last", async () => {
       await on("Roadmap site"); await open();
-      expect(menu()).toEqual(["OpenEnter", `Copy its address${formatChord("Mod+Shift+C", shortcutOs)}`, `Bookmark it${formatChord("Mod+Shift+B", shortcutOs)}`, "Copy as a Markdown link", `Send to…${formatChord("Mod+Shift+S", shortcutOs)}`, "Give it your own word…", "Close it"]);
+      expect(menu()).toEqual(["OpenEnter", `Copy its address${formatChord("Mod+Shift+C", shortcutOs)}`, `Bookmark it${formatChord("Mod+Shift+B", shortcutOs)}`, "Copy as a Markdown link", `Send to…${formatChord("Mod+Shift+S", shortcutOs)}`, `Keep this search${formatChord("Mod+S", shortcutOs)}`, "Give it your own word…", "Close it"]);
       expect(env.root.querySelector(".lp-act.danger")?.textContent).toBe("Close it");
     });
     it("offers nothing that changes anything until it is pressed", async () => {
