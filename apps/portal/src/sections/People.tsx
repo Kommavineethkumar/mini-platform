@@ -276,7 +276,7 @@ export function People() {
       {openId && (open ?? visible.some((m) => m.userId === openId)) && (
         <PersonSheet key={openId} person={open ?? toPerson(visible.find((m) => m.userId === openId)!)} people={people} brief={profiles?.get(openId)} joinedAt={visible.find((m) => m.userId === openId)?.joinedAt} onOpen={(p) => setOpenId(p.userId)} onClose={() => setOpenId(null)} onSaved={reload} />
       )}
-      {editing && <EditProfile others={profiles} onClose={() => setEditing(false)} onSaved={async () => { await Promise.all([says.reload(), res.reload()]); }} />}
+      {editing && <EditProfile title={dir.data ? people.find((p) => p.userId === me)?.title ?? "" : undefined} others={profiles} onClose={() => setEditing(false)} onSaved={async () => { await Promise.all([says.reload(), res.reload(), dir.reload()]); }} />}
     </Page>
   );
 }
