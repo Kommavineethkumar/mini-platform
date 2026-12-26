@@ -1,0 +1,11 @@
+/* A client in the Clients window is a row that opens their page. */
+.person:has(> .mini-lr) { padding-block: 0; }
+/* The page of a client and their statement. The head, the lists and the paper are those of invoices (styles.css). */
+.client-facts { display: grid; gap: var(--sp-15); margin: 0; padding-inline: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.client-facts > div { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 3fr); gap: var(--sp-3); }
+.client-facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.client-facts dt { color: var(--muted); }
+.client-facts:empty { display: none; }
+.client-address { white-space: pre-line; }
+.statement-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
+.statement-pick > * { min-width: 0; max-width: 100%; }
