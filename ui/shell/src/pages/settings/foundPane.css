@@ -27,11 +27,12 @@
 .found-open:focus-visible { outline: none; }
 .found-open:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--c-row-r, var(--r-md)); }
 .found-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.found-m { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
-.found-m > span + span::before { content: "·"; margin-inline-end: var(--sp-2); }
+.found-m { margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.found-m > span + span::before { content: "\00a0· "; }
 .found-row mark { background: color-mix(in srgb, var(--sys-accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sys-accent) 18%, transparent); }
 .found-ctl { position: relative; z-index: 1; /* style-ok: over the row's own press area, inside the row only */ flex: none; max-width: 50%; display: flex; align-items: center; justify-content: flex-end; }
 .found-ctl:empty { display: none; }
+@container (max-width: 760px) { .found-ctl { max-width: 160px; } }
 .found-v { font-size: var(--fs-sm); color: var(--ink2); pointer-events: none; }
 .found-go { flex: none; display: inline-flex; color: var(--faint); }
 .found-row:is(:hover, [data-on]) .found-go { color: var(--ink2); }
