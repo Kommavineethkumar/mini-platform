@@ -1406,3 +1406,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .at-weekend { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-2); border: 1px dashed var(--hair3); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
 .schedule-app .at-weekend:hover { background: var(--hover); color: var(--ink); }
 .schedule-app .month-top .wk { margin-inline-start: auto; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+
+/* A quick look at an event (QuickLook.tsx): the same colour as its block, and what the block has no room for. */
+.look { display: grid; gap: var(--sp-15); padding: var(--sp-05) var(--sp-1); --k: var(--progress); --k-ink: var(--progress-ink); }
+.look.brainstorm { --k: var(--agent); --k-ink: var(--agent-ink); }
+.look.build { --k: var(--ok); --k-ink: var(--ok-ink); }
+.look.review { --k: var(--warn-ink); --k-ink: var(--warn-ink); }
+.look-top { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+.look-kind { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--k-ink); font-weight: var(--fw-medium); }
+.look-kind::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
+.look-now { color: var(--k-ink); font-weight: var(--fw-semibold); }
+.look-title { font-size: var(--fs-lead); line-height: var(--lh-tight); }
+.look-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink); }
+.look-line > .icon, .look-line > svg { flex: none; color: var(--muted); }
+.look-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.look-faces { display: inline-flex; flex: none; }
+.look-faces > * + * { margin-inline-start: -6px; }
+.look-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin: var(--sp-05) 0 0; padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
