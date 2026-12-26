@@ -47,6 +47,8 @@ import { useLook } from "./look";
 import { ColumnResizer, LookPanel } from "./LookPanel";
 import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
+import { SentPictures } from "./Pictures";
+import { useTypeToBox } from "./typeToBox";
 import { BroughtThread } from "./BroughtThread";
 import { lazyModule } from "./lazy";
 import { RuleOffer } from "./RuleOffer";
@@ -204,7 +206,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   if (editing) {
     return (
       <form ref={form} class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
+        <SentPictures attachments={images} />
         {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={chipIcon(a)} {...chipLock(a)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
           onInput={(e) => write(e.currentTarget.value)}
@@ -238,9 +240,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
         </span>
       )}
       <div class="msg-user">
-        {images.length > 0 && (
-          <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
-        )}
+        <SentPictures attachments={images} />
         {others.length > 0 && (
           <div class="att">{others.map((a) => <SentChip c={c} a={a} />)}</div>
         )}
@@ -736,6 +736,7 @@ export function Chat({ c }: { c: Controller }) {
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
   useAskAbout(c, scroller);
+  useTypeToBox(page === "chat");
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
