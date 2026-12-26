@@ -138,7 +138,7 @@ describe("a text from another app", () => {
     await act(async () => { voice.start(); });
     await act(async () => { must(root.querySelector<HTMLElement>('[role="tab"]')).click(); }); await flush();
     expect(voice.now).toBe("Launch plan");
-    expect(root.querySelectorAll('[role="tab"]')[1]?.textContent).toContain("reading now");
+    expect(root.querySelectorAll('[role="tab"]')[2]?.textContent).toContain("reading now");
     // The island's entry leads back to it.
     await act(async () => { for (const f of h.on.get("activity.open") ?? []) f({ id: "voice.reading" }); }); await flush();
     expect(now()).toBe("Launch plan");
@@ -431,7 +431,7 @@ describe("up next", () => {
     await click("Close");
     expect(root.textContent).toContain("Up next · 10 texts, 10 min");
     await act(() => render(null, root)); h.on.clear(); voice = fakeVoice(); await mount();
-    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
     expect(rows()[0]).toBe("Milk and eggs.");
     await click("Read them");
     expect(voice.now).toBe("Milk and eggs.");
@@ -458,14 +458,14 @@ describe("when there is no sound", () => {
   });
   it("offers a voice that can be downloaded first, and only a voice", async () => {
     hasTts = false; packs = { supported: true, items: [{ id: "w", role: "transcribe", name: "Listen", detail: "", bytes: 1, licence: "", state: "available" }] };
-    await mount(); await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    await mount(); await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
     expect(root.querySelector("textarea")).toBeNull();
     expect(button("Open Models")).toBeTruthy();
     packs.items.push({ id: "k", role: "speak", name: "Speak", detail: "", bytes: 1, licence: "", state: "available" });
     await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[0]).click(); }); await flush();
     // Reading is not among the things that are ready here.
     expect([...root.querySelectorAll(".starter-t")].map((x) => x.textContent)).toEqual(["Write a debrief"]);
-    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
     await click("Download a voice");
     expect(root.querySelector('[data-voice-row="packs"]')).toBeTruthy();
   });
@@ -489,7 +489,7 @@ describe("when there is no sound", () => {
 });
 
 describe("the start screen", () => {
-  const tab = async () => { await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush(); };
+  const tab = async () => { await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush(); };
   it("is one press from a first look at Voice, and reads what is pasted at once", async () => {
     await mount({ engineLabel: "No voice model" });
     expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
@@ -591,14 +591,14 @@ describe("Send to… on something said", () => {
 describe("a debrief that is being written", () => {
   it("is still there after a text to read arrived over it", async () => {
     await mount();
-    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); });
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[3]).click(); });
     await vi.waitFor(async () => { await flush(); must(root.querySelector('textarea[aria-label="Debrief text"]')); }, 20_000);
     const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Debrief text"]'));
     await act(async () => { box.value = "We finished the export."; box.dispatchEvent(new Event("input", { bubbles: true })); }); await flush();
     await arrive(NOTE);
     expect(must(root.querySelector<HTMLElement>(".vkeep")).hidden).toBe(true);
     expect(button("Play")).toBeTruthy();
-    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[3]).click(); }); await flush();
     expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Debrief text"]')?.value).toBe("We finished the export.");
   });
 });

@@ -47,20 +47,22 @@ function readCopy(from: string, value: unknown, book: Book): Inside {
 }
 
 /** What is here already. The app that wrote an entry, or the bank file it came from, may have brought it again under another id. */
-interface Here { ids: Set<string>; links: Set<string>; rows: Set<string> }
+/** The parts of one that was split have its link and its row: each says whose it is, so one part is no reason to leave another out. */
+interface Here { ids: Set<string>; links: Map<string, string>; rows: Map<string, string> }
 const linkOf = (e: Entry): string => (e.by ? `${e.by.app} ${e.by.key}` : "");
 const rowOf = (e: Entry, cash: Cash): string => e.src ?? markOf(e, cash);
 function note(here: Here, entries: readonly Entry[], cash: Cash): void {
-  for (const e of entries) { here.ids.add(e.id); here.rows.add(rowOf(e, cash)); if (e.by) here.links.add(linkOf(e)); }
+  for (const e of entries) { here.ids.add(e.id); here.rows.set(rowOf(e, cash), e.part?.id ?? ""); if (e.by) here.links.set(linkOf(e), e.part?.id ?? ""); }
 }
 async function allEntries(ctx: WorkerCtx, cash: Cash): Promise<Here> {
-  const here: Here = { ids: new Set(), links: new Set(), rows: new Set() };
+  const here: Here = { ids: new Set(), links: new Map(), rows: new Map() };
   await eachMonth(ctx, (_m, entries) => { note(here, entries, cash); });
   return here;
 }
 /** The same copy without what is here already. */
 function fresh(c: Inside, here: Here, book: Book): Inside {
-  const has = (e: Entry): boolean => here.ids.has(e.id) || (!!e.by && here.links.has(linkOf(e))) || ((!!e.from || !!e.src) && here.rows.has(rowOf(e, book.cash)));
+  const other = (found: string | undefined, e: Entry): boolean => found !== undefined && (!found || found !== e.part?.id);
+  const has = (e: Entry): boolean => here.ids.has(e.id) || (!!e.by && other(here.links.get(linkOf(e)), e)) || ((!!e.from || !!e.src) && other(here.rows.get(rowOf(e, book.cash)), e));
   const limitOf = (id: string): number | null | undefined => (id ? book.categories.find((x) => x.id === id)?.limit : book.limit);
   return { ...c, entries: c.entries.filter((e) => !has(e)), categories: c.categories.filter((x) => !book.categories.some((k) => k.id === x.id)), limits: new Map([...c.limits].filter(([id]) => !limitOf(id))) };
 }
@@ -115,7 +117,7 @@ function addTo(book: Book, back: Inside): Book {
 export async function bringBack(ctx: WorkerCtx, id: unknown): Promise<{ added: number; message: string }> {
   const { from, value } = await copyOf(ctx, id), month = monthIn(from), elsewhere = await allEntries(ctx, (await read(ctx)).book.cash);
   const work = (d: Draft): { added: number; message: string } => {
-    const here: Here = { ids: new Set(elsewhere.ids), links: new Set(elsewhere.links), rows: new Set(elsewhere.rows) };
+    const here: Here = { ids: new Set(elsewhere.ids), links: new Map(elsewhere.links), rows: new Map(elsewhere.rows) };
     for (const list of d.months.values()) note(here, list, d.book.cash);
     const all = readCopy(from, value, d.book), back = fresh(all, here, d.book), added = size(back);
     if (!added) return { added, message: says(all, back) };

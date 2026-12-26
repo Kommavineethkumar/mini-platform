@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Context, Update } from "./core";
 import { wordsIn } from "./highlights";
 import { key, type Client } from "./service";
-import { cardOf, linesOf, MOST, noRoom, shownId, shownProblem, type LineOf, type Shown, type Thing } from "./shownWork";
+import { cardOf, linesOf, MOST, noRoom, shownId, shownProblem, type LineOf, type Shown, type Thing } from "./workShown";
 import type { ShownWork } from "./useShownWork";
 
 /** `line`: the line it is for, empty for the whole check-in. `on`: the check-in it was to go with. `why`: it could not. */

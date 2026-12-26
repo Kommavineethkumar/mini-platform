@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { wordsIn } from "../src/highlights";
 import { key } from "../src/service";
-import { shownId, type ShownValue, type Thing } from "../src/shownWork";
+import { shownId, type ShownValue, type Thing } from "../src/workShown";
 import { body, button, cap, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
 import { joinRooms, makeRoom } from "./roomHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
 import { wordsIn } from "../src/highlights";
-import { ROOM, shownId, type ShownValue } from "../src/shownWork";
+import { ROOM, shownId, type ShownValue } from "../src/workShown";
 
 const APP = "dev.mini.checkin", LINE = "Shipped the importer", pages: { leave(): Promise<void> }[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
