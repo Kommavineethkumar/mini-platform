@@ -24,7 +24,7 @@
 
 .draw-stage { position: relative; flex: 1; min-height: 160px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .draw-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.draw-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--sys-accent); pointer-events: none; }
+.draw-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--accent-text); pointer-events: none; }
 .draw-hint { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; color: var(--faint); font-size: var(--fs-lead); pointer-events: none; }
 .draw-write { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--ctl-line); outline-offset: var(--sp-1); background: none; resize: none; overflow: hidden; white-space: pre; user-select: text; -webkit-user-select: text; }
 .draw-zoom { position: absolute; right: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--card-lift); cursor: default; }

@@ -3,7 +3,7 @@
 import { Button, Dialog, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Portal, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Glyph } from "./glyphs";
-import { COLOURS, COLOUR_NAMES, EMPTY, Hand, PAGES, begun, boundsOf, boundsOfAll, evenEnd, itemAt, itemsIn, moved, newId, rectOf, redone, rubbed, sayAll, sayItem, scaled, shapeFrom, stepped, undone, withLook, type Colour, type Drawing, type Item, type Line, type Page, type Pt, type Rect, type Stroke, type Words } from "./model";
+import { COLOURS, COLOUR_NAMES, EMPTY, Hand, PAGES, begun, boundsOf, boundsOfAll, evenEnd, itemAt, itemsIn, moved, newId, rectOf, redone, rubbed, sayAll, sayItem, scaled, shapeFrom, stepped, undone, withLook, type Colour, type Drawing, type Item, type Page, type Pt, type Rect, type Stroke, type Words } from "./model";
 import { LETTERS, LINE_HEIGHT, paintItem, paintItems, paintPage, roomFor, shadeOf } from "./paint";
 import { useDark } from "./theme";
 import "./draw.css";
@@ -185,7 +185,7 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
     const v = view.current, z = Math.min(MOST, Math.max(LEAST, to));
     lookAt({ x: v.x + sx / v.zoom - sx / z, y: v.y + sy / v.zoom - sy / z, zoom: z });
   };
-  const fit = () => {
+  const showAll = () => {
     const b = boundsOfAll(live.current.steps.now.items), { w, h } = size.current;
     if (!b || !w) { lookAt({ x: -w / 2, y: -h / 2, zoom: 1 }); return; }
     const z = Math.min(1, Math.max(LEAST, Math.min((w - 64) / Math.max(1, b.w), (h - 64) / Math.max(1, b.h))));
@@ -200,7 +200,7 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
       if (!w || !h) return;
       size.current = { w, h, dpr };
       for (const c of [base.current, top.current]) if (c) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-      if (first) { first = false; fit(); }
+      if (first) { first = false; showAll(); }
       // The middle of what was in sight stays in the middle.
       else lookAt({ ...view.current, x: view.current.x + (was.w - w) / 2 / view.current.zoom, y: view.current.y + (was.h - h) / 2 / view.current.zoom });
     };
@@ -461,7 +461,7 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
     if (mod && key === "d") { done(); twice(); return; }
     if (mod && (key === "=" || key === "+")) { done(); zoomAt(zoom * 1.25); return; }
     if (mod && key === "-") { done(); zoomAt(zoom / 1.25); return; }
-    if (mod && key === "0") { done(); fit(); return; }
+    if (mod && key === "0") { done(); showAll(); return; }
     if (mod || e.altKey) return;
     if (e.key === "Delete" || e.key === "Backspace") { if (live.current.chosen.size) { done(); remove(); } return; }
     if (e.key === " " && onPage) { done(); if (!space.current) { space.current = true; restCursor(); } return; }
@@ -549,11 +549,13 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
           </div>
           <div class="draw-look">
             {kind && kind !== "eraser" && (
+              // biome-ignore lint/a11y/useSemanticElements: a few buttons under one name; a fieldset brings a form's box
               <div class="draw-colours" role="group" aria-label="Colour">
                 {swatches.map((s) => <button key={s.c} type="button" class="draw-colour" aria-label={s.name} title={s.name} aria-pressed={colourNow === s.c} style={{ "--shade": s.shade }} onClick={() => setColour(s.c)} />)}
               </div>
             )}
             {kind && (
+              // biome-ignore lint/a11y/useSemanticElements: a few buttons under one name; a fieldset brings a form's box
               <div class="draw-widths" role="group" aria-label={kind === "text" || kind === "eraser" ? "Size" : "Width"}>
                 {WIDTHS[kind].map((w, i) => (
                   <button key={w} type="button" class="ib mini-ib draw-width" aria-label={WIDTH_NAMES[kind][i]} title={WIDTH_NAMES[kind][i]} aria-pressed={widthNow === i} onClick={() => setWidth(i)}>
@@ -576,14 +578,15 @@ export function DrawEditor({ start, label, changes, begun: before, onKeep, unkep
         <div ref={stage} class="draw-stage" role="application" tabIndex={0} aria-label={`Page. ${sayAll(doc.items)}.`} aria-describedby="draw-keys"
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={(e) => onUp(e)} onPointerCancel={(e) => onUp(e, true)} onPointerLeave={() => { if (!act.current && rubAt.current) { rubAt.current = null; soon(); } }}
           onDblClick={(e) => { if (tool !== "select") return; const hit = itemAt(doc.items, spot(e), 6 / view.current.zoom); if (hit?.k === "text") write(hit, false); }} onContextMenu={(e) => e.preventDefault()}>
-          <canvas ref={base} aria-hidden="true" /><canvas ref={top} aria-hidden="true" />
+          <canvas ref={base} /><canvas ref={top} />
           {!doc.items.length && !writing && <p class="draw-hint" aria-hidden="true">{tool === "text" ? "Press where the words go" : "Draw here"}</p>}
           {writing && <textarea ref={box} key={writing.item.id} class="draw-write" aria-label="Text on the page" defaultValue={writing.item.t} spellcheck style={{ color: shadeOf(writing.item.c, dark), fontFamily: LETTERS, lineHeight: LINE_HEIGHT, fontWeight: 500 }}
             onInput={placeBox} onPointerDown={(e) => e.stopPropagation()} />}
+          {/* biome-ignore lint/a11y/useSemanticElements: a few buttons under one name; a fieldset brings a form's box */}
           <div class="draw-zoom" role="group" aria-label="View">
             <button type="button" class="ib mini-ib draw-tool" aria-label="Move the page" title="Move the page (M, or hold Space)" aria-pressed={tool === "hand"} onClick={() => setTool(tool === "hand" ? "pen" : "hand")}><Glyph name="hand" size={15} /></button>
             <IconButton icon="minus" size={14} label="Zoom out" shortcut="Mod+-" disabled={zoom <= LEAST} onClick={() => zoomAt(zoom / 1.25)} />
-            <button type="button" class="draw-percent" title="Show all of it" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Show all of it`} onClick={fit}>{Math.round(zoom * 100)}%</button>
+            <button type="button" class="draw-percent" title="Show all of it" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Show all of it`} onClick={showAll}>{Math.round(zoom * 100)}%</button>
             <IconButton icon="plus" size={14} label="Zoom in" shortcut="Mod+=" disabled={zoom >= MOST} onClick={() => zoomAt(zoom * 1.25)} />
           </div>
         </div>
