@@ -108,6 +108,60 @@ body { margin: 0; overflow: hidden; }
 .ch-history .mini-lr:is(:hover, :focus-visible) .mini-lr-meta { opacity: 1; }
 @media (hover: none) { .ch-history .mini-lr-meta { opacity: 1; } }
 
+/* ---------------------------------------------------------------- a year */
+/* What was done is filled, every other day or month is a dot: the shape says it, the colour only helps. */
+.ch-year { display: grid; }
+.chores .ch-year-line { margin-bottom: var(--sp-3); }
+/* The year in two halves, one under the other, so that a day can be told from the next in a narrow pane too. */
+.ch-weeks { display: grid; grid-template-columns: repeat(27, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-05); }
+.ch-week { display: grid; gap: var(--sp-05); min-width: 0; }
+/* A name may be wider than its week: it runs on over the next ones, and at the end of a line back over the ones before. */
+.ch-week-name { display: flex; width: 0; height: calc(var(--fs-micro) * var(--lh)); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh); white-space: nowrap; }
+.ch-week:is(:nth-child(27n), :last-child) > .ch-week-name { justify-content: flex-end; justify-self: end; }
+.ch-week > i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: var(--r-2xs); }
+:is(.ch-week > i:not([data-done], [data-out]), .ch-month-box:empty:not([data-ahead]))::before { content: ""; width: 3px; height: 3px; border-radius: var(--r-round); background: var(--hair3); }
+.ch-week > i[data-done] { background: var(--ok-fill); }
+.ch-week > i[data-today] { outline: 1px solid var(--ink2); outline-offset: 1px; }
+
+.ch-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--sp-05); }
+.ch-month { display: grid; gap: var(--sp-05); min-width: 0; }
+.ch-month-box { display: grid; place-items: center; height: var(--hit-sm); border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.ch-month-box[data-depth] { background: color-mix(in srgb, var(--ok-fill) var(--depth), var(--raised)); }
+.ch-month-box[data-depth="1"] { --depth: 18%; }
+.ch-month-box[data-depth="2"] { --depth: 30%; }
+.ch-month-box[data-depth="3"] { --depth: 44%; }
+.ch-month-box[data-depth="4"] { --depth: 58%; }
+.ch-month-name { color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh); text-align: center; }
+
+/* Every chore. The months stand beside the name where there is room and under it where there is not, always in the same twelve columns. */
+.ch-yr { --yr-months: calc(336px * var(--text-scale)); display: flex; flex-direction: column; container: ch-yr / inline-size; font-size: var(--fs-body); }
+.ch-yr p { margin: 0; }
+.ch-yr ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
+.ch-yr-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding-bottom: var(--sp-3); }
+.ch-yr-top > p { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.ch-yr-sums > .ch-months, .ch-yr-names > .ch-months { width: var(--yr-months); max-width: 100%; margin-inline-start: auto; }
+.ch-yr-sum { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--sp-05); height: 56px; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); }
+.ch-yr-sum > i { width: 60%; height: calc(40px * var(--part)); min-height: 2px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--ok-fill); }
+/* The names of the months stay in sight over a long list, so the dialog does not fade what is under its upper edge. */
+.ch-yr-names { position: sticky; top: 0; margin: 0 calc(-1 * var(--sp-2)) var(--sp-1); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--sheet); }
+.mini-scroll-fade[data-more="above"]:has(.ch-yr-names) { -webkit-mask-image: none; mask-image: none; }
+.mini-scroll-fade[data-more="both"]:has(.ch-yr-names) { -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) var(--scroll-fade)); mask-image: linear-gradient(to top, transparent, var(--ink) var(--scroll-fade)); }
+.ch-yr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) var(--yr-months); align-items: center; gap: var(--sp-2) var(--sp-3); box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
+.ch-yr-row:hover { background: var(--hover); }
+.ch-yr-row:active { background: var(--press); }
+.ch-yr-row:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
+.ch-yr-words { display: grid; gap: var(--sp-05); min-width: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ch-yr-name { font-weight: var(--fw-semibold); }
+.ch-yr-sub { color: var(--muted); font-size: var(--fs-sm); }
+.ch-yr-none { margin: var(--sp-2) calc(-1 * var(--sp-2)) 0; }
+.ch-yr-none ul { margin: 0; }
+/* In em, so that larger text gives the names their own line sooner. */
+@container ch-yr (max-width: 43em) {
+  .ch-yr-sums > .ch-months, .ch-yr-names > .ch-months { width: 100%; }
+  .ch-yr-row { grid-template-columns: auto minmax(0, 1fr); }
+  .ch-yr-row > .ch-months { grid-column: 1 / -1; }
+}
+
 /* ---------------------------------------------------------------- forms */
 /* A grid, because WebKit gives a group of choices in a flex column the height of its label twice. */
 .ch-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
@@ -129,4 +183,7 @@ body { margin: 0; overflow: hidden; }
 /* Forced colours drop shadows and fills: the cards keep an edge. */
 @media (forced-colors: active) {
   .ch-card, .ch-beside-card { border: 1px solid CanvasText; }
+  .ch-week > i[data-done], .ch-yr-sum > i { background: Highlight; forced-color-adjust: none; }
+  .ch-month-box[data-depth] { border: 1px solid CanvasText; }
+  :is(.ch-week > i, .ch-month-box)::before { background: CanvasText; }
 }

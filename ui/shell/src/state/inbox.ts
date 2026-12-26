@@ -75,7 +75,7 @@ export async function refreshInbox(): Promise<void> {
   const seq = ++reading;
   inboxLoading.value = true;
   try {
-    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1`);
+    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1&news=1&away=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
     const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);

@@ -10,6 +10,7 @@ import { useTripCosts } from "./costs";
 import { DeletedThings } from "./DeletedThings";
 import { useOnSchedule } from "./schedule";
 import { ExportTrip } from "./ImportTrip";
+import { JournalTab } from "./JournalTab";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
 import { usePages } from "./PagePart";
@@ -20,7 +21,9 @@ import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
 import { attempt, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
+import { StoryPage } from "./Story";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
+import { useJournal } from "./useJournal";
 import type { TripOut } from "./worker";
 
 const MENU = 280;
@@ -28,7 +31,10 @@ type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" 
 
 export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; /** The booking to bring into sight (shared.ts `Place`). */ at?: Place["at"]; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
-  const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
+  const book = useJournal(trip.id, data.today, data.days.filter((d) => d.day <= data.today).map((d) => d.day), desk);
+  /** There is something to tell of once the trip began, and what was written stays in reach whatever becomes of its dates. */
+  const tells = trip.status === "now" || trip.status === "past" || !!book.journal?.pages.size;
+  const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = (asked === "costs" && costs === null) || (asked === "journal" && !tells && !!book.journal) ? "plan" : asked;
   const pages = usePages(data, desk);
   const calendar = useOnSchedule(trip, data.today);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -37,6 +43,8 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   const [starting, setStarting] = useState(false);
   /** What they do for the trip, as it was when they said that they do not go. */
   const [theirs, setTheirs] = useState<ReturnType<typeof stillTheirs>>([]);
+  /** The page that is kept of the trip stands in place of its tabs. */
+  const [story, setStory] = useState(false);
   const [show, setShow] = useState<string | null>(null), [toDo, setToDo] = useState(false);
   useEffect(() => { if (at) setShow(at.booking); }, [at]);
   const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
@@ -59,9 +67,10 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   // Escape goes back to the trips, as the arrow does. A menu, a window and a line that is open take it first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !e.repeat && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) { e.preventDefault(); onBack(); } };
+    if (story) return;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBack]);
+  }, [onBack, story]);
   const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
@@ -70,6 +79,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
     else if (free) desk.tell(free, back);
   };
   const leave = () => attempt(desk, async () => { const seats = await sharing?.going(false); await desk.reload(); left(null, seats ?? []); });
+  if (story) return <StoryPage data={data} desk={desk} book={book} onBack={() => setStory(false)} />;
   return <>
     <header class="tr-head tr-trip-head">
       <IconButton icon="left" label="All trips" onClick={onBack} />
@@ -82,9 +92,10 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       </div>
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
     </header>
-    <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }, ...(costs || tab === "costs" ? [{ value: "costs" as const, label: "Costs" }] : [])]} />
-    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing", costs: "Costs" }[tab]}>
+    <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }, ...(costs || tab === "costs" ? [{ value: "costs" as const, label: "Costs" }] : []), ...(tells || tab === "journal" ? [{ value: "journal" as const, label: "Journal" }] : [])]} />
+    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing", costs: "Costs", journal: "Journal" }[tab]}>
       {tab === "costs" ? (costs ? <CostsTab data={data} costs={costs} /> : <div aria-busy="true"><Skeleton height={96} /></div>)
+        : tab === "journal" ? <JournalTab data={data} desk={desk} book={book} onStory={() => setStory(true)} />
         : shared?.unread && tab !== "packing" ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="This trip has not been read yet" body="It was shared while this computer was away. It comes as soon as you are online." />
         : <div class="tr-parts" aria-busy="true"><Skeleton height={48} /><Skeleton height={120} /></div>)

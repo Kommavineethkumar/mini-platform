@@ -56,7 +56,7 @@ export function covered(spans: Span[], from: number, to: number): number {
 const isLong = (s: Span): boolean => s.end >= atMinute(addDays(startOfDay(s.start), 1), minuteOfDay(s.start));
 
 /** The time an event takes: all of it, but of one that lasts days only the working hours, since nobody meets through the night. */
-function takes(s: Span, hours: WorkHours): Span[] {
+export function takes(s: Span, hours: WorkHours): Span[] {
   if (!isLong(s)) return [s];
   const out: Span[] = [];
   for (let day = startOfDay(s.start); day < s.end; day = addDays(day, 1)) {

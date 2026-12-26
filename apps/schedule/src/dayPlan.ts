@@ -17,6 +17,7 @@ import { shortLength } from "./lengths";
 import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, expandEvents, minuteOfDay, startOfDay, type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import type { BoardRow, OverlayItem } from "./overlays";
 import { PRIVATE_TITLE, clean } from "./reminders";
+import { NO_WAYS, legsOf, wayFor, type Ways } from "./travel";
 import { isWholeDays } from "./wholeDays";
 import { COMMON, usualOf, workSpans, type WorkHours } from "./workHours";
 
@@ -84,6 +85,8 @@ export interface PlanAskOptions extends PlanSources {
   hours: WorkHours | null;
   /** How long the person said each Board task takes ("Fit my tasks"). */
   lengths: Readonly<Record<string, number>>;
+  /** How long the way to each event is (travel.ts). */
+  ways?: Ways;
   /** Events only the person sees are named. */
   includePrivate: boolean;
   incomplete: boolean;
@@ -223,6 +226,8 @@ export function planDay(o: PlanAskOptions): DayPlanAnswer {
   const onSchedule = new Set(all.flatMap((x) => (x.value.about?.app === CAPITAL_APP ? [`capital:${x.value.about.task}@${x.value.start}`] : [])));
   const fixed: (Span & { title: string })[] = [
     ...others.map((x) => ({ start: x.value.start, end: x.value.end, title: x.private && !o.includePrivate ? PRIVATE_TITLE : said(x.value.title) || "An event" })),
+    // The way there and back takes time too, and is named for what it is.
+    ...others.flatMap((x) => legsOf(x, wayFor(o.ways ?? NO_WAYS, x), x.private && !o.includePrivate ? PRIVATE_TITLE : said(x.value.title) || "An event").map(({ title, start, end }) => ({ title, start, end }))),
     ...o.planned.flatMap((i) => (i.start === undefined || i.end === undefined || onSchedule.has(`${i.id}@${i.start}`) ? [] : [{ start: i.start, end: i.end, title: said(i.title) || "A planned hour" }])),
   ];
 
