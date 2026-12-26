@@ -1,5 +1,5 @@
 // What is shown with the check-ins here: a project's shared room, kept open while Check-ins shows the project, or one's own things on
-// this device. See shownWorkModel.ts for what may be in them.
+// this device. See workShown.ts for what may be in them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
@@ -9,7 +9,7 @@ import { explain, type Context, type Update } from "./core";
 import { ONLY_ME, writerOf } from "./highlights";
 import { nameToKeep } from "./replies";
 import { keep, key, type Client } from "./service";
-import { isHere, leftBehind, noRoom, OWN_BYTES, ownEntries, readOwnShown, ROOM, shownFor, shownId, shownProblem, shownWith, type LineOf, type OwnShown, type Shown, type ShownEntry, type ShownValue, type Thing } from "./shownWorkModel";
+import { isHere, leftBehind, noRoom, OWN_BYTES, ownEntries, readOwnShown, ROOM, shownFor, shownId, shownProblem, shownWith, type LineOf, type OwnShown, type Shown, type ShownEntry, type ShownValue, type Thing } from "./workShown";
 import { useRoom, whyNot, type RoomSpec } from "./useRoom";
 
 const SPEC: RoomSpec = { name: ROOM, validate: shownProblem, failed: "What is shown with the check-ins could not be opened." };

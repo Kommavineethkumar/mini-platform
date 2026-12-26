@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import type { Update } from "../src/core";
 import { summaryOf, summaryText } from "../src/weekSummary";
-import { cardWords, leftBehind, linesOf, namedAs, noRoom, readOwnShown, shownFor, shownId, shownProblem, shownWith, thingFrom, webAddress, type ShownEntry, type ShownValue, type Thing } from "../src/shownWorkModel";
+import { cardWords, leftBehind, linesOf, namedAs, noRoom, readOwnShown, shownFor, shownId, shownProblem, shownWith, thingFrom, webAddress, type ShownEntry, type ShownValue, type Thing } from "../src/workShown";
 
 const HERE = { account: "acct", org: "o", workspace: "acct/ws1", project: "p1" };
 const u = (id: string, at = 1000, who = "u1"): Update => ({ id, createdAt: at, health: "on_track", body: "## Completed\n- Shipped the importer\n- Wrote notes\n\n## Up next\nNone\n\n## Blockers\nNone", author: { id: who, name: "Asha" } as Update["author"] });

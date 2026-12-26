@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "@mini/kit";
 import { addedNotice, unseenCards, type NewCard } from "./arrivals";
-import { LANES, type Entry, type Item, type Kind } from "./model";
+import { laneOf, type Entry, type Item, type Kind, type Lane } from "./model";
 import type { CardSources } from "./SourceChip";
 
 /** Cards on their way to one session. `n` is new for each send, so the same cards sent twice are two sends. */
@@ -20,6 +20,8 @@ export function useCardsSent(o: {
   sent: CardsSent | undefined;
   /** The board has loaded and says who may write on it. */
   ready: boolean; readonly: boolean; kind: Kind;
+  /** The lanes on the board (laneItems.ts). */
+  lanes: readonly Lane[];
   entries: readonly Entry<Item>[];
   sources: CardSources;
   lanesRef: RefObject<HTMLElement>;
@@ -37,9 +39,8 @@ export function useCardsSent(o: {
     taken.current = sent.n;
     o.done();
     if (o.readonly) { o.tell(CANNOT_ADD, false); return; }
-    // The session may have started as another kind meanwhile: the cards then go where a new card starts.
-    const lanes = LANES[o.kind], lane = lanes.find((l) => l.id === sent.lane) ?? lanes[0];
-    if (!lane) return;
+    // The session may have started as another kind, or lost that lane, meanwhile: the cards then go where a new card starts.
+    const lane = laneOf(sent, o.kind, o.lanes);
     const fresh = unseenCards(sent.cards, o.entries.flatMap((e) => (e.value.t === "card" ? [{ text: e.value.text, source: sources.of(e.id, e.value) }] : [])));
     const text = addedNotice(fresh.length, sent.cards.length - fresh.length, sent.from, lane.title);
     if (!fresh.length) { o.tell(text, true); return; }

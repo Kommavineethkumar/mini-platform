@@ -13,6 +13,7 @@ import { loadMarks } from "../flags/store";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
+import type { Look as QuickLook } from "../look/useLook";
 import type { Jobs } from "../pick/useJobs";
 import type { AddToProps } from "./AddTo";
 import { coverOf, type Shown } from "./Cover";
@@ -55,7 +56,7 @@ export interface CollectNeeds {
   openTrash: () => void;
 }
 /** What App only has further down. */
-export interface Wired { jobs: Jobs; available: () => boolean; /** The rows the list has for a file. */ rows: (row: Row) => MoreRow[][]; picked: () => readonly Adding[] }
+export interface Wired { jobs: Jobs; available: () => boolean; /** The rows the list has for a file. */ rows: (row: Row) => MoreRow[][]; picked: () => readonly Adding[]; /** Quick look and details, while they are on in Labs (look/). */ look?: Pick<QuickLook, "at" | "tell"> }
 export interface Collections {
   on: boolean;
   /** “Add to a collection…” for a file or folder. */
@@ -71,7 +72,12 @@ export interface Collections {
   layer: ComponentChildren;
   /** Give the list its place back. True when a page was open. */
   leave: () => boolean;
+  /** On the page of one: what the keys are on, or what is picked. */
+  spots: readonly Row[];
+  /** For the start page (start/): the ones there are, and the ways to them. Left out until they are read. */
+  home?: { list: readonly Collection[]; faceOf: (c: Collection) => { count: number; shown: Shown[] }; open: (c?: Collection) => void; make: () => void };
 }
+const NO_ROWS: readonly Row[] = [];
 /** What the pages may do. Each says what it did, with Undo where it can be taken back. */
 export interface Acts {
   add: (id: string, items: readonly Adding[]) => Promise<boolean>;
@@ -93,6 +99,7 @@ export function useCollections(needs: CollectNeeds): Collections {
   const [kept, setKept] = useState<{ workspace: string | undefined; all: ReadonlyMap<string, Collection>; failed?: true }>();
   const [shown, setShown] = useState<{ at: string; id?: string }>(), [editing, setEditing] = useState<Editing>(), [adding, setAdding] = useState<{ items: readonly Adding[]; done?: () => void }>(), [held, setHeld] = useState<readonly Adding[]>();
   const [known, setKnown] = useState<Known & { workspace: string | undefined }>(), [looking, setLooking] = useState(false), [marked, setMarked] = useState<{ marks: ReadonlyMap<string, Mark>; names: Names }>({ marks: new Map(), names: {} });
+  const [spots, setSpots] = useState(NO_ROWS);
   const now = useRef(needs), wired = useRef<Wired>(), undoable = useRef<{ id: string; back: Undo | "restore"; was?: Collection; workspace: string | undefined }>(), pages = useRef(new Map<string, PageHeld>());
   now.current = needs;
   const own = on && kept?.workspace === workspace ? kept : undefined, all = own?.all, list = useMemo(() => all ? sortCollections(all.values()) : [], [all]);
@@ -286,7 +293,7 @@ export function useCollections(needs: CollectNeeds): Collections {
     letGo.current = end;
   };
 
-  if (!on) return { on, rows: () => [], folderRows: [], drag: (_item, base) => base, wire: () => {}, panel: null, layer: null, leave };
+  if (!on) return { on, rows: () => [], folderRows: [], drag: (_item, base) => base, wire: () => {}, panel: null, layer: null, leave, spots: NO_ROWS };
   const goHome = () => setShown({ at: here });
   const close = () => { setShown(undefined); setTimeout(() => document.querySelector<HTMLElement>('.files [aria-haspopup="menu"][aria-label="More"]')?.focus({ preventScroll: true }), 0); };
   const heldPage = (of: string): PageHeld => { const had = pages.current.get(of); if (had) return had; const fresh: PageHeld = { query: "" }; pages.current.set(of, fresh); return fresh; };
@@ -294,12 +301,14 @@ export function useCollections(needs: CollectNeeds): Collections {
   const page: PageHost | undefined = open && current ? {
     c: current, held: heldPage(current.id), clock, names: marked.names, found: found.get(current.id), files, looking, partial: !!known && known.ended !== "all", listed: needs.entries, narrow: needs.narrow, covered: needs.covered, selection: needs.selection, folder, workspace, acts,
     list: listNow, wired: () => wired.current, want: (again) => { if (again) looked.current = 0; setAsked((n) => n + 1); }, lift,
-    open: (r) => { if (r.kind === "dir") setShown(undefined); now.current.open(r.path, r.kind); },
+    spot: setSpots, open: (r) => { if (r.kind === "dir") setShown(undefined); now.current.open(r.path, r.kind); },
     show: (path) => { setShown(undefined); now.current.show(path); }, openTrash: () => now.current.openTrash(), back: goHome,
   } : undefined;
   const row = (label: string, items: () => readonly Adding[]): MoreRow => ({ key: "collect", label, icon: "layers", onSelect: () => acts.addTo(items()) });
   return {
-    on, leave, wire: (more) => { wired.current = more; },
+    on, leave, spots: id ? spots : NO_ROWS,
+    home: own && { list, faceOf, open: (c) => { needs.makeRoom(); setShown({ at: here, ...(c ? { id: c.id } : {}) }); }, make: () => acts.newOne() },
+    wire: (more) => { wired.current = more; },
     rows: (path, kind) => path && own && !inTrash(path) ? [row("Add to a collection…", () => [{ path, kind }])] : [],
     folderRows: own ? [{ key: "collections", label: "Collections", icon: "layers", onSelect: () => { needs.makeRoom(); setShown({ at: here }); } }] : [],
     many: own ? (items, done) => acts.addTo(items, done) : undefined,

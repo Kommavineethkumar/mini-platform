@@ -37,7 +37,7 @@ export interface SummaryInput {
   good?: readonly Moment[];
   /** The project's goals (goals.ts), when they go in. */
   goals?: readonly Goal[];
-  /** What is shown with the lines of check-ins of the week (shownWorkModel.ts), each with the line it is for. */
+  /** What is shown with the lines of check-ins of the week (workShown.ts), each with the line it is for. */
   shown?: readonly { said: number; line: string; name: string }[];
 }
 
