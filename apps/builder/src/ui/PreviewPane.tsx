@@ -16,14 +16,15 @@ import type { RealRead, RealReads } from "../core/app/realPreview";
 import { keepFramesHere, LOCKED_SANDBOX } from "../core/app/lockPage";
 import { RealData } from "./RealData";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
+import { DataStage, type StageSaved, useKeepsData } from "./DataStage";
 import { FieldsPanel, type StageFields } from "./FieldsPanel";
 import { ScreenPanel, type ScreensAt, type StageScreens } from "./ScreenPanel";
 import { AllSizes } from "./AllSizes";
 import { useCompareGlide, useStageSize } from "./motion";
 import { drawFrame } from "./repaint";
 
-/** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. */
-type StageMode = "try" | "edit" | "map";
+/** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. Data: what it has saved. */
+type StageMode = "try" | "edit" | "map" | "data";
 import { draftToManifest, skillName } from "../core/generate";
 import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -170,6 +171,8 @@ export interface AppStageProps {
   views?: StageViews;
   /** The map of all screens, shown in place of the app while it is on. Absent: an app of one screen, or the view is off. */
   map?: { on: boolean; onToggle: (on: boolean) => void; node: ComponentChildren };
+  /** Saved data (ui/DataView.tsx): the app as it is in the person's Mini. Absent: only what was put in while trying it here shows. */
+  saved?: StageSaved;
   /**
    * App first (docs/design/builder-no-code.md): the stage has no bar of its own. How the app is shown (Try it, Edit, Map) goes in
    * the header and the rest in the row under the app, both drawn here since the stage knows their state. Null until on screen.
@@ -241,7 +244,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, fields, screens, sizes, answer, real, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
+export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, fields, screens, sizes, answer, real, where, watch, pointAt, beside, views, map, saved, slots }: AppStageProps) {
   // Fields (FieldsPanel.tsx): the page with the changes so far runs in place of the kept one while the panel is open.
   const [trial, setTrial] = useState<string | null>(null);
   const draft = useMemo(() => (trial !== null && kept.app ? { ...kept, app: { ...kept.app, html: trial } } : kept), [kept, trial]);
@@ -269,8 +272,12 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   const [idle, setIdle] = useState(false);
   const inEdit = grouped && (mode !== null || styling !== null || listing !== null || screening !== null || idle);
   const showMap = map?.on === true && !inEdit;
+  // Saved data (DataView.tsx) stands in place of the app, which stays loaded behind it.
+  const keeps = useKeepsData(draft.app?.html);
+  const [seeing, setSeeing] = useState(false);
+  const showData = seeing && keeps && !inEdit && !showMap;
   // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
-  const showAll = Boolean(sizes) && allSizes && !mode && !showCompare && !showMap;
+  const showAll = Boolean(sizes) && allSizes && !mode && !showCompare && !showMap && !showData;
   useEffect(() => { if (mode || showCompare) setAllSizes(false); }, [mode, showCompare]);
   /** Takes up one way to change the app by hand, or none; each turns the others off. */
   const take = (way: "point" | "words" | "style" | "fields" | "screens" | null) => {
@@ -279,6 +286,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     if (way !== "screens") setScreening(null);
     setComparing(false);
     setIdle(false);
+    setSeeing(false);
     if (map?.on) map.onToggle(false);
     if (way !== "style") setStyling(null);
     if (point && point.on !== (way === "point")) point.onToggle(way === "point");
@@ -350,7 +358,8 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real ? {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real || keeps ? {
+    seat: data,
     ...(own ? { real: own } : {}),
     noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
@@ -474,13 +483,14 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     }
   };
   const modes = (
-    <Segmented<StageMode> label="Try your app or edit it" value={showMap ? "map" : inEdit ? "edit" : "try"}
+    <Segmented<StageMode> label="Try your app or edit it" value={showData ? "data" : showMap ? "map" : inEdit ? "edit" : "try"}
       onChange={(v) => {
         if (v === "map") { if (!showMap) { take(null); map?.onToggle(true); } }
+        else if (v === "data") { if (!showData) { take(null); setPressed(null); setSeeing(!unkept.current); } }
         else if (v === "edit") { if (!inEdit) startEdit(); }
         else take(null);
       }}
-      items={[{ value: "try", label: "Try it" }, { value: "edit", label: "Edit" }, ...(map ? [{ value: "map" as const, label: "Map" }] : [])]} />
+      items={[{ value: "try", label: "Try it" }, ...(grouped ? [{ value: "edit" as const, label: "Edit" }] : []), ...(map ? [{ value: "map" as const, label: "Map" }] : []), ...(keeps ? [{ value: "data" as const, label: "Data" }] : [])]} />
   );
   const editTools = (
     <fieldset class="bd-stage-tools">
@@ -561,8 +571,8 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         </span>
         {!inEdit && <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />}
       </div>}
-      {slots?.mode && createPortal(grouped || map ? modes : null, slots.mode)}
-      {slots?.tools && createPortal(inEdit ? editTools : showMap ? null : (
+      {slots?.mode && createPortal(grouped || map || keeps ? modes : null, slots.mode)}
+      {slots?.tools && createPortal(inEdit ? editTools : showMap || showData ? null : (
         <StageTools dataName={dataName} data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
           onWidth={(v) => { if (v === "all") { take(null); setAllSizes(true); } else { setAllSizes(false); onWidth(v); } }}
           {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} narrow={slots.narrow} />
@@ -578,8 +588,12 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
           onPick={(w) => { setAllSizes(false); onWidth(w); }} {...(sizes?.onFix ? { onFix: sizes.onFix } : {})} />
       )}
       {showMap && map?.node}
+      {showData && draft.app && (
+        <DataStage html={draft.app.html} name={draft.name.trim() || draft.app.header.name} place={`${draft.projectId ?? draft.id}|${data}`} tried={p.data} onTry={() => setSeeing(false)}
+          {...(saved ? { saved } : {})} {...(data === "empty" ? { sample: { name: dataName === "With sample data" ? "Fill it with sample data" : dataName, run: () => onData("sample") } } : {})} />
+      )}
       {/* While every size or the map shows, the live app stays loaded behind it, so going back keeps its state. */}
-      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showAll || showMap}>
+      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showAll || showMap || showData}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
         <iframe key={p.real ? "own" : "sample"} ref={p.frame} title="Your app" sandbox={p.real ? LOCKED_SANDBOX : previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (
@@ -598,7 +612,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
             onKeep={(html, ask) => { void screens.onKeep(html, ask).finally(() => setTrial(null)); }} />
         )}
       </div>
-      {real && !inEdit && !showAll && !showMap && !showCompare && (
+      {real && !inEdit && !showAll && !showMap && !showData && !showCompare && (
         <RealData on={own !== undefined} apps={real.apps} onToggle={() => {
           if (own) { setPressed(null); return; }
           keepFramesHere(document);
@@ -608,7 +622,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       {inEdit
         ? <EditHint way={listing || screening ? "fields" : styling ? "style" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
         : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
-      {p.putIn && !inEdit && !on && !p.real && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
+      {p.putIn && !inEdit && !on && !p.real && !showData && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}

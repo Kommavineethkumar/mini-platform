@@ -29,10 +29,12 @@ const BOX_FIELDS: Record<keyof BoxShape, boolean> = {
   notes: true, card: true, source: true, page: true, code: true, timeline: true, picture: true, table: true, locked: true, hidden: true, weight: true, dash: true, corners: true, sheer: true, shadow: true,
   // About an app, a talk or a thing on this computer.
   notInApp: false, madeIn: false, sketched: false, talk: false, review: false, thing: false,
+  // The library a part follows (parts.ts) is this place's own.
+  part: false, piece: false,
 };
 const LINE_FIELDS: Record<keyof Connector, boolean> = {
   kind: true, parent: true, from: true, to: true, route: true, fromHead: true, toHead: true, stroke: true, line: true, text: true, labelAt: true, textSize: true, cable: true, via: true, locked: true, hidden: true,
-  curve: true, fromMark: true, toMark: true, weight: true, dash: true,
+  curve: true, fromMark: true, toMark: true, weight: true, dash: true, piece: false,
 };
 
 const near = (v: number): boolean => Math.abs(v) <= FAR * 10;

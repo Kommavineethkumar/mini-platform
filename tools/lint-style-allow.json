@@ -24,6 +24,10 @@
     {
       "path": "apps/builder/src/core/app/saving.ts",
       "reason": "The line Mini draws in a generated html app when it cannot save: it is in that app's own page, in a shadow root, which has the app kit's variables and none of Mini's tokens."
+    },
+    {
+      "path": "apps/checkin/src/sharePaper.ts",
+      "reason": "The page that is saved, printed and pasted outside Mini, where none of Mini's tokens are: it stands alone, on white paper in every theme, so it brings its own colours."
     }
   ]
 }

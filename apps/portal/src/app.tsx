@@ -29,6 +29,7 @@ import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 import { Count } from "./moves";
 import { WaitingProvider, useWaiting } from "./waiting";
+import { AnnouncementsProvider, useAnnouncements } from "./announcementsApi";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -149,7 +150,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></WaitingProvider></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><AnnouncementsProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></AnnouncementsProvider></WaitingProvider></SessionProvider>;
 }
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
@@ -184,10 +185,10 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const { unread, offers } = useWaiting();
+  const { unread, offers } = useWaiting(), toConfirm = useAnnouncements().waiting;
   // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
   const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices
-    : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
+    : id === "announcements" ? toConfirm : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
@@ -303,6 +304,7 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   home: () => import("./sections/Home").then((m) => m.Home),
   messages: () => import("./sections/Messages").then((m) => m.Messages),
   projects: () => import("./sections/Projects").then((m) => m.Projects),
+  announcements: () => import("./sections/Announcements").then((m) => m.Announcements),
   shared: () => import("./sections/Shared").then((m) => m.Shared),
   knowledge: () => import("./sections/Knowledge").then((m) => m.Knowledge),
   releases: () => import("./sections/Releases").then((m) => m.Releases),
