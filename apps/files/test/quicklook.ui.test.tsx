@@ -130,6 +130,13 @@ it("goes through the picked files as a set of their own, and Ctrl and Space stil
   await key(" ", list());
   await vi.waitFor(() => expect(win()?.querySelector(".look-count")?.textContent).toBe("2 of 2 picked"));
   expect(win()?.querySelectorAll(".look-strip button").length).toBe(2);
+  // At the last one the button that got there is out of use, so the keys go on from the large view.
+  await key("ArrowLeft");
+  expect(title()).toBe("notes.txt");
+  button(win(), "Next").focus();
+  await click(button(win(), "Next"));
+  expect(title()).toBe("lease.docx");
+  expect(document.activeElement).toBe(win()?.querySelector(".look-stage"));
   await key("ArrowLeft");
   expect(title()).toBe("notes.txt");
   await key(" ");
