@@ -1,9 +1,12 @@
 // What waits for the person in an app, a folder of apps or a space of them (docs/design/spaces.md "What waits"): one answer for the marks on their
 // tiles, the words a screen reader hears and the cards that open on them (frame/sidebar/AppPeek.tsx). It only adds up what apps already say: the
-// count on their icon (`badges`), their live entry (`islands`), a run or a page that asks, and rows that are new.
+// count on their icon (`badges`), their live entry (`islands`), a run or a page that asks, and rows that are new. What runs or waits right now is the
+// list the top bar's Right now has (now.ts), so the two never say different things.
 import { computed } from "@preact/signals";
 import { runPhase } from "./agentRow";
 import { askingOf } from "./askPulse";
+import { nowList } from "./now";
+import type { NowItem } from "./nowModel";
 import { appRuns, chatRuns, entries, rowShow } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
 import { appById, badges, islands } from "./store";
@@ -40,9 +43,17 @@ export function rowsCalling(id: string, max: number): { e: SbEntry; asks: boolea
   return r ? [...r.asks.map((e) => ({ e, asks: true })), ...r.fresh.map((e) => ({ e, asks: false }))].filter(({ e }) => !e.private && !e.redacted).slice(0, max) : [];
 }
 
+/** What an app has running or waiting at this moment, what waits first. Not what comes up later, and not a status it keeps in the top bar. */
+const live = computed<ReadonlyMap<string, NowItem[]>>(() => {
+  const out = new Map<string, NowItem[]>();
+  for (const { group, items } of nowList.value) if (group !== "next" && group !== "apps") for (const x of items) if (!x.own) out.set(x.appId, [...(out.get(x.appId) ?? []), x]);
+  return out;
+});
+export const liveOf = (id: string): readonly NowItem[] => live.value.get(id) ?? [];
+
 export function waitsOf(id: string): AppWaits {
   const kind = islands.value[id]?.kind, run = appRuns.value.get(id), rows = callingRows.value.get(id);
-  const needs = kind === "needs" || run === "needs" || !!rows?.asks.length;
+  const needs = kind === "needs" || run === "needs" || !!rows?.asks.length || liveOf(id).some((x) => x.waits);
   return { needs, count: Number(badges.value[id]) || 0, fresh: !!rows?.fresh.length || kind === "done" || kind === "admin" || run === "stopped", working: !needs && (kind === "working" || kind === "listening" || run === "working") };
 }
 

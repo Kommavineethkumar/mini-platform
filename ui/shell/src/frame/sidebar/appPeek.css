@@ -2,7 +2,7 @@
 .mini-hovercard:has(> .pk) { padding: var(--sp-15); border-radius: var(--r-xl); }
 .pk { display: flex; flex-direction: column; min-width: 0; }
 .pk > * + * { margin-top: var(--sp-1); }
-.pk button { border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; }
+:where(.pk) button { border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; }
 
 /* ---- the app itself: a press opens it */
 .pk-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; min-height: 40px; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); }
@@ -17,10 +17,11 @@ button.pk-head:hover { background: var(--hover); }
 .pk-key { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: 18px; }
 
 /* ---- what it is doing by itself */
-.pk-now { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); overflow: hidden; background: var(--fill2); color: var(--ink2); }
-.pk-now[data-kind="needs"] { background: var(--agent-wash); color: var(--agent-ink); }
+.pk .pk-now { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); overflow: hidden; background: var(--fill2); color: var(--ink2); }
+.pk .pk-now:hover { background: var(--hover); }
+.pk .pk-now[data-waits] { background: var(--agent-wash); color: var(--agent-ink); }
 .pk-now .t { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.pk-now .n { font-size: var(--fs-meta); color: var(--muted); }
+.pk-now .n { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
 .pk-bar { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--hair); /* style-ok: the thin line every running thing has under it */ }
 .pk-bar > i { display: block; height: 100%; background: var(--agent); }
 

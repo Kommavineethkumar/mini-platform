@@ -8,8 +8,10 @@ import { AppIcon, HoverCard, Icon, RollingNumber, dismissHoverCard, useCountdown
 import type { WidgetData } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { chooseWidget, chosenWidget, peekFirst, peeksShown, peekWidgets, pressQuick, quickOf, saysSomething, type PeekWidget } from "../../state/appPeek";
-import { appWords, groupWords, rowsCalling, waitsIn, waitsOf, type AppWaits } from "../../state/appWaits";
+import { appWords, groupWords, liveOf, rowsCalling, waitsIn, waitsOf, type AppWaits } from "../../state/appWaits";
 import { categoryIcon, openApp } from "../../state/launcher";
+import { openItem } from "../../state/now";
+import type { NowItem } from "../../state/nowModel";
 import { openRows } from "../../state/openApps";
 import { appById, dragging, islands } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
@@ -55,17 +57,15 @@ export function WaitMark({ needs, count, fresh }: { needs: boolean; count: numbe
   return needs ? <RunMark phase="needs" /> : count ? <span class="pk-n num" aria-hidden="true">{count > 99 ? "99+" : count}</span> : fresh ? <span class="pk-dot" aria-hidden="true" /> : null;
 }
 
-/** What the app is doing by itself, in its own words, with how far it is. */
-function Doing({ id }: { id: string }) {
-  const it = islands.value[id];
-  if (!it || it.kind === "rest" || !it.text) return null;
+/** What the app has running or waiting, as Right now in the top bar has it: how far it is, and a press goes to it. */
+function Doing({ x }: { x: NowItem }) {
   return (
-    <div class="pk-now" data-kind={it.kind}>
-      {it.kind === "needs" || it.kind === "working" ? <RunMark phase={it.kind} /> : <Icon name={it.kind === "listening" ? "mic" : it.kind === "done" ? "check" : "info"} size={13} />}
-      <span class="t">{it.text}</span>
-      {it.label && <span class="n num">{it.label}</span>}
-      {it.progress !== undefined && <span class="pk-bar" aria-hidden="true"><i style={{ width: `${Math.round(it.progress * 100)}%` }} /></span>}
-    </div>
+    <button type="button" class="pk-now" tabIndex={-1} data-waits={x.waits ? "" : undefined} onClick={go(() => openItem(x))}>
+      {x.waits ? <RunMark phase="needs" /> : x.part === undefined && !x.stale ? <RunMark phase="working" agent={x.group === "agents"} /> : <Icon name={x.icon} size={14} />}
+      <span class="t">{x.title}</span>
+      {(x.short || x.sub) && <span class="n num">{x.short || x.sub}</span>}
+      {x.part !== undefined && <span class="pk-bar" aria-hidden="true"><i style={{ width: `${Math.round(x.part * 100)}%` }} /></span>}
+    </button>
   );
 }
 
@@ -122,19 +122,19 @@ export const hasPeek = (a: ShellApp): boolean => a.enabled && (peekWidgets(a).le
 
 export function AppPeek({ a, hc, more }: { a: ShellApp; hc: HoverCardHandle; /** A line of the tooltip the card stands in for. */ more?: string }) {
   if (!hc.open) return null;
-  const w = waitsOf(a.id), rows = rowsCalling(a.id, 3), widgets = peekWidgets(a), quick = quickOf(a);
+  const w = waitsOf(a.id), doing = liveOf(a.id).slice(0, 3), rows = rowsCalling(a.id, 3).filter((r) => !doing.some((x) => x.title === r.e.title)), widgets = peekWidgets(a), quick = quickOf(a);
   const open = openRows.value.some((r) => r.appId === a.id);
   const words = cap(appWords(w)) || (open ? "Open" : "");
   const seen = widgets.map((x) => { const d = widgetStates.value[instanceKey(x.app, x.widget)]?.data as WidgetData | undefined; return `${d?.kind ?? ""}${Math.min(d?.items?.length ?? 0, ROWS)}${d?.footer ? "f" : ""}`; });
   return (
-    <Card hc={hc} fits={[words, rows.length, islands.value[a.id]?.text ? "i" : "", ...seen].join()}>
+    <Card hc={hc} fits={[words, rows.length, doing.length, ...seen].join()}>
       <button type="button" class="pk-head" tabIndex={-1} onClick={go(() => openApp(a))}>
         <AppIcon src={api.iconUrl(a.id)} size={28} fallback={categoryIcon(a)} />
         <span class="pk-id"><span class="t">{a.manifest.name}</span>{words && <span class="s" data-needs={w.needs ? "" : undefined}>{words}</span>}</span>
         <span class="pk-go" aria-hidden="true"><Icon name="right" size={14} /></span>
       </button>
       {more && <p class="pk-line">{more}</p>}
-      <Doing id={a.id} />
+      {doing.map((x) => <Doing key={x.key} x={x} />)}
       {rows.length > 0 && (
         <div class="pk-rows">
           {rows.map(({ e, asks }) => (
@@ -160,7 +160,7 @@ export function GroupPeek({ hc, face, name, ids, openIn, foot }: { hc: HoverCard
   if (!hc.open) return null;
   const all = waitsIn(ids), shown = all.apps.slice(0, 6);
   // The count stands at the end of the row, so words under the name are for what the app itself says.
-  const under = (id: string, w: AppWaits) => islands.value[id]?.text || rowsCalling(id, 1)[0]?.e.title || (w.count && !w.needs ? "" : cap(appWords(w)));
+  const under = (id: string, w: AppWaits) => liveOf(id)[0]?.title || islands.value[id]?.text || rowsCalling(id, 1)[0]?.e.title || (w.count && !w.needs ? "" : cap(appWords(w)));
   return (
     <Card hc={hc} fits={`${shown.length}`}>
       <div class="pk-head pk-group">{face}<span class="pk-id"><span class="t">{name}</span><span class="s" data-needs={all.needs ? "" : undefined}>{cap(groupWords(all))}</span></span>{foot}</div>
