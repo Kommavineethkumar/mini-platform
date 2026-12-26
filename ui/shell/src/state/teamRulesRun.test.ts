@@ -448,6 +448,15 @@ describe("a day for a task", () => {
     for (const r of runs()) await undoRun(activeTeamScope.value as never, r);
     expect([portal.tasks.t1?.due, portal.tasks.t3?.due]).toEqual([null, "2027-03-09"]);
   });
+  it("is said to be taken back already when this person's other window was first, not to be somebody's change", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "due", days: 2 }] });
+    task("t1"); await move("t1", "review");
+    const [run] = runs();
+    if (!run) throw new Error("no run");
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("It is taken back already");
+    expect(runs()[0]?.state).toBe("undone");
+  });
 });
 
 describe("a task nothing happens to", () => {

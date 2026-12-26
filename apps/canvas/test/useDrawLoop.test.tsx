@@ -296,10 +296,12 @@ describe("useDrawLoop motion", () => {
   let clock = 0;
   /** What each paint drew, as the recorder saw it. */
   let drawn: ReturnType<typeof recorder>[];
-  const later = (ms: number) => { clock += ms; flush(); };
+  /** `ms` go by with a paint every sixtieth of a second, as on a screen. */
+  const later = (ms: number) => { for (let left = ms; left > 0; left -= 16) { clock += Math.min(16, left); flush(); } };
   /** The alpha a plain paint sets on its own (the dot grid's), before any motion. */
   let grid = 0;
   /** The alphas paint `i` set for motion: past the dot grid's, which comes first. */
+  const last = () => drawn.length - 1;
   const alphas = (i: number) => must(drawn[i]).calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number).slice(grid);
   beforeEach(() => {
     clock = 0;
@@ -319,14 +321,12 @@ describe("useDrawLoop motion", () => {
     act(() => api.arrive(A));
     expect(frames.size).toBe(1);
     later(ARRIVE_MS / 2);
-    expect(paints()).toBe(1);
     // Drawn smaller about its middle and faint, and asked to be drawn again.
     expect(must(drawn[0]).calls.some((c) => c.op === "transform" && (c.args[0] as number) < 1)).toBe(true);
     expect(alphas(0).length).toBeGreaterThan(0);
     expect(frames.size).toBe(1);
     later(ARRIVE_MS);
-    expect(paints()).toBe(2);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -379,13 +379,13 @@ describe("useDrawLoop motion", () => {
     expect(first[0]).toBeLessThan(1);
     expect(frames.size).toBe(1);
     later(SELECT_FADE_MS);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
     // The same shape still selected, as a new list: drawn in full at once.
     host.selRef.current = [A];
     api.invalidate();
     later(1);
-    expect(alphas(2)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -414,7 +414,7 @@ describe("useDrawLoop motion", () => {
     expect(first[0]).toBeLessThan(1);
     expect(frames.size).toBe(1);
     later(LEAVE_MS);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -446,13 +446,13 @@ describe("useDrawLoop motion", () => {
     api.invalidate();
     later(1);
     later(GUIDE_FADE_MS / 2);
-    const mid = alphas(2);
+    const mid = alphas(last());
     expect(mid).toHaveLength(1);
     expect(mid[0]).toBeGreaterThan(0);
     expect(mid[0]).toBeLessThan(1);
     later(GUIDE_FADE_MS);
-    expect(alphas(3)).toEqual([]);
-    expect(must(drawn[3]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
+    expect(alphas(last())).toEqual([]);
+    expect(must(drawn[last()]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
     expect(frames.size).toBe(0);
   });
 

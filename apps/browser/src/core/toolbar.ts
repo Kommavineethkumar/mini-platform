@@ -93,6 +93,8 @@ export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** Page watches (watchPages.ts): the form for the page in front, and the list of them all. */
 export const WATCH_PAGE_ITEM = "menu:watchPage";
 export const WATCHED_ITEM = "menu:watched";
+/** Website data (websiteData.ts): the panel for the page in front, and the list of what is saved. */
+export const USE_DATA_ITEM = "menu:useData", DATA_ITEM = "menu:websiteData";
 /** Send a pack of pages, look at one that was sent, and change this site's layout: the same rows in the band's menu and the Browser's own. */
 export const PACK_ITEM = "menu:pack";
 export const PACK_CHECKS_ITEM = "menu:packChecks";
@@ -210,6 +212,8 @@ export interface ToolbarInput {
   watchPage?: string;
   /** Some page is watched, so there is a list to open. */
   watchedPages?: boolean;
+  /** The page in front can be read for its data (websiteData.ts `canUseData`), and something is saved already. */
+  useData?: boolean; savedData?: boolean;
   /** One part of the tab's page can be watched (watchPart.ts): the menu offers it. */
   watchPart?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -265,6 +269,7 @@ const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", i
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_WATCHED: ToolbarMenuEntry = { id: WATCHED_ITEM, label: "Watched pages", icon: "eye" };
+const MENU_DATA: ToolbarMenuEntry = { id: DATA_ITEM, label: "Website data", icon: "globe" };
 /** What the person asked Mini to do from the address field (core/jobs.ts). Only once there is one. */
 const MENU_ANSWERS: ToolbarMenuEntry = { id: "menu:answers", label: "Answers", icon: "agent" };
 /** Only while a page is watched (docs/design/page-updates.md). */
@@ -306,6 +311,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_USE_DATA: ToolbarMenuEntry = { id: USE_DATA_ITEM, label: "Use data from this page…", icon: "globe" };
 const MENU_OFFERS: ToolbarMenuEntry = { id: OFFERS_ITEM, label: OFFERS_LABEL, icon: "box" };
 const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
@@ -449,7 +455,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
   const own = i.web && !i.standalone;
   const when = (on: unknown, ...rows: ToolbarMenuEntry[]) => (on ? rows : []);
   return {
-    kept: [MENU_READ_LATER, MENU_COLLECTIONS, ...when(i.answers, MENU_ANSWERS), ...when(i.watchesPages, MENU_UPDATES), ...when(i.watchedPages, MENU_WATCHED)],
+    kept: [MENU_READ_LATER, MENU_COLLECTIONS, ...when(i.answers, MENU_ANSWERS), ...when(i.watchesPages, MENU_UPDATES), ...when(i.watchedPages, MENU_WATCHED), ...when(i.savedData, MENU_DATA)],
     agent: [
       ...when(i.web, MENU_ASK_PAGE), ...when(own && i.designPick, MENU_DESIGN_PICK), ...when(i.web && i.lassoRegion, MENU_LASSO_REGION),
       ...when(i.web, MENU_RECIPE), ...when(i.web && i.makeApp, MENU_MAKE_APP), ...when(own && i.practice, MENU_PRACTICE), ...when(i.agentStorage, MENU_AGENT_STORAGE),
@@ -457,7 +463,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
       ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.offers, MENU_OFFERS),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(i.web && i.tables, MENU_TABLES), ...when(own && i.useData, MENU_USE_DATA), ...when(i.web && i.files, MENU_FILES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),

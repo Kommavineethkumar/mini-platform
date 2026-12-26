@@ -43,6 +43,7 @@ import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
 import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 import { SessionDaysLine } from "./OverDaysStrip";
+import { Library, LibraryDoor, useLibraryDoor } from "./LibraryDoor";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -51,6 +52,7 @@ export function startFailedWhy(e: unknown): string | null {
   if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
   if (e.code === "network_error" || offline) return "You seem to be offline.";
   if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if ((e.detail as { lock?: unknown } | undefined)?.lock !== undefined) return "Mini is locked. Unlock it first.";
   if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
   return null;
 }
@@ -231,8 +233,10 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
-  row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+function SessionRow({ row, flip, own, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
+  row: Listed; flip: string; on: boolean;
+  /** This person started it, on this device or another. */
+  own: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** Changes when that has been read again. */
@@ -322,8 +326,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         {mark}
         <span class="session-title">
           <span class="t">{shortLinks(row.title)}</span>
-          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
-          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
+          {/* A session somebody started in the last few minutes says so, so a newcomer to the list stands out. One's own is no news. */}
+          {isFresh(row, now) && !own && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
@@ -448,6 +452,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const other = useElsewhere(room?.scope.key ?? null, now);
   const total = other.groups.reduce((n, g) => n + sessionCount(g.list), count);
   const waiting = useWaitingFor(room, all, now);
+  // Decisions and actions (Library.tsx): what every session of this list came to, on a screen of its own over it.
+  const library = useLibraryDoor(room, back, count > 0);
   // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
   const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
   const known = useMemo(() => new Set(byId.keys()), [byId]);
@@ -854,7 +860,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
-            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
+            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} own={row.by.id === (room?.scope.self ?? ME).id} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
               marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} onTakeShape={carryOn ? takeShape : undefined} />
           ))}
         </ul>
@@ -883,7 +889,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   return (
     <>
-    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
+    <main ref={screen} class="creative-app home" inert={teamOpen || library.open || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -952,6 +958,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
       {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
+      {room && rs.status !== "loading" && count > 0 && <LibraryDoor onOpen={library.show} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -1021,6 +1028,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenOther} />
     </main>
+    {library.open && room && rs.status !== "loading" && <Library room={room} list={all} readOnly={rs.readOnly} now={now} from={library.from} onOpen={(o) => onOpen(o)} onClose={library.hide} />}
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
         onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />

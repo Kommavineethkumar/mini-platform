@@ -321,7 +321,7 @@ it("a chat's row gives its time short, with the whole of it for a screen reader 
   expect(time?.getAttribute("title")).toBe("5 min ago");
 });
 
-it("groups equal project names by workspace identity and keeps pinned first", async () => {
+it("tells equal project names apart by workspace identity and keeps pinned first", async () => {
   const { c } = await setup();
   const s = { ...c.state, convs: [
     { id: "a", title: "A", updatedAt: 1, project: "Same", projectId: "p", projectWorkspace: "w1" },
@@ -329,13 +329,13 @@ it("groups equal project names by workspace identity and keeps pinned first", as
     { id: "pin", title: "Pinned chat", updatedAt: 1, pinned: true },
   ] };
   await act(() => render(<ConvList c={c} s={s} />, root));
-  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Pinned", "Same", "Same"]);
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["Pinned chat", "A", "B"]);
+  expect([...root.querySelectorAll(".conv-line")].map((n) => n.textContent)).toEqual(["Same", "Same"]);
   const select = byLabel("Project") as HTMLSelectElement;
   expect(select.options[1].value).not.toBe(select.options[2].value);
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
-  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);
 });

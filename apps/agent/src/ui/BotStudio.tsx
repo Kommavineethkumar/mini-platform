@@ -788,7 +788,7 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         {!dry && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Live test: the bot really acts, within its mode and scopes.</div>}
         <div class="bs-row">
           <Button kind="primary" icon="play" disabled={going || !prompt.trim() || !!payloadError} onClick={() => void start()}>{going ? "Running…" : "Run test"}</Button>
-          <Button icon="stop" disabled={!going} onClick={() => c.stopBotPlayground()}>Stop</Button>
+          {going && <Button icon="stop" onClick={() => c.stopBotPlayground()}>Stop</Button>}
           {going && <Spinner size={12} />}
         </div>
         {error && <div class="bs-error" role="alert">{error}</div>}
@@ -875,6 +875,8 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
       if (reviewRead.current === check) { reviewRead.current = undefined; setReadingReview(undefined); }
     }
   };
+  // Nothing undelivered: the card is for a run that needs a decision, so it is not there until one does.
+  if (!list.length && s.deadLettersError === undefined && !(s.legacyDeadLetters ?? 0) && !note && !busy && !asking) return null;
   return (
     <section class="bs-card" aria-label="Undelivered runs">
       <div class="bs-card-title">Undelivered runs{list.length ? <Chip tone="danger">{list.length}</Chip> : null}</div>
@@ -1074,6 +1076,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
       await load();
     }
   };
+  if (!keys.length && failed === undefined && !note && !busy) return null;
   return (
     <section class="bs-card" aria-label="Held trigger keys">
       <div class="bs-card-title">Held trigger keys{keys.length ? <Chip>{keys.length}</Chip> : null}</div>
@@ -1210,7 +1213,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab, ask }: { /**
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
-        <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={() => ask.leave(goHome)}><Icon name="grid" size={14} /><span>Fleet home</span></button>
+        <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={() => ask.leave(goHome)}><Icon name="grid" size={14} /><span>All bots</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
           <ul ref={list} class="bs-bots">

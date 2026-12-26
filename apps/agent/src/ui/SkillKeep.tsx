@@ -10,6 +10,12 @@ import type { SkillsSheetState } from "./uiState";
 const MENU_WIDTH = 200;
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
+/** A skill's name as words: "draft-reply" is "Draft reply". What a person types stays beside it. */
+export const skillWords = (name: string): string => {
+  const words = name.replace(/[-_]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+};
+
 /** What else can be done with a skill in use, behind one button: Try is what most people came for. */
 export function SkillMore({ c, skill, origin, disabled }: { c: Controller; skill: SkillInfo; origin?: EditOrigin; disabled: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -71,7 +77,7 @@ export function WaitingSkills({ c, skills, read, busy }: { c: Controller; skills
           <li key={k.id}>
             <div class="skill-row">
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="skill-name">/{k.name}</div>
+                <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                 {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
                 <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}. {k.state === "changed" ? "It has changed since you read it." : "The Agent can't use it yet."}</div>
               </div>
@@ -96,7 +102,7 @@ export function OffSkills({ c, skills, busy }: { c: Controller; skills: readonly
           <li key={k.id}>
             <div class="skill-row">
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="skill-name">/{k.name}</div>
+                <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                 <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>
               </div>
               <Button size="sm" label={`Turn on /${k.name}`} disabled={busy} onClick={() => void c.skillKeep.setOff(k.id, false)}>Turn on</Button>
