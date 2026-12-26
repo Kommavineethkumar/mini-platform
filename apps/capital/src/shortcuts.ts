@@ -25,6 +25,9 @@ export const isReviewKey = (e: KeyboardEvent): boolean => e.code === "KeyR" && e
 /** Alt+P opens the projects, likewise. */
 export const isProjectsKey = (e: KeyboardEvent): boolean => e.code === "KeyP" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 
+/** Alt+W opens the hour being worked on, likewise. */
+export const isWorkKey = (e: KeyboardEvent): boolean => e.code === "KeyW" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+
 export function isSheetKey(e: KeyboardEvent): boolean {
   return e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
@@ -38,6 +41,9 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: ["U"], label: "Usual days, on Today" },
   { keys: [mac ? "⌥" : "Alt", "R"], label: "Review a week" },
   { keys: [mac ? "⌥" : "Alt", "P"], label: "Projects" },
+  { keys: [mac ? "⌥" : "Alt", "W"], label: "The hour you are working on" },
+  { keys: ["P", "F", "+"], label: "Pause, finish or add 5 minutes, while you work" },
+  { keys: ["S", "N", "T"], label: "A step, your notes or a thought for later, while you work" },
   { keys: ["←", "→"], label: "Earlier or later week, in the week view and a review" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },
   { keys: ["?"], label: "Show these shortcuts" },
