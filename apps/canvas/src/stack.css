@@ -20,7 +20,7 @@
 .canvas-app .stack-grip[data-along="y"] .stack-pill { width: 20px; height: 4px; }
 .canvas-app .stack-grip:is(:hover, :active, :focus-visible) .stack-pill { opacity: 1; transform: scale(1.2); }
 .canvas-app .stack-grip:focus-visible .stack-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.canvas-app .stack-tip { position: absolute; bottom: calc(100% + var(--sp-05)); left: 50%; transform: translateX(-50%); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.canvas-app .stack-tip { position: absolute; bottom: calc(100% + var(--sp-05)); left: 50%; transform: translateX(-50%); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* The fields. The panel is drawn over the page, so they do not lean on .canvas-app. */
 .stack-fields { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }

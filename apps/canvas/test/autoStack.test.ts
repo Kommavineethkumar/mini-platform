@@ -14,12 +14,12 @@ const row: Stack = { v: 1, dir: "row", gap: 10, pad: 20, align: "start" };
 const stacked = (stack: Stack = row, sizes: [number, number][] = [[100, 60], [40, 30], [80, 60]]): Doc => {
   const doc = new Map<ShapeId, Shape>([[id(1), box("root", "V", 500, 300, 10, 10, { kind: "frame", stack })]]);
   sizes.forEach(([w, h], n) => { doc.set(id(n + 2), box(id(1), "ABCDEFGH"[n] as string, 0, 0, w, h)); });
-  return after(doc, [{ op: "update", id: id(1), patch: { text: "Row" } as Partial<Shape> }]);
+  return settle(doc, [{ op: "update", id: id(1), patch: { text: "Row" } as Partial<Shape> }]);
 };
-const after = (doc: Doc, ops: DocOp[]): Doc => transact(doc, settleStacks(doc, ops).ops).doc;
+const settle = (doc: Doc, ops: DocOp[]): Doc => transact(doc, settleStacks(doc, ops).ops).doc;
 const at = (doc: Doc, n: number) => { const s = doc.get(id(n)) as BoxShape; return [s.x, s.y]; };
 const size = (doc: Doc, n: number) => { const s = doc.get(id(n)) as BoxShape; return [s.w, s.h]; };
-const drop = (doc: Doc, ids: ShapeId[], dx: number, dy: number): Doc => { const l = new Layout(doc); return after(doc, stackDrop(l, ids, moveOps(l, ids, dx, dy, true), dx, dy).ops); };
+const drop = (doc: Doc, ids: ShapeId[], dx: number, dy: number): Doc => { const l = new Layout(doc); return settle(doc, stackDrop(l, ids, moveOps(l, ids, dx, dy, true), dx, dy).ops); };
 const order = (doc: Doc, n = 1) => stackNow(doc, buildTree(doc), id(n))?.items;
 
 describe("arranging", () => {
@@ -50,28 +50,28 @@ describe("settling", () => {
     const { ops } = settleStacks(doc, [{ op: "update", id: id(3), patch: { w: 90, h: 100 } as Partial<Shape> }]), t = transact(doc, ops);
     expect([at(t.doc, 4), size(t.doc, 1)]).toEqual([[230, 20], [330, 140]]);
     expect(new Map(transact(t.doc, t.inverse).doc)).toEqual(new Map(doc));
-    const gone = after(doc, [{ op: "delete", id: id(2) }]);
+    const gone = settle(doc, [{ op: "delete", id: id(2) }]);
     expect([at(gone, 3), at(gone, 4), size(gone, 1)]).toEqual([[20, 20], [70, 20], [170, 100]]);
   });
   it("leaves boards without stacks, and an empty stack's size, alone", () => {
     const plain = new Map([[id(9), box("root", "V", 0, 0)]]), ops: DocOp[] = [{ op: "update", id: id(9), patch: { x: 5 } as Partial<Shape> }];
     expect(settleStacks(plain, ops).ops).toBe(ops);
-    const one = stacked(row, [[100, 60]]), empty = after(one, [{ op: "delete", id: id(2) }]);
+    const one = stacked(row, [[100, 60]]), empty = settle(one, [{ op: "delete", id: id(2) }]);
     expect(size(empty, 1)).toEqual(size(one, 1));
   });
   it("carries a change out through the stacks round it", () => {
     let doc: Doc = stacked();
     doc = applyOp(doc, { op: "create", id: id(20), shape: box("root", "W", 0, 0, 10, 10, { kind: "frame", stack: { ...row, dir: "column" } }) });
     doc = applyOp(doc, { op: "create", id: id(21), shape: box(id(20), "Z", 0, 0) });
-    doc = after(doc, [{ op: "update", id: id(1), patch: { parent: { id: id(20), pos: "B" } } as Partial<Shape> }]);
+    doc = settle(doc, [{ op: "update", id: id(1), patch: { parent: { id: id(20), pos: "B" } } as Partial<Shape> }]);
     expect([at(doc, 1), at(doc, 21), size(doc, 20)]).toEqual([[20, 20], [20, 130], [320, 210]]);
-    doc = after(doc, [{ op: "update", id: id(2), patch: { h: 100 } as Partial<Shape> }]);
+    doc = settle(doc, [{ op: "update", id: id(2), patch: { h: 100 } as Partial<Shape> }]);
     expect([size(doc, 1), at(doc, 21), size(doc, 20)]).toEqual([[280, 140], [20, 170], [320, 250]]);
   });
   it("wraps a row pulled narrower, and gives a grid the columns that fit", () => {
-    const doc = after(stacked(), [{ op: "update", id: id(1), patch: { w: 200, h: 90 } as Partial<Shape> }]);
+    const doc = settle(stacked(), [{ op: "update", id: id(1), patch: { w: 200, h: 90 } as Partial<Shape> }]);
     expect([stackOf(doc.get(id(1)))?.wrap, size(doc, 1), at(doc, 4)]).toEqual([true, [200, 170], [20, 90]]);
-    const grid = after(stacked({ ...row, dir: "grid", cols: 3 }), [{ op: "update", id: id(1), patch: { w: 250 } as Partial<Shape> }]);
+    const grid = settle(stacked({ ...row, dir: "grid", cols: 3 }), [{ op: "update", id: id(1), patch: { w: 250 } as Partial<Shape> }]);
     expect(stackOf(grid.get(id(1)))?.cols).toBe(2);
     // A column has no other width than what it holds: pulled by its left side it stays where it was.
     const col = stacked({ ...row, dir: "column" });
@@ -115,7 +115,7 @@ describe("making and taking apart", () => {
   it("goes by how the shapes stand: their way, their order and their spacing", () => {
     const l = new Layout(loose([[260, 4], [0, 0], [130, 2]])), made = makeStack(l, [id(1), id(2), id(3)], id(50));
     expect(made?.stack).toMatchObject({ dir: "row", gap: 30 });
-    const doc = after(l.doc, made?.ops ?? []);
+    const doc = settle(l.doc, made?.ops ?? []);
     expect(order(doc, 50)).toEqual([id(2), id(3), id(1)]);
     expect(at(doc, 1)).toEqual([284, 24]);
     const boxes = [[0, 0], [130, 0], [0, 90], [130, 90]].map(([x, y], n) => ({ id: id(n), b: { x: x as number, y: y as number, w: 100, h: 60 } }));
@@ -123,18 +123,18 @@ describe("making and taking apart", () => {
     expect(guessStack(boxes.filter((_, n) => n % 2 === 0))).toMatchObject({ dir: "column", gap: 30 });
   });
   it("turns back into loose items where they stand", () => {
-    const doc = stacked(), l = new Layout(doc), { ops, kept } = looseOps(l, id(1)), next = after(doc, ops);
+    const doc = stacked(), l = new Layout(doc), { ops, kept } = looseOps(l, id(1)), next = settle(doc, ops);
     expect(kept).toEqual([id(2), id(3), id(4)]);
     expect([at(next, 2), at(next, 4), next.has(id(1))]).toEqual([[520, 320], [680, 320], false]);
   });
   it("changes what a stack keeps, once for each", () => {
     const doc = stacked(), tree = buildTree(doc), ops = stackOps(doc, tree, [id(1)], { dir: "grid" });
-    expect(stackOf(after(doc, ops).get(id(1)))).toMatchObject({ dir: "grid", cols: 2 });
+    expect(stackOf(settle(doc, ops).get(id(1)))).toMatchObject({ dir: "grid", cols: 2 });
     expect(stackOps(doc, tree, [id(1)], { gap: 10 })).toEqual([]);
   });
   it("steps an item along with the arrow keys", () => {
     const l = new Layout(stacked()), step = stepInStack(l, [id(2)], 1, 0);
-    expect([step?.place, step?.of, order(after(l.doc, step?.ops ?? []))]).toEqual([2, 3, [id(3), id(2), id(4)]]);
+    expect([step?.place, step?.of, order(settle(l.doc, step?.ops ?? []))]).toEqual([2, 3, [id(3), id(2), id(4)]]);
     expect(stepInStack(l, [id(2)], -1, 0)?.ops).toEqual([]);
     expect(stepInStack(l, [id(1)], 1, 0)).toBeNull();
   });

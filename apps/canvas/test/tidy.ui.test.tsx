@@ -232,8 +232,8 @@ describe("align and distribute", () => {
     await press([520, 320], { shiftKey: true });
     expect(button("Arrange").getAttribute("aria-haspopup")).toBe("menu");
     expect(await arrangeRow("Align left")).not.toBeNull();
-    // Front, back, tidy up, six aligns and the way to the two distributes.
-    expect(menuRows("Arrange selected shapes")).toHaveLength(10);
+    // Front, back, tidy up, make a stack, six aligns and the way to the two distributes.
+    expect(menuRows("Arrange selected shapes")).toHaveLength(11);
     expect((await arrangeRow("Tidy up"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+G");
     expect((await arrangeRow("Align left"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+A");
     expect((await arrangeRow("Distribute vertically"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+V");

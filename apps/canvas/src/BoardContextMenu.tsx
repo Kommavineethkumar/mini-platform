@@ -140,7 +140,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", seldom: 4, run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const stack: ContextRow[] = !a.stack ? [] : "loose" in a.stack ? [{ label: "Turn back into loose items", icon: "minus", run: a.stack.loose }]
-    : [{ label: "Make a stack…", icon: "grid", run: () => {}, choices: STACK_DIRS.map((d) => ({ label: d === "row" ? "Row" : d === "column" ? "Column" : "Grid", run: () => (a.stack && "make" in a.stack ? a.stack.make(d) : undefined) })) }];
+    : [{ label: "Make a stack…", icon: "grid", ...(frame ? { seldom: 0.5 } : {}), run: () => {}, choices: STACK_DIRS.map((d) => ({ label: d === "row" ? "Row" : d === "column" ? "Column" : "Grid", run: () => (a.stack && "make" in a.stack ? a.stack.make(d) : undefined) })) }];
   const loose = !!a.stack && "loose" in a.stack;
   const kind = kindOf(o.doc, o.selection);
   const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{

@@ -521,7 +521,7 @@ export function gripsOf(doc: Doc, tree: Tree, id: ShapeId): StackGrip[] {
   if (!now?.items.length || !isBox(f)) return [];
   const { stack: k, to, sizes } = now, out: StackGrip[] = [], across = (n: number) => now.items.flatMap((_, i) => (to.line[i] === n && sizes[i] && to.at[i] ? [{ at: to.at[i] as Pt, size: sizes[i] as Rect }] : []));
   const lines = [...new Set(to.line)].map(across), span = (l: ReturnType<typeof across>) => ({ y: Math.min(...l.map((x) => x.at.y)), foot: Math.max(...l.map((x) => x.at.y + x.size.h)) });
-  if (k.dir === "column") lines.forEach((l, n) => { const p = lines[n - 1]?.[0]; if (p) out.push({ what: "gap", axis: "y", box: { x: k.pad, y: p.at.y + p.size.h, w: Math.max(0, f.w - k.pad * 2), h: k.gap } }); });
+  if (k.dir === "column") lines.forEach((_, n) => { const p = lines[n - 1]?.[0]; if (p) out.push({ what: "gap", axis: "y", box: { x: k.pad, y: p.at.y + p.size.h, w: Math.max(0, f.w - k.pad * 2), h: k.gap } }); });
   else {
     if (k.dir === "grid") for (let c = 1; c < (lines[0]?.length ?? 0); c++) {
       // The widest item of a column starts where the column does, however the others line up in it.

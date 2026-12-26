@@ -33,6 +33,8 @@ export interface Stacks extends StackActs {
   make(dir?: StackDir): void;
   /** What the selection could become: "make", or "loose" for one stack. */
   can(): "make" | "loose" | null;
+  /** Shift+A: false when the selection can't be a stack, so the key is left to others. */
+  key(): boolean;
   /** An arrow key on items of a stack: true when it was the stack's. */
   step(ids: readonly ShapeId[], dx: number, dy: number): boolean;
 }
@@ -87,6 +89,7 @@ export function useStacks(host: StacksHost): Stacks {
   };
   const attempt = (ops: DocOp[] | null) => { const { tried, repaint } = h.current; if (tried.current === ops) return; tried.current = ops; repaint(); };
   const can = () => { const { layout, selection } = h.current, now = layout(), ids = selection(), [one] = ids; return ids.length === 1 && isStack(now.doc.get(one as ShapeId)) ? "loose" : canStack(now, ids) ? "make" : null; };
+  const key = () => { if (can() !== "make") return false; make(); return true; };
   const acts = useRef({ make, loose, plain, can });
   acts.current = { make, loose, plain, can };
   useEffect(() => {
@@ -101,5 +104,5 @@ export function useStacks(host: StacksHost): Stacks {
     ];
     return () => { for (const u of undo) u(); };
   }, []);
-  return { make, loose, plain, set, step, attempt, can };
+  return { make, loose, plain, set, step, attempt, can, key };
 }
