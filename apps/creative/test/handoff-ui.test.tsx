@@ -155,6 +155,8 @@ describe("from a session", () => {
     await openSession();
     const more = [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === "More for Hack week");
     await act(() => { more?.click(); });
+    // One step behind, as this card has a label, so more than ten rows apply to it.
+    await act(async () => { item("More for this card")?.click(); });
     await act(async () => { item("Make an app from this")?.click(); });
     await flush();
     const o = sent();
@@ -797,9 +799,9 @@ describe("one card", () => {
     expect(front).toHaveLength(10);
     expect(front.slice(-2)).toEqual(["More for this card", "Delete"]);
     expect(front).toContain("Send to…");
-    expect(item("Add a sticker")).toBeUndefined();
+    expect(item("Make an app from this")).toBeUndefined();
     await press("More for this card");
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Add a sticker", "Show only Action cards", "Connect to…"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "SelectX", "Make an app from this", "Show only Action cards", "Connect to…"]);
     await press("Back");
     expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
   });

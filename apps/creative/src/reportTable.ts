@@ -36,6 +36,8 @@ export function reportCsv(r: Report, { writers }: { writers: boolean }): string 
     { name: "Starts", of: (x) => days.get(x.c.id)?.start ?? "" },
     { name: "Ends", of: (x) => days.get(x.c.id)?.end ?? "" },
     { name: "Task", of: (x) => { const a = todo.get(x.c.id); return a?.done ? "Done" : a?.state ?? ""; } },
+    { name: "Notes", of: (x) => x.c.notes ?? "" },
+    { name: "Checklist", of: (x) => (x.c.steps ?? []).map((s) => `${s.done ? "[x]" : "[ ]"} ${s.text}`).join("\n") },
     { name: "Answers", of: (x) => x.c.answers.join("\n") },
     { name: "From", of: (x) => x.c.origin ?? "" },
     { name: "Link", of: (x) => x.c.link?.url ?? "" },

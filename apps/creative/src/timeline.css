@@ -28,7 +28,7 @@
 .creative-app .tl-tick { position: absolute; inset-block-end: var(--sp-05); min-width: var(--day); padding-inline-start: var(--sp-15); box-sizing: border-box; color: var(--muted); }
 .creative-app .tl-scroll[data-zoom="days"] .tl-tick { padding: 0; text-align: center; }
 .creative-app .tl-tick.today { color: var(--accent-text); font-weight: var(--fw-semibold); }
-.creative-app .tl-now { position: absolute; inset-block-start: var(--sp-05); inset-inline-start: var(--today); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); line-height: 1.5; transform: translateX(-50%); }
+.creative-app .tl-now { position: absolute; inset-block-start: var(--sp-05); inset-inline-start: var(--today); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); line-height: 1.5; transform: translateX(-50%); }
 
 /* The days behind the rows: weekends a shade darker, and a line for today through all of them. */
 .creative-app .tl-group-head { position: relative; border-block-end: 1px solid var(--hair); background: var(--wash); }

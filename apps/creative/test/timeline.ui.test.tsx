@@ -162,3 +162,25 @@ it("is a list by date in a narrow window, with the same panel", async () => {
   await press(named(document, "Show in the lanes"));
   expect(closed).toHaveBeenCalledWith("Plan");
 });
+
+it("moves and stretches with a mouse, opens nothing after a drag, and lets go with Escape", async () => {
+  const s = sharedRoom([card("Till"), when("Till", TODAY, addDays(TODAY, 2), BEN)]), root = await open(s);
+  // Weeks are drawn at 22 pixels a day.
+  const drag = async (from: Element | null | undefined, days: number, stop?: "Escape", pointerType = "mouse") => {
+    const b = bar(root, "Till") as HTMLElement, at = (type: string, x: number) => new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0, pointerId: 1, pointerType });
+    await act(async () => { from?.dispatchEvent(at("pointerdown", 100)); b.dispatchEvent(at("pointermove", 110)); b.dispatchEvent(at("pointermove", 100 + days * 22)); });
+    if (stop) await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: stop, bubbles: true, cancelable: true })); });
+    await act(async () => { b.dispatchEvent(at("pointerup", 100 + days * 22)); b.click(); });
+    await flush();
+  };
+  await drag(bar(root, "Till"), 3);
+  expect(s.value(whenId("Till"))).toMatchObject({ start: addDays(TODAY, 3), end: addDays(TODAY, 5) });
+  expect(document.querySelector(".tl-edit")).toBeNull();
+  await drag(bar(root, "Till")?.querySelector('[data-grip="end"]'), 2);
+  expect(s.value(whenId("Till"))).toMatchObject({ start: addDays(TODAY, 3), end: addDays(TODAY, 7) });
+  await drag(bar(root, "Till")?.querySelector('[data-grip="start"]'), -1);
+  expect(s.value(whenId("Till"))).toMatchObject({ start: addDays(TODAY, 2), end: addDays(TODAY, 7) });
+  await drag(bar(root, "Till"), 4, "Escape");
+  await drag(bar(root, "Till"), 4, undefined, "touch");
+  expect(s.value(whenId("Till"))).toMatchObject({ start: addDays(TODAY, 2), end: addDays(TODAY, 7) });
+});

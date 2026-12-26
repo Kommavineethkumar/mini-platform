@@ -4,6 +4,7 @@
 // Who is here, who hosts, the countdown, raised hands and what is on screen are not in this file. They belong to the
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
+import { detailPlaceProblem, detailProblem, type DetailItem } from "./detailItems";
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
@@ -317,7 +318,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | When;
+export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem | When;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -372,6 +373,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "last") return isLastMark(x) ? null : "What was brought in from last time cannot be read.";
   // Undo together (Labs; history.ts): a removed card kept so anyone can put it back.
   if (x.t === "shelf") return shelfProblem(x);
+  // A card's details (detailItems.ts): notes, cover and steps, which may name nobody.
+  if (x.t === "detail") return detailProblem(x);
   // A card an app wrote names the app and no person; every other item names who wrote it.
   // Names off (Labs; namesOff.ts): a card written with names off names nobody, until its writer signs it.
   if (x.t === "card" && x.anon !== undefined) {
@@ -632,6 +635,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if ((value as { t?: unknown }).t === "warm" && !answerAt(id, value as WarmAnswer)) return "An answer is kept under the person who gave it.";
   // An ask to look lives at the one place it has for that card and person, and those places hold nothing else.
   if (((value as { t?: unknown }).t === "asklook") !== id.startsWith(ASK_LOOK_PREFIX) || (id.startsWith(ASK_LOOK_PREFIX) && !lookInPlace(id, value as AskLook))) return "An ask to look has its own place in a session.";
+  // A card's notes, its cover and each step of its checklist live under ids of their own, and those ids hold nothing else.
+  const detail = detailPlaceProblem(id, value as { t?: unknown });
+  if (detail !== null) return detail;
   const lanePlace = lanePlaceProblem(id, value as { t?: unknown; gone?: unknown });
   if (lanePlace !== null) return lanePlace;
   const isRules = (value as { t?: unknown }).t === "rules";
@@ -765,9 +771,9 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its details', its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
 const goesWith = (v: Item): string | undefined =>
-  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" ? v.card : undefined;
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" ? v.card : undefined;
 
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
@@ -884,23 +890,23 @@ export const NO_FIND: CardFind = { words: "", label: null };
 export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by || !!f.open;
 export const finding = (f: CardFind): boolean => filtering(f) || f.words.trim() !== "";
 
-/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name.
+/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text, its writer's name or `more` (its details).
  *  `waits`: it asks something and nobody has answered. */
-export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind, waits = false): boolean {
+export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind, waits = false, more = ""): boolean {
   if (f.open && !waits) return false;
   if (f.label !== null && card.label !== f.label) return false;
   if (f.by && card.by?.id !== f.by) return false;
   const words = fold(f.words).split(" ").filter(Boolean);
   if (words.length === 0) return true;
-  const text = fold(`${card.text} ${writerOf(card)}`);
+  const text = fold(`${card.text} ${writerOf(card)} ${more}`);
   return words.every((w) => text.includes(w));
 }
 
 /** The ids of the cards that match, or null while nothing is being looked for. */
-export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false): ReadonlySet<string> | null {
+export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false, more: (card: string) => string = () => ""): ReadonlySet<string> | null {
   if (!finding(f)) return null;
   const out = new Set<string>();
-  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id))) out.add(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id), more(c.id))) out.add(c.id);
   return out;
 }
 
@@ -1083,7 +1089,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the asks to look at it, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its notes, checklist and cover, its answers, the asks to look at it, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
@@ -1102,7 +1108,7 @@ export function oneLine(text: string, max = 60): string {
 export const RECAP_TOP = 3;
 
 /** `lane`: the lane to say beside it, empty where a heading says it. `answers`: what people answered on it, a line each (answers.ts). */
-export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string; answers?: string[] }
+export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string; answers?: string[]; /** Its notes and checklist, a line each (cardDetails.ts). */ details?: string[] }
 /** What people answered on a card, a line each ("Ben: Yes, both sizes"): answers.ts `answerLines`. */
 export type AnswersFor = (card: string) => readonly string[];
 export const NO_ANSWERS: AnswersFor = () => [];
