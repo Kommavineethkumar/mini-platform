@@ -25,7 +25,7 @@ export interface AppWaits {
 /** Rows that ask for the person, then rows with something new, by app. A page that opened behind the one in front is not news. */
 const callingRows = computed<ReadonlyMap<string, { asks: SbEntry[]; fresh: SbEntry[] }>>(() => {
   const out = new Map<string, { asks: SbEntry[]; fresh: SbEntry[] }>();
-  const of = (id: string) => { let x = out.get(id); if (!x) out.set(id, x = { asks: [], fresh: [] }); return x; };
+  const of = (id: string) => { const x = out.get(id) ?? { asks: [], fresh: [] }; out.set(id, x); return x; };
   const runs = chatRuns.value, showUnread = rowShow.value.unread;
   for (const e of entries.value) {
     // A run is said by the row of its chat.
