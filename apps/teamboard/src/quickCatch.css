@@ -1,0 +1,9 @@
+/* The small add box over the board (Q, QuickCatch.tsx). */
+.qc { display: flex; flex-direction: column; gap: var(--sp-2); }
+.qc > .quick { padding: 0; background: transparent; box-shadow: none; }
+.qc .quick > .inp { font-size: var(--fs-title); min-height: 40px; }
+.qc-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.qc-done { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
+.qc-done > svg { flex: none; color: var(--ok-ink); }
+.qc-to { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.qc-to select { min-width: 0; max-width: 200px; }

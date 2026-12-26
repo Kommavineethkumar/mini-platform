@@ -2,19 +2,21 @@
 // due Friday" typed in the box a new task is typed in. Pure, on this device, and worked out again with every letter.
 //
 // Only the end of the line is read, one piece after another from the back: "@name" and "due Fri" as a pasted list reads them
-// (listTasks.ts), and a time as Schedule's own "Type an event" reads it (typeEvent.ts). There is no reader of days or times here,
+// (listTasks.ts), "#label" and "!high" for the board's labels and its Priority field, and a time as Schedule's own "Type an event" reads it (typeEvent.ts). There is no reader of days or times here,
 // only what makes a piece certain enough to take off a title. Anything that may be part of the title stays in it, and the first
 // piece that is not certain ends the reading. A day the box reads without this switch too ("Call the dentist tomorrow", dayWords.ts)
 // is still its due date, unless a clock time or a date that could be two stands in what is left. TaskLine.tsx draws what was understood and asks Schedule about the time.
 import { atMinute, dayKey } from "../../schedule/src/model";
 import { readLine } from "../../schedule/src/typeEvent";
-import type { Person } from "./core";
+import { visibleFields, type FieldDef, type Person, type Task } from "./core";
 import { readDue } from "./dayWords";
 import { LOOSE_BEFORE, dayWords, parseDay, takeDue, takeWho } from "./listTasks";
 import { dayWord, startClock, type Slot } from "@mini/kit/src/planTimeModel";
 import { lengthWords } from "./todayPicks";
 
-export type Part = "who" | "due" | "time";
+export type Part = "who" | "due" | "time" | "label" | "priority";
+/** The board's own Priority field, the one "!high" sets. */
+export interface PriorityField { id: string; name: string; options: { id: string; label: string }[] }
 /** A piece the person took off again: its words stay in the title, also when a letter is added to them or taken away. */
 export interface Left { part: Part; words: string }
 export interface TaskLine {
@@ -24,6 +26,10 @@ export interface TaskLine {
   /** `words` is empty for a day that did not stand at the end ("Tomorrow call Ana"): all of the line is the title without it. */
   due: { day: string; words: string } | null;
   time: (Slot & { minutes: number; words: string }) | null;
+  /** "#launch": in the order they were typed. Absent when none was read. `fresh`: nobody on this board has used it yet. */
+  labels?: { label: string; words: string; fresh?: true }[];
+  /** "!high": an option of the board's Priority field. */
+  priority?: { field: string; name: string; option: string; label: string; words: string };
 }
 export interface LineContext {
   now: number; people: readonly Person[]; meId: string;
@@ -32,6 +38,31 @@ export interface LineContext {
   /** Whether a time can be set aside at all. Without Schedule its words are title like any others. */
   times: boolean;
   left: readonly Left[];
+  /** The labels the board has. Without the list no "#label" is read. */
+  labels?: readonly string[];
+  /** Without it no "!priority" is read. */
+  priority?: PriorityField | null;
+}
+
+const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const LABEL_MAX = 40;
+/** Labels taken from one line. */
+const LABELS_AT_ONCE = 8;
+
+export function priorityField(defs: readonly FieldDef[]): PriorityField | null {
+  const picks = visibleFields([...defs]).filter((d) => d.type === "select" && d.options?.length);
+  const def = picks.find((d) => fold(d.name) === "priority") ?? picks.find((d) => d.id === "priority") ?? picks.find((d) => /\bpriority\b/i.test(d.name));
+  return def ? { id: def.id, name: def.name, options: (def.options ?? []).map((o) => ({ id: o.id, label: o.label })) } : null;
+}
+
+/** The labels on these tasks, the most used first. */
+export function boardLabels(tasks: readonly Pick<Task, "labels">[]): string[] {
+  const seen = new Map<string, { label: string; n: number }>();
+  for (const t of tasks) for (const l of t.labels ?? []) {
+    const label = l.trim(), at = seen.get(label.toLowerCase());
+    if (at) at.n++; else if (label) seen.set(label.toLowerCase(), { label, n: 1 });
+  }
+  return [...seen.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).map((x) => x.label);
 }
 
 const YEAR_MS = 365 * 86_400_000;
@@ -115,10 +146,36 @@ function whoOff(text: string, c: LineContext): Piece<{ id: string; name: string 
   return { rest: t.text, words: t.words, found: { id: t.id, name: t.name } };
 }
 
+/** "Getting started" is written "#Getting started" or "#getting-started". */
+const labelKey = (s: string): string => fold(s).replace(/[\s_-]+/g, "-");
+/** A label nobody has used yet: one word that starts with a letter, so "#3" is a number. */
+const newLabel = (s: string): boolean => /^\p{L}[\p{L}\p{M}\p{N}_-]*$/u.test(s) && s.length <= LABEL_MAX;
+
+function labelOff(text: string, c: LineContext): Piece<{ label: string; fresh?: true }> | null {
+  const at = text.lastIndexOf("#");
+  if (!c.labels || at < 1 || !/[\s,;(]/.test(text.charAt(at - 1))) return null;
+  const typed = text.slice(at + 1).replace(/[).,;\s]+$/, "");
+  if (!/\p{L}/u.test(typed)) return null;
+  const known = c.labels.find((l) => labelKey(l) === labelKey(typed)), { rest, words } = cutAt(text, at);
+  // "Post in #general" names a place, unless the board has that label.
+  if (!/[\p{L}\p{N}]/u.test(rest) || (!known && (!newLabel(typed) || HOLDS.has(lastWord(rest))))) return null;
+  return { rest, words, found: known ? { label: known } : { label: typed, fresh: true } };
+}
+
+function priorityOff(text: string, c: LineContext): Piece<{ field: string; name: string; option: string; label: string }> | null {
+  const m = c.priority ? /[\s,;(]!(\p{L}[^!@#]*?)[).,;]*$/u.exec(text) : null;
+  if (!m?.[1] || !c.priority) return null;
+  const typed = fold(m[1]), option = c.priority.options.find((o) => fold(o.label) === typed || fold(o.id) === typed);
+  if (!option) return null;
+  const { rest, words } = cutAt(text, m.index + 1);
+  return /[\p{L}\p{N}]/u.test(rest) ? { rest, words, found: { field: c.priority.id, name: c.priority.name, option: option.id, label: option.label } } : null;
+}
+
 /** Reads the end of one line. With nothing understood the title is the line as it was typed. */
 export function readTaskLine(text: string, c: LineContext): TaskLine {
   const line: TaskLine = { title: text.trim(), who: null, due: null, time: null };
   const today = dayKey(c.now), taken = new Set<Part>();
+  const labels: NonNullable<TaskLine["labels"]> = [];
   let rest = line.title, back = "";
   /** Its words go back to the title when the person took it off. */
   const put = (part: Part, p: Piece<unknown>): boolean => {
@@ -128,6 +185,14 @@ export function readTaskLine(text: string, c: LineContext): TaskLine {
     if (off) back = p.words + back;
     return !off;
   };
+  /** One "#label" or "!priority" off the end. */
+  const tags = (): boolean => {
+    const label = labels.length < LABELS_AT_ONCE ? labelOff(rest, c) : null;
+    if (label) { if (put("label", label) && !labels.some((l) => l.label.toLowerCase() === label.found.label.toLowerCase())) labels.unshift({ ...label.found, words: label.words }); return true; }
+    const priority = taken.has("priority") ? null : priorityOff(rest, c);
+    if (priority) { if (put("priority", priority)) line.priority = { ...priority.found, words: priority.words }; return true; }
+    return false;
+  };
   for (let more = true; more;) {
     more = false;
     const due = taken.has("due") ? null : dueOff(rest, today);
@@ -135,13 +200,20 @@ export function readTaskLine(text: string, c: LineContext): TaskLine {
     const who = taken.has("who") ? null : whoOff(rest, c);
     if (who) { if (put("who", who)) line.who = { ...who.found, words: who.words }; more = true; continue; }
     const time = !c.times || taken.has("time") ? null : timeOff(rest, c);
-    if (time) { if (put("time", time)) line.time = { ...time.found, words: time.words }; more = true; }
+    if (time) { if (put("time", time)) line.time = { ...time.found, words: time.words }; more = true; continue; }
+    more = tags();
   }
   if (!taken.has("due") && !c.left.some((l) => l.part === "due" && !l.words) && !CLEAR.test(rest) && !TWO_DAYS.test(rest)) {
     const day = readDue(rest, c.now);
-    if (day) { rest = day.title; line.due = { day: day.due, words: "" }; }
+    if (day) {
+      const ended = rest.startsWith(day.title);
+      rest = day.title; line.due = { day: day.due, words: "" };
+      // "Fix the login #bug tomorrow": what stood before the day is at the end now.
+      if (ended) while (tags()) { /* one after another */ }
+    }
   }
-  if (line.who || line.due || line.time) line.title = `${rest}${back}`;
+  if (labels.length) line.labels = labels;
+  if (line.who || line.due || line.time || line.labels || line.priority) line.title = `${rest}${back}`;
   return line;
 }
 
