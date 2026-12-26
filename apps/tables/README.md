@@ -29,6 +29,7 @@ src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
 src/views/board/  the rows as cards under the values of a column; views/lanes.ts which values, their order and their rows, for every view that groups
+src/views/cards/  every row as a card of one height, under headings or without; layout.ts counts where each stands, so only those near the screen are drawn
 src/views/cardParts.tsx, useCards.tsx   a row as a card, its menu and choices; moving, adding, duplicating and removing one through the desk
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day

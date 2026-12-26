@@ -16,6 +16,8 @@ export interface Deck {
   /** The columns whose values come back again and again: they are drawn in their colour. */
   chips: ReadonlySet<number>;
   edge: number; figure: number;
+  /** The value that colours the edge stands on top of the card, for nothing else says it there. */
+  tells: boolean;
   hue(col: number, value: string): number | null;
 }
 export interface CardActs { open(row: number): void; menu(row: number, at: { x: number; y: number }, from: HTMLElement): void }
@@ -30,7 +32,8 @@ export function guess(sheet: Sheet, by = -1, most = 3): Found {
   const chips = all.filter((x) => sorting(x.c) && x.length <= 28 && (x.i === edge || (x.words <= 30 && x.filled >= x.words * 1.5))).map((x) => x.i);
   const named = others.filter((x) => x.c.kind === "text" && x.filled && !chips.includes(x.i));
   const title = (named.find((x) => TITLE.test(x.c.name) && x.filled * 2 > x.seen) ?? [...named].sort((a, b) => b.words - a.words || a.i - b.i)[0] ?? others.find((x) => x.filled && !chips.includes(x.i)) ?? others[0] ?? all[0])?.i ?? 0;
-  const show = others.filter((x) => x.i !== title && x.filled * 2 > x.seen && x.length <= 40).slice(0, most).map((x) => x.i);
+  // What colours the edge stands on top of a card already.
+  const show = others.filter((x) => x.i !== title && (by >= 0 || x.i !== edge) && x.filled * 2 > x.seen && x.length <= 40).slice(0, most).map((x) => x.i);
   return { title, show, chips, edge: edge === title ? -1 : edge };
 }
 
@@ -39,7 +42,7 @@ export function deckOf(sheet: FileSheet, set: Choices, found: Found, not: readon
   const own = colOf(sheet, set.title), title = own >= 0 ? own : found.title, figure = colOf(sheet, set.figure);
   const show = (colsOf(sheet, set.show) ?? found.show).filter((c) => c !== title && c !== figure && !not.includes(c)).slice(0, MOST_SHOWN);
   const edge = set.edge === null ? -1 : colOf(sheet, set.edge) >= 0 ? colOf(sheet, set.edge) : found.edge, hues = new Map<number, ReturnType<typeof huesOf>>();
-  return { sheet, title, show, chips: new Set(found.chips), edge, figure, hue: (col, value) => { let h = hues.get(col); if (!h) { h = huesOf(sheet, col); hues.set(col, h); } return h(value); } };
+  return { sheet, title, show, chips: new Set(found.chips), edge, figure, tells: edge >= 0 && edge !== title && !show.includes(edge) && !not.includes(edge), hue: (col, value) => { let h = hues.get(col); if (!h) { h = huesOf(sheet, col); hues.set(col, h); } return h(value); } };
 }
 /** What was found stays while the columns are the same ones, or a card would change its name while the person works. */
 export function foundFor(been: { found?: { for: string; is: Found } }, sheet: Sheet, by: number, most?: number): Found {
@@ -65,14 +68,14 @@ export function RowCard({ deck, row, acts, held, movable, extra, even, coloured 
   const t = titleOf(deck, row), { columns } = deck.sheet, cols = extra === undefined || extra < 0 || deck.show.includes(extra) ? deck.show : [extra, ...deck.show];
   const fields = cols.map((c) => ({ c, name: columns[c].name, text: textOn(deck, row, c) })).filter((f) => even || f.text);
   const edge = coloured ? textOn(deck, row, deck.edge) : "", hue = edge ? deck.hue(deck.edge, edge) : null, figure = textOn(deck, row, deck.figure);
-  // The colour of the edge is said in words as well, where no field on the card says it already.
-  const said = edge && !cols.includes(deck.edge) && deck.edge !== deck.title;
+  // The colour of the edge is said in words as well.
+  const said = coloured && deck.tells;
   return (
     <div class="rc" data-lift="" data-held={held || undefined} data-edge={coloured && deck.edge >= 0 ? "" : undefined} data-even={even || undefined} style={hue === null ? undefined : { "--h": `var(--peer-${hue})` }}>
       <button type="button" class="rc-card" data-row={row} data-stop="" tabIndex={-1} data-movable={movable || undefined} aria-describedby={movable ? "rc-keys" : undefined}
-        aria-label={[t.text.slice(0, 200), ...(figure ? [`${columns[deck.figure].name} ${figure}`] : []), ...(said ? [`${columns[deck.edge].name} ${edge}`] : []), ...fields.filter((f) => f.text).map((f) => `${f.name} ${f.text.slice(0, 200)}`)].join(", ")}
+        aria-label={[t.text.slice(0, 200), ...(figure ? [`${columns[deck.figure].name} ${figure}`] : []), ...(said && edge ? [`${columns[deck.edge].name} ${edge}`] : []), ...fields.filter((f) => f.text).map((f) => `${f.name} ${f.text.slice(0, 200)}`)].join(", ")}
         onClick={() => acts.open(row)} onContextMenu={(e) => { e.preventDefault(); acts.menu(row, { x: e.clientX, y: e.clientY }, e.currentTarget); }}>
-        {said && <span class="rc-sort"><Chip hue={hue}>{edge}</Chip></span>}
+        {said && (edge || even) && <span class="rc-sort">{edge ? <Chip hue={hue}>{edge}</Chip> : <span class="rc-n">No {columns[deck.edge].name}</span>}</span>}
         <span class="rc-t" data-bare={t.bare || undefined} data-cut-tip="">{t.text.slice(0, 600)}</span>
         {deck.figure >= 0 && (figure || even) && <span class="rc-fig"><b data-cut-tip="">{figure || "–"}</b><span class="rc-n" data-cut-tip="">{columns[deck.figure].name}</span></span>}
         {fields.length > 0 && <span class="rc-fields">{fields.map((f) => (

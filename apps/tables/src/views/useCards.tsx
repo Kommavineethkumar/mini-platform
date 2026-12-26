@@ -22,11 +22,13 @@ export interface CardWork {
   /** The card that was just moved or made. */
   held: number | undefined;
   movable(row: number): boolean;
-  /** Cells of the column can be typed into, so a row can be added under a value. */
+  /** A row can be added, under a value where there are any: their column can be typed into. */
   adds: boolean;
   put(row: number, key: string, follow: boolean): void;
   cannot(): void;
   add(key: string): void;
+  /** Takes the keyboard to a card, also to one that is not drawn yet. */
+  focusOn(row: number): void;
   /** Says something to a screen reader. */
   tell(words: string): void;
   /** The one line about cards that can't be moved, once it was tried. */
@@ -39,10 +41,11 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   const { desk, canType, view: { shown, rows } } = p, column = shown.columns[by], works = !!column?.work;
   const [held, setHeld] = useState<number>(), [told, tell] = useState(""), [still, setStill] = useState<"" | "say" | "said">("");
   const [menu, setMenu] = useState<{ row: number; at: { x: number; y: number }; from: HTMLElement }>(), [moving, setMoving] = useState<{ row: number; at: { x: number; y: number } }>();
-  const [, draw] = useReducer((n: number) => n + 1, 0), want = useRef<{ row: number; focus: boolean } | null>(null), mine = useRef(false);
-  const adds = canType && by >= 0 && !works, movable = (row: number): boolean => adds && shown.formula(row, by) === null;
+  const [, draw] = useReducer((n: number) => n + 1, 0), want = useRef<{ row: number; focus: boolean; left: number } | null>(null), mine = useRef(false);
+  const adds = canType && !works, movable = (row: number): boolean => adds && by >= 0 && shown.formula(row, by) === null;
   const cannot = () => { if (canType && by >= 0) setStill((s) => s || "say"); };
-  const goTo = (row: number, focus: boolean) => { setHeld(row); want.current = { row, focus }; seek?.(row); draw(0); };
+  /** Under the pointer the view stays where it is; the keyboard goes along with the card. */
+  const lookAt = (row: number, focus: boolean) => { want.current = { row, focus, left: 3 }; if (focus) seek?.(row); draw(0); }, goTo = (row: number, focus: boolean) => { setHeld(row); lookAt(row, focus); };
 
   const put = (row: number, key: string, follow: boolean) => {
     if (!movable(row)) { cannot(); return; }
@@ -76,6 +79,8 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   useEffect(() => { if (mine.current) mine.current = false; else setHeld(undefined); }, [rows]);
   useLayoutEffect(() => {
     const w = want.current, el = w && root.current?.querySelector<HTMLElement>(`[data-row="${w.row}"]`);
+    // A card that is folded away or left out is not waited for.
+    if (w && !el && --w.left <= 0) want.current = null;
     if (!w || !el) return;
     want.current = null;
     if (w.focus) el.focus(); else (el.closest<HTMLElement>("[data-lift]") ?? el).scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -84,7 +89,7 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   const acts: CardActs = { open: p.onOpen, menu: (row, at, from) => setMenu({ row, at, from }) }, movedTo = moving && laneOfRow(deck, by, moving.row);
   const targets = lanes.some((l) => !l.key) || by < 0 ? lanes : [...lanes, { key: "", label: "", name: `No ${column?.name ?? ""}`, rows: [] }];
   return {
-    acts, held, movable, adds, put, cannot, add, tell,
+    acts, held, movable, adds, put, cannot, add, tell, focusOn: (row) => lookAt(row, true),
     line: still === "say" && <div class="vb-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so cards can't be moved here.` : `A formula works out ${column?.name ?? "this"} for that row, so its card can't be moved.`}</span><button type="button" class="vb-link" onClick={() => setStill("said")}>OK</button></div>,
     over: <>
       <span id="rc-keys" class="sr-only">Alt with the left or right arrow key moves it. Shift+F10 has more.</span>
