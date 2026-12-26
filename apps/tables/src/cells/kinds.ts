@@ -86,7 +86,7 @@ export function progressOf(sheet: Sheet, row: number, col: number): number | nul
   const k = sheet.columns[col]?.kind === "number" ? sheet.key(row, col) : null;
   return k === null || k < 0 ? null : asShares(sheet, col) ? Math.round(k * 1e4) / 100 : k;
 }
-export function ratingOf(sheet: Sheet, row: number, col: number): number | null { const k = sheet.columns[col]?.kind === "number" ? sheet.key(row, col) : Number(sheet.text(row, col).trim() || Number.NaN); return k !== null && k >= 0 && k <= 5 ? k : null; }
+export function ratingOf(sheet: Sheet, row: number, col: number): number | null { const c = sheet.columns[col], k = c?.look.percent ? null : c?.kind === "number" ? sheet.key(row, col) : Number(sheet.text(row, col).trim() || Number.NaN); return k !== null && k >= 0 && k <= 5 ? k : null; }
 
 /** A whole number the way the column writes its own: "4", "4.0", "4,0", "60%", "60 %". */
 export function writeNumber(sheet: Sheet, col: number, n: number): string {
