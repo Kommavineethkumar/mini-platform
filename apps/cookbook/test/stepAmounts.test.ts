@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { clockText, inOrder, share, spokenLeft } from "../src/cookTimer";
 import { readIngredient } from "../src/ingredient";
 import { servedTo } from "../src/servedTo";
-import { needsOf, needText } from "../src/stepNeeds";
+import { needsOf, needText } from "../src/stepAmounts";
 import type { DishOut } from "../src/answers";
 
 const read = (lines: string[], steps: string[]): string[][] => {

@@ -11,7 +11,7 @@
 //
 // A goal is where its latest word puts it. Nobody is counted or compared: the page tells how a goal moved, never who moved it most.
 // Milestones (service.ts) are something else: they count the tasks and sign-offs one release still waits for.
-import { authorId, entryLines, newestFirst, parseCheckin, sameWords } from "./checkinBody";
+import { authorId, entryLines, newestFirst, parseCheckin, sameWords, writtenParts } from "./checkinBody";
 import type { Update } from "./core";
 import { dateWords, dayStart, dayString, localDay, plusDays } from "./days";
 import { takenAway } from "./highlights";
@@ -129,9 +129,16 @@ export function goalsOf(entries: readonly GoalEntry[], { feed, me, shared, nameO
     if (v.kind !== "goal" || v.gone !== undefined) return [];
     const id = e.id.slice(2), { measure } = v;
     let before = startOf(measure);
+    /** One's own check-in can be worded anew: a line it no longer has was not finished for this goal after all. */
+    const kept = (s: SaidValue): Pick<SaidValue, "lines" | "blockers"> => {
+      const post = !shared && s.on && s.lines.length + s.blockers.length ? listed.get(s.on) : undefined, parts = post && writtenParts(post.body);
+      if (!parts) return s;
+      const has = (list: Tied[], part: string[]) => { const now = tiedIn(part.join("\n")); return list.flatMap(t => now.find(n => n.words === t.words) ?? []); };
+      return { lines: has(s.lines, parts.done), blockers: has(s.blockers, parts.blockers) };
+    };
     const words = (said.get(id) ?? []).map(x => ({ x, v: x.value as SaidValue })).map(({ x, v: s }) => ({ x, s, at: x.pending ? s.at : Math.min(s.at, x.at) }))
       .sort((a, b) => a.at - b.at || a.x.seq - b.x.seq || a.x.id.localeCompare(b.x.id)).map(({ x, s, at }): Said => {
-        const one: Said = { entry: x.id, id: x.by, name: nameOf(x.by) || s.name || "Someone", mine: x.by === me, at, ...(s.on ? { on: s.on } : {}), listed: !!s.on && listed.has(s.on), waiting: x.pending === true, before, value: s.value, sure: s.sure, note: s.note.trim(), lines: s.lines, blockers: s.blockers };
+        const tied = kept(s), one: Said = { entry: x.id, id: x.by, name: nameOf(x.by) || s.name || "Someone", mine: x.by === me, at, ...(s.on ? { on: s.on } : {}), listed: !!s.on && listed.has(s.on), waiting: x.pending === true, before, value: s.value, sure: s.sure, note: s.note.trim(), lines: tied.lines, blockers: tied.blockers };
         before = s.value;
         return one;
       });

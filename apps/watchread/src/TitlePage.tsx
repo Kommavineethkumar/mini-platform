@@ -2,6 +2,7 @@
 // room (App.tsx), else in a sheet over it. A number and a note are kept as they are typed.
 import { Button, Chip, ChipGroup, Icon, IconButton, MenuItem, MenuSep, NumberField, Popover, RollingFigures, Segmented, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { HowFar } from "./Continue";
 import { dateText, fullDate } from "./days";
 import { stepWord } from "./glances";
 import { KIND_WORD, LENGTH_WORD, linksIn, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
@@ -38,17 +39,18 @@ function useTyped<T>(saved: T, keep: (v: T) => Promise<void>): [T, (v: T) => voi
   return [typed ? typed.v : saved, type, flush];
 }
 
-type Place = Pick<Row, "season" | "episode" | "chapter" | "page" | "pages">;
+type Place = Pick<Row, "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages">;
 
 /** Season and episode, or chapter or page. Films and games have no such place. */
 function PlaceBox({ row, onKeep }: { row: Row; onKeep: (fields: Details) => Promise<void> }) {
-  const { season, episode, chapter, page, pages } = row, byPage = !!page;
-  const [at, type, flush] = useTyped<Place>({ season, episode, chapter, page, pages }, (p) => onKeep({
-    ...(row.kind === "series" ? { season: p.season ?? 0 } : {}), ...(row.kind === "book" ? (paged ? { page: p.page ?? 0, pages: p.pages ?? 0 } : { chapter: p.chapter ?? 0 }) : { episode: p.episode ?? 0 }),
+  const { season, episode, episodes, chapter, chapters, page, pages } = row, byPage = !!page;
+  const [at, type, flush] = useTyped<Place>({ season, episode, episodes, chapter, chapters, page, pages }, (p) => onKeep({
+    ...(row.kind === "series" ? { season: p.season ?? 0 } : {}), ...(row.kind === "book" ? (paged ? { page: p.page ?? 0, pages: p.pages ?? 0 } : { chapter: p.chapter ?? 0, chapters: p.chapters ?? 0 }) : { episode: p.episode ?? 0, episodes: p.episodes ?? 0 }),
   }));
   const [paged, setPaged] = useState(byPage);
   useEffect(() => setPaged(byPage), [byPage]);
-  const number = (label: string, k: keyof Place, max?: number) => <NumberField label={label} value={at[k] ?? null} min={1} max={max} steppers={k !== "pages"} onInput={(n) => type({ ...at, [k]: n ?? undefined })} />;
+  // The end is typed once, so it has no buttons to count with; another season has an end of its own.
+  const number = (label: string, k: keyof Place, max?: number) => <NumberField label={label} value={at[k] ?? null} min={1} max={max} steppers={!/s$/.test(k)} placeholder={/s$/.test(k) ? "Not known" : undefined} onInput={(n) => type({ ...at, ...(k === "season" ? { episodes: undefined } : {}), [k]: n ?? undefined })} />;
   if (row.kind === "film" || row.kind === "game") return null;
   return (
     <fieldset class="wr-place" onFocusOut={() => void flush()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void flush(); } }}>
@@ -56,8 +58,8 @@ function PlaceBox({ row, onKeep }: { row: Row; onKeep: (fields: Details) => Prom
       {row.kind === "book" && <Segmented kind="choice" label="Count by" value={paged ? "page" : "chapter"} onChange={(v) => setPaged(v === "page")} items={[{ value: "chapter", label: "Chapter" }, { value: "page", label: "Page" }]} />}
       <div class="wr-pair">
         {row.kind === "series" && number("Season", "season")}
-        {row.kind !== "book" && number("Episode", "episode")}
-        {row.kind === "book" && (paged ? <>{number("Page", "page", at.pages)}{number("Last page", "pages")}</> : number("Chapter", "chapter"))}
+        {row.kind !== "book" && <>{number("Episode", "episode", at.episodes)}{number("Last episode", "episodes")}</>}
+        {row.kind === "book" && (paged ? <>{number("Page", "page", at.pages)}{number("Last page", "pages")}</> : <>{number("Chapter", "chapter", at.chapters)}{number("Last chapter", "chapters")}</>)}
       </div>
     </fieldset>
   );
@@ -90,7 +92,7 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy
   ].filter((f): f is [string, string] => !!f[1]);
   return (
     <div ref={page} class="wr-page">
-      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state"><RollingFigures text={stateText(row, today)} /></p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
+      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state"><RollingFigures text={stateText(row, today)} /></p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p><HowFar row={row} today={today} /></div></div>
       <div ref={acts} class="wr-acts">
         {step && <Button kind="primary" onClick={() => onNext(row)}>{step}</Button>}
         {row.state === "waiting" && <Button kind="primary" onClick={() => onMove(row, "underway")}>Start</Button>}

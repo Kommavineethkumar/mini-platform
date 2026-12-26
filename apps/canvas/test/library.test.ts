@@ -13,6 +13,7 @@ import { reshapable, reshapeOps } from "../src/reshape";
 import { onOutline, outlinePoints, segsOf, segsText } from "../src/segs";
 import { contains, Layout } from "../src/spatial";
 import { shapeHeightFor } from "../src/textFit";
+import { stylableBox } from "../src/styling";
 import { layWords } from "../src/wordLayout";
 import type { Palette } from "../src/render";
 
@@ -75,6 +76,12 @@ it("words with a look of their own stand in the same part of a shape as plain on
   const mid = layWords("triangle", "Hi", 100, 100, { chars: ["b", "b"] }, m, 16), box = wordBox("triangle", { x: 0, y: 0, w: 100, h: 100 });
   expect(mid.top + mid.step / 2).toBeCloseTo(box.y + box.h / 2, 5);
   expect(mid.lines[0]?.segs[0]?.x).toBe(mid.lines[0]?.x);
+});
+
+it("a library shape takes the style a rectangle does, on its own outline; an icon and a sticker have none", () => {
+  const plain = { parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "ok", stroke: "ok" };
+  expect(stylableBox({ ...plain, kind: "star" } as never)).toBe(true);
+  for (const kind of ["icon", "sticker"]) expect(stylableBox({ ...plain, kind, art: "star" } as never)).toBe(false);
 });
 
 describe("pictures", () => {

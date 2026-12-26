@@ -34,9 +34,13 @@ export interface TextBody {
 
 export type BoxShape = "rect" | "ellipse" | "diamond" | "pill" | "round" | "hexagon" | "cylinder";
 export type PathStep = readonly ["M" | "L", number, number] | readonly ["C", number, number, number, number, number, number] | readonly ["Z"];
+/** Dashes, or round dots. */
+export type Dash = "dashed" | "dotted";
+/** The ends PowerPoint can put on a line: a filled arrow, an open one, a dot, a diamond. */
+export type LineEnd = "triangle" | "arrow" | "oval" | "diamond";
 export type Item =
-  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; text?: TextBody; name?: string; /** An outline of its own in place of `shape`, in points from its corner: moves, lines, curves and closes. */ path?: readonly PathStep[]; /** The part of it that holds its text; all of it without one. */ within?: Rect })
-  | { kind: "line"; points: Pt[]; color: string; width: number; dashed?: boolean; start?: boolean; end?: boolean; name?: string }
+  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; dash?: Dash; /** How far the corners of a `rect` are rounded, in points. */ round?: number; /** A soft shadow under it. */ shadow?: boolean; text?: TextBody; name?: string; /** An outline of its own in place of `shape`, in points from its corner: moves, lines, curves and closes. */ path?: readonly PathStep[]; /** The part of it that holds its text; all of it without one. */ within?: Rect })
+  | { kind: "line"; points: Pt[]; color: string; width: number; dashed?: boolean | Dash; /** What stands at its ends: `true` is a plain arrow. */ start?: boolean | LineEnd; end?: boolean | LineEnd; name?: string }
   | (Rect & { kind: "picture"; png: Uint8Array; alt: string })
   | (Rect & { kind: "table"; head: string[]; rows: string[][]; align?: ("left" | "center" | "right" | undefined)[]; size: number; accent?: string; ink?: string });
 
@@ -142,6 +146,8 @@ class Pictures {
 const picture = (id: number, rel: string, r: Rect, alt: string): string =>
   `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}" descr="${xml(alt)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${place(r)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
 
+const dashXml = (d: Dash | undefined): string => (d ? `<a:prstDash val="${d === "dotted" ? "sysDot" : "dash"}"/>` : "");
+
 function lineItem(l: Extract<Item, { kind: "line" }>, id: number): string {
   const pts = l.points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)), color = solid(l.color);
   if (pts.length < 2 || !color) return "";
@@ -149,7 +155,7 @@ function lineItem(l: Extract<Item, { kind: "line" }>, id: number): string {
   const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
   // A drawn path is measured in its own units; a flat line still needs a unit of room on that side.
   const path = pts.map((p, i) => { const at = `<a:pt x="${emu(p.x - x)}" y="${emu(p.y - y)}"/>`; return i ? `<a:lnTo>${at}</a:lnTo>` : `<a:moveTo>${at}</a:moveTo>`; }).join("");
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(l.name || `Line ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${place({ x, y, w, h })}<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}" fill="none">${path}</a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w="${emu(l.width)}" cap="rnd">${fillOf(color)}${l.dashed ? '<a:prstDash val="dash"/>' : ""}<a:round/>${l.start ? '<a:headEnd type="triangle"/>' : ""}${l.end ? '<a:tailEnd type="triangle"/>' : ""}</a:ln></p:spPr></p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(l.name || `Line ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${place({ x, y, w, h })}<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}" fill="none">${path}</a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w="${emu(l.width)}" cap="rnd">${fillOf(color)}${l.dashed ? dashXml(l.dashed === true ? "dashed" : l.dashed) : ""}<a:round/>${l.start ? `<a:headEnd type="${l.start === true ? "triangle" : l.start}"/>` : ""}${l.end ? `<a:tailEnd type="${l.end === true ? "triangle" : l.end}"/>` : ""}</a:ln></p:spPr></p:sp>`;
 }
 
 /** The room a table's rows take, in points: what `tableRows` gives them. */
@@ -163,6 +169,14 @@ function tableItem(t: Extract<Item, { kind: "table" }>, id: number): string {
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(t.x)}" y="${emu(t.y)}"/><a:ext cx="${emu(t.w)}" cy="${h * (t.rows.length + 1)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${`<a:gridCol w="${Math.floor(emu(t.w) / cols)}"/>`.repeat(cols)}</a:tblGrid>${row(t.head, true)}${t.rows.map((r) => row(r, false)).join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }
 
+/** A rectangle with its corners rounded by so many points: PowerPoint keeps the share of the shorter side, in 100,000ths. */
+const roundOf = (it: Extract<Item, { kind: "box" }>): string | null => {
+  const least = Math.min(it.w, it.h);
+  return it.shape === "rect" && it.round && it.round > 0 && least > 0
+    ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(Math.min(0.5, it.round / least) * 100_000)}"/></a:avLst></a:prstGeom>` : null;
+};
+const SHADOW = `<a:effectLst><a:outerShdw blurRad="${emu(12)}" dist="${emu(4)}" dir="5400000" algn="t" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="22000"/></a:srgbClr></a:outerShdw></a:effectLst>`;
+
 function itemXml(it: Item, id: number, pics: Pictures): string {
   switch (it.kind) {
     case "line": return lineItem(it, id);
@@ -170,7 +184,7 @@ function itemXml(it: Item, id: number, pics: Pictures): string {
     case "picture": return picture(id, pics.id(it.png), it, it.alt);
     case "box": {
       const line = solid(it.line), plain = !solid(it.fill) && !line;
-      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${it.path?.length ? pathGeom(it.w, it.h, it.path, it.within) : PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}"${it.path ? ' cap="rnd"' : ""}>${fillOf(line)}${it.path ? "<a:round/>" : ""}</a:ln></p:spPr>${textBody(it.text)}</p:sp>`;
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${it.path?.length ? pathGeom(it.w, it.h, it.path, it.within) : roundOf(it) ?? PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}"${it.path ? ' cap="rnd"' : ""}>${fillOf(line)}${line ? dashXml(it.dash) : ""}${it.path ? "<a:round/>" : ""}</a:ln>${it.shadow ? SHADOW : ""}</p:spPr>${textBody(it.text)}</p:sp>`;
     }
   }
 }

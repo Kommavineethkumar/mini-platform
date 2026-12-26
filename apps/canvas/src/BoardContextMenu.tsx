@@ -15,6 +15,7 @@ import { isArtKind } from "./art";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
+import { stylable } from "./styling";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
 import { ALIGN_NAME, FONT_NAME, INK_NAME, LIST_KEYS, LIST_NAME, MARK_KEYS, MARK_NAME, PLACE_NAME, wordsNow, wordyIn, type WordChange } from "./wordOps";
 import { ALIGNS, FONTS, INKS, MARKS, PLACES } from "./wordStyle";
@@ -72,6 +73,8 @@ export interface ContextActs {
   textSize(size: SizeChoice): void;
   /** Change how the words of the selected shapes look: bold, a list, a side, a font, a colour. */
   words(change: WordChange): void;
+  /** Opens the style picker (StylePicker.tsx) for the selection. */
+  style?(): void;
   /** Keep how the one selected shape looks: its colours, its line, the size of its words. */
   copyLook?(): void;
   /** Give the selection the look that was copied; absent, none was. */
@@ -150,9 +153,11 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
+  const drawn = stylable(o.doc, o.selection), lined = drawn.lines.length > 0, shaped = drawn.boxes.length > 0;
   // The size is among the looks of words that can have them; a line's label has only its size.
   const styles: ContextRow[] = wordRows(o.doc, o.selection, a.words, sizes);
   const looks: ContextRow[] = [
+    ...(a.style && (lined || shaped) ? [{ label: lined && shaped ? "Line and shape style…" : lined ? "Line style…" : "Shape style…", seldom: 0.5, run: a.style }] : []),
     ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
     ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
   ];

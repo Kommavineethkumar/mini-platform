@@ -14,10 +14,12 @@ import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { codeMarkup, codeOf } from "./codemap/look";
 import { NO_CLIP, type Clip } from "./clip";
-import { arrowhead } from "./connector";
+import { curveBetweenMarks } from "./curve";
+import { LINE_PX, SHADOW, dashOf, edgeDash, edgePx, hasShadow, lineDashOf, linePx, markOf, radiusOf, sheerAlpha } from "./drawStyle";
 import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
-import { capOf, LINE_DASH, lineWeight, nameWithin, TEXT_SIZE, type Palette } from "./render";
+import { markInset, markParts, markSize } from "./marks";
+import { capOf, nameWithin, shaftOf, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { checkLeft, checkText } from "./checklist";
@@ -111,7 +113,26 @@ const shown = (color: string | undefined): string | undefined => (color && color
 function bodyPaint(s: BoxShape, pal: Palette): string | null {
   const fill = s.fill !== "none" ? shown(pal.fills[s.fill]?.fill) : undefined, stroke = s.stroke !== "none" ? shown(pal.fills[s.stroke]?.stroke) : undefined;
   if (!fill && !stroke) return null;
-  return `${fill ? paint("fill", fill) : 'fill="none"'}${stroke ? ` ${paint("stroke", stroke)} stroke-width="1"` : ""}`;
+  const thin = fill ? sheerAlpha(s) : 1, filled = fill ? paint("fill", fill) : 'fill="none"';
+  return `${filled}${thin < 1 && !filled.includes("opacity") ? ` fill-opacity="${thin}"` : ""}${stroke ? ` ${edgePaint(s, stroke)}` : ""}`;
+}
+const dashes = (list: readonly number[]): string => (list.length ? ` stroke-dasharray="${list.map(num).join(" ")}"` : "");
+/** An outline as wide and as dashed as the shape has it. */
+const edgePaint = (s: BoxShape, stroke: string): string => {
+  const width = edgePx(s);
+  return `${paint("stroke", stroke)} stroke-width="${num(width)}"${dashes(edgeDash(s, width))}${s.dash === "dotted" ? ' stroke-linecap="round"' : ""}`;
+};
+
+/** The soft shadow a shape was given: the same outline once more, of which only what falls outside it is kept. */
+function withShadow(s: BoxShape, box: Rect, body: string[], cx: SvgContext): string[] {
+  const shade = hasShadow(s) ? shown(cx.palette.shadow) ?? shown(cx.palette.hair) : undefined, first = body[0];
+  if (!shade || !first) return body;
+  const id = cx.uid("shadow"), out = (SHADOW.blur + SHADOW.drop) * 2;
+  const solid = first.replace(/ (?:fill|stroke)(?:-[a-z]+)?="[^"]*"/g, "").replace(/\/>$/, ` fill="#000" filter="url(#${id})"/>`); // style-ok: only its shape is used, the filter gives the colour
+  return [
+    `<filter id="${id}" filterUnits="userSpaceOnUse" ${boxAttrs({ x: box.x - out, y: box.y - out, w: box.w + out * 2, h: box.h + out * 2 })}><feGaussianBlur in="SourceAlpha" stdDeviation="${SHADOW.blur / 2}"/><feOffset dy="${SHADOW.drop}"/><feComposite in2="SourceAlpha" operator="out" result="soft"/><feFlood ${paint("fill", shade).replace(/^fill/, "flood-color").replace(" fill-opacity", " flood-opacity")}/><feComposite in2="soft" operator="in"/></filter>`,
+    solid, ...body,
+  ];
 }
 
 const boxAttrs = (r: Rect): string => `x="${num(r.x)}" y="${num(r.y)}" width="${num(r.w)}" height="${num(r.h)}"`;
@@ -120,7 +141,8 @@ const boxAttrs = (r: Rect): string => `x="${num(r.x)}" y="${num(r.y)}" width="${
 
 const rect: ShapeWriter = (s, box, cx) => {
   const p = bodyPaint(s, cx.palette);
-  return p ? [`<rect ${boxAttrs(box)} ${p}/>`] : [];
+  const round = radiusOf(s);
+  return p ? [`<rect ${boxAttrs(box)}${round && !pictureOf(s) ? ` rx="${num(round)}"` : ""} ${p}/>`] : [];
 };
 
 const ellipse: ShapeWriter = (s, box, cx) => {
@@ -152,7 +174,7 @@ const cylinder: ShapeWriter = (s, r, cx) => {
   const cap = capOf(r), arc = `A ${num(r.w / 2)} ${num(cap)} 0 0 1`, x0 = num(r.x), x1 = num(r.x + r.w), top = num(r.y + cap), bottom = num(r.y + r.h - cap);
   const out = [`<path d="M ${x0} ${top} ${arc} ${x1} ${top} L ${x1} ${bottom} ${arc} ${x0} ${bottom} Z" ${p}/>`];
   const stroke = s.stroke !== "none" ? shown(cx.palette.fills[s.stroke]?.stroke) : undefined;
-  if (stroke) out.push(`<path d="M ${x1} ${top} ${arc} ${x0} ${top}" fill="none" ${paint("stroke", stroke)} stroke-width="1"/>`);
+  if (stroke) out.push(`<path d="M ${x1} ${top} ${arc} ${x0} ${top}" fill="none" ${edgePaint(s, stroke)}/>`);
   return out;
 };
 
@@ -180,7 +202,7 @@ function worded(s: BoxShape, box: Rect, cx: SvgContext, look: WordLook | null): 
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
 function labelled(body: ShapeWriter): ShapeWriter {
   return (s, box, cx, id) => {
-    const out = body(s, box, cx, id);
+    const out = withShadow(s, box, body(s, box, cx, id), cx);
     if (!s.text) return out;
     const look = wordLook(s);
     if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
@@ -248,7 +270,7 @@ function timeline(s: BoxShape, box: Rect, cx: SvgContext): string[] {
 
 /** A frame: its box, and its name above the top-left corner. What it holds is written after it, as shapes of their own. */
 const frame: ShapeWriter = (s, box, cx, id) => {
-  const out = [...rect(s, box, cx, id), ...timeline(s, box, cx)];
+  const out = [...withShadow(s, box, rect(s, box, cx, id), cx), ...timeline(s, box, cx)];
   const y = box.y - FRAME_LABEL.gap - cx.text.descent * FRAME_LABEL.size;
   out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
   return out;
@@ -301,7 +323,7 @@ export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);
 
 /**
- * A connector: its line, an arrowhead at each end that has one, and its label on a patch of ground at the middle, as
+ * A connector: its line, the mark at each end that has one, and its label on a patch of ground at the middle, as
  * `drawConnector` in render.ts has it. Empty when the line cannot be drawn (an end's shape is not in the picture).
  */
 function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
@@ -310,11 +332,25 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
   const kind = line.d === undefined ? undefined : cableOf(c);
   if (kind) return cableMarkup(line, kind, cx.palette);
   const pts = line.points, at = (p: { x: number; y: number }) => `${num(p.x)},${num(p.y)}`;
-  const width = 1.5 * lineWeight(c.line), dash = c.line === "dashed" ? ` stroke-dasharray="${LINE_DASH.map((n) => num(n * width)).join(" ")}"` : "";
-  const out = [`<polyline points="${pts.map(at).join(" ")}" fill="none" ${paint("stroke", stroke)} stroke-width="${num(width)}"${dash} stroke-linejoin="round" stroke-linecap="round"/>`];
+  const width = linePx(c), size = markSize(width), ends = { from: markOf(c, "from"), to: markOf(c, "to") };
+  const drawn = `fill="none" ${paint("stroke", stroke)} stroke-width="${num(width)}"${dashes(dashOf(lineDashOf(c), width))} stroke-linejoin="round" stroke-linecap="round"`;
+  // A line stops where its marks begin, so that none of it shows through a hollow one or past the point of an arrow. One with a
+  // plain arrow runs to the very end, as the arrow is drawn over it in the same colour.
+  const inset = (end: "from" | "to") => (ends[end] === "arrow" && width <= LINE_PX.regular ? 0 : markInset(ends[end], size));
+  const by = { from: inset("from"), to: inset("to") };
+  const out: string[] = [];
+  if (line.curve) {
+    const [a, b, d, e] = curveBetweenMarks(line.curve, by.from, by.to);
+    out.push(`<path d="M ${at(a)} C ${at(b)} ${at(d)} ${at(e)}" ${drawn}/>`);
+  } else out.push(`<polyline points="${shaftOf(pts, by.from, by.to).map(at).join(" ")}" ${drawn}/>`);
+  const edge = `${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round" stroke-linecap="round"`;
   for (const end of ["from", "to"] as const) {
-    const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip = end === "to" ? pts[pts.length - 1] : pts[0];
-    if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
+    for (const part of markParts(pts, end, ends[end], size)) {
+      const fill = part.paint === "stroke" ? 'fill="none"' : paint("fill", part.paint === "ground" ? shown(cx.palette.ground) ?? stroke : stroke);
+      if ("r" in part) out.push(`<circle cx="${num(part.at.x)}" cy="${num(part.at.y)}" r="${num(part.r)}" ${fill}/>`);
+      else if (part.paint === "fill") out.push(`<polygon points="${part.points.map(at).join(" ")}" ${fill} ${paint("stroke", stroke)} stroke-width="${num(width > LINE_PX.thick ? 1 : width)}" stroke-linejoin="round"/>`);
+      else out.push(`<${part.closed ? "polygon" : "polyline"} points="${part.points.map(at).join(" ")}" ${fill} ${edge}/>`);
+    }
   }
   if (c.text) {
     const px = textPx(c), w = cx.text.width(c.text, px) + 8, h = px * LINE, ground = shown(cx.palette.ground);

@@ -3,11 +3,12 @@
 // per edge. A set of shapes comes back as the `Graph` they form. Pure: the ids, the text measure and the place all come
 // from whoever calls, and a diagram that does not fit the room is refused whole, never written in part.
 //
-// What the board cannot say is written as the nearest thing it can, and counted (`Losses`): a connector has two heads
-// ("none", "arrow"), so a circle or cross head is an arrow, and a hidden edge (it shapes the layout and is not drawn)
-// writes nothing. An edge from a node to itself writes nothing either: a connector joins two different shapes (model.ts
+// What the board cannot say is written as the nearest thing it can, and counted (`Losses`): a hidden edge (it shapes the
+// layout and is not drawn) writes nothing. A circle or a cross at an end is a mark of the line's (drawStyle.ts), and an end the
+// text has no word for goes out as an arrow. An edge from a node to itself writes nothing either: a connector joins two different shapes (model.ts
 // `validConnector`). A dashed or thick line is kept as the connector's `line`.
 import { capacity } from "./collab";
+import { markOf } from "./drawStyle";
 import { between } from "./fractional";
 import { layoutGraph, type LayoutOptions } from "./graph/layout";
 import { nodeSize, type Measure } from "./graph/measure";
@@ -21,7 +22,7 @@ import { artName, isArtKind } from "./art";
 import { defaultFillOf, kindName } from "./kinds";
 import {
   CONNECTOR_STROKE, DEFAULT_FILL, MAX_TEXT, attached, edgePos, isBox, isConnector, withContents,
-  type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type ParentId, type Rect, type Shape,
+  type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type Mark, type ParentId, type Rect, type Shape,
   type ShapeId, type Side, type Tree,
 } from "./model";
 import { FRAME_LABEL } from "./textLayout";
@@ -47,8 +48,16 @@ export function colorOfBox(s: Pick<BoxShape, "kind" | "fill">): GraphColor | und
   return s.fill as GraphColor;
 }
 
-/** A connector's head for an edge's: the board draws an arrow or nothing, so a circle or a cross is an arrow. */
+/** A connector's head for an edge's; `marksOf` says when it is not a plain arrow. */
 export const headOfArrow = (a: Arrowhead): Head => (a === "none" ? "none" : "arrow");
+const MARK_OF: Partial<Record<Arrowhead, Mark>> = { circle: "dot", cross: "cross" };
+/** The marks at the ends of a line drawn for an edge that ends in a circle or a cross: only those that do. */
+export const marksOf = (e: Pick<GraphEdge, "head" | "tail">): Pick<Connector, "fromMark" | "toMark"> => {
+  const from = MARK_OF[e.tail ?? "none"], to = MARK_OF[e.head ?? "arrow"];
+  return { ...(from ? { fromMark: from } : {}), ...(to ? { toMark: to } : {}) };
+};
+/** The nearest end a diagram's text can say for what a line has there. */
+const arrowOf = (c: Connector, end: "from" | "to"): Arrowhead => { const mark = markOf(c, end); return mark === "none" ? "none" : mark === "dot" ? "circle" : mark === "cross" ? "cross" : "arrow"; };
 
 // ---------------------------------------------------------------- onto the board
 
@@ -71,8 +80,6 @@ export interface BoardTarget {
 
 /** What the board could not say as written. Each is a count of edges or nodes. */
 export interface Losses {
-  /** Circle and cross heads, drawn as arrows. */
-  heads: number;
   /** Hidden edges, left out. */
   hidden: number;
   /** Edges from a node to itself, left out. */
@@ -112,13 +119,12 @@ export interface Refused {
 
 export type PlaceResult = PlacedDiagram | Refused;
 
-const noLosses = (): Losses => ({ heads: 0, hidden: 0, loops: 0, folded: 0, clipped: 0 });
+const noLosses = (): Losses => ({ hidden: 0, loops: 0, folded: 0, clipped: 0 });
 
-/** Whether anything was lost, and the words for it ("2 arrowheads drawn as arrows, 1 hidden edge left out"), or "". */
+/** Whether anything was lost, and the words for it ("1 hidden edge left out"), or "". */
 export function lossWords(l: Losses): string {
   const n = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
   return [
-    ...n(l.heads, "arrowhead drawn as an arrow", "arrowheads drawn as arrows"),
     ...n(l.hidden, "hidden edge left out", "hidden edges left out"),
     ...n(l.loops, "self-loop left out", "self-loops left out"),
     ...n(l.folded, "folded node left out", "folded nodes left out"),
@@ -253,8 +259,6 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
     if (e.from === e.to) { w.losses.loops++; return; }
     const from = nodes.get(e.from), to = nodes.get(e.to);
     if (!from || !to) return;
-    if (e.head === "circle" || e.head === "cross") w.losses.heads++;
-    if (e.tail === "circle" || e.tail === "cross") w.losses.heads++;
     // It lives in the innermost frame both ends share, so it moves with that frame and paints over its members.
     const around = chain(groupOf.get(e.to)), shared = chain(groupOf.get(e.from)).find((g) => around.includes(g));
     const parent = home(shared), sides = layout.edges[i], id = target.nextId();
@@ -264,6 +268,7 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
       route: "elbow", fromHead: headOfArrow(e.tail ?? "none"), toHead: headOfArrow(e.head ?? "arrow"), stroke: CONNECTOR_STROKE,
       // Written only when it is not plain: a build from before `line` refuses a connector that carries the key.
       ...(e.line === "dashed" || e.line === "thick" ? { line: e.line } : {}),
+      ...marksOf(e),
       ...(e.label ? { text: w.text(e.label) } : {}),
     };
     w.ops.push({ op: "create", id, shape: line });
@@ -424,9 +429,10 @@ export function boardToGraph(doc: Doc, tree: Tree, ids: Iterable<ShapeId>): Boar
     if (!attached(s.from) || !attached(s.to) || !nodeIds.has(s.from.shape) || !nodeIds.has(s.to.shape)) { skipped.connectors++; continue; }
     const label = s.text?.trim(), from = names.get(s.from.shape), to = names.get(s.to.shape);
     if (!from || !to) { skipped.connectors++; continue; }
+    const head = arrowOf(s, "to"), tail = arrowOf(s, "from");
     edges.push({
       from, to, ...(label ? { label } : {}),
-      ...(s.toHead === "none" ? { head: "none" as const } : {}), ...(s.fromHead === "arrow" ? { tail: "arrow" as const } : {}),
+      ...(head === "arrow" ? {} : { head }), ...(tail === "none" ? {} : { tail }),
       ...(s.line ? { line: s.line } : {}),
     });
     const a = centre(s.from.shape), b = centre(s.to.shape);

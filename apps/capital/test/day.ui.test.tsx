@@ -155,7 +155,8 @@ it("lands from Focus on the close-out with its suggestion, puts it in only when 
   await open();
   await act(async () => { for (const fn of m.handlers.command ?? []) fn({ name: "view.params", args: { closeHourId: "h1" } }); });
   await settle();
-  const words = "Focus: Launch plan, 45 min. Meeting: Design review. In Done, changed in this hour: Tidy the folder.";
+  expect(field(".close-form input[max='1440']").value).toBe("45");
+  const words = "Meeting: Design review. In Done, changed in this hour: Tidy the folder.";
   const box = () => field("#close-activity");
   expect(document.activeElement).toBe(box());
   expect(field(".hour-known p").textContent).toBe(words);
@@ -166,7 +167,7 @@ it("lands from Focus on the close-out with its suggestion, puts it in only when 
   expect(box().value).toBe(`Went well. ${words}`);
   expect(host.querySelector(".hour-known")).toBeNull();
   await submit(box());
-  expect(sent("capital.hour.close.v1")).toMatchObject([{ id: "h1", actualActivity: `Went well. ${words}` }]);
+  expect(sent("capital.hour.close.v1")).toMatchObject([{ id: "h1", actualActivity: `Went well. ${words}`, spentMinutes: 45 }]);
   expect(host.querySelector("#close-activity")).toBeNull();
   await act(async () => button("Backlog").click());
   await act(async () => button("Today").click());
