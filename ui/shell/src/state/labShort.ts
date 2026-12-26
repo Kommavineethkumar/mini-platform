@@ -37,7 +37,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   boardpages: "Web pages laid out on a board, working once you are close.",
   boardtalk: "Ask about your notes, or have them sorted, from a small face on the board.",
-  boardthings: "Tasks, notes, events and files on a board, as they are now.",
+  boardthings: "Tasks, notes, files and the Agent's work on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
   boardtimer: "Start a countdown everyone on the board can see.",
   borrow: "Hold Alt over another shape to try its colours and lines on.",

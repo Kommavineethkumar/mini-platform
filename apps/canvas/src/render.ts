@@ -42,6 +42,8 @@ export interface Palette {
   /** What the board itself is painted with when it is not `ground`: nothing at all under Liquid Glass, where the glass shows through. */
   stage?: string;
   ink: string; muted: string; accent: string; sel: string; font: string;
+  /** What waits for the person (`--warn-wash`, `--warn`); without it the colour of work in progress. */
+  warn?: { fill: string; stroke: string };
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
   /** The face code is set in (codemap/look.ts). */
