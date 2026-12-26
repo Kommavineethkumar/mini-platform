@@ -34,6 +34,8 @@ export interface Answer {
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
+  /** What a task that was given says beside its title. */
+  about?: string | undefined;
   /** Said in the row once it is done. */
   done?: "Replied" | "You have this" | "Said it looks good" | "Said it is on track" | "Said what is in the way" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
   /** The question was closed before the reader picked: what came of it, where its answers were. */
@@ -70,7 +72,7 @@ const taskPath = (n: Note): string => `tasks/${enc(bare("taskId" in n ? n.taskId
 const talkPath = (it: InboxItem, id: string): string => `orgs/${enc(it.org)}/conversations/${enc(id)}`;
 
 /** Read what an answer needs: who wrote it, who can read the answer, whether it can still be answered. */
-async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[] }> {
+async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[]; about?: string | undefined }> {
   const n = it.note;
   if (n.kind === "message") {
     const [c, page] = await Promise.all([
@@ -101,7 +103,7 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
   const task = (isObj(r?.task) ? r.task : r) as TaskNow, held = givenAt(it.key);
-  return { target: held?.look ? lookTarget(held.who, lookedAt(comments, held.who.id, n.createdAt)) : held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
+  return { target: held?.look ? lookTarget(held.who, lookedAt(comments, held.who.id, n.createdAt)) : held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me), about: typeof task.notes === "string" ? plainWords(task.notes, me, undefined, true) : undefined };
 }
 
 /** Open the box under a row, for a reply or for what is in the way (`stuck`); one at a time. Who reads the answer is looked up while the person types. */
@@ -115,6 +117,12 @@ export async function readTarget(key: string): Promise<void> {
   const it = itemAt(key), me = it && readerOf(it.account);
   if (!it || !me) return;
   try { const { target, lines } = await look(it, me); set(key, { target, lines, notice: "" }); } catch (e) { set(key, { notice: explain(e) }); }
+}
+/** The same for somebody who only reads (frame/InboxWalk.tsx): one that cannot be read is said when they answer. */
+export async function readAround(key: string): Promise<void> {
+  const it = itemAt(key), me = it && readerOf(it.account);
+  if (!it || !me || now(key).target || !answersFor(it.note, me).reply) return;
+  try { const { target, lines, about } = await look(it, me); if (!now(key).target) set(key, { target, lines, about }); } catch { /* the words of the row are there */ }
 }
 /** The words stay for the next time it is opened. */
 export const closeAnswer = (key: string): void => set(key, { open: false, notice: "" });

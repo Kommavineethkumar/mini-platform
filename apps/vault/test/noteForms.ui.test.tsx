@@ -44,7 +44,7 @@ it("a Wi-Fi password becomes a plain secure note, named without its secret", asy
   expect(mock.caps).not.toHaveBeenCalled();
   expect(host.querySelector(".detail h3")?.textContent).toBe("Wi-Fi Home");
   expect(document.documentElement.innerHTML).not.toContain("blue kettle");
-  await press("Read or edit in Settings");
+  await press("Read in Settings");
   expect(mock.open).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
 

@@ -19,7 +19,7 @@ export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; 
 export interface RowActions { /** For someone who may only look. */ look?: boolean; onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
 
 /** What a chore looks like when its name says nothing the kit knows. */
-const ANY: KindPicture = { glyph: circleCheckGlyph, tone: "green" };
+export const ANY: KindPicture = { glyph: circleCheckGlyph, tone: "green" };
 
 interface RowProps extends RowActions { row: ListedChore; held: boolean; open: boolean; showPlace: boolean; /** The row is not on screen, so nothing travels to it. */ folded: boolean }
 

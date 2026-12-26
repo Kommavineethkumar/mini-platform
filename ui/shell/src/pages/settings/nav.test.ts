@@ -16,7 +16,7 @@ describe("the Settings nav model", () => {
   });
 
   it("gives every Section id exactly one nav item and tab", () => {
-    expect(TYPE_IDS).toHaveLength(25);
+    expect(TYPE_IDS).toHaveLength(26);
     expect([...SECTIONS].sort()).toEqual([...TYPE_IDS].sort());
     expect(new Set(SECTIONS).size).toBe(SECTIONS.length);
     for (const id of TYPE_IDS) {

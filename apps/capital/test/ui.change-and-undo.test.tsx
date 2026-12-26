@@ -205,7 +205,7 @@ it("reads today's hours in time order, with the time now between the ones behind
   keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
   await open();
   expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
-  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  expect(host.querySelector("article p")?.textContent).toBe("Closed · Learning · Value 4 of 5, focus 5 of 5");
   const line = host.querySelector(".now-line");
   expect(plain(line?.nextElementSibling?.textContent)).toContain("11:00 AM – 3:00 PM · 4 free hours");
   expect(line?.nextElementSibling?.nextElementSibling?.textContent).toContain("Later");

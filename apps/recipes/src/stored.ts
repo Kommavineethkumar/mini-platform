@@ -5,7 +5,7 @@ import { KEY } from "./core";
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const rows = (v: unknown): boolean => Array.isArray(v) && v.every(isObj);
-const LISTS: readonly string[] = [KEY.history, KEY.recent, KEY.hidden, KEY.listRuns, KEY.next];
+const LISTS: readonly string[] = [KEY.history, KEY.recent, KEY.hidden, KEY.listRuns, KEY.next, KEY.runLog, KEY.retryRuns];
 
 export function canRead(key: string, v: unknown): boolean {
   if (v === undefined || v === null) return true;
