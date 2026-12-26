@@ -105,11 +105,11 @@ pub fn require_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResu
     }
 }
 
-/// The vault calls that let a secret out: filling a login into a page, reading a sign-in code and sending a saved key with
+/// The vault calls that let a secret out: filling a login into a page, reading a sign-in code or all of them, and sending a saved key with
 /// a request. Listing, adding,
 /// changing and deleting items are asked on a card too, but hand nothing secret to whoever asked, so they do not add a
 /// fingerprint to it.
-const SECRET_CALLS: [&str; 3] = ["cap:vault.fill", "cap:vault.totpCode", "cap:vault.send"];
+const SECRET_CALLS: [&str; 4] = ["cap:vault.fill", "cap:vault.totpCode", "cap:vault.totpCodes", "cap:vault.send"];
 
 /// Does this decision need the owner's fingerprint first? Only a yes, to a waiting request that lets a saved login or a
 /// sign-in code out, pressed on this computer (`via`: the main window, the menu bar or the island). A phone shows its own
@@ -138,6 +138,8 @@ fn yes_reason(r: &ApprovalRequest) -> String {
     };
     if r.action.as_deref() == Some("cap:vault.totpCode") {
         format!("let {who} read a sign-in code")
+    } else if r.action.as_deref() == Some("cap:vault.totpCodes") {
+        format!("let {who} read all your sign-in codes")
     } else if r.action.as_deref() == Some("cap:vault.send") {
         format!("let {who} send a saved key or password")
     } else {
@@ -211,7 +213,7 @@ mod tests {
 
     #[test]
     fn only_an_allow_rule_that_reaches_a_login_is_guarded() {
-        for p in ["cap:vault.fill", "cap:vault.totpCode", "cap:vault.*", "cap:*", "*"] {
+        for p in ["cap:vault.fill", "cap:vault.totpCode", "cap:vault.totpCodes", "cap:vault.*", "cap:*", "*"] {
             assert!(rule_skips_login_card(&rule(p, "allow")), "{p}");
             assert!(!rule_skips_login_card(&rule(p, "ask")), "{p}");
             assert!(!rule_skips_login_card(&rule(p, "deny")), "{p}");
@@ -228,6 +230,7 @@ mod tests {
         assert_eq!(yes_reason(&login_request("cap:vault.fill", Actor::App { app_id: "dev.mini.browser".into() })), "let \u{201c}Browser\u{201d} use a saved login");
         let named = |name: &str| yes_reason(&login_request("cap:vault.totpCode", Actor::External { agent_id: "a1".into(), name: name.into() }));
         assert_eq!(named("Codex"), "let \u{201c}Codex\u{201d} read a sign-in code");
+        assert_eq!(yes_reason(&login_request("cap:vault.totpCodes", Actor::App { app_id: "dev.mini.browser".into() })), "let \u{201c}Browser\u{201d} read all your sign-in codes");
         assert_eq!(named("\n\u{202e}"), "let another agent read a sign-in code");
         assert!(named(&"x".repeat(500)).len() < 100);
     }
