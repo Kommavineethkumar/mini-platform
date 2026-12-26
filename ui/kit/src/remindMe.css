@@ -5,7 +5,7 @@
 .mini-remind-row:hover { background: var(--hover); }
 .mini-remind-row[aria-checked="true"] { background: var(--sel); border-color: var(--hair2); }
 .mini-remind-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.mini-remind-dot { flex: none; width: 16px; height: 16px; border-radius: var(--r-round); border: 1.5px solid var(--ctl-line, var(--hair3)); transition: border-width var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.mini-remind-dot { flex: none; box-sizing: border-box; width: 16px; height: 16px; border-radius: var(--r-round); border: 1.5px solid var(--ctl-line, var(--hair3)); transition: border-width var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .mini-remind-row[aria-checked="true"] .mini-remind-dot { border: 5px solid var(--accent-fill); }
 .mini-remind-label { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
 .mini-remind-sub { flex: none; color: var(--muted); font-size: var(--fs-sm); }

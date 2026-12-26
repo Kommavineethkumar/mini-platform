@@ -204,6 +204,8 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
           : !list.data ? <Loading rows={3} />
           : <>
             <div class="rem-tabs"><Tabs label="Reminders" items={tabs} value={here} onChange={(v) => { setTab(v); setEditing(null); }} /></div>
+            {/* What came and was not answered, also while Mini was closed, leads Today until each is answered. */}
+            {!find.trim() && here === "today" && <ShownEarlier now={now} />}
             {here === "done" && !find.trim() ? <DoneList done={done} now={now} onAgain={(d) => { setTyped(d.text); field.current?.focus(); }} />
           : all.length === 0 ? <Empty icon="bell" title="No reminders" sub="Try one of these, then change the words."
               action={<div class="rem-examples">{EXAMPLES.map((x) => <Button key={x} size="sm" onClick={() => { setTyped(x); field.current?.focus(); }}>{x}</Button>)}</div>} />
@@ -237,7 +239,7 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
               <div><Button kind="ghost" size="sm" onClick={onTimes}>Evening and morning times</Button></div>
             </div>}
           </>}
-        {list.data && !find.trim() && here === "today" && <ShownEarlier now={now} />}
+
       </Body>
     </Page>
   );
