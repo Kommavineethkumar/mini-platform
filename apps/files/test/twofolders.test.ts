@@ -126,6 +126,12 @@ describe("a job", () => {
     expect((await takeBack(out.result, out.trail, watching())).failed).toEqual([]);
     expect(seen(f)).toEqual(before);
   });
+  it("never replaces a folder with something from inside it", async () => {
+    const f = setup(); f.files.set("A/In/In", { content: "x", kind: "file", mtime: 100 });
+    const before = seen(f);
+    for (const kind of ["copy", "move"] as const) expect((await carry(kind, [{ ...file("A/In/In"), taken: "replace" }], "A", apiOf(f), watching())).result.failed).toHaveLength(1);
+    expect(seen(f)).toEqual(before);
+  });
   it("moves, replaces, and puts both back in their places", async () => {
     const f = setup(), before = seen(f), out = await carry("move", [{ ...file("A/new.md"), taken: "replace" }, { path: "A/In", kind: "dir", size: 0 }], "B", apiOf(f), watching());
     expect(seen(f)).toMatchObject({ "B/new.md": "newer text", "B/In/only.txt": "left" }); expect(f.files.has("A/new.md")).toBe(false);

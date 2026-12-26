@@ -84,7 +84,10 @@ export async function carry(kind: "copy" | "move", items: readonly Going[], fold
     const old = item.taken === "replace" ? (await api.trashItem(wanted)).item.id : undefined;
     let out: { path: string; from: string };
     try { out = await api.move(item.path, folder); }
-    catch (error) { if (old) await api.restoreTrash(old).catch(() => undefined); throw error; }
+    catch (error) {
+      if (old) await api.restoreTrash(old).catch(() => { throw new Error(`${watch.words(error)} The “${leaf(wanted)}” that was there is in Trash.`); });
+      throw error;
+    }
     if (out?.from !== item.path || !out.path) throw new Error("Files could not confirm this. Check both folders before trying again.");
     if (old) replaced++;
     watch.moved(item.path, out.path);
@@ -103,6 +106,7 @@ export async function carry(kind: "copy" | "move", items: readonly Going[], fold
     try {
       const held = watch.hold?.(item.path);
       if (held) throw new Error(held);
+      if (item.taken === "replace" && item.path.startsWith(`${joinPath(folder, leaf(item.path))}/`)) throw new Error("It is inside the folder it would replace.");
       const one = kind === "move" ? await moveOne(item) : item.kind === "dir" ? await copyFolder(item, index) : await copyFile(item);
       if (leaf(one.path) !== leaf(item.path)) numbered++;
       result.done.push({ from: item.path, to: one.path });
