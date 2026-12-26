@@ -11,8 +11,8 @@ import { noteWords } from "../state/itemDiscussions";
 
 /** In the place of the picture while the pointer or the keyboard is on the row, and on every row once one is ticked. */
 export function RowTick({ v, on, onTick }: { v: InboxView; on: boolean; onTick: (range: boolean) => void }) {
+  // The box inside is the control; Shift is only on the press.
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the box inside is the control; Shift is only on the press
     <span class="inbox-tick" onClickCapture={(e) => { if (!e.shiftKey) return; e.preventDefault(); e.stopPropagation(); onTick(true); }}>
       <Checkbox checked={on} onChange={() => onTick(false)} label={<span class="sr-only">{`Select ${v.title}`}</span>} />
     </span>

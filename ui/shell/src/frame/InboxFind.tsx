@@ -14,6 +14,7 @@ export function InboxFind({ rows, find, onFind, found }: { /** Every row there i
   const [all, setAll] = useState(false);
   const { shown, more } = chipsInSight(chipsOf(rows, find, meOn), all);
   return (
+    // biome-ignore lint/a11y/useSemanticElements: `search` is an element only newer engines know
     <div class="inbox-find" role="search" data-own-escape="">
       <Field ariaLabel="Search your inbox" placeholder="Search people, titles, places or words" icon="search" value={find.words} onInput={(words) => onFind({ ...find, words })} />
       {(shown.length > 0) && (
