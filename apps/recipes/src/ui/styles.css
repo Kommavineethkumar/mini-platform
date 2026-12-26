@@ -105,6 +105,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--ink2);
 }
 
+.rc-find { flex-wrap: wrap; }
+.rc-find > .rc-search { flex: 1 1 220px; max-width: 340px; min-width: 0; }
+/* A routine that was just made is marked in the list it was added to. */
+.rc-list > .card:has(> .rc-row.made) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .rc-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }

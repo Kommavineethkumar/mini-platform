@@ -234,6 +234,33 @@ export class Store {
       catch (e) { this.failed("Could not put the page back.", e); }
     } }] });
   }
+  /** S, and the row's own menu: a post is saved, or goes from Saved again. */
+  keepOrRemove(post: Post): void {
+    const saved = post.savedId ? this.state.saved.find((p) => p.id === post.savedId) : undefined;
+    if (saved) void (saved.auto ? this.keepAuto(saved) : this.remove(saved));
+    else void this.save({ url: post.url, title: post.title, post });
+  }
+  /** Several at once, with one way back for all of them. */
+  async removeAll(pages: readonly SavedPage[]): Promise<void> {
+    const gone: SavedPage[] = [], ids = new Set(pages.map((p) => p.id));
+    const posts = new Map([...this.state.news, ...Object.values(this.state.bySite).flat()].flatMap((p) => (p.savedId && ids.has(p.savedId) ? [[p.id, p.savedId] as const] : [])));
+    this.set({ saved: this.state.saved.filter((p) => !ids.has(p.id)) });
+    const link = (list: readonly SavedPage[], on: boolean) => { const those = new Set(list.map((p) => p.id)), of = new Set([...posts].filter(([, page]) => those.has(page)).map(([post]) => post)); this.change(of, ({ savedId: _was, ...p }) => (on ? { ...p, savedId: posts.get(p.id) as string } : p)); };
+    try { for (const p of pages) { await call("articles.saved.remove.v1", { id: p.id }); gone.push(p); } }
+    catch (e) { for (const p of pages) if (!gone.includes(p)) this.keepPage(p); this.failed(gone.length ? "Could not remove all of them." : "Could not remove the pages.", e); }
+    if (!gone.length) return;
+    link(gone, false);
+    this.toast({ text: `Removed ${plural(gone.length, "page")} from this device.`, duration: 8000, actions: [{ label: "Undo", run: async () => {
+      try { for (const p of gone) this.keepPage((await call("articles.saved.restore.v1", { id: p.id })).page); link(gone, true); }
+      catch (e) { this.failed("Could not put the pages back.", e); }
+    } }] });
+  }
+  /** Finished, or as if it was never opened. The place it had comes back with Undo. */
+  async setFinished(page: SavedPage, done: boolean): Promise<void> {
+    const tell = async (progress: number, finished: boolean) => { const { page: now } = await call("articles.saved.progress.v1", { id: page.id, progress, finished }); this.set({ saved: this.state.saved.map((p) => (p.id === page.id ? now : p)) }); };
+    try { await tell(done ? page.progress ?? 0 : 0, done); } catch (e) { this.failed("Could not change the page.", e); return; }
+    this.toast({ text: done ? "Marked as finished." : "Marked as not started.", sub: page.title, duration: 8000, actions: [{ label: "Undo", run: () => tell(page.progress ?? 0, !!page.finishedAt).catch((e) => this.failed("Could not change it back.", e)) }] });
+  }
   async progress(id: string, progress: number, finished: boolean): Promise<void> {
     try { const { page } = await call("articles.saved.progress.v1", { id, progress, ...(finished ? { finished } : {}) }); this.set({ saved: this.state.saved.map((p) => (p.id === id ? page : p)) }); }
     catch { /* the next scroll says it again */ }
