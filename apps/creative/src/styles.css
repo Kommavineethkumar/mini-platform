@@ -631,6 +631,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+  /* The page scrolls as one here, so with many cards the field to add one was a long way down: it stays at the foot of the pane
+     while its lane is in sight. What can be taken back stands above it. */
+  .creative-app .lanes.one > .lane > .lane-add:not([data-waits]) { position: sticky; bottom: var(--bottom-inset, 0px); z-index: 2; /* style-ok: local stacking, the field over the cards that scroll under it */ margin: 0 calc(-1 * var(--sp-1)) calc(-1 * var(--sp-25)); padding: var(--sp-15) var(--sp-1) var(--sp-25); background: var(--c-card-c, var(--raised)); }
+  .creative-app .lanes.one .card { scroll-margin-bottom: calc(var(--sp-12) + var(--sp-3) + var(--bottom-inset, 0px)); }
+  .creative-app .work + .creative-undo-float > * { margin-bottom: calc(var(--sp-12) + var(--sp-3)); }
   /* The field a title is changed in takes the width there is, with Save and Cancel under it. */
   .creative-app.session > .bar .title-input { flex: 1 1 100%; min-width: 0; max-width: none; }
   /* The Add pill (Labs) rests at the top of the board, where the lane tabs are here: the board opens a band for it above them. */
