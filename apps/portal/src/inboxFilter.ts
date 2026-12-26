@@ -17,7 +17,7 @@ export const KIND_PILL: Record<InboxKind, { label: string; tone: "warn" | "progr
 /** The pill of a row. A reply and a direct message are told apart from a mention, and are found under Mentions. */
 export const noticePill = (n: OrgNotification): (typeof KIND_PILL)[InboxKind] => {
   const pill = KIND_PILL[inboxKind(n)];
-  return n.kind === "message" && n.why ? { ...pill, label: n.why === "reply" ? "Reply" : n.why === "saved" ? "Reminder" : n.why === "unsent" ? "Not sent" : "Message" } : pill;
+  return n.kind === "message" && n.why ? { ...pill, label: n.why === "reply" ? "Reply" : n.why === "saved" ? "Reminder" : n.why === "unsent" ? "Not sent" : n.why === "thanks" ? "Thanks" : "Message" } : pill;
 };
 
 /** What a row is: a mention in a comment or message, work handed to the reader, a review to give or read, or bot work. */

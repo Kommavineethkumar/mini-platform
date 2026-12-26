@@ -49,7 +49,8 @@ export class DashWriter {
     // Tiles added or removed by any means start or end their count; only while on, and only once the tally is read.
     this.stop = effect(() => {
       const doc = this.store.doc.value;
-      if (!this.on.value || this.loadedWs !== this.workspace()) return;
+      // It counts and suggests for the first dashboard only: the others are as the person made them.
+      if (!this.on.value || !this.store.pages.first.value || this.loadedWs !== this.workspace()) return;
       this.commit(syncTiles(this.ledger.peek(), doc, this.now()));
     });
   }
@@ -75,21 +76,21 @@ export class DashWriter {
         this.loading = null;
         if (this.workspace() !== ws) return this.ensure();
         this.loadedWs = ws;
-        this.ledger.value = syncTiles(l, this.store.doc.peek(), this.now());
+        this.ledger.value = this.store.pages.first.peek() ? syncTiles(l, this.store.doc.peek(), this.now()) : l;
       });
     return this.loading;
   }
 
   /** The Dashboard is on screen: today counts as a day it was used. */
   visible(): void {
-    if (!this.on.peek()) return;
+    if (!this.on.peek() || !this.store.pages.first.peek()) return;
     if (this.loadedWs !== this.workspace()) { void this.ensure().then(() => this.visible()); return; }
     this.commit(noteDay(syncTiles(this.ledger.peek(), this.store.doc.peek(), this.now()), this.now()));
   }
 
   /** The person pressed something in a tile. */
   press(inst: string): void {
-    if (!this.on.peek() || this.loadedWs !== this.workspace()) return;
+    if (!this.on.peek() || !this.store.pages.first.peek() || this.loadedWs !== this.workspace()) return;
     this.commit(notePress(this.ledger.peek(), inst, this.now()));
   }
 

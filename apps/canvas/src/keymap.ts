@@ -34,6 +34,8 @@ export interface KeyActs {
   makePart?(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
+  /** Shift+A makes the selection a stack; false when it can't be one. */
+  stack?(): boolean;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
   /** Mod+B, I and U, Mod+Shift+X, 7 and 8 change how the words of the selection look; false when nothing selected has words of its own. */
@@ -196,6 +198,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       if (mod && e.altKey && !e.shiftKey && (e.code ? e.code === "KeyK" : k === "k")) { e.preventDefault(); if (writes && selRef.current.length) a.makePart?.(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
+      if (k === "a" && e.shiftKey && !mod && !e.altKey && onStage && writes && selRef.current.length && a.stack?.()) { e.preventDefault(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }

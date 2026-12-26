@@ -6,6 +6,7 @@ import { messageOf } from "./shared";
 import "./styles.css";
 import "./insights.css";
 import "./budgets.css";
+import "./tidy.css";
 
 const root = document.getElementById("app");
 if (root) {

@@ -1,4 +1,4 @@
-// The cards under a check-in for what its writer shows with it, the box to add one, and a picture seen large. See shownWork.ts.
+// The cards under a check-in for what its writer shows with it, the box to add one, and a picture seen large. See workShown.ts.
 // Nothing is fetched to draw a card: a web page opens in the Browser, and something in Mini in its own app, once somebody presses it.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
@@ -8,7 +8,7 @@ import { Button, Dialog, ErrorNote, Field, Icon, IconButton, KindTile, LinkButto
 import { bare, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { sharedApi } from "./sharedRelease";
-import { cardWords, isHere, linesOf, MOST, thingFrom, TITLE_MAX, titleOf, type Shown, type Thing } from "./shownWork";
+import { cardWords, isHere, linesOf, MOST, thingFrom, TITLE_MAX, titleOf, type Shown, type Thing } from "./workShown";
 import type { ShownWork } from "./useShownWork";
 import "./shownWork.css";
 

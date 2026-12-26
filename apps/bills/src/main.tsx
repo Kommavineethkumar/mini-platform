@@ -5,6 +5,7 @@ import { App } from "./App";
 import { REMINDER_ACTION, setReminder } from "./reminderAction";
 import "./styles.css";
 import "./calendar.css";
+import "./payday.css";
 
 // Registered here, not in App, so it is there when the first ask arrives. It waits for Mini, which has the settings.
 mini.handle(REMINDER_ACTION, async (input: unknown) => { await mini.ready(); return setReminder(input); });

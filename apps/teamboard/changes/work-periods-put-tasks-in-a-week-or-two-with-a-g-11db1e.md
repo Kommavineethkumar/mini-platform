@@ -1,0 +1,1 @@
+minor: Work periods: put tasks in a week or two with a goal, see what is left on a chart and in Insights, and say what happens to open tasks when it ends. Choose a number field for estimates, and columns and rows show their totals.

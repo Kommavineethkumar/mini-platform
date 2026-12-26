@@ -1,6 +1,7 @@
 // What a change to a shared group is called in the team's "What changed" list, after the person's name. Everyone in the workspace reads it,
 // so it says what was done: no amounts, no names, nothing of what a cost was for. It is made from what went to the team, so nothing a
 // person keeps to themselves is told.
+import { budgetOf, sameBudget } from "./budget";
 import { isPayment } from "./group";
 import type { Change, Whole } from "./team";
 
@@ -21,8 +22,8 @@ export function didWords(before: Whole, after: Whole, changes: readonly Change[]
     return has && !had ? "confirmed a payment" : "changed a payment";
   }
   if (changes.some((c) => c.id.startsWith("p."))) return "changed who is in the group";
-  const { archived, settleBy, budget } = after.group;
+  const { archived, settleBy } = after.group, had = budgetOf(before.group);
   if (before.group.settleBy !== settleBy) return settleBy ? "set a day to settle up by" : "took away the day to settle up by";
-  if (before.group.budget !== budget) return !budget ? "took away the budget" : before.group.budget ? "changed the budget" : "set a budget";
+  if (!sameBudget(before.group, after.group)) return !budgetOf(after.group) ? "took away the budget" : had ? "changed the budget" : "set a budget";
   return !!before.group.archived === !!archived ? "changed the group’s details" : archived ? "archived the group" : "brought the group back into use";
 }
