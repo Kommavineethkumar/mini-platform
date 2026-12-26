@@ -4,6 +4,7 @@
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
 import { CALM_KEY } from "../calm/key";
+import { PRESENT_KEY } from "../present/key";
 import { useLabSwitch } from "../labSwitch";
 import { BACK_KEY } from "./useLinkTrail";
 import { DELETE_KEY } from "./useRowMenu";
@@ -22,6 +23,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Leave the text", ["Escape", "Tab"], "exit focus next button"],
     ["Undo, and redo", ["Mod+Z", "Mod+Shift+Z"], "take back"],
     ["Write with only the text on screen", [CALM_KEY], "writing mode focus typewriter goal calm distraction"],
+    ["Present the note as slides", [PRESENT_KEY], "slideshow deck presentation talk"],
     ["Bold", ["Mod+B"], "strong", "format"],
     ["Italic", ["Mod+I"], "emphasis", "format"],
     ["Strikethrough", ["Mod+Shift+X"], "cross out", "format"],
