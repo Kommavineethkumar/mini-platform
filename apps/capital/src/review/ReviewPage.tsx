@@ -18,7 +18,7 @@ import { useShares } from "../projects/Shares";
 import { useProjects } from "../projects/useProjects";
 import { LeftOpen } from "./LeftOpen";
 import { ReviewList } from "./ReviewList";
-import { ANSWER_MAX, ANSWERS, type Answer, carriedWords, carrySteps, daysBetween, earlierOf, hasWords, isEmptyWeek, lastChange, nextWeek, nextWeekName, type Pick, placesIn, QUESTIONS, rangeWords, reviewOf, reviewText, starters, weekFacts, weekStart, wentWhere, withLine } from "./reviewModel";
+import { ANSWER_MAX, ANSWERS, type Answer, carriedWords, carrySteps, daysBetween, earlierOf, hasWords, isEmptyWeek, lastChange, nextWeek, nextWeekName, type Pick, placesIn, plannedThere, QUESTIONS, rangeWords, reviewOf, reviewText, starters, weekFacts, weekStart, wentWhere, withLine } from "./reviewModel";
 import { type Reviews, type UnsavedWords, useReviewWords } from "./useReviews";
 import { WeekFacts } from "./WeekFacts";
 import "../patterns.css";
@@ -125,7 +125,7 @@ function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll
         <div class="rv-answers">{ANSWERS.map(a => <AnswerBox key={a} answer={a} words={words[a]} hints={hints[a]} onWrite={v => write({ [a]: v })} onLeave={() => void flush()}/>)}</div>
         {problem && <div class="rv-trouble"><ErrorNote error={`This could not be saved. ${problem} Your words are still here.`}/><Button size="sm" onClick={() => void flush()}>Try again</Button></div>}
       </section>
-      {open.length > 0 && <LeftOpen open={open} picks={picks} places={places} setPicks={setPicks} week={week} today={today} now={now} act={act} busy={busy}/>}
+      {open.length > 0 && <LeftOpen open={open} picks={picks} places={places} setPicks={setPicks} week={week} there={h => plannedThere(hours, h, target)} today={today} now={now} act={act} busy={busy}/>}
       <div class="rv-foot">
         <BusyButton type="submit" kind="primary" busy={busy} busyLabel="Finishing…">{finished ? "Done" : "Finish review"}{carried.length > 0 ? ` and move ${carried.length} ${carried.length === 1 ? "hour" : "hours"}` : ""}</BusyButton>
         <span class="quiet rv-hint"><Kbd>{mac ? "⌘" : "Ctrl"}</Kbd><Kbd>Enter</Kbd></span>
