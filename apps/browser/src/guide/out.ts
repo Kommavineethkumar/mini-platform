@@ -1,5 +1,6 @@
 // Make a how-to guide (Labs, `labsGuide`): what leaves the editor: a note, a task, a page of its own, plain text. Pure: no DOM, no SDK. The words in
 // a step come from a web page and from the person, so nothing in them may turn into markup in either place.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { BOARD_NOTES_MAX, BOARD_TITLE_MAX } from "../core/boardTask";
 import { guideAddress, said, TITLE_MAX, type Guide } from "./steps";
 
@@ -101,7 +102,6 @@ export const pictureNameFor = (g: Guide, n: number, type: GuidePicture["mediaTyp
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 const B64 = /^[A-Za-z0-9+/=]+$/;
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** The saved page stands alone, far from the kit, so it brings its own few colours and sizes. The remarks for the style check stay here. */
 const STYLE = `
@@ -146,7 +146,7 @@ export function pageHtml(g: Guide, pictures: readonly (GuidePicture | null)[], f
 <body>
 <main>
 <h1>${title}</h1>
-<p class="about">${[url ? `For <a href="${esc(url)}" rel="noopener noreferrer">${esc(site || url)}</a>` : esc(site), `made ${esc(DAY.format(now))}`].filter(Boolean).join(", ")}</p>
+<p class="about">${[url ? `For <a href="${esc(url)}" rel="noopener noreferrer">${esc(site || url)}</a>` : esc(site), `made ${esc(sayDate(now.getDate(), MONTHS[now.getMonth()] ?? "", now.getFullYear()))}`].filter(Boolean).join(", ")}</p>
 <ol>
 ${steps.join("\n")}
 </ol>

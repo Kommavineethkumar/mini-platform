@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `lift.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`flip.ts`, `iconChange.ts`, `listMotion.ts`, `lift.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
 `frame/paneLeave.ts`, `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
@@ -193,8 +193,19 @@ about to be read does not move. A shorter wait adds nothing, and a refresh with 
 never fades. Content with an entrance of its own keeps that one. Reduced motion keeps the fade; off does nothing.
 A shared loading component can call `useHandover(ref)` itself.
 
-**A note that something went wrong**: `ErrorNote` rises in over `--dur-enter` as `Banner` does (`mini-line-in`, 3 px).
-Reduced motion keeps the fade.
+**A wait that is over at once**: `Skeleton` and `Spinner` hold back for `--t-wait` (120 ms) and then fade in over `--dur-enter`, so a
+page that is read in a blink no longer flashes grey first. Their room is there from the start, so nothing moves when they show.
+
+**A note that something went wrong**: `ErrorNote`, and the error line under a field, rise in over `--dur-enter` as `Banner` does
+(`mini-line-in`, 3 px). Reduced motion keeps the fade.
+
+**A note that is put away**: a press on a button of a `Banner` that takes it off the page (its cross, "Not now") lets it fade where it
+stood, and what was under it slides up into the room (`useClosesUp`, `unfold.ts`). There is nothing to add in an app. One that goes by
+itself, or once a slow save is through, is simply gone.
+
+**An icon that turns into another one**: the icon of a `Button` or `IconButton` that changes with a press ("Copy" into a tick, Play
+into Pause) grows in from .6 over `--dur-layout` on `--ease-settle` (`iconChange.ts`). Reduced fades it, off does nothing, and an icon that
+changes by itself is simply the new one. The button keeps its size and takes presses all along.
 
 **Things that change place**: `useFlip` (`flip.ts`) moves rows from where they were to where they are (sidebar order,
 tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.

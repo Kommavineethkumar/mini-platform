@@ -579,12 +579,20 @@ fn derive(passphrase: &str, kdf: &KdfParams) -> MiniResult<Key> {
 fn new_kdf() -> KdfParams {
     let mut salt = [0u8; 16];
     rand::fill(&mut salt[..]);
+    #[cfg(debug_assertions)]
+    let (m, t, p) = if std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some() {
+        (64, 1, 1)
+    } else {
+        (ARGON_M_KIB, ARGON_T, ARGON_P)
+    };
+    #[cfg(not(debug_assertions))]
+    let (m, t, p) = (ARGON_M_KIB, ARGON_T, ARGON_P);
     KdfParams {
         alg: "argon2id".into(),
         salt: b64(&salt),
-        m: ARGON_M_KIB,
-        t: ARGON_T,
-        p: ARGON_P,
+        m,
+        t,
+        p,
     }
 }
 

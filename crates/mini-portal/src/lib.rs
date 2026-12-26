@@ -189,6 +189,10 @@ pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or_else(|| {
+            #[cfg(debug_assertions)]
+            if crate::http::fast_test_mode() {
+                return 2;
+            }
             std::thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(8)

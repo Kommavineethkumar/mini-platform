@@ -1,4 +1,5 @@
-// How a figure and a date are written in an answer: a number the way its own column writes them, a date the same everywhere.
+// How a figure and a date are written in an answer: a number the way its own column writes them, a date in the order used where the person is.
+import { sayDate } from "@mini/sdk/days";
 import type { Column, Every, Period } from "../types";
 
 export const DAY = 86_400_000;
@@ -40,10 +41,10 @@ export function showEdge(column: Column, value: number): string {
   return `${value < 0 ? "−" : ""}${column.look.prefix}${text}${column.look.suffix}`;
 }
 
-const dayText = (d: Date): string => `${d.getUTCDate()} ${SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+const dayText = (d: Date): string => sayDate(d.getUTCDate(), SHORT[d.getUTCMonth()] ?? "", d.getUTCFullYear());
 const two = (n: number): string => String(n).padStart(2, "0");
 
-/** "2 Mar 2026", or the step of time it is in: "Week of 2 Mar 2026", "Mar 2026", "Q1 2026", "2026". */
+/** "2 Mar 2026" ("Mar 2, 2026" where it is written so), or the step of time it is in: "Week of 2 Mar 2026", "Mar 2026", "Q1 2026", "2026". */
 export function showDate(ms: number, every?: Every, timed?: boolean): string {
   if (!Number.isFinite(ms)) return "–";
   const d = new Date(every ? startOf(ms, every) : ms);
