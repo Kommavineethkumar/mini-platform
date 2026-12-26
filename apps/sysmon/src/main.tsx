@@ -12,6 +12,7 @@ import { watchPointParts } from "./pointParts";
 import { copyText } from "@mini/kit/src/copyText";
 import { libraryTarget } from "./accessTaken";
 import { watchRequest } from "./core/watch";
+import { startTimeline } from "./timeline/feed";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -21,10 +22,13 @@ mini.ready().then(() => {
     cap: (op, args) => mini.cap("host.metrics", op, args),
     settings: () => ({ refreshMs: refreshMs(mini.settings.refresh) }),
   });
+  // What Mini used over hours and days (timeline/): kept on this computer, also while this page is closed.
+  startTimeline(live, { cap: (capability, op, args) => mini.cap(capability, op, args) });
   const actions: Actions = {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
-    clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
+    clearCaches: (kinds) => mini.call("sysmon.cache.clear.v1", kinds ? { kinds } : {}),
+    measureDisk: () => mini.cap("host.metrics", "disk", { refresh: true, wait: true }),
     // The person sees Recipes with it filled in; without Recipes, Mini itself says that no app takes it.
     watch: (snap) => { void mini.intents.send(watchRequest(snap)).catch(() => mini.ui.toastError("Recipes could not be opened. Try again.")); },
     openPage: (p) => { mini.ui.openView({ app: "core", view: p.view, params: p.params }); },

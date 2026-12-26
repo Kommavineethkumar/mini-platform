@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood calendar</title>
+<style>
+body { --m4: #f4c04d; --m3: #a9d180; --m2: #a3d3d1; --m1: #adb9ee; --m0: #cfacdf; --face: #262036; --blank: #ecebe6; }
+:root.dark body, :root[data-theme="dark"] body { --m4: #e3b045; --m3: #92bf6b; --m2: #86bcbc; --m1: #94a3e2; --m0: #ba92cf; --face: #1d182b; --blank: #2a2a30; }
+@media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --m4: #e3b045; --m3: #92bf6b; --m2: #86bcbc; --m1: #94a3e2; --m0: #ba92cf; --face: #1d182b; --blank: #2a2a30; } }
+
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+#shapes { position: absolute; width: 0; height: 0; }
+.of4 { fill: var(--m4); } .of3 { fill: var(--m3); } .of2 { fill: var(--m2); } .of1 { fill: var(--m1); } .of0 { fill: var(--m0); }
+.lines { fill: none; stroke: var(--face); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
+.lines [data-solid] { fill: var(--face); }
+.small-lines { fill: none; stroke: var(--face); stroke-linecap: round; stroke-linejoin: round; stroke-width: 5; }
+.mood { display: block; flex: none; width: var(--of, 28px); height: var(--of, 28px); }
+
+/* The day: five faces, then what else there is to say. */
+#month.pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: start; }
+.today { display: grid; gap: 20px; padding: 24px; border-radius: 22px; }
+.today h2 { font-size: 27px; line-height: 1.15; letter-spacing: -.01em; }
+.today-top { display: grid; gap: 4px; }
+.faces { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0 -8px; }
+.faces button { display: grid; justify-items: center; gap: 8px; min-height: 96px; padding: 10px 2px; border: 1.5px solid transparent; border-radius: 16px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.faces .mood { width: min(100%, 60px); height: auto; aspect-ratio: 1; transition: transform 180ms cubic-bezier(.2, .9, .3, 1.3); }
+.faces button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.faces button:hover .mood { transform: translateY(-2px); }
+.faces button[aria-pressed="true"] { border-color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); font-weight: 650; }
+.faces[data-set] button[aria-pressed="false"] .mood { opacity: .5; }
+.more-of-it { display: grid; gap: 16px; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tags button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 100%; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tags button:hover { border-color: var(--muted); }
+.tags button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tags button svg { width: 12px; height: 12px; }
+.tags form { display: flex; gap: 6px; }
+.tags .field { width: 128px; min-height: 32px; border-radius: 999px; font-size: 13px; }
+.what { margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+.day-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: -6px -10px -8px; }
+
+/* The month. */
+.top-line { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.top-line h2 { flex: 1; font-size: 19px; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.days span { padding: 4px 0; color: var(--muted); font-size: 12px; text-align: center; }
+.days button { display: grid; grid-template-rows: 18px 32px; justify-items: center; align-content: center; gap: 2px; min-height: 60px; padding: 2px; border: 1.5px solid transparent; border-radius: 12px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.days button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.days button:disabled { opacity: .45; cursor: default; }
+.days button[data-today] b { padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); }
+.days button[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
+.days b { font-weight: 500; line-height: 18px; }
+.days .mood { --of: 32px; }
+.days i, .key i { width: 10px; height: 10px; margin: 11px; border-radius: 4px; background: var(--blank); }
+.tally { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; }
+.tally span { display: inline-flex; align-items: center; gap: 6px; }
+.tally .mood { --of: 20px; }
+
+/* The year: a row for each month, or on a narrow screen a column for each. */
+.year { display: grid; grid-template-columns: 38px repeat(31, minmax(0, 1fr)); gap: 3px; }
+.year > * { grid-row: calc(var(--m) + 1); grid-column: calc(var(--d) + 1); }
+.year .head { align-self: center; color: var(--muted); font-size: 11px; line-height: 1; white-space: nowrap; }
+.year .head[data-day] { justify-self: center; padding-bottom: 3px; }
+.year .head[data-day] { width: 0; display: flex; justify-content: center; }
+.short-name { display: none; }
+.cell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 4px; background: var(--blank); cursor: pointer; }
+.cell[data-mood] { background: none; }
+.cell[data-later] { background: none; box-shadow: inset 0 0 0 1px var(--border); cursor: default; }
+.cell .mood { width: 100%; height: 100%; }
+.cell:hover:not([data-later]) { outline: 1.5px solid var(--text); outline-offset: 1px; }
+.cell[data-today] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key .mood { --of: 18px; }
+.key i { margin: 0; width: 14px; height: 14px; }
+
+/* Counts. */
+.range { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.range .field { width: auto; min-width: 150px; }
+.counts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: var(--gap, 20px); align-items: start; }
+.counts h2 { margin-bottom: 12px; }
+.bars { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bars li { display: grid; grid-template-columns: 34px 48px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.bars .mood { --of: 34px; }
+.track { height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--text) 6%, transparent); overflow: hidden; }
+.track i { display: block; width: calc(var(--part) * 1%); height: 100%; border-radius: 7px; background: var(--fill); }
+.with-tag { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+.with-tag:first-child { padding-top: 0; border-top: 0; }
+.with-tag p { display: flex; justify-content: space-between; gap: 12px; }
+.with-tag b { font-weight: 600; overflow-wrap: anywhere; }
+.with-tag div { display: flex; flex-wrap: wrap; gap: 2px; }
+.with-tag .mood { --of: 18px; }
+.wide-part { grid-column: 1 / -1; }
+.said { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.said span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.said:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.said small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.lines-list li { border-top: 1px solid var(--border); }
+.lines-list li:first-child { border-top: 0; }
+.tag-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tag-rows li { display: flex; gap: 8px; }
+
+@media (max-width: 820px) { #month.pair, .counts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) {
+  .year { grid-template-columns: 20px repeat(12, minmax(0, 1fr)); }
+  .year > * { grid-row: calc(var(--d) + 1); grid-column: calc(var(--m) + 1); }
+  .year .head { justify-self: center; }
+  .year .head[data-day] { width: auto; padding: 0; }
+  .long-name { display: none; }
+  .short-name { display: inline; }
+  .cell { aspect-ratio: auto; height: 21px; }
+  .cell .mood { width: 19px; height: 19px; }
+  .cell[data-today], .cell:hover:not([data-later]) { outline-offset: 0; }
+}
+@media (max-width: 480px) { .panel { padding: 16px; } .today { padding: 20px 16px; border-radius: 18px; } .today h2 { font-size: 24px; } .dialog { padding: 18px; } .faces button { min-height: 88px; } }
+@media (pointer: coarse) { .tags button, .tags .field { min-height: 40px; } }
+</style>
+</head>
+<body>
+<svg id="shapes" aria-hidden="true"></svg>
+<main class="page">
+  <header><h1>Mood calendar</h1><p class="sub">One press a day is enough. A day without one stays blank, and that is fine</p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-month" data-view="month" aria-controls="month" aria-selected="true">Month</button>
+    <button type="button" role="tab" id="tab-year" data-view="year" aria-controls="year" aria-selected="false">Year</button>
+    <button type="button" role="tab" id="tab-counts" data-view="counts" aria-controls="counts" aria-selected="false">Counts</button>
+  </nav>
+
+  <section data-tab="month" id="month" class="pair" role="tabpanel" aria-labelledby="tab-month">
+    <div class="panel today" id="day">
+      <div class="today-top"><p class="sub" id="day-date"></p><h2 id="day-asks"></h2></div>
+      <div class="faces" id="faces" role="group" aria-labelledby="day-asks"></div>
+      <div class="more-of-it" id="more-of-it" hidden>
+        <label class="label">A few words, if you like<input class="field" id="note" maxlength="160" autocomplete="off" placeholder="What the day was like"></label>
+        <div><p class="what" id="tags-name">Tags</p>
+          <div class="tags" role="group" aria-labelledby="tags-name"><div class="tags" id="tags"></div>
+            <form id="tag-form"><input class="field" id="tag-text" maxlength="24" autocomplete="off" aria-label="New tag" placeholder="New tag"><button class="button" id="tag-add">Add</button></form></div></div>
+        <div class="day-ends"><button class="button quiet" type="button" id="blank">Leave this day blank</button><button class="button quiet" type="button" id="edit-tags">Edit tags</button></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="top-line"><h2 id="month-name" aria-live="polite"></h2><button class="button quiet" type="button" id="to-today" hidden>Today</button><button class="button quiet icon" type="button" id="month-back" aria-label="Month before"></button><button class="button quiet icon" type="button" id="month-on" aria-label="Month after"></button></div>
+      <div class="days" id="days" role="group" aria-labelledby="month-name"></div>
+      <div class="tally" id="tally"></div>
+    </div>
+  </section>
+
+  <section data-tab="year" id="year" role="tabpanel" aria-labelledby="tab-year" hidden>
+    <div class="panel">
+      <div class="top-line"><h2 id="year-name" aria-live="polite"></h2><button class="button quiet icon" type="button" id="year-back" aria-label="Year before"></button><button class="button quiet icon" type="button" id="year-on" aria-label="Year after"></button></div>
+      <div class="year" id="squares" role="group" aria-labelledby="year-name"></div>
+      <div class="key" id="key"></div>
+    </div>
+    <p class="sub" id="year-said"></p>
+  </section>
+
+  <section data-tab="counts" id="counts" role="tabpanel" aria-labelledby="tab-counts" hidden>
+    <div class="range"><p class="sub" id="range-said"></p><select class="field" id="range" aria-label="Which days"><option value="month">This month</option><option value="year">This year</option><option value="all">All days</option></select></div>
+    <div class="counts" id="counted">
+      <div class="panel"><h2>Days by mood</h2><ul class="bars" id="bars"></ul></div>
+      <div class="panel"><h2>Days with a tag</h2><div id="by-tag"></div><p class="sub" id="no-tags" hidden>Add a tag to a day, like Friends or Outside, and those days show side by side here.</p></div>
+      <div class="panel wide-part" id="said-panel"><h2>What you wrote</h2><ul class="list lines-list" id="said"></ul></div>
+    </div>
+    <div class="panel empty" id="no-days" hidden>
+      <span id="empty-face"></span>
+      <h2 id="empty-title"></h2><p>Choose a face for a day, and the counts start from there.</p>
+      <button class="button primary" type="button" id="to-month">Go to today</button>
+    </div>
+  </section>
+</main>
+
+<dialog class="dialog" id="tag-editor" aria-labelledby="tag-editor-title">
+  <form id="tag-editor-form" novalidate>
+    <div><h2 id="tag-editor-title">Edit tags</h2><p class="sub">A new name shows on every day that has the tag.</p></div>
+    <ul class="tag-rows" id="tag-rows"></ul>
+    <p class="form-error" id="tag-error" role="alert"></p>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="tag-cancel">Cancel</button><button class="button primary">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+// ---- The five moods -------------------------------------------------------------------------
+// Each has its own outline, face, word and colour, so none of them is told apart by colour alone.
+const around = (at) => { let d = ""; for (let i = 0; i < 72; i++) { const [x, y] = at((i * Math.PI) / 36); d += `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`; } return `${d}Z`; };
+const radial = (r) => (a) => [24 + r(a) * Math.cos(a), 24 + r(a) * Math.sin(a)];
+const EYES = '<circle cx="17" cy="20.5" r="1.4" data-solid></circle><circle cx="31" cy="20.5" r="1.4" data-solid></circle>';
+const MOODS = [
+  { word: "Hard", outline: around(radial((a) => 19.3 + 2.1 * Math.cos(5 * a + 0.9))), face: '<path d="M13.5 21.5l6-2.8M34.5 21.5l-6-2.8M14.5 32q3.2-4.5 6.3 0t6.3 0t6.3 0"></path>', small: "M11 26q4.4-7 8.7 0t8.7 0t8.7 0" },
+  { word: "Low", outline: around((a) => [24 + (20.5 + 2.2 * Math.sin(a)) * Math.cos(a), 25 + 18.5 * Math.sin(a)]), face: `<g transform="translate(0 2)">${EYES}<path d="M17 32.5q7-5.5 14 0"></path></g>`, small: "M12 31q12-13 24 0" },
+  { word: "Okay", outline: around(radial((a) => 19.6 / (Math.cos(a) ** 4 + Math.sin(a) ** 4) ** 0.25)), face: `${EYES}<path d="M17 30.5h14"></path>`, small: "M12 25h24" },
+  { word: "Good", outline: around(radial(() => 21.2)), face: `${EYES}<path d="M15.5 28q8.5 8 17 0"></path>`, small: "M12 20q12 14 24 0" },
+  { word: "Great", outline: around(radial((a) => 20.7 + 1.8 * Math.cos(8 * a))), face: '<path d="M13 21.5q3.7-5 7.4 0M27.6 21.5q3.7-5 7.4 0"></path><path d="M14.5 27.5h19q-1.5 9-9.5 9t-9.5-9z" data-solid></path>', small: "M12 18h24q-2 15-12 15T12 18z" },
+];
+const BEST_FIRST = [4, 3, 2, 1, 0];
+const FIRST_TAGS = ["Work", "Home", "Friends", "Outside", "Rest"];
+
+// ---- What is kept ---------------------------------------------------------------------------
+/** The days that have a mood, by their date: { "2026-06-10": { mood: 3, note: "", tags: [] } }. */
+let days = load("days", {});
+if (!days || typeof days !== "object" || Array.isArray(days)) days = {};
+let tags = load("tags", FIRST_TAGS);
+if (!Array.isArray(tags)) tags = FIRST_TAGS;
+let view = load("view", "month");
+let range = load("range", "year");
+
+// ---- Small parts ----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+function make(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "text") node.textContent = v;
+    else if (k === "press") node.addEventListener("click", v);
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter((x) => x !== null && x !== undefined));
+  return node;
+}
+/** The face of a mood. The small one has only its mouth, drawn thick, so it still reads at the size of a square. */
+function faceOf(mood, small) {
+  const holder = document.createElement("span");
+  holder.innerHTML = `<svg class="mood" viewBox="0 0 48 48" aria-hidden="true"><use href="#${small ? "small" : "mood"}-${mood}"></use></svg>`;
+  return holder.firstChild;
+}
+const LINES = { back: "M14.5 6l-6 6 6 6", on: "M9.5 6l6 6-6 6", away: "M7 7l10 10M17 7L7 17", tick: "M5 12.5l4.5 4.5L19 7.5" };
+function icon(node, name) {
+  node.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${LINES[name]}"></path></svg>`;
+  return node;
+}
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const two = (n) => String(n).padStart(2, "0");
+const keyOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const dateOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+const written = (date, how) => new Intl.DateTimeFormat(undefined, how).format(date);
+const longDate = (key) => written(dateOf(key), { weekday: "long", day: "numeric", month: "long" });
+const todayKey = () => keyOf(new Date());
+const startOfMonth = (key) => { const d = dateOf(key); return new Date(d.getFullYear(), d.getMonth(), 1); };
+/** The first day of the week where the person lives: 0 is Sunday. */
+const weekStart = (() => {
+  try { const here = new Intl.Locale(navigator.language), info = here.getWeekInfo ? here.getWeekInfo() : here.weekInfo; return info ? info.firstDay % 7 : 1; } catch { return 1; }
+})();
+
+let today = todayKey(), chosen = today, shownMonth = startOfMonth(today), shownYear = shownMonth.getFullYear(), tagDraft = [];
+
+function keep() {
+  const kept = save("days", days);
+  const last = Object.keys(days).sort().reverse().slice(0, 5);
+  save("widget", last.length ? { items: last.map((k) => ({ title: written(dateOf(k), { weekday: "short", day: "numeric", month: "short" }), badge: MOODS[days[k].mood].word })), label: "Your last days" } : null);
+  return kept;
+}
+
+// ---- Drawing --------------------------------------------------------------------------------
+function show(name, focus) {
+  view = ["month", "year", "counts"].includes(name) ? name : "month";
+  save("view", view);
+  for (const tab of document.querySelectorAll("[data-view]")) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  draw();
+}
+function draw() {
+  if (view === "month") { drawDay(); drawMonth(); }
+  if (view === "year") drawYear();
+  if (view === "counts") drawCounts();
+}
+function drawDay() {
+  const day = days[chosen], yesterday = dateOf(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  $("day-date").textContent = longDate(chosen);
+  $("day-asks").textContent = chosen === today ? "How is today?" : chosen === keyOf(yesterday) ? "How was yesterday?" : `How was ${written(dateOf(chosen), { weekday: "long" })}?`;
+  $("faces").toggleAttribute("data-set", !!day);
+  for (const b of $("faces").children) b.setAttribute("aria-pressed", String(!!day && day.mood === Number(b.dataset.mood)));
+  $("more-of-it").hidden = !day;
+  if (!day) return;
+  if ($("note").value !== day.note) $("note").value = day.note;
+  const all = [...tags, ...day.tags.filter((t) => !tags.includes(t))];
+  $("tags").replaceChildren(...all.map((t) => {
+    const on = day.tags.includes(t), b = make("button", { type: "button", "aria-pressed": String(on), "data-tag": t, press: () => flipTag(t) });
+    if (on) icon(b, "tick");
+    b.append(t);
+    return b;
+  }));
+  $("tags").hidden = !all.length;
+  $("edit-tags").hidden = !tags.length;
+}
+function drawMonth() {
+  const y = shownMonth.getFullYear(), m = shownMonth.getMonth(), length = new Date(y, m + 1, 0).getDate(), lead = (shownMonth.getDay() - weekStart + 7) % 7;
+  $("month-name").textContent = written(shownMonth, { month: "long", year: "numeric" });
+  $("month-on").disabled = new Date(y, m + 1, 1) > dateOf(today);
+  $("to-today").hidden = chosen === today && y === dateOf(today).getFullYear() && m === dateOf(today).getMonth();
+  // One day of the month takes Tab, and the arrow keys go from there.
+  const inMonth = startOfMonth(chosen).getTime() === shownMonth.getTime(), stop = inMonth ? chosen : keyOf(shownMonth);
+  const cells = Array.from({ length: 7 }, (_, i) => make("span", { "aria-hidden": "true", text: written(new Date(2023, 0, 1 + weekStart + i), { weekday: "short" }) }));
+  for (let d = 1; d <= length; d++) {
+    const key = keyOf(new Date(y, m, d)), day = days[key];
+    const b = make("button", { type: "button", "data-day": key, "data-today": key === today, "aria-pressed": String(key === chosen), tabindex: key === stop ? 0 : -1,
+      "aria-label": `${longDate(key)}, ${day ? `${MOODS[day.mood].word}${day.note ? `, ${day.note}` : ""}` : "blank"}` }, make("b", { text: d }), day ? faceOf(day.mood) : make("i"));
+    if (day && day.note) b.title = day.note;
+    b.disabled = key > today;
+    if (d === 1) b.style.gridColumnStart = lead + 1;
+    cells.push(b);
+  }
+  $("days").replaceChildren(...cells);
+  const here = Object.keys(days).filter((k) => k.startsWith(`${y}-${two(m + 1)}-`));
+  $("tally").replaceChildren(...(here.length ? tallyOf(here) : [make("span", { class: "sub", text: "Every day of this month is blank so far" })]));
+}
+function countsOf(keys) { const n = [0, 0, 0, 0, 0]; for (const k of keys) n[days[k].mood]++; return n; }
+function tallyOf(keys) { const n = countsOf(keys); return BEST_FIRST.filter((m) => n[m]).map((m) => make("span", {}, faceOf(m, true), `${n[m]} ${MOODS[m].word}`)); }
+function drawYear() {
+  const now = dateOf(today).getFullYear(), parts = [];
+  $("year-name").textContent = shownYear;
+  $("year-on").disabled = shownYear >= now;
+  const place = (node, m, d) => { node.style.setProperty("--m", m); node.style.setProperty("--d", d); parts.push(node); };
+  for (const d of [1, 5, 10, 15, 20, 25, 30]) place(make("span", { class: "head", "data-day": true, "aria-hidden": "true", text: d }), 0, d);
+  const keys = Object.keys(days).filter((k) => k.startsWith(`${shownYear}-`)).sort();
+  const stop = keyOf(new Date(shownYear, 0, 1)), first = chosen.startsWith(`${shownYear}-`) ? chosen : keys[0] || stop;
+  for (let m = 0; m < 12; m++) {
+    const start = new Date(shownYear, m, 1);
+    place(make("span", { class: "head", "aria-hidden": "true" }, make("span", { class: "long-name", text: written(start, { month: "short" }) }), make("span", { class: "short-name", text: written(start, { month: "narrow" }) })), m + 1, 0);
+    for (let d = 1, length = new Date(shownYear, m + 1, 0).getDate(); d <= length; d++) {
+      const key = keyOf(new Date(shownYear, m, d)), day = days[key], later = key > today;
+      const words = `${longDate(key)}: ${day ? MOODS[day.mood].word : "blank"}`;
+      place(make("span", { class: "cell", "data-day": key, "data-mood": day ? day.mood : null, "data-later": later, "data-today": key === today, role: later ? null : "button", "aria-label": later ? null : words, title: later ? null : words, tabindex: later ? null : key === first ? 0 : -1 }, day ? faceOf(day.mood, true) : null), m + 1, d);
+    }
+  }
+  $("squares").replaceChildren(...parts);
+  $("key").replaceChildren(...BEST_FIRST.map((m) => make("span", {}, faceOf(m, true), MOODS[m].word)), make("span", {}, make("i"), "Blank"));
+  $("year-said").textContent = keys.length ? `${count(keys.length, "day", "days")} in ${shownYear}. Press a square to open that day.` : `Nothing in ${shownYear} yet. Press a square to open that day.`;
+}
+function drawCounts() {
+  const all = Object.keys(days).sort().reverse(), from = range === "month" ? today.slice(0, 8) : range === "year" ? today.slice(0, 5) : "";
+  const keys = all.filter((k) => k.startsWith(from)), n = countsOf(keys), most = Math.max(1, ...n);
+  $("range").value = range;
+  $("range").hidden = !all.length;
+  $("counted").hidden = !keys.length;
+  $("no-days").hidden = keys.length > 0;
+  $("range-said").textContent = keys.length ? `${count(keys.length, "day", "days")} with a mood` : "";
+  $("empty-title").textContent = all.length ? `No days ${range === "month" ? "this month" : "this year"} yet` : "No days yet";
+  if (!keys.length) return;
+  $("bars").replaceChildren(...BEST_FIRST.map((m) => {
+    const fill = make("i");
+    fill.style.setProperty("--part", (100 * n[m]) / most);
+    fill.style.setProperty("--fill", `var(--m${m})`);
+    return make("li", {}, faceOf(m), make("span", { text: MOODS[m].word }), make("div", { class: "track", "aria-hidden": "true" }, fill), make("span", { class: "digits", text: count(n[m], "day", "days") }));
+  }));
+  const used = [...new Set(keys.flatMap((k) => days[k].tags))].map((t) => ({ t, keys: keys.filter((k) => days[k].tags.includes(t)) })).sort((a, b) => b.keys.length - a.keys.length || a.t.localeCompare(b.t));
+  $("no-tags").hidden = used.length > 0;
+  $("by-tag").replaceChildren(...used.map(({ t, keys: with_ }) => {
+    const c = countsOf(with_), top = Math.max(...c), tops = BEST_FIRST.filter((m) => c[m] === top);
+    // The words say what is there and no more: a tag is not given as a reason.
+    const words = with_.length === 1 ? `1 day, ${MOODS[tops[0]].word}` : `${with_.length} days, ${tops.length > 1 ? "a mix" : top === with_.length ? `all ${MOODS[tops[0]].word}` : `most often ${MOODS[tops[0]].word}`}`;
+    const row = [...with_].sort((a, b) => days[b].mood - days[a].mood).slice(0, 60);
+    return make("div", { class: "with-tag" }, make("p", {}, make("b", { text: t }), make("span", { class: "sub", text: words })), make("div", { "aria-hidden": "true" }, ...row.map((k) => faceOf(days[k].mood, true))));
+  }));
+  const noted = keys.filter((k) => days[k].note).slice(0, 60);
+  $("said-panel").hidden = !noted.length;
+  $("said").replaceChildren(...noted.map((k) => make("li", {}, make("button", { class: "said", type: "button", "aria-label": `${longDate(k)}, ${MOODS[days[k].mood].word}: ${days[k].note}`, press: () => openDay(k) },
+    faceOf(days[k].mood), make("span", { text: days[k].note }), make("small", { text: written(dateOf(k), { day: "numeric", month: "short" }) })))));
+}
+
+// ---- Changes --------------------------------------------------------------------------------
+function choose(mood) {
+  const day = days[chosen];
+  days = { ...days, [chosen]: day ? { ...day, mood } : { mood, note: "", tags: [] } };
+  keep();
+  draw();
+}
+function flipTag(t) {
+  const day = days[chosen];
+  if (!day) return;
+  day.tags = day.tags.includes(t) ? day.tags.filter((x) => x !== t) : [...day.tags, t];
+  keep();
+  drawDay();
+  const again = [...$("tags").children].find((b) => b.dataset.tag === t);
+  if (again) again.focus();
+}
+function addTag(event) {
+  event.preventDefault();
+  const typed = $("tag-text").value.trim(), day = days[chosen];
+  if (!typed || !day) return;
+  const known = tags.find((t) => t.toLowerCase() === typed.toLowerCase()), t = known || typed;
+  if (!known) { tags = [...tags, t]; save("tags", tags); }
+  if (!day.tags.includes(t)) day.tags = [...day.tags, t];
+  $("tag-text").value = "";
+  keep();
+  drawDay();
+  $("tag-text").focus();
+}
+function leaveBlank() {
+  const key = chosen, was = days[key];
+  if (!was) return;
+  days = { ...days };
+  delete days[key];
+  keep();
+  draw();
+  $("faces").firstChild.focus();
+  undoToast(`${key === today ? "Today" : longDate(key)} is blank again`, () => { if (!days[key]) days = { ...days, [key]: was }; keep(); draw(); });
+}
+function openDay(key, focus) {
+  chosen = key;
+  shownMonth = startOfMonth(key);
+  show("month");
+  if ($("day").scrollIntoView) $("day").scrollIntoView({ block: "nearest" });
+  if (focus) focusDay(key, true);
+}
+const focusDay = (key, still) => { const b = $("days").querySelector(`[data-day="${key}"]`); if (b) b.focus({ preventScroll: !!still }); };
+function shift(months) { shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + months, 1); drawMonth(); }
+/** Where an arrow key goes from a day, never past today. */
+function dayBy(key, by) {
+  const d = dateOf(key);
+  d.setDate(d.getDate() + by);
+  const next = keyOf(d);
+  return next > today ? today : next;
+}
+
+function editTags() {
+  tagDraft = tags.map((t) => ({ was: t, name: t }));
+  $("tag-error").textContent = "";
+  drawTagRows();
+  if ($("tag-editor").showModal) $("tag-editor").showModal(); else $("tag-editor").setAttribute("open", "");
+}
+function drawTagRows(focus) {
+  $("tag-rows").replaceChildren(...tagDraft.map((t, i) => {
+    const input = make("input", { class: "field", maxlength: 24, autocomplete: "off", "aria-label": `Name of the tag ${t.was}` });
+    input.value = t.name;
+    input.addEventListener("input", () => { t.name = input.value; });
+    return make("li", {}, input, icon(make("button", { class: "button quiet icon", type: "button", "aria-label": `Remove the tag ${t.was}`, press: () => { tagDraft.splice(i, 1); drawTagRows(Math.max(0, i - 1)); } }), "away"));
+  }));
+  if (!tagDraft.length) $("tag-rows").append(make("li", { class: "sub", text: "No tags left. You can add new ones on any day." }));
+  const row = focus === undefined ? null : $("tag-rows").children[focus];
+  if (row && row.querySelector("input")) row.querySelector("input").focus();
+}
+function saveTags(event) {
+  event.preventDefault();
+  const names = tagDraft.map((t) => t.name.trim());
+  const twice = names.find((t, i) => names.findIndex((x) => x.toLowerCase() === t.toLowerCase()) !== i);
+  $("tag-error").textContent = names.some((t) => !t) ? "Give each tag a name, or remove it." : twice ? `Two tags are called ${twice}. Give one another name.` : "";
+  if ($("tag-error").textContent) return;
+  const before = { tags, days }, now = new Map(tagDraft.map((t, i) => [t.was, names[i]])), gone = tags.filter((t) => !now.has(t));
+  tags = names;
+  days = Object.fromEntries(Object.entries(days).map(([k, d]) => [k, { ...d, tags: d.tags.filter((t) => !gone.includes(t)).map((t) => now.get(t) || t) }]));
+  save("tags", tags);
+  keep();
+  $("tag-editor").close();
+  draw();
+  undoToast(gone.length ? `${gone.length === 1 ? `The tag ${gone[0]}` : `${gone.length} tags`} removed` : "Tags saved", () => {
+    // Only the tags go back: a face chosen since then stays.
+    tags = before.tags;
+    for (const k of Object.keys(before.days)) if (days[k]) days[k].tags = before.days[k].tags;
+    save("tags", tags);
+    keep();
+    draw();
+  });
+}
+
+// ---- What a press does ----------------------------------------------------------------------
+$("shapes").innerHTML = MOODS.map((m, i) => `<symbol id="mood-${i}" viewBox="0 0 48 48"><path class="of${i}" d="${m.outline}"></path><g class="lines">${m.face}</g></symbol><symbol id="small-${i}" viewBox="0 0 48 48"><path class="of${i}" d="${m.outline}"></path><path class="small-lines" d="${m.small}"></path></symbol>`).join("");
+$("faces").append(...BEST_FIRST.map((m) => make("button", { type: "button", "data-mood": m, "aria-pressed": "false", press: () => choose(m) }, faceOf(m), make("span", { text: MOODS[m].word }))));
+$("empty-face").append(faceOf(2));
+$("empty-face").firstChild.style.setProperty("--of", "72px");
+for (const [id, name] of [["month-back", "back"], ["month-on", "on"], ["year-back", "back"], ["year-on", "on"]]) icon($(id), name);
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+document.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll("[data-view]")], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  show(tabs[(tabs.findIndex((t) => t.dataset.view === view) + by + tabs.length) % tabs.length].dataset.view, true);
+});
+$("faces").addEventListener("keydown", (e) => {
+  const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...$("faces").children], at = all.indexOf(document.activeElement);
+  if (!by || at < 0) return;
+  e.preventDefault();
+  all[(at + by + all.length) % all.length].focus();
+});
+$("note").addEventListener("input", () => { if (days[chosen]) { days[chosen].note = $("note").value; keep(); } });
+$("note").addEventListener("change", () => { if (days[chosen]) { days[chosen].note = $("note").value.trim(); keep(); drawMonth(); } });
+$("tag-form").addEventListener("submit", addTag);
+$("blank").addEventListener("click", leaveBlank);
+$("edit-tags").addEventListener("click", editTags);
+$("tag-editor-form").addEventListener("submit", saveTags);
+$("tag-cancel").addEventListener("click", () => $("tag-editor").close());
+$("month-back").addEventListener("click", () => shift(-1));
+$("month-on").addEventListener("click", () => shift(1));
+$("to-today").addEventListener("click", () => openDay(today));
+$("to-month").addEventListener("click", () => openDay(today));
+$("year-back").addEventListener("click", () => { shownYear--; drawYear(); });
+$("year-on").addEventListener("click", () => { shownYear++; drawYear(); });
+$("range").addEventListener("change", () => { range = $("range").value; save("range", range); drawCounts(); });
+$("days").addEventListener("click", (e) => { const b = e.target.closest("[data-day]"); if (b && !b.disabled) openDay(b.dataset.day, true); });
+$("days").addEventListener("keydown", (e) => {
+  const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7 }[e.key], b = e.target.closest("[data-day]");
+  if (!by || !b) return;
+  e.preventDefault();
+  const next = dayBy(b.dataset.day, by);
+  if (startOfMonth(next).getTime() !== shownMonth.getTime()) { shownMonth = startOfMonth(next); drawMonth(); }
+  focusDay(next);
+});
+$("squares").addEventListener("click", (e) => { const c = e.target.closest("[data-day]"); if (c && c.dataset.day && !c.hasAttribute("data-later")) openDay(c.dataset.day); });
+$("squares").addEventListener("keydown", (e) => {
+  const c = e.target.closest("[role=button]");
+  if (!c) return;
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return openDay(c.dataset.day, true); }
+  const down = innerWidth <= 620, by = (down ? { ArrowDown: 1, ArrowUp: -1 } : { ArrowRight: 1, ArrowLeft: -1 })[e.key], months = (down ? { ArrowRight: 1, ArrowLeft: -1 } : { ArrowDown: 1, ArrowUp: -1 })[e.key];
+  if (!by && !months) return;
+  e.preventDefault();
+  let next = by ? dayBy(c.dataset.day, by) : "";
+  if (months) { const d = dateOf(c.dataset.day), last = new Date(d.getFullYear(), d.getMonth() + months + 1, 0); next = keyOf(new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate()))); }
+  const to = $("squares").querySelector(`[role=button][data-day="${next}"]`);
+  if (to) { c.tabIndex = -1; to.tabIndex = 0; to.focus(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (view !== "month" || e.ctrlKey || e.metaKey || e.altKey || $("tag-editor").open || (e.target.closest && e.target.closest("input, select, textarea"))) return;
+  const mood = BEST_FIRST[Number(e.key) - 1];
+  if (e.key !== " " && mood !== undefined) choose(mood);
+});
+/** After midnight the page asks about the new day, unless another day is open. */
+function newDay() {
+  const now = todayKey();
+  if (now === today) return;
+  if (chosen === today) { chosen = now; shownMonth = startOfMonth(now); }
+  today = now;
+  draw();
+}
+document.addEventListener("visibilitychange", newDay);
+setInterval(newDay, 60000);
+
+show(view);
+</script>
+</body>
+</html>

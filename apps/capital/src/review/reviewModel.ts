@@ -179,6 +179,13 @@ export function placesIn(hours: readonly Row[], moving: readonly Row[], target: 
   return out;
 }
 
+/** The hour of that week, from `target`, with the same words as one left open: a usual day or a repeat may have put it there already. */
+export function plannedThere(hours: readonly Row[], h: Row, target: string): Row | undefined {
+  const words = text(h.intention).trim().toLowerCase(), last = addDays(target, 6);
+  return hours.filter(o => o.id !== h.id && o.status === "planned" && text(o.date) >= target && text(o.date) <= last && text(o.date) > text(h.date) && text(o.intention).trim().toLowerCase() === words)
+    .sort((a, b) => `${text(a.date)}${text(a.startTime)}`.localeCompare(`${text(b.date)}${text(b.startTime)}`))[0];
+}
+
 export interface Step { action: string; input: object }
 /** Every change that finishing makes, in order. The review comes last, so it is only finished once the hours are where it says. */
 export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick>, places: ReadonlyMap<string, Place | null>, /** The project an hour is in, which goes with it to the backlog. */ projectOf: (h: Row) => string | undefined = () => undefined): { steps: Step[]; carried: Carried[] } {

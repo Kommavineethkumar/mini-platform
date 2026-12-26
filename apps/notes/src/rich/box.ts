@@ -6,8 +6,9 @@
 //
 // Pure: no view. Each change to the first line of a box is made to that line alone, so nothing else in the note moves.
 import type { Edit } from "../insert/rules";
+import { isColumnsWord, underEach } from "../columns/model";
 
-export type Look = "note" | "tip" | "important" | "question" | "done" | "warning" | "danger" | "example" | "summary" | "quote" | "details";
+export type Look = "note" | "tip" | "important" | "question" | "done" | "warning" | "danger" | "example" | "summary" | "quote" | "details" | "columns";
 export interface BoxKind { id: Look; label: string; /** Its picture: strokes in a square of 24. */ draw: readonly string[]; /** Other words the same box is written with elsewhere. */ also: readonly string[]; words: string }
 
 /** In the order the menu shows them; the last ones are read when a note has them, and are not offered. */
@@ -34,18 +35,21 @@ export interface BoxHead {
   fold: Fold;
   /** The title as written, "" when there is none. */
   title: string;
+  /** What follows a "|" in the brackets, "" for nothing: how wide columns are. */
+  more?: string;
 }
 
-const HEAD = /^\s*\[!([\p{L}][\p{L}\p{N}_ -]{0,30})\]([+-]?)(?:\s+(.*?))?\s*$/u;
+const HEAD = /^\s*\[!([\p{L}][\p{L}\p{N}_ -]{0,30})(?:\|([^\]\n]{0,20}))?\]([+-]?)(?:\s+(.*?))?\s*$/u;
 const QUOTED = /^(\s{0,3}>\s?)(.*)$/;
 
 /** The first line of a box, its ">" taken off; null for an ordinary quote. */
 export function boxHead(inner: string): BoxHead | null {
   const m = HEAD.exec(inner);
   if (!m) return null;
-  const word = (m[1] ?? "").trim().toLowerCase(), fold = (m[2] ?? "") as Fold;
-  if (word === "details" || word === "toggle") return { word, look: "details", fold: fold || "-", title: m[3] ?? "" };
-  return { word, look: BY_WORD.get(word)?.id ?? "note", fold, title: m[3] ?? "" };
+  const word = (m[1] ?? "").trim().toLowerCase(), more = m[2]?.trim(), fold = (m[3] ?? "") as Fold, title = m[4] ?? "";
+  if (isColumnsWord(word)) return { word, look: "columns", fold: "", title, more };
+  if (word === "details" || word === "toggle") return { word, look: "details", fold: fold || "-", title, more };
+  return { word, look: BY_WORD.get(word)?.id ?? "note", fold, title, more };
 }
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).replace(/[_-]/g, " ");
@@ -93,6 +97,6 @@ export function wrapBox(text: string, from: number, to: number, word: string, fo
 /** The box as an ordinary quote, or as plain lines: only its marks go. Its title stays as a line of its own. */
 export function unwrapBox(text: string, box: Around, to: "plain" | "quote"): Edit {
   const [, ...rest] = box.lines, title = box.head.title ? [box.head.title, ...(rest.length ? [""] : [])] : [];
-  const lines = [...title, ...rest.map((l) => QUOTED.exec(l)?.[2] ?? l)], insert = (to === "plain" ? lines : lines.map((l) => (l ? `> ${l}` : ">"))).join("\n");
+  const inside = rest.map((l) => QUOTED.exec(l)?.[2] ?? l), lines = [...title, ...(box.head.look === "columns" ? underEach(inside) : inside)], insert = (to === "plain" ? lines : lines.map((l) => (l ? `> ${l}` : ">"))).join("\n");
   return { from: box.from, to: box.to, insert, selFrom: box.from, selTo: box.from + insert.length };
 }

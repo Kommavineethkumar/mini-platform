@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "menu" | "rename" | "select" | "select-to" | "plan";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "insights" | "menu" | "rename" | "select" | "select-to" | "plan";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -26,6 +26,7 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "c": return s.canWrite ? "create" : null;
     case "v": return "view";
     case "f": return "filters";
+    case "i": return "insights";
     case "j": return "next";
     case "k": return "prev";
     case "e": return "edit";
@@ -60,6 +61,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["C"], label: "New task in the column you are in", write: true },
   { keys: ["V"], label: "Switch between board, table and timeline" },
   { keys: ["F"], label: "Show or hide filters" },
+  { keys: ["I"], label: "Open insights, or go back from them" },
   { keys: ["J"], label: "Next task" },
   { keys: ["K"], label: "Previous task" },
   { keys: ["←", "→", "↑", "↓"], label: "Go to the card beside, above or below" },

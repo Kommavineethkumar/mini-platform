@@ -35,7 +35,7 @@ function why(cell: Cell, row: Row, today: string, shared: boolean, plan: boolean
     case "away": return cell.day > today ? `${name} will be away${cell.back ? `, and back ${on(cell.back, today)}` : ""}.` : cell.day === today ? `${name} ${are} away${cell.back && cell.back > today ? ` until ${backWords(cell.back, today)}` : " today"}.` : `${name} ${were} away.`;
     case "open": return `${name} ${have} not checked in yet. The day is not over.`;
     case "ahead": return cell.agreed ? "This is a check-in day to come." : "This day is still to come.";
-    case "older": return "This day is older than the check-ins loaded here.";
+    case "older": return "This day is older than the check-ins that are here.";
     case "none": return "There is no check-in for this day.";
     default: return cell.day === today && row.me ? "You have not checked in today." : shared && plan && !cell.agreed ? "There is no check-in. No check-in was agreed for this day." : "There is no check-in on this day.";
   }
@@ -51,11 +51,11 @@ function hour(at: number, day: string, today: string): string {
 export function DayView({ row, cell, today, shared, plan, talk, onList, onWrite, onOpen }: {
   row: Row; cell: Cell; today: string; shared: boolean; plan: boolean;
   /** What a shared check-in has under it: its tasks and replies. */
-  talk(u: Update): ComponentChildren; onList(id: string): void;
+  talk(u: Update): ComponentChildren; /** Leads to it in the list. Null when the list does not go back that far. */ onList(id: string): (() => void) | null;
   /** Goes to the form. Null for whoever cannot write here. */
   onWrite: (() => void) | null; onOpen(day: string): void;
 }) {
-  const { early } = cell;
+  const { early } = cell, lead = (id: string) => { const go = onList(id); return go && <LinkButton tone="muted" class="cal-to-list" label="Show this check-in in the list" onClick={go}>Show in the list</LinkButton>; };
   if (cell.left) return <p class="cal-why">There is a check-in on this day that the filter leaves out.</p>;
   if (early) return <div class="cal-why"><p>{`${row.me ? "You" : row.name} checked in early for this day, the day before.`}</p><Button size="sm" onClick={() => onOpen(plusDays(cell.day, -1))}>Show that check-in</Button></div>;
   if (!cell.posts.length) return <div class="cal-why"><p>{why(cell, row, today, shared, plan)}</p>
@@ -63,14 +63,14 @@ export function DayView({ row, cell, today, shared, plan, talk, onList, onWrite,
   return <div class="cal-posts">{cell.posts.map(u => <article key={u.id} class="cal-post">
     <div class="cal-post-head"><time class="muted" dateTime={new Date(u.createdAt).toISOString()}>{hour(u.createdAt, cell.day, today)}</time>
       <Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>
-      <LinkButton tone="muted" class="cal-to-list" label="Show this check-in in the list" onClick={() => onList(u.id)}>Show in the list</LinkButton></div>
+      {lead(u.id)}</div>
     <Words body={u.body} />
     {talk(u)}
   </article>)}</div>;
 }
 
 const WEEKS_FIRST = 2, STOOD_FIRST = 5;
-export function HistoryView({ row, posts, zone, today, entries, all, shared, onOpen }: { row: Row; posts: readonly Update[]; zone: string; today: string; entries: readonly RoomEntry[]; /** Everything this person wrote is loaded. */ all: boolean; shared: boolean; onOpen(day: string): void }) {
+export function HistoryView({ row, posts, zone, today, entries, all, shared, onOpen, earlier }: { /** More of them can be asked for. */ earlier: { reading: boolean; read(): void } | null; row: Row; posts: readonly Update[]; zone: string; today: string; entries: readonly RoomEntry[]; /** Everything this person wrote is loaded. */ all: boolean; shared: boolean; onOpen(day: string): void }) {
   const story = useMemo(() => storyOf(row.id, posts, zone, entries), [row.id, posts, zone, entries]);
   const [weeks, setWeeks] = useState(WEEKS_FIRST), [every, setEvery] = useState(false);
   const mark = useTeamWords(mini.words), seen = new Set<string>(), date = (at: number) => dateOf(dayIn(at, zone), today);
@@ -92,6 +92,7 @@ export function HistoryView({ row, posts, zone, today, entries, all, shared, onO
         <ul class="cal-done">{w.lines.map((l, i) => <li key={i} dir="auto">{mark(l.text, seen)}</li>)}</ul></div>) : <p class="muted">Nothing is listed as completed yet.</p>}
       {story.weeks.length > weeks && <Button size="sm" kind="ghost" class="lab-fold" onClick={() => setWeeks(n => n + 4)}>Show earlier weeks</Button>}
     </section>
+    {earlier && <Button size="sm" disabled={earlier.reading} onClick={earlier.read}>{earlier.reading ? "Reading earlier check-ins…" : "Look further back"}</Button>}
   </div>;
 }
 

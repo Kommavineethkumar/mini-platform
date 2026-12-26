@@ -8,9 +8,10 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
 ## On Start
 
 - A press on a starter opens **one choice in place**, under the starters (`ui/ReadyChoice.tsx`): what is in the app in three lines,
-  `Use this app` (the one main button, with the keyboard on it) and `Describe my own version`, which fills the box as before. Escape,
+  `Use this app` (the one main button, with the keyboard on it), `Try it first`, which opens the app in the list of all of them, and
+  `Describe my own version`, which fills the box as before. Escape,
   Close or a second press gives the keyboard back to the starter.
-- `More ideas` holds the rest. An idea that is no finished app (Chore chart, which Mini ships; Recipe box; Workout timer) fills the box.
+- `More ideas` holds the rest. An idea that is no finished app (Chore chart, which Mini ships; Recipe box) fills the box.
 - **See all** opens the list of all of them (below).
 - With no model there is nothing to choose: a press on a picture makes the app at once, and one line by the box says what describing your own needs. "Ready-made" is always this; "template" is the code project under For
   developers, and stays at the foot of the page.
@@ -20,8 +21,8 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
 ## The list of all of them
 
 `ui/ReadyShelf.tsx`, a window over Start: search, five plain groups (Work, Team, Customers and sales, Home, Learning) and a picture of
-each. A press shows one app: a larger picture, what is in it, `Use this app`, and `Describe my own version` when there is a model.
-Escape goes one step back at a time. A search that finds nothing offers to describe those words, again only with a model.
+each. A press shows one app: the app itself to try, what is in it, the choices below, `Use this app`, and `Describe my own version` when
+there is a model. Escape goes one step back at a time; what was chosen for an app is still there while the list is open. A search that finds nothing offers to describe those words, again only with a model.
 
 - **The pictures are the apps** (`ui/readyPictures.ts`): one copy out of sight draws an app's first screen with its examples and sends back
   its markup, which is shown with everything that could run taken out. One copy runs at a time, only for a card that is in sight; a card out of
@@ -30,6 +31,33 @@ Escape goes one step back at a time. A search that finds nothing offers to descr
   to three ready-made ones that fit: "stock list" finds Shop stock (`core/ready/launcher.ts`). A press opens this list on that app
   (`{ ready: "stock" }` in the view's params) and makes nothing by itself. An id that is not there shows all of them.
 - `findReady` needs every word that was typed, in the name or in the entry's `find` words, and leaves out "an app for my".
+
+## Try it, and make it yours
+
+`ui/StarterPage.tsx` runs the app in the sealed frame of every preview (no network, no downloads, a store of its own), drawn as in a
+window and made smaller to fit. What is put in there is not kept. Beside it, `Make it yours`:
+
+- **In sight:** its name, its colour, the face of its headings, and whether it starts with a few examples or with nothing in it.
+- **Under More choices:** the screens it starts with, the fields it can do without, and the words of the main list's choices ("To do" may be
+  "Waiting").
+
+Every choice shows on the running app a moment later, with what was tried in it and the open screen kept. `core/starterChoices.ts` makes
+each one with what changes an app by hand anyway (`fieldsEdit.ts`, `screensEdit.ts`, `app/look.ts`, `naming.ts`), so it knows no app by name: it
+reads what a page can change and offers only that. A choice that cannot be made says why beside it, and Use this app waits. The page is put
+in the style of the place first (`builder-styles.md`), so a colour picked here wins over the style's own.
+
+## Starters of your own
+
+`Keep as a starter…`, in the menu of an app on Start and under More on the working screen, keeps a copy of the app to begin new ones from
+(`core/starters.ts`, `ui/useStarters.tsx`). The window shows its first screen and asks for a name and what it is for. An app that has a starter
+already is offered `Update the one you have` first.
+
+- **What is kept:** the page as it is now, its plan, its name and its icon. Not its history, and nothing that people put in it.
+- **Where it shows:** first in the list of all of them, under `Yours`, with the words it was given. It is tried, made one's own and used as the
+  others are (`Start from this`), and keeps its own look where a place has a style. Its name and words can be changed there; one that is removed
+  can be put back until something else is done.
+- **Storage:** Builder's own. `builder:starters` is the list and `builder:starter:<id>` each page. Every change is made on the list as it is then,
+  and a list that cannot be read is not written over. 60 at most.
 
 ## One engine, small descriptions
 
@@ -42,6 +70,7 @@ Escape goes one step back at a time. A search that finds nothing offers to descr
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of the script between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
+| `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
 | `launcher.ts` | What Mini's launcher shows of them. |
 
 - **The page is an ordinary made app.** Its words and choices are constants at the top (`TABLES`, `SHOW`, `VIEWS`, `PAGES`), then its
@@ -55,6 +84,14 @@ Escape goes one step back at a time. A search that finds nothing offers to descr
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
   link, and the helpers `money` (with a currency to pick at the foot of the app), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
 
+## Tools and games
+
+Some things people need are no list of records: a workout timer, a meeting timer, a score keeper, a wheel that picks, a mood calendar, a price
+calculator, a quiz and a board to look back at a project. Each is a page of its own (`pages/<id>.html`, in the format a model writes, on the kit) with
+its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`), keep what a person puts in, and save a
+widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
+before use; the rest is changed by asking.
+
 ## What every one does
 
 Examples show until the person adds something of their own, and a line says so. A record that needs another (a loan needs an item, a
@@ -66,7 +103,7 @@ records, with dates written out, so they stay right while the app is closed.
 
 ## Adding one
 
-Write a spec, and give it an entry in `index.ts` with its group and the words people look for it with. The tests run every spec through Builder's checks,
+Write a spec (or, for a tool, a page in `pages/` with its entry in `tools.ts`), and give it an entry in `index.ts` with its group and the words people look for it with. The tests run every spec through Builder's checks,
 the sanitiser, the manifest and the smoke run (`test/ready.test.ts`, `test/ready.smoke.test.ts`). Look at each view in light, dark and a
 narrow window. Leave out what Mini already ships (chores, bills, trips, belongings). When an app needs something the composer lacks, add it as a part any app
 can use.
