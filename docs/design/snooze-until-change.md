@@ -62,10 +62,25 @@ A page Mini could never read is said at once, while the person is still there.
 
 ## A page that is also watched
 
-* **One look for both.** Whoever loads the page, the watch and the snooze that are due go by that look (`shareLook` in `watch/worker.ts`).
+The watch may be of the whole page, of one part or table of it, of a price, of stock, or for an answer.
+
+* **One look for both.** Whoever loads the page, the watch and the snooze that are due go by that look (`shareLook` in `watch/worker.ts`). Each
+  reads it in its own way (`fromLook` in `watch/load.ts`); a page that a script draws is opened once, with all that its watches need of it.
+  A part further down such a page, a table a script draws and a site's new posts still take a look of their own.
 * **One notice.** When the page is back, the watches of that page take the same look too (`catchUp`), and the notice that it is back counts
-  as theirs, also for the daily summary (`tellBack` in `watch/updates.ts`). When the watch was first, the page comes back without a notice.
-* A watch of one part, of a price or for an answer loads the page in its own way and speaks for itself.
+  as theirs, also for the daily summary (`tellBack` in `watch/updates.ts`). When the watch was first, or the person looked at its news, the
+  page comes back without a notice.
+* **What the person waits for is said.** A watch that asks for something of its own speaks in that notice: "Lamp costs ₹999 now. You asked for
+  ₹1,000 or less." and not "Lamp changed". With several pages back at once two of these are said, and the other pages are named after them.
+  What finds no room is told by the watch's own rules.
+* **Only the same change.** A watch's news counts for the page that is back when it was found by the same look or later, or has the same
+  words (`saidIn` in `core/snoozeChange.ts`). What it told of before, a count that the snooze leaves out for one, does not keep a later change quiet.
+* An answer that is wanted every time keeps to its times and has no part in this.
+* A watch that has to look for itself and cannot, because another page is open, holds the page back for five minutes at most.
+* A page that is gone is said once: not again as a page that cannot be checked.
+
+A page that is snoozed **to a time** has no look of its own. Its watches go on while it is away and tell by their own rules, in the summary or
+right away, and it is back at its time.
 
 ## Not done, and known
 
