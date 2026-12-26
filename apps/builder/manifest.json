@@ -16,7 +16,7 @@
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
     { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file." },
-    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
+    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. It also reads the styles your team's apps are made in, and keeps the ones an admin sets there. Only used when you open Builder, or have the Agent check an app of yours, in a team's workspace or project; nothing is sent from a personal copy." },
     { "id": "model", "reason": "Write and change your app from what you describe." },
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
@@ -355,6 +355,108 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "builder.vibe.check.v1",
+      "title": "Check an app against a style",
+      "description": "Whether a small app keeps to a style: its colours, size and headings are measured, and the person's AI model reads it against each rule. A fault names the words in the app that show it, and what was not looked at is never called clear. Mini asks for it when an app is shared. Keeps nothing and changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 200, "description": "What the app is called." },
+          "html": { "type": "string", "maxLength": 2000000, "description": "The app's page." },
+          "style": { "type": "object", "description": "The style: id, name, look and rules. One of Mini's own by its id: mini, compact, friendly or document. Left out, Mini standard." }
+        },
+        "required": ["html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "object" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": { "type": "string" },
+                "state": { "type": "string", "enum": ["ok", "off", "unsure"] },
+                "why": { "type": "string" },
+                "where": { "type": "string" },
+                "by": { "type": "string", "enum": ["measured", "model"] }
+              },
+              "required": ["rule", "state", "by"]
+            }
+          },
+          "reason": { "type": "string" }
+        },
+        "required": ["verdict", "style", "items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 300000
+    },
+    {
+      "id": "builder.app.check.v1",
+      "title": "Vibe check an app",
+      "description": "Use this when the person asks whether an app they made in Builder keeps to its style, or would pass the vibe check before they share it. It reads the version in Builder against the style of the workspace and says what is not kept. It changes nothing: builder.app.fix.v1 puts it right.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "number", "description": "The version in Builder that was looked at." },
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "string", "description": "The style it was held against." },
+          "found": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What is not kept, or not sure." },
+          "reason": { "type": "string", "description": "Why it was not checked." },
+          "mustPass": { "type": "boolean", "description": "Only an app that passes can be shared where the person is." },
+          "next": { "type": "string", "description": "What comes next. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "version", "verdict", "style", "found", "next"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 180000
+    },
+    {
+      "id": "builder.app.fix.v1",
+      "title": "Fix what the vibe check finds",
+      "description": "Use this when the person asks to fix what the vibe check found in an app they made in Builder. It checks the app, has Builder change what does not keep to the style, checks it again and says what is left. The result is a new version in Builder: nothing is added to Mini, shared or published, the app can reach nothing new, and Undo in Builder brings the version before it back. It can take a few minutes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "number", "description": "The version in Builder that was looked at." },
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "string", "description": "The style it was held against." },
+          "found": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What is not kept, or not sure." },
+          "reason": { "type": "string", "description": "Why it was not checked." },
+          "mustPass": { "type": "boolean", "description": "Only an app that passes can be shared where the person is." },
+          "next": { "type": "string", "description": "What comes next. Pass it on in your own words." },
+          "changed": { "type": "boolean" },
+          "before": { "type": "array", "items": { "type": "object", "properties": { "rule": { "type": "string" }, "why": { "type": "string" } }, "required": ["rule"] }, "description": "What was found before the change." }
+        },
+        "required": ["draftId", "name", "version", "verdict", "style", "found", "next", "changed", "before"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
     }
   ],
   "widgets": [
@@ -650,6 +752,30 @@
       "title": "Labs: Board kits",
       "description": "New offers Board kit: your own colours, words, small objects and starting boards for the boards the Agent draws in Canvas. Describe an object or a scene and your model draws it. Use a kit on your boards on this device, save it as a file, or, when Builder is open in a team workspace or project, press Share to put it there for everyone with this switch on. Turning this off keeps the kits you made; while one is in use, New still offers Board kit so that you can stop using it.",
       "default": false
+    }
+  ],
+  "orgSettings": [
+    {
+      "key": "styles",
+      "type": "json",
+      "title": "Styles",
+      "description": "How apps made here look and read: {\"items\": [{\"id\": \"house\", \"name\": \"House style\", \"look\": {\"accent\": \"#0e7490\"}, \"rules\": [\"Say technician, not user\"]}]}.",
+      "default": { "items": [] }
+    },
+    {
+      "key": "defaultStyle",
+      "type": "string",
+      "title": "Style people start with",
+      "description": "The id of one of the styles, or of one of Mini's own.",
+      "default": "mini",
+      "maxLength": 60
+    },
+    {
+      "key": "vibeCheck",
+      "type": "json",
+      "title": "Before an app is shared",
+      "description": "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"whenClear\": \"publish\" | \"wait\", \"mustPass\": true}. With mustPass, only an app that passes is shared, whoever shares it.",
+      "default": { "mode": "off" }
     }
   ],
   "topbar": {
