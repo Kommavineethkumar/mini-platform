@@ -9,9 +9,10 @@ export const VOICE_APP = "dev.mini.voice";
  * `reading {id, on, at, of}`: a text is being read aloud in that view, or no longer (session/provider.ts `onReading`).
  * `earlier`: the requests of this session of Mini that are older than the ones every presenter is sent.
  * `dictate`: listen, and write down what is said for a box in that view; `dictated {n}` gives the words, once, when that session is over.
+ * `rec {op, id?}`: record, pause and stop a recording for the library, and turn one into text (recordings/service.ts).
  * `forget {id, at}`: take a request out of Recent and out of what is kept; `putBack` undoes the last one.
  */
-export const OWN_CALLS = ["words", "ask", "chats", "more", "forget", "putBack", "reading", "earlier", "dictate", "dictated"] as const;
+export const OWN_CALLS = ["words", "ask", "chats", "more", "forget", "putBack", "reading", "earlier", "dictate", "dictated", "rec"] as const;
 export type OwnCall = (typeof OWN_CALLS)[number];
 export const isOwnCall = (name: string): name is OwnCall => (OWN_CALLS as readonly string[]).includes(name);
 

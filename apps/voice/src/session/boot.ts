@@ -15,6 +15,7 @@ import type { Host } from "../platform/host";
 import { Messenger } from "./messenger";
 import { READING_ACTIVITY_ID, SessionProvider, type ActivityApi } from "./provider";
 import { waitsForReading } from "./yieldVoice";
+import { bootRecordings, RECORDING_ACTIVITY_ID } from "../recordings/boot";
 
 const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
 
@@ -24,15 +25,22 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   // Mini's own words wait for a text that is being read aloud to stop, so the two never talk at once.
   let provider: SessionProvider | null = null;
   host.platform.tts = waitsForReading(host.platform.tts, () => provider?.voiceFree() ?? null);
+  // A talk with Mini needs the microphone that a recording has: the recording pauses first.
+  const listen = host.platform.startRecording;
+  host.platform.startRecording = async (o) => { await recordings.pause("talking"); return listen(o); };
+  const listenInBrowser = host.platform.startWebSpeech;
+  host.platform.startWebSpeech = (ctor, o) => { void recordings.pause("talking"); return listenInBrowser(ctor, o); };
   const ctl = new VoiceController(host.platform);
   let shortcut: VoiceSessionState["shortcut"] = { accelerator: settings.current.shortcut, supported: true, registered: false };
   const session = new SessionProvider({
     after: host.platform.after, ctl, settings: () => settings.current, now: () => Date.now(), shortcut: () => shortcut,
+    recordings: (args) => recordings.call(args),
     kept: { forget: host.forgetOne, putBack: host.putBackOne },
     provide: (link, o) => mini.link.provide(link, o),
     activities: mini.activities as unknown as ActivityApi,
   });
   provider = session;
+  const recordings = bootRecordings(mini, host.platform, settings, { talking: () => ctl.open && ctl.s.phase !== "error", stopReading: () => { session.stopReading(); }, signal: (v) => session.signalRecording(v) });
   void host.refreshAgent();
   void ctl.refreshChoice();
   // Messages kept from before (Mini was closed, or another view asked to send one again) are looked at now and whenever the list changes.
@@ -104,6 +112,6 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   mini.handle("voiceisland.stop.v1", stop);
 
   // ---- the entries in the island: the session's End button, and Stop while a text is read aloud
-  mini.activities.onAction((e) => { if (e.id === READING_ACTIVITY_ID) session.stopReading(); else if (e.action === "end") ctl.end(); return { ok: true }; });
+  mini.activities.onAction((e) => { if (e.id === RECORDING_ACTIVITY_ID) void recordings.call({ op: "stop" }); else if (e.id === READING_ACTIVITY_ID) session.stopReading(); else if (e.action === "end") ctl.end(); return { ok: true }; });
   return { ctl, provider: session };
 }
