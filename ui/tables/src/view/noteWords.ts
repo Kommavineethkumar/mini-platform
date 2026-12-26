@@ -39,6 +39,7 @@ function lead(sheet: Sheet, a: Answer, now: number): string {
   const from = h.from && h.from.charAt(0).toLowerCase() + h.from.slice(1);
   if (!a.rows.length) return line(`${isRowList(a) ? "Rows" : name}${where}`, `${h.from.charAt(0).toLowerCase()}${plain(h.from.slice(1))}.`);
   if (a.change) return line(`${name}${where}`, plain(a.change.words).replace(plain(a.change.shown), bold));
+  if (h.named) return line(`${h.title}${where}`, `${bold(h.big)}, ${plain(h.from)}.`);
   if (a.mean) return line(`${h.title.replace(/^Rows\b/, name)}${where}`, `${bold(h.big)} ${plain(h.from)}.`);
   if (isRowList(a) && q.pick && m.of === "rows") {
     // As many as there are, not as many as were asked for.

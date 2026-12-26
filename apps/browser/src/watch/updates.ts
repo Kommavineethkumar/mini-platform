@@ -3,16 +3,16 @@
 // look. It runs after every check and at the time it asked for, whichever comes first.
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
-import { DND_AGAIN_MS, markOf, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import { DND_AGAIN_MS, markOf, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange, type Told } from "../core/updateSummary";
 import { backWords } from "../core/snooze";
-import { changedWords } from "../core/snoozeChange";
+import { type BackWhy, changedWords, saidIn, type SnoozeBack } from "../core/snoozeChange";
 import type { Tab } from "../core/types";
 import { pageTitle } from "../core/url";
 import { watchUrl } from "./core/page";
-import { tellsPerson } from "./core/types";
+import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { opensAt } from "./posts/words";
-import { nameOf, type News, readNewsOf, says, seenOf, was } from "./news";
-import { get, readEvents, readWatches, WATCH_KV } from "./store";
+import { everyTime, nameOf, type News, readNewsOf, says, seenOf, was } from "./news";
+import { changeWatches, get, readEvents, readWatches, WATCH_KV } from "./store";
 import { noticeText, type TellCtx } from "./tell";
 
 export { type PageUpdate, readUpdates, readUpdatesAndWatching } from "./news";
@@ -83,8 +83,8 @@ export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): P
 
 // ------------------------------------------------------------------ pages that were away until they changed
 
-/** A tab that is back before its time (snoozeWatch.ts), until the person was told. `since`: when it was put away; `at`: when it came back. */
-export interface BackNews { id: string; since: number; at: number }
+/** A tab that is back before its time (snoozeWatch.ts), until the person was told. `since`: when it was put away; `first`: when its change was first seen; `at`: when it came back. */
+export interface BackNews { id: string; since: number; first?: number; at: number }
 export const BACK_KV = "browser.snooze.news";
 const backOf = (raw: unknown): BackNews[] => (Array.isArray(raw) ? raw.filter((b): b is BackNews => typeof b?.id === "string" && typeof b.since === "number" && typeof b.at === "number") : []);
 
@@ -95,37 +95,67 @@ export async function keepBack(ctx: UpdatesCtx, items: readonly BackNews[]): Pro
   }
 }
 
+/** Looks this near each other saw the page as it was at one moment. */
+const ONE_LOOK_MS = MINUTE;
+/** What watches found is said in their own words this often in one notice. What is left is told as if no page had come back: when that is right away, this notice leaves the page to it. */
+const IN_WORDS = 2;
+/** The person said what they wait for, beyond "anything": the notice says that it is there, not only that the page changed. */
+const asked = (w: Watch): boolean => !w.table && (!!w.part || w.rule.kind !== "change");
+/** There is no page any more, which is also what its watches would say. */
+const over = (why: BackWhy): why is "gone" | "moved" => why === "gone" || why === "moved";
+
+interface Back { b: BackNews; tab: Tab; back: SnoozeBack; /** What the watches of the page found of the same change, and nobody has heard of. */ found: News[] }
+/**
+ * What a page that is back and the watches of the same page have to say together. Null: the person knows of this change, from a watch that was
+ * first or because they looked. What a watch found before or after this change stays its own news, and so does an answer that comes every time.
+ */
+function together(b: BackNews, tab: Tab, back: SnoozeBack, now: Awaited<ReturnType<typeof readNews>>, told: Told): Back | null {
+  const url = watchUrl(tab.url), watches = new Map(now.watches.filter((w) => w.url === url && tellsPerson(w) && !everyTime(w)).map((w) => [w.id, w]));
+  if (over(back.why)) return [...watches.values()].some((w) => w.problem?.code === back.why && w.noticed && !w.noticed.over && w.noticed.at >= b.since) ? null : { b, tab, back, found: [] };
+  if (back.why !== "changed") return { b, tab, back, found: [] };
+  const from = (b.first ?? b.since) - ONE_LOOK_MS;
+  const same = (e: WatchEvent) => e.at > b.since && (e.at >= from || saidIn(back.changes, e));
+  const knows = (e: WatchEvent) => (now.seen[e.watch.id] ?? 0) >= e.at || !!told.pages[e.watch.id]?.some((m) => m.at >= e.at);
+  if (now.events.some((e) => e.kind === "match" && watches.has(e.watch.id) && same(e) && knows(e))) return null;
+  const found = now.news.filter((n) => watches.has(n.watch.id) && n.last.at <= b.at + ONE_LOOK_MS && same(n.last));
+  return { b, tab, back, found: found.sort((x, y) => Number(y.watch.tell === "notice") - Number(x.watch.tell === "notice")) };
+}
+
 /**
  * Tells of the tabs that are back, all in one notice, once quiet hours and Do Not Disturb are over; until then the time they end is
- * answered. A tab the person opened or closed meanwhile is not spoken of. A page they also watch is told of once: here, or, when its
- * watch already said the same, not again.
+ * answered. A tab the person opened or closed meanwhile is not spoken of. A page they also watch is told of once: here, in the words of the
+ * watch when it waits for something of its own, or, when its watch already said it, not again.
  */
 export async function tellBack(ctx: UpdatesCtx, tabOf: (id: string) => Promise<Tab | undefined>): Promise<number | null> {
   for (let i = 0; i < TRIES; i++) {
     const raw = await get<unknown>(ctx, BACK_KV), waiting = backOf(raw);
     if (!waiting.length) return null;
-    const here: { b: BackNews; tab: Tab }[] = [];
-    for (const b of waiting) { const tab = await tabOf(b.id); if (tab?.snoozeBack?.at === b.at && !tab.snoozedUntil && tab.lastActive <= b.at) here.push({ b, tab }); }
+    const here: { b: BackNews; tab: Tab; back: SnoozeBack }[] = [];
+    for (const b of waiting) { const tab = await tabOf(b.id), back = tab?.snoozeBack; if (tab && back?.at === b.at && !tab.snoozedUntil && tab.lastActive <= b.at) here.push({ b, tab, back }); }
     if (here.length) { const silent = await silentUntil(ctx); if (silent !== null) return silent; }
-    const now = Date.now(), { news } = await readNews(ctx), rawTold = await get<unknown>(ctx, UPDATES_KV.told), told = readTold(rawTold, now), pages = { ...told.pages };
-    const say = here.filter(({ b, tab }) => {
-      const url = watchUrl(tab.url), same = news.filter((n) => n.watch.url === url && n.last.at >= b.since);
-      if (same.some((n) => told.pages[n.watch.id]?.some((m) => m.now === says(n) && m.at >= b.since))) return false;
-      for (const n of same) pages[n.watch.id] = [...(pages[n.watch.id] ?? []), { now: says(n), at: now }];
-      return true;
-    });
+    const now = Date.now(), kept = await readNews(ctx), rawTold = await get<unknown>(ctx, UPDATES_KV.told), told = readTold(rawTold, now), pages = { ...told.pages };
+    const say = here.flatMap(({ b, tab, back }) => together(b, tab, back, kept, told) ?? []);
+    const words = say.flatMap((x) => x.found.filter((n) => asked(n.watch))).slice(0, IN_WORDS);
+    for (const n of say.flatMap((x) => x.found)) if (!asked(n.watch) || words.includes(n)) pages[n.watch.id] = [...(pages[n.watch.id] ?? []), { now: markOf(says(n)), at: now }];
     // Kept as told before it is sent, in one write with the watches' own marks: two runs at once never say it twice.
-    const kept = await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [BACK_KV]: wrap(raw), [UPDATES_KV.told]: wrap(rawTold) }, entries: { [BACK_KV]: [], [UPDATES_KV.told]: { ...told, pages } } });
-    if (!kept?.swapped) continue;
-    const [first] = say;
-    if (first?.tab.snoozeBack) {
-      const text = say.length === 1 ? changedWords(pageTitle(first.tab).slice(0, 40), first.tab.snoozeBack) : backWords(say.map((x) => pageTitle(x.tab)));
-      // The person waits for it, so it also goes out as a system notification when no Mini window is in front.
-      await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.tab.id } }, deliver: true });
-    }
+    const done = await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [BACK_KV]: wrap(raw), [UPDATES_KV.told]: wrap(rawTold) }, entries: { [BACK_KV]: [], [UPDATES_KV.told]: { ...told, pages } } });
+    if (!done?.swapped) continue;
+    const [first] = [...say.filter((x) => x.found.some((n) => words.includes(n))), ...say];
+    if (!first) return null;
+    await leaveTrouble(ctx, say, now);
+    const rest = say.filter((x) => !x.found.some((n) => words.includes(n) || (asked(n.watch) && n.watch.tell === "notice"))), name = (x: Back) => pageTitle(x.tab);
+    const text = words.length ? [...words.map((n) => noticeText(n.last, n.watch)), ...(rest.length ? [`${backWords(rest.map(name))}.`] : [])].join(" ") : say.length === 1 ? changedWords(name(first).slice(0, 40), first.back) : backWords(say.map(name));
+    // The person waits for it, so it also goes out as a system notification when no Mini window is in front.
+    await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.tab.id } }, deliver: true });
     return null;
   }
   return null;
+}
+/** A page that is gone was just said to be gone: its watches do not say it again in a notice of their own. Page updates shows it on their rows. */
+async function leaveTrouble(ctx: UpdatesCtx, said: readonly Back[], now: number): Promise<void> {
+  const gone = new Map(said.flatMap((x) => (over(x.back.why) ? [[watchUrl(x.tab.url), x.back.why] as const] : [])));
+  const its = (w: Watch) => { const why = gone.get(w.url); return !!why && w.status === "on" && !w.noticed && (!w.problem || w.problem.code === why); };
+  if (gone.size) await changeWatches(ctx, (watches) => (watches.some(its) ? { watches: watches.map((w) => (its(w) ? { ...w, noticed: { at: now, lasting: true, times: 1 } } : w)), result: true } : null)).catch(() => {});
 }
 
 /**

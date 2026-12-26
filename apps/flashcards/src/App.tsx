@@ -41,7 +41,7 @@ export type Tell = (text: string, undo?: () => Promise<unknown>, /** What that w
 type Page =
   | { at: "decks" }
   /** `kept`: cards made from a source were just added to it. */
-  | { at: "deck"; id: string; kept?: boolean }
+  | { at: "deck"; id: string; kept?: boolean; /** One of its cards, to be changed. */ card?: string }
   /** Cards made from a source, to be checked before they are kept. `from`: the deck to go back to. */
   | { at: "check"; id: string; from?: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
@@ -79,6 +79,8 @@ export function App() {
   const [sent, setSent] = useState<Sent | null>(null);
   /** Cards that wait to be checked, by their source. */
   const [waiting, setWaiting] = useState<Waiting[]>([]);
+  /** What is being looked for in every deck. */
+  const finding = useRef("");
   const near = useNear(), [settingTime, setSettingTime] = useState(false);
   /** Pages of cards just added, until the cards are in the shared deck. */
   const [keeping, setKeeping] = useState<ToKeep[]>([]);
@@ -138,6 +140,7 @@ export function App() {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
+        finding.current = "";
         void bringBack();
         setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); setKeeping([]); setWaiting([]); go({ at: "decks" }); void refresh();
       }),
@@ -277,7 +280,7 @@ export function App() {
       {error && <div class="column"><ErrorNote error={error} /></div>}
       <div ref={screen}>
       {page.at === "decks" && (
-        <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
+        <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id, card) => go({ at: "deck", id, card })} finding={finding.current} onFinding={(q) => { finding.current = q; }}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
           onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onTried={tried} onRemoveExample={(d) => void removeExample(d)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}
           waiting={waiting} onCheck={(id) => go({ at: "check", id })} onTime={near.plan && library?.decks.length ? () => setSettingTime(true) : undefined}>{shared}</DecksView>
@@ -285,7 +288,7 @@ export function App() {
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
           onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })}
-          waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} />
+          waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} card={page.card} />
       )}
       {page.at === "check" && (
         <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onTouched={(on) => { checking.current = on; }} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />

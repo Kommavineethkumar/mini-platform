@@ -569,3 +569,35 @@ describe("one file open in two windows", () => {
     expect([desk.front?.notice, cell(0, 0)]).toEqual([{ kind: "back", cells: 1 }, "plum"]);
   });
 });
+
+describe("the question before this one", () => {
+  const sum = { measure: { of: "sum" as const, column: 1 }, only: [] }, rows = { measure: { of: "rows" as const }, only: [] };
+  it("comes back with its words and conditions, one after another", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum, { words: "total cost" });
+    expect(desk.view()?.past).toEqual([]);
+    desk.say({ words: "how many" }); // typed into the field before it is asked
+    desk.ask(rows, { words: "how many" });
+    desk.change({ ...rows, by: { column: 0 } });
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words]).toEqual([{ measure: { of: "rows" } }, "how many"]);
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words, desk.view()?.answer?.all.shown]).toEqual([{ measure: { of: "sum", column: 1 } }, "total cost", "119"]);
+    desk.back();
+    expect(desk.view()?.asked).toEqual({ measure: { of: "sum", column: 1 } });
+  });
+  it("is one step back from a condition with several values ticked, and is forgotten with the answer or a column", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum);
+    for (const values of [["pear"], ["pear", "fig"], ["pear", "fig", "apple"]]) desk.change({ ...sum, only: [{ column: 0, is: "any", values }] });
+    expect(desk.view()?.past).toHaveLength(1);
+    desk.back();
+    expect([desk.view()?.only, desk.view()?.answer?.all.shown]).toEqual([[], "119"]);
+    desk.ask(rows);
+    desk.putAway();
+    expect(desk.view()?.past).toEqual([]);
+    desk.ask(sum); desk.ask(rows);
+    await desk.removeColumn(0);
+    expect(desk.view()?.past).toEqual([]);
+  });
+});
