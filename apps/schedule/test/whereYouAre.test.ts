@@ -10,7 +10,7 @@ import { glanceOf } from "../src/widgets";
 
 const NOW = new Date(2026, 11, 24, 9).getTime(), day = (month: number, date: number, year = 2027) => new Date(year, month - 1, date).getTime();
 const trip = (start: number, end: number) => ({ id: "e1", value: { title: "Trip", start, end }, private: false, readOnly: true } as unknown as Stored);
-const dates = (start: number, end: number) => { const w = daysUntilWidget([trip(start, end)], NOW); return w.kind === "list" ? w.items[0]?.subtitle : undefined; };
+const dates = (start: number, end: number) => { const w = daysUntilWidget([trip(start, end)], NOW); return w.kind === "list" ? w.items?.[0]?.subtitle : undefined; };
 
 function said(country: string): unknown[] {
   installHome(globalThis, homeOf({ country }));
