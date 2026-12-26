@@ -1,12 +1,12 @@
 /* Workouts. Tokens only; the parts are the kit's. */
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
-body { background: var(--ground); color: var(--ink); }
+body { color: var(--ink); }
 .boot-error { padding: var(--sp-6); color: var(--muted); }
 .workouts { height: 100%; overflow: auto; font-size: var(--fs-body); line-height: var(--lh); padding: var(--sp-3) var(--sp-4) calc(var(--sp-12) + var(--bottom-inset)); scroll-padding-block: calc(var(--hit-lg) + var(--sp-6)) calc(var(--sp-12) * 2); }
 :where(.workouts, .mini-dialog) :where(h1, h2, h3, p, ul, ol, dl, dt, dd, figure) { margin: 0; padding: 0; }
 .workouts :is(ul, ol) { list-style: none; }
-.workouts h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.workouts h1 { overflow-wrap: anywhere; }
 .workouts h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 /* The name of a screen takes the focus from the app, to be read out, and is no control: no ring. */
 .workouts h1:is(:focus, :focus-visible) { outline: none; }
@@ -54,14 +54,6 @@ body { background: var(--ground); color: var(--ink); }
 .week > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
 .week > h2 .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .week > div { padding-top: var(--sp-2); }
-/* A row's text stands under the title; its wash reaches a little outside. */
-.rows > * + * { border-top: var(--bw) solid var(--hair-0); }
-.rows .mini-lr { margin-inline: calc(-1 * var(--sp-2)); min-height: calc(var(--sp-10) + var(--sp-3)); padding-block: var(--sp-2); }
-/* A row that is one button reaches out on both sides, one with buttons of its own ends with them. */
-.rows > li > button.mini-lr { width: calc(100% + 2 * var(--sp-2)); }
-.rows .mini-lr[data-actions] { width: calc(100% + var(--sp-2)); padding-inline-end: 0; margin-inline-end: 0; }
-.rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.rows .day { display: block; width: calc(48px * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); }
 .rows li[data-new] .mini-lr { background: var(--info-wash); }
 /* What can be done with a workout or a plan stays in sight, as in the other apps, instead of only under the pointer. */
 .rows .mini-lr .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
@@ -111,6 +103,7 @@ body { background: var(--ground); color: var(--ink); }
 .step button:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .step button:disabled { opacity: .4; }
 .tick { box-sizing: border-box; width: max(34px, var(--hit)); height: max(34px, var(--hit)); padding: 0; border: 0; border-radius: var(--r-round); background: var(--field); color: var(--faint); box-shadow: inset 0 0 0 var(--bw-md) var(--ctl-line); display: grid; place-items: center; transition: background-color var(--dur-base) var(--ease), color var(--dur-base) var(--ease); }
+.tick-mark { display: grid; }
 .tick:hover { color: var(--ink); background: var(--hover); }
 .tick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tick[data-done], .tick[data-done]:hover { background: var(--ok-fill); color: var(--on-accent); box-shadow: none; }
@@ -129,9 +122,13 @@ body { background: var(--ground); color: var(--ink); }
 /* The rest between sets, at the bottom of the pane. */
 .rest { position: sticky; bottom: calc(-1 * var(--sp-12) + var(--sp-3)); z-index: var(--z-sticky, 1); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; }
 .rest p { flex: 1; display: flex; align-items: baseline; gap: var(--sp-2); }
-.rest b { font-size: var(--fs-lg); }
+.rest b { display: inline-block; font-size: var(--fs-lg); transform-origin: left; }
 .rest-bar { position: absolute; inset: auto 0 0; height: 2px; }
-.rest-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; }
+/* More time runs back up the bar. That the rest is over comes by itself, so the words only fade in. */
+.rest-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) var(--ease); }
+.rest[data-over] > p { animation: mini-fade var(--dur-slow) var(--ease-in-out); }
+:root[data-motion="reduced"] .rest-bar > span { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rest-bar > span { transition: none; } }
 .workouts:has(.rest) { --toast-bottom: 84px; }
 
 /* ---------------------------------------------------------------- plans */

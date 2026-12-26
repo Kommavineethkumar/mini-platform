@@ -1,13 +1,14 @@
 // The workout under way. Every change is saved at once, one after another, so a reload or a closed window loses nothing. When
 // another window changed it, this one takes over what is there. A save that fails for any other reason, such as a full disk,
 // says so until it goes through, and is made again: a set with its tick on is never one that is quietly gone.
-import { Button, Dialog, ErrorNote, IconButton } from "@mini/kit";
+import { Button, Dialog, ErrorNote, IconButton, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, type CurrentOut, type Desk, lastMap, messageOf } from "./api";
 import { dayInWords } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
+import { usePop } from "./motion";
 import { LeaveDialog, More, Top } from "./parts";
 import { clock, counted } from "./sets";
 import { doneItems, type Last, titleOf, type UnderWay } from "./workout";
@@ -22,7 +23,7 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
   const now = useRef(work), saved = useRef(work), running = useRef<Promise<boolean> | null>(null);
 
   /** Why what is on the screen is not saved, as long as it is not. */
-  const [unsaved, setUnsaved] = useState(""), [leaving, setLeaving] = useState(false);
+  const box = useRef<HTMLDivElement>(null), [unsaved, setUnsaved] = useState(""), [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     setExercises((m) => new Map([...m, ...given.exercises.map((e) => [e.id, e] as const)]));
@@ -82,9 +83,11 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
     if (isEmpty(now.current)) void keep().then((ok) => onBack(ok && isEmpty(now.current))); else onBack(false);
   };
   const rest = desk.setup.restSeconds, title = titleOf(work.name, work.items.map((i) => exercises.get(i.ex)?.name ?? "").filter(Boolean)), any = doneItems(work.items, (ex) => exercises.get(ex)?.kind).items.length > 0;
+  // The rest timer comes with the tick that starts it, and fades where it stood when it is stopped.
+  useListMotion(box, rest && work.rest ? ["rest"] : [], { selector: ":scope > .rest" });
 
   return (
-    <>
+    <div ref={box} class="panel">
       <Top title={title} sub={work.date === desk.today ? undefined : `Written down for ${dayInWords(work.date, desk.today)}`} back={{ label: "Back to all workouts", go: leave }}>
         <Button kind="primary" disabled={!any || busy} onClick={() => void finish()}>Finish</Button>
         <More label="More for this workout" items={[
@@ -96,22 +99,23 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
       <Editor desk={desk} items={work.items} exercises={exercises} last={last} onKnow={know}
         change={(to) => change((w) => ({ ...w, items: to(w.items) }))} about={work} onAbout={(to) => change((w) => ({ ...w, ...to }))}
         onSet={rest ? () => change((w) => ({ ...w, rest: { ends: Date.now() + rest * 1000, seconds: rest } })) : undefined} />
-      {rest > 0 && work.rest && <Rest key={work.rest.ends} rest={work.rest} onMore={() => change((w) => (w.rest ? { ...w, rest: { ends: Math.max(w.rest.ends, Date.now()) + 30_000, seconds: w.rest.seconds + 30 } } : w))} onStop={() => change(({ rest: _over, ...w }) => w)} />}
+      {rest > 0 && work.rest && <Rest rest={work.rest} onMore={() => change((w) => (w.rest ? { ...w, rest: { ends: Math.max(w.rest.ends, Date.now()) + 30_000, seconds: w.rest.seconds + 30 } } : w))} onStop={() => change(({ rest: _over, ...w }) => w)} />}
       {leaving && <LeaveDialog sub="Your last changes to this workout are not saved yet." onStay={() => setLeaving(false)} onLeave={() => onBack(false)} />}
       {begun > 0 && (
         <Dialog title={`${counted(begun, "set")} ${begun === 1 ? "is" : "are"} not complete`} sub={`Reps or a time ${begun === 1 ? "is" : "are"} missing, so ${begun === 1 ? "it is" : "they are"} left out if you finish now.`} width={380} onClose={() => setBegun(0)}
           footer={<><Button onClick={() => setBegun(0)}>Fill in</Button><Button kind="primary" onClick={() => void finish(true)}>Finish without</Button></>} />
       )}
-    </>
+    </div>
   );
 }
 
 /** Started and left again: no exercise, name or note is in it. */
 const isEmpty = (w: UnderWay): boolean => !w.items.length && !w.name.trim() && !w.note.trim();
 
-/** The rest between two sets. It counts from the clock, so it is right again after the pane was hidden or the computer slept. */
+/** The rest between two sets. It counts from the clock, so it is right again after the pane was hidden or the computer slept. More time, or the next set, goes on in the same place. */
 function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; onMore: () => void; onStop: () => void }) {
-  const [left, setLeft] = useState(() => Math.ceil((rest.ends - Date.now()) / 1000)), [old] = useState(left <= 0);
+  const [left, setLeft] = useState(() => Math.ceil((rest.ends - Date.now()) / 1000)), [old] = useState(left <= 0 ? rest.ends : 0), time = useRef<HTMLElement>(null);
+  usePop(time, rest.ends);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = (): void => {
@@ -123,14 +127,14 @@ function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; o
     look();
     const off = mini.on("visibility", (visible) => { if (visible) look(); else clearTimeout(timer); });
     return () => { clearTimeout(timer); off(); };
-  }, []);
+  }, [rest.ends]);
   // Over before this screen was opened: nobody waits for it any more.
-  if (old) return null;
+  if (old === rest.ends) return null;
   const over = left <= 0;
   return (
     <section class="rest" aria-label="Rest timer" data-over={over || undefined}>
       <span class="rest-bar" aria-hidden="true"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / rest.seconds))})` }} /></span>
-      <p><span class="muted">{over ? "Rest is over" : "Rest"}</span>{!over && <b class="num" role="timer">{clock(left)}</b>}</p>
+      <p><span class="muted">{over ? "Rest is over" : "Rest"}</span>{!over && <b ref={time} class="num" role="timer">{clock(left)}</b>}</p>
       <span class="sr-only" role="status">{over ? "Rest is over" : ""}</span>
       <Button size="sm" kind="ghost" onClick={onMore}>{over ? "30 s more" : "Add 30 s"}</Button>
       <IconButton icon="x" label={over ? "Close rest timer" : "Stop resting"} onClick={onStop} />

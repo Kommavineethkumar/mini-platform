@@ -90,15 +90,23 @@ const KIND_ICON: Record<string, string> = { tab: "globe", task: "check", session
  * An entry's icon: its own (data: or package path), else the app's icon for app things, else a kind glyph. The Agent mark follows
  * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details). A page that
  * shares the screen shows the share glyph here, in the accent colour, in place of the picture (never hidden by a toggle).
+ * The selected row plays its site's moving icon, if it has one. The still one stays beside it: it shows until the other is decoded,
+ * and in its place with motion reduced (sidebar.css), so that setting needs no redraw.
  */
 export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent, sharing = !!e.state?.sharing }: { e: SbEntry; size?: number; agentMark?: boolean; sharing?: boolean }) {
   const src = e.icon?.startsWith("data:") ? e.icon : e.iconUrl ? `${hostUrl().replace(/\/$/, "")}${e.iconUrl}` : undefined;
   const [failedSrc, setFailedSrc] = useState<string>();
+  const [readyMotion, setReadyMotion] = useState<string>();
+  const motion = e.selected && src && src !== failedSrc && e.iconMotion?.startsWith("data:image/") ? e.iconMotion : undefined;
+  const plays = !!motion && motion === readyMotion;
   const glyph = KIND_ICON[e.kind] ?? "box";
   return (
     <span class="sb-fw" style={{ width: size, height: size }}>
       {sharing ? <span class="sb-share" role="img" aria-label="Sharing your screen"><Icon name="present" size={size} /></span>
-        : src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
+        : src && src !== failedSrc ? <>
+          <img class={plays ? "sb-still" : undefined} src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
+          {motion && <img class="sb-moves" hidden={!plays} src={motion} alt="" width={size} height={size} draggable={false} onLoad={() => setReadyMotion(motion)} />}
+        </>
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
       {agentMark && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}

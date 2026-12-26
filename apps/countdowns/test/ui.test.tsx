@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
@@ -161,4 +162,41 @@ it("hands a day to Schedule, as it is in the form, and says when Schedule is not
   expect(shell.sent.at(-1)).toEqual({ intent: "create.event", data: { title: "Exam", start: "2027-03-12T09:00", back: { view: "main", params: { countdown: countdown.id } } } });
   expect(dialog()).toBeNull();
   await press("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  const changed = async () => { typedLast(); await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.countdowns", workspace: "local:ws_1" }); }); await settle(90); };
+  it("a countdown that is added, given another day or deleted comes, travels or goes, and its number rolls", async () => {
+    await add("Exam 14 March 2027"); await add("Dentist 29 December"); await mount();
+    applyMotion("full"); const seen = watchMoves(), about = (name: string) => seen.filter((s) => /^(comes|goes|slides)/.test(s) && s.includes(name)).map((s) => s.split(" ")[0]);
+    await press("Add countdown"); await type(LINE, "Trip to Goa 20 January 2027"); await primary();
+    expect(about("Trip to Goa")).toContain("comes"); expect(about("Exam")).toEqual(["slides"]); expect(seen).toContain("rolls 3");
+    seen.length = 0; await press("Dentist"); await type("Day", "2027-04-01"); await primary();
+    expect(about("Dentist")).toContain("slides"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
+    seen.length = 0; await press("Exam"); await press("Delete");
+    expect(about("Exam")).toContain("goes");
+  });
+  it("nothing moves for a change made elsewhere, nor with motion off", async () => {
+    await add("Exam 14 March 2027"); await mount();
+    applyMotion("full"); const seen = watchMoves();
+    await add("Dentist 29 December"); await changed(); expect(text()).toContain("Dentist"); expect(seen).toEqual([]);
+    applyMotion("off"); await press("Exam"); await press("Delete"); expect(root.querySelectorAll("li")).toHaveLength(1); expect(seen).toEqual([]);
+  });
 });

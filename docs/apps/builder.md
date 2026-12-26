@@ -158,6 +158,10 @@ what to do.
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
 
+## A setup for the Agent
+
+An app can hold a setup for the Agent, and its page can then be the Agent's screen for that kind of work: `Make one in Builder…` in the Agent's Setups starts one. The page has one block (`data-mini-setup`) and uses `mini.work`. Builder asks before it is kept, the package names the two actions of the Agent it may call, and the person adds the setup in the Agent. What it may see is in `docs/design/agent-harnesses.md`, "Made in Builder". The code is `apps/builder/src/core/app/agentSetup.ts`.
+
 ## Copy an app to another workspace (Labs)
 
 With **Copy an app to another workspace** on in Settings › Advanced › Labs, `Copy to another workspace…` is under More and in an app's menu under

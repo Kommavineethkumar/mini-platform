@@ -60,7 +60,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
           : iHelp && <Button size="sm" onClick={() => onTell(`You do not do it after all: ${name}`, () => shared.help(c, false))}>I can’t after all</Button>)}
       </div>}
       {c.notes.length > 0 && <section>
-        <h3 class="ch-group">For next time</h3>
+        <h3 class="ch-group mini-home-label">For next time</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-line" role="list">{c.notes.map((n) => (
           <li key={n.by.id} class="ch-taker"><Avatar name={n.by.name} size={24} /><span class="ch-who">{n.note}<span class="muted">{`${n.by.id === me.id ? "You" : n.by.name}, ${doneWhen(n.day, today)}`}</span></span>
@@ -68,7 +68,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         ))}</ul>
       </section>}
       {c.parts.length > 0 && <section>
-        <h3 class="ch-group">Parts</h3>
+        <h3 class="ch-group mini-home-label">Parts</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-parts" role="list">{c.parts.map((p) => { const mineToo = p.by.some((x) => x.id === me.id); return (
           // Done today, all of it is: the boxes stay ticked until the next time begins. What someone else did is theirs to untick.
@@ -76,7 +76,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         ); })}</ul>
       </section>}
       <section>
-        <h3 class="ch-group">Taking turns</h3>
+        <h3 class="ch-group mini-home-label">Taking turns</h3>
         {line.length === 0 ? <p class="muted ch-none">Nobody takes turns on this yet. Whoever joins and did it longest ago is next.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           : <ol ref={takers} class="ch-line" role="list">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
@@ -91,9 +91,9 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         </div>}
       </section>
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="ch-group mini-home-label">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
       <section ref={times}>
-        <h3 class="ch-group">History</h3>
+        <h3 class="ch-group mini-home-label">History</h3>
         {c.history.length === 0 ? <p class="muted ch-none">No dates yet.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           : <ul class="ch-history" role="list" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}

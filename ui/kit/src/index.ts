@@ -111,6 +111,8 @@ export * from "./parts/disclosure";
 export * from "./parts/emptyState";
 export * from "./parts/errorCard";
 export * from "./parts/failureCard";
+export * from "./parts/homeApp";
+export * from "./parts/homePictures";
 export * from "./parts/linkButton";
 export * from "./parts/listRow";
 export * from "./parts/paneMark";

@@ -1,8 +1,8 @@
 import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, ToastStack, useKeepFocus, type StackToast } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { summary, TONES, type Fields, type Row } from "./core";
 import { CountdownForm } from "./CountdownForm";
 import { localDay } from "./days";
@@ -21,11 +21,12 @@ type Open = { row?: Row; line?: string; turn?: number };
 
 const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
 
-function CountRow({ row, onOpen }: { row: Row; onOpen: (row: Row) => void }) {
+/** `folded`: the row is under Passed and not on screen, so nothing travels to it. */
+function CountRow({ row, folded, onOpen }: { row: Row; folded?: boolean; onOpen: (row: Row) => void }) {
   return (
-    <li data-id={row.id} data-group={row.group}>
+    <li data-id={row.id} data-group={row.group} data-flip-key={folded ? undefined : row.id}>
       <button type="button" class="cd-row" aria-haspopup="dialog" onClick={() => onOpen(row)}>
-        <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b>{row.count}</b>{row.unit && <span> {row.unit}</span>}</span>
+        <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b><RollingTally value={row.count} /></b>{row.unit && <span> {row.unit}</span>}</span>
         <span class="sr-only">, </span>
         <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}</span>
       </button>
@@ -33,12 +34,19 @@ function CountRow({ row, onOpen }: { row: Row; onOpen: (row: Row) => void }) {
   );
 }
 
+/** Whether a fold was opened or closed in this render: the fold moves its own rows (the kit's unfold.ts). */
+function useFolding(open: boolean): boolean {
+  const last = useRef(open), now = last.current !== open;
+  useLayoutEffect(() => { last.current = open; });
+  return now;
+}
+
 export function App() {
   const { rows, error, reload } = useCountdowns();
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [sent, setSent] = useState<string | null>(null);
-  const main = useRef<HTMLElement>(null), toastId = useRef(0);
+  const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
   /** The key of one that is linked to something in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
   useKeepFocus(main);
@@ -85,22 +93,24 @@ export function App() {
   async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
 
   const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
-  const list = (all: Row[]) => <ul class="cd-card">{all.map((r) => <CountRow key={r.id} row={r} onOpen={(row) => setOpen({ row })} />)}</ul>;
+  // A countdown that is added, deleted or given another day: it comes, goes or travels to where it stands now, between the groups too.
+  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
+  const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={(row) => setOpen({ row })} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      <div class="cd-main">
+      <div ref={column} class="cd-main">
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
             </EmptyPanel>
           ) : <>
-            <header class="cd-head"><p class="cd-sum">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
+            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
             <ErrorNote error={error} />
-            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group">Coming up</h2>}{list(coming)}</section>}
-            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group">Counting up</h2>{list(since)}</section>}
-            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
+            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group mini-home-label">Coming up</h2>}{list(coming)}</section>}
+            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group mini-home-label">Counting up</h2>{list(since)}</section>}
+            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`} open={old} onToggle={setOld}>{list(passed, !old)}</Disclosure>}
           </>}
       </div>
       {open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}

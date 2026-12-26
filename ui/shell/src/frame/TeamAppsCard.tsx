@@ -6,6 +6,7 @@ import { Button } from "@mini/kit";
 import { addWords, appsWords, whyWords } from "../state/teamApps";
 import { addTeamApps, addingApps, appsOffered, lookTeamApps, notThese, usedKey } from "../state/teamAppsStore";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./teamApps.css";
 
@@ -13,9 +14,10 @@ import "./teamApps.css";
 export function TeamAppsCard({ quiet }: { quiet: boolean }) {
   const key = usedKey.value, some = appsOffered.value, busy = addingApps.value;
   useEffect(() => { lookTeamApps(); }, [key]);
+  useHomeCard("apps", some.length > 0 && "some", quiet);
   if (!some.length || quiet) return null;
   return (
-    <section class="next-thing team-apps" aria-labelledby="team-apps-title" aria-describedby="team-apps-because">
+    <section class="next-thing team-apps" data-home-card="apps" aria-labelledby="team-apps-title" aria-describedby="team-apps-because">
       <h2 class="next-thing-title" id="team-apps-title">Your team works in {appsWords(some)} here</h2>
       <p class="next-thing-because" id="team-apps-because">{whyWords(some)}</p>
       <div class="next-thing-acts">

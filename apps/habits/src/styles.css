@@ -18,11 +18,10 @@ html, body, #app { height: 100%; margin: 0; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); }
 
 /* ------------------------------------------------------------ a habit in the list */
-.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .habit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); }
 .in-row { display: inline-flex; flex: none; }
 .habit > .btn { flex: none; margin-inline-end: var(--sp-2); }
-.habit + .habit { border-top: 1px solid var(--hair-0); }
 .habit-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .habit-open:hover { background: var(--hover); }
 .habit-name { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }

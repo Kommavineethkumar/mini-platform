@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { closesWords, outcomeWords } from "../state/itemQuestionLogic";
 import { homesUp, openPolls, sawPolls, shownPolls, waitsForMe } from "../state/pollsStore";
+import { useHomeRows } from "./homeMoves";
 import { HomeSection } from "./HomeSection";
 import { keepHomeFocus } from "./NextThingCard";
 import { PollCard, answeredWords, askerWords } from "./PollCard";
@@ -16,6 +17,7 @@ export function HomePolls({ quiet }: { quiet: boolean }) {
   const [front, setFront] = useState<string | null>(null);
   useEffect(() => { homesUp.n++; return () => { homesUp.n = Math.max(0, homesUp.n - 1); }; }, []);
   const it = shownPolls.value;
+  useHomeRows("polls", quiet ? null : it?.told.map((c) => c.poll.key) ?? []);
   if (!it || quiet) return null;
   const { scope, told } = it, card = it.open.find((c) => c.poll.key === front) ?? it.open.find((c) => waitsForMe(c, scope));
   const rows = it.open.filter((c) => c !== card).slice(0, SHOWN), all = it.open.length + told.length;
@@ -36,7 +38,7 @@ export function HomePolls({ quiet }: { quiet: boolean }) {
             </li>
           ))}
           {told.slice(0, SHOWN).map((c) => (
-            <li key={c.poll.key} class="poll-told">
+            <li key={c.poll.key} data-flip-key={c.poll.key} class="poll-told">
               <button type="button" class="home-row" onClick={() => { sawPolls(scope, [c]); openPolls(scope, { at: c.poll.key }); }}>
                 <span class="home-row-icon"><Icon name="check" size={18} /></span>
                 <span class="home-row-text">
