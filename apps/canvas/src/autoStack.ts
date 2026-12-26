@@ -10,6 +10,7 @@ import {
   buildTree, isBox, isPlaceholderBox, moveOps, topLevel, transact,
   type BoxShape, type Doc, type DocOp, type ParentId, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { pieceOf } from "./parts";
 import type { Layout } from "./spatial";
 import { apply, boxBounds, invert, localMatrix, placementOf, type Box, type Pt } from "./transform";
 
@@ -41,9 +42,9 @@ const PREVIEW_MOST = 400;
 const whole = (v: unknown, least: number, most: number, otherwise: number): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.round(v))) : otherwise;
 
-/** The stack a frame is, or undefined for any other shape. Read leniently: a number out of range is brought in, and only a way to run that is not known makes it a plain frame. */
+/** The stack a frame is, or undefined for any other shape. Read leniently: a number out of range is brought in, and only a way to run that is not known makes it a plain frame. In a copy of a part the original says where things stand (parts.ts), so nothing is arranged there. */
 export function stackOf(s: Shape | undefined): Stack | undefined {
-  if (!isBox(s) || s.kind !== "frame" || s.timeline !== undefined) return undefined;
+  if (!isBox(s) || s.kind !== "frame" || s.timeline !== undefined || pieceOf(s)?.b) return undefined;
   const k = s.stack as Partial<Stack> | undefined;
   if (!k || typeof k !== "object" || Array.isArray(k) || !STACK_DIRS.includes(k.dir as StackDir)) return undefined;
   const dir = k.dir as StackDir;
@@ -430,7 +431,7 @@ export function guessStack(boxes: readonly { id: ShapeId; b: Rect }[], dir?: Sta
 /** What can be made a stack: one frame that is not a timeline, or shapes that a frame can go round. */
 export function canStack(layout: Layout, ids: readonly ShapeId[]): boolean {
   const [one, more] = ids, s = one === undefined ? undefined : layout.doc.get(one);
-  if (one !== undefined && more === undefined && isBox(s) && s.kind === "frame") return s.timeline === undefined && !stackOf(s);
+  if (one !== undefined && more === undefined && isBox(s) && s.kind === "frame") return s.timeline === undefined && !pieceOf(s)?.b && !stackOf(s);
   return ids.filter((id) => isBox(layout.doc.get(id))).length > 1;
 }
 

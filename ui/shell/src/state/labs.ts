@@ -256,6 +256,7 @@ export type LabId =
   | "fanoutcreative"
   | "fifteen"
   | "filechanges"
+  | "filecollections"
   | "filedrag"
   | "filefinder"
   | "fileflags"
@@ -264,6 +265,7 @@ export type LabId =
   | "filenames"
   | "filepreviews"
   | "fileproblems"
+  | "filerules"
   | "filesgit"
   | "filespace"
   | "filestable"
@@ -3079,7 +3081,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. A timeline lays them out day by day, under a strip that shows when you wrote most. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },
@@ -3166,6 +3168,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Press Space on a file to see it large over the list, and the arrow keys for the next one. Pictures zoom, documents scroll, sound and video play. A details panel gives a file's size, date and more, what a folder holds in all, and the totals of picked files.",
     where: "Files: Space on a file, or the eye and the panel beside an open file's name",
     switch: { kind: "app", app: FILES_APP, key: "labsLook" },
+  },
+  {
+    id: "filerules",
+    name: "Folder rules",
+    sentence: "Say what a file is like, and Files moves, copies, renames or marks each one that comes into the folder. You see which files fit before a rule is on, nothing is replaced or deleted, and each run can be undone.",
+    where: "Files: the folder's More, then Sort this folder by rules",
+    switch: { kind: "app", app: FILES_APP, key: "labsRules" },
   },
   {
     id: "comparefiles",

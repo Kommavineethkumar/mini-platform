@@ -12,6 +12,8 @@ import type { ToolEntry } from "./kinds";
 import { FLAG_KEYS } from "./layerFlags";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
 import { SIZE_KEYS } from "./textSize";
+import { LIST_KEYS, LIST_NAME, MARK_KEYS, MARK_NAME } from "./wordOps";
+import { MARKS } from "./wordStyle";
 import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
 /** The key that opens the sheet. */
@@ -67,9 +69,12 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = t
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
       { label: "Make the text larger", keys: [SIZE_KEYS.larger] },
       { label: "Make the text smaller", keys: [SIZE_KEYS.smaller] },
+      ...MARKS.map((m) => ({ label: `${MARK_NAME[m]} text`, keys: [MARK_KEYS[m]] })),
+      ...(["bullet", "number"] as const).map((l) => ({ label: LIST_NAME[l], keys: [LIST_KEYS[l]] })),
       { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Make a stack that keeps its spacing", keys: ["Shift+A"] },
       { label: "In a stack, move along it", keys: [ARROWS] },
+      { label: "Make a part", keys: ["Mod+Alt+K"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
       { label: "Bring forward", keys: ["Shift+]"] },

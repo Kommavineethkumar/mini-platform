@@ -77,7 +77,7 @@ async function mount(all: ReturnType<typeof coll>[] = [], settings: Record<strin
   (disk.fake.ctx as { settings: unknown }).settings = settings;
   for (const c of all) disk.fake.store.set(keyOf(c.id), c);
   await act(() => render(<App />, root));
-  await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
+  await waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
   await settle(30);
 }
 const kept = (id = ID) => disk.fake.store.get(keyOf(id)) as Collection | undefined;
@@ -92,8 +92,10 @@ const labelled = (text: string) => { const l = [...document.querySelectorAll("la
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const home = () => root.querySelector<HTMLElement>('section[aria-label="Collections"]');
 const page = () => root.querySelector<HTMLElement>(".coll-page");
-const openHome = async () => { await openMore(root); await press(menuItem("Collections")); await vi.waitFor(() => expect(home()).not.toBeNull()); await settle(60); };
-const openOne = async (name = "Trip") => { await openHome(); await press([...(home()?.querySelectorAll<HTMLElement>(".coll-card-open") ?? [])].find((b) => b.textContent?.includes(name))); await vi.waitFor(() => expect(page()).not.toBeNull()); await settle(60); };
+/** The pages and their forms load when they are first wanted, which takes longer while other suites run beside this one. */
+function waitFor<T>(f: () => T | Promise<T>) { return vi.waitFor(f, { timeout: 4000 }); }
+const openHome = async () => { await openMore(root); await press(menuItem("Collections")); await waitFor(() => expect(home()).not.toBeNull()); await settle(60); };
+const openOne = async (name = "Trip") => { await openHome(); await press([...(home()?.querySelectorAll<HTMLElement>(".coll-card-open") ?? [])].find((b) => b.textContent?.includes(name))); await waitFor(() => expect(page()).not.toBeNull()); await settle(60); };
 const rows = () => [...(page()?.querySelectorAll<HTMLElement>(".coll-row") ?? [])];
 const names = () => rows().map((r) => r.querySelector(".coll-name")?.textContent);
 const rowOf = (name: string) => rows().find((r) => r.querySelector(".coll-name")?.textContent === name);
@@ -110,13 +112,13 @@ it("an empty page offers the first one, and a file goes into a new one from its 
   await mount();
   await openHome(); expect(home()?.textContent).toContain("Keep files together, wherever they are");
   await key(home()?.querySelector("button"), "Escape"); expect(home()).toBeNull();
-  await menuOf(listRow("Notes.md")); await press(menuItem("Add to a collection…")); await vi.waitFor(() => expect(dialog()).not.toBeNull());
-  await press(button("New collection…", dialog())); await vi.waitFor(() => expect(labelled("Name")).not.toBeNull());
+  await menuOf(listRow("Notes.md")); await press(menuItem("Add to a collection…")); await waitFor(() => expect(dialog()).not.toBeNull());
+  await press(button("New collection…", dialog())); await waitFor(() => expect(labelled("Name")).not.toBeNull());
   await press(button("Make it with this")); expect(dialog()?.textContent).toContain("Give it a name."); expect(all()).toHaveLength(0);
   await type(labelled("Name") as HTMLInputElement, "  Lisbon   trip "); await press(button("Make it with this")); await settle(40);
   expect(dialog()).toBeNull(); expect(all()[0]).toMatchObject({ name: "Lisbon trip", items: [{ path: "Notes.md", kind: "file", size: 6 }] });
   // The next one goes into it in two presses, with Undo; the file itself stays.
-  await menuOf(listRow("Ideas.md")); await press(menuItem("Add to a collection…")); await vi.waitFor(() => expect(dialog()?.querySelector(".coll-choice")).not.toBeNull());
+  await menuOf(listRow("Ideas.md")); await press(menuItem("Add to a collection…")); await waitFor(() => expect(dialog()?.querySelector(".coll-choice")).not.toBeNull());
   await press(dialog()?.querySelector<HTMLElement>(".coll-choice")); await settle(40);
   expect(sdk.toast).toHaveBeenLastCalledWith("Added “Ideas.md” to “Lisbon trip”", "Undo change"); expect(all()[0]?.items).toHaveLength(2);
   await undo(); expect(all()[0]?.items.map((i) => i.path)).toEqual(["Notes.md"]); expect(disk.fake.files.has("Ideas.md")).toBe(true);
@@ -139,9 +141,9 @@ it("one page: its files from any folder, notes, an order by hand, search and sor
   await openOne();
   expect(names()).toEqual(["plan.md", "May.pdf", "Notes.md", "Bills"]); expect(page()?.textContent).toContain("3 files and 1 folder"); expect(page()?.textContent).toContain("Lisbon in June");
   await key(rowOf("Notes.md")?.querySelector(".coll-open"), "ArrowUp", { altKey: true }); expect(paths()).toEqual(["Trip/plan.md", "Notes.md", "Bills/May.pdf", "Bills"]);
-  await menuOf(rowOf("Notes.md")); expect(menuItem("Open")).not.toBeNull(); expect(menuItem("Rename")).not.toBeNull(); expect(menuItem("Move to Trash")).not.toBeNull();
-  await press(menuItem("Add a note…")); await vi.waitFor(() => expect(labelled("Note")).not.toBeNull());
-  await type(labelled("Note") as HTMLTextAreaElement, "Read on the train"); await act(() => { document.querySelector(".coll-noting")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(40);
+  await menuOf(rowOf("Notes.md")); expect(menuItem("Open")).not.toBeNull(); expect(menuItem("Rename")).not.toBeNull(); expect(menuItem("Move to Trash")?.textContent).toBe("Move to Trash"); // Delete takes out here, so no key is named for Trash.
+  await press(menuItem("Add a note…")); await waitFor(() => expect(labelled("Note")).not.toBeNull());
+  await type(labelled("Note") as HTMLTextAreaElement, "Read on the train"); await key(labelled("Note"), "Enter"); await settle(40);
   expect(rowOf("Notes.md")?.querySelector(".coll-note")?.textContent).toBe("Read on the train"); expect(kept()?.items[1]?.note).toBe("Read on the train");
   await type(page()?.querySelector<HTMLInputElement>('input[type="search"]'), "train"); expect(names()).toEqual(["Notes.md"]);
   await type(page()?.querySelector<HTMLInputElement>('input[type="search"]'), ""); await pick(page()?.querySelector("select"), "name"); expect(names()).toEqual(["Bills", "May.pdf", "Notes.md", "plan.md"]); expect(kept()?.sort).toBe("name");
@@ -155,11 +157,11 @@ it("one page: its files from any folder, notes, an order by hand, search and sor
 
 it("one that fills itself shows what fits while it is chosen, and keeps up", async () => {
   await mount();
-  await openHome(); await press(button("New collection", home())); await vi.waitFor(() => expect(labelled("Name")).not.toBeNull());
+  await openHome(); await press(button("New collection", home())); await waitFor(() => expect(labelled("Name")).not.toBeNull()); await waitFor(() => expect(document.activeElement).toBe(labelled("Name")));
   await type(labelled("Name") as HTMLInputElement, "Bills"); await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === "It fills itself"));
   await settle(60); expect(dialog()?.querySelector(".coll-fits")?.textContent).toContain("Choose at least one thing");
   await pick(labelled("Folder") as HTMLSelectElement, "Bills"); expect(dialog()?.querySelector(".coll-fits")?.textContent).toContain("2 files fit");
-  await press(button("Make collection")); await vi.waitFor(() => expect(page()).not.toBeNull()); await settle(80);
+  await press(button("Make collection")); await waitFor(() => expect(page()).not.toBeNull()); await settle(80);
   expect(names().sort()).toEqual(["June.pdf", "May.pdf"]); expect(page()?.querySelector(".coll-rule")?.textContent).toBe("In Bills");
   disk.fake.files.set("Bills/July.pdf", { content: "x", kind: "file", mtime: Date.now() });
   await press(button("More for Bills", page())); await press(menuItem("Look again now")); await settle(80);
@@ -169,7 +171,8 @@ it("one that fills itself shows what fits while it is chosen, and keeps up", asy
 
 it("a file that is gone says so and is found again; one in Trash says that", async () => {
   await mount([coll("Trip", [item("Old/hotel.md", { size: 6 }), item("Lost.md", { size: 99 }), item("Notes.md")])]);
-  await openOne(); await vi.waitFor(() => expect(rowOf("hotel.md")?.textContent).toContain("No longer in Old"));
+  await openOne(); await waitFor(() => expect(rowOf("hotel.md")?.textContent).toContain("No longer in Old"));
+  await press([...(page()?.querySelectorAll<HTMLElement>(".coll-tools [role=radio]") ?? [])].at(-1)); await settle(40); expect(page()?.querySelector(".coll-row")?.textContent).toContain("Notes.md"); // Tiles first, what is lost after them.
   await press(button("Find hotel.md")); await settle(80);
   expect(paths()).toEqual(["Trip/hotel.md", "Lost.md", "Notes.md"]); expect(sdk.toast).toHaveBeenLastCalledWith("Found “hotel.md” in Trip", "Undo change");
   await press(button("Find Lost.md")); await settle(80); expect(rowOf("Lost.md")?.textContent).toContain("Nothing here has its name or its size.");
@@ -180,10 +183,10 @@ it("a file that is gone says so and is found again; one in Trash says that", asy
 
 it("as a whole: copied into a folder of its own with one Undo, and saved as a list", async () => {
   await mount([coll("Trip", [item("Trip/plan.md"), item("Notes.md"), item("Lost.md")])]);
-  await openOne(); await press(button("More for Trip", page())); await press(menuItem("Copy files to a folder…")); await vi.waitFor(() => expect(dialog()?.textContent).toContain("Copy all of Trip")); await settle(30);
-  await press([...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => /^Copy( here| to|$)/.test(b.textContent?.trim() ?? ""))); await vi.waitFor(() => expect(disk.fake.files.has("Trip 2/plan.md")).toBe(true)); await settle(80);
+  await openOne(); await press(button("More for Trip", page())); await press(menuItem("Copy files to a folder…")); await waitFor(() => expect(dialog()?.textContent).toContain("Copy all of Trip")); await settle(30);
+  await press([...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => /^Copy( here| to|$)/.test(b.textContent?.trim() ?? ""))); await waitFor(() => expect(disk.fake.files.has("Trip 2/plan.md")).toBe(true)); await settle(80);
   expect(disk.fake.files.has("Trip 2/Notes.md")).toBe(true); expect(page()?.querySelector(".coll-foot")?.textContent).toContain("Copied 2 items to “Trip 2”. 1 item is no longer there and left out.");
-  await press(button("Undo", page())); await vi.waitFor(() => expect(disk.fake.files.has("Trip 2/plan.md")).toBe(false)); expect(disk.fake.files.has("Trip/plan.md")).toBe(true);
+  await press(button("Undo", page())); await waitFor(() => expect(disk.fake.files.has("Trip 2/plan.md")).toBe(false)); expect(disk.fake.files.has("Trip/plan.md")).toBe(true);
   await settle(60); await press(button("More for Trip", page())); await press(menuItem("Save a list as a table")); await settle(60);
   expect(disk.fake.files.get("Trip list.csv")?.content).toMatch(/^Name,Folder,Kind,.*\r\nplan.md,Trip,File,7,/);
 });
@@ -191,7 +194,7 @@ it("as a whole: copied into a folder of its own with one Undo, and saved as a li
 it("all of them: opened, edited and deleted with Undo, and one another window changed is not written over", async () => {
   await mount([coll("Trip", [item("Notes.md")]), coll("Taxes", [], { changed: 5 }, OTHER)]);
   await openHome(); expect([...(home()?.querySelectorAll(".coll-card-name") ?? [])].map((x) => x.textContent)).toEqual(["Taxes", "Trip"]);
-  await menuOf(home()?.querySelectorAll(".coll-card")[1]); await press(menuItem("Edit…")); await vi.waitFor(() => expect(labelled("Name")).not.toBeNull());
+  await menuOf(home()?.querySelectorAll(".coll-card")[1]); await press(menuItem("Edit…")); await waitFor(() => expect(labelled("Name")).not.toBeNull());
   disk.fake.store.set(keyOf(ID), { ...kept(), items: [item("Notes.md"), item("Ideas.md")] });
   await type(labelled("Name") as HTMLInputElement, "Lisbon"); await press(button("Save")); await settle(40);
   expect(kept()).toMatchObject({ name: "Lisbon" }); expect(paths()).toEqual(["Notes.md", "Ideas.md"]);

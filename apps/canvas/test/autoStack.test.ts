@@ -39,6 +39,8 @@ describe("arranging", () => {
     expect(stackOf(frame({ dir: "row", gap: -4, pad: "x" }))).toEqual({ v: 1, dir: "row", gap: 0, pad: 24, align: "start" });
     expect(stackOf(frame({ dir: "spiral" }))).toBeUndefined();
     expect(stackOf(frame(row, { timeline: {} }))).toBeUndefined();
+    // A copy of a part has its places from the original.
+    expect(stackOf(frame(row, { piece: { of: id(8), b: {} } }))).toBeUndefined();
     expect(stackOf(box("root", "V", 0, 0, 10, 10, { stack: row }))).toBeUndefined();
   });
 });

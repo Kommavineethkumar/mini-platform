@@ -7,6 +7,7 @@ import { between, validPos } from "./fractional";
 import type { TextSize } from "./textLayout";
 import { sizedTable } from "./table";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
+import type { TextMarks } from "./wordStyle";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -34,6 +35,15 @@ export interface BoxShape {
    * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
    */
   textSize?: TextSize;
+  /**
+   * How the shape's words look beside their size (wordStyle.ts): bold, italic, underlined, struck through or coloured, on all of them or on
+   * chosen ones; the side and the end of the shape they stand at; their face. Absent: the usual look. Each is read leniently, so a value
+   * this build does not know is the usual look and the shape stands. A build that does not know the fields keeps them and draws plain words.
+   */
+  textMarks?: TextMarks;
+  textAlign?: "left" | "center" | "right";
+  textPlace?: "top" | "middle" | "bottom";
+  textFont?: "serif" | "hand" | "mono";
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -79,6 +89,14 @@ export interface BoxShape {
    * rest of the frame stands. A build that does not know it keeps it.
    */
   talk?: FrameTalk;
+  /**
+   * Set on a frame that is a part (parts.ts): the original everyone's copies follow, or (`copy`) one linked copy of it. Read
+   * strictly (`partOf`): a malformed one is read as none and the frame stands. A build that does not know it keeps it, and shows
+   * the frame and what it holds as plain shapes.
+   */
+  part?: PartMark;
+  /** Set on a shape inside a part, and on the part's own frame: which shape of the original it is, and, in a copy, how that one looked when the copy last followed it (parts.ts). Read strictly (`pieceOf`). */
+  piece?: PieceMark;
   /**
    * Set on a frame once its sketch was sent to Creative for review (Trail, Labs: "The review travels with the board",
    * sketchReview.ts): the sketch's opaque key alone (16 letters and digits, the `sketchKey` the review went with), so every device on
@@ -154,7 +172,23 @@ export interface BoxShape {
    */
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * How the shape is drawn when that is not plain (drawStyle.ts): the width and the dash of its outline, its corners, a fill what is
+   * under it shows through, and a soft shadow. Each is absent when it is plain. Read leniently: a value this build does not know is
+   * the plain one, and the shape stands. A build that does not know them keeps them and draws the shape plainly.
+   */
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
+  corners?: Corners;
+  sheer?: boolean;
+  shadow?: boolean;
 }
+
+/** The width of a line or an outline, by name (drawStyle.ts says how wide each is). */
+export type Weight = "thin" | "regular" | "thick" | "heavy";
+export type Corners = "soft" | "round";
+/** What stands at an end of a line that has something there. */
+export type Mark = "arrow" | "open" | "hollow" | "dot" | "diamond" | "bar" | "cross";
 
 /** The talk a made frame was talked over in: its key and nothing else. */
 export interface FrameTalk { key: string }
@@ -229,6 +263,12 @@ export const LINES: readonly Line[] = ["dashed", "thick"];
  * stored it. A 0.2.0 build refuses a connector that carries `line` (its `validConnector` allows no key it does not
  * know): it does not draw that connector and cannot select or change it, and it leaves the entry in the room untouched.
  */
+/** The mark of a part's frame (parts.ts): which part of the library, and whether this is a linked copy of it or the original. `name` is the part's name as the original last had it. */
+export interface PartMark { v: 1; key: string; copy?: boolean; name?: string }
+/** What a copy may have of its own, as the original had it when the copy last followed it; a field that is not there was not set. */
+export type PieceLook = Partial<Pick<BoxShape, "text" | "textSize" | "textMarks" | "textAlign" | "textPlace" | "textFont" | "fill" | "stroke" | "weight" | "dash" | "corners" | "sheer" | "shadow" | "hidden">>;
+export interface PieceMark { of: ShapeId; b?: PieceLook }
+
 export interface Connector {
   kind: "connector";
   parent: { id: ParentId; pos: string };
@@ -251,8 +291,19 @@ export interface Connector {
   /** Set on an arrow of a map of code (codemap/way.ts): the points it goes through, in its parent's space. A build that does not know the field draws the plain connector. */
   via?: unknown;
   /** As on a box (`BoxShape`). */
+  piece?: PieceMark;
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * What an older Canvas has no word for (drawStyle.ts), each beside the nearest thing it does know, which is stored too: `curve` beside
+   * the elbow route, a mark beside an arrow head, `weight` beside a plain or thick `line`, `dash` beside a dashed one. Absent when the
+   * other field says it all, and read leniently as on a box. A build that does not know them keeps them and draws that nearest thing.
+   */
+  curve?: boolean;
+  fromMark?: Mark;
+  toMark?: Mark;
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -301,8 +352,10 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
+/** A shape inside a linked copy of a part, or the copy's own frame: nothing is dropped into it, as its original says what it holds (parts.ts). */
+const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -315,7 +368,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack", "part"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -623,7 +676,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
       const rank = tree.rank.get(id) ?? -1;
       if (rank <= bestRank || skip.has(id)) continue;
       const s = doc.get(id);
-      if (!s || !isBox(s) || s.kind !== "frame") continue;
+      if (!s || !isBox(s) || s.kind !== "frame" || inCopy(s)) continue;
       const q = apply(invert(w.transform(id)!), p);
       if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) {
         best = id;
@@ -634,7 +687,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
   }
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i], s = doc.get(id)!;
-    if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
+    if (!isBox(s) || s.kind !== "frame" || inCopy(s) || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
     if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;
   }

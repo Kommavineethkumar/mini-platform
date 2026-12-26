@@ -41,7 +41,7 @@ describe("what is left", () => {
   });
   it("says when there is no limit to say it of, and when the limit is passed", async () => {
     await write("1500 groceries");
-    expect((await overview()).text).toMatch(/^₹1,500 spent in December\. There is no monthly limit in Spending/);
+    expect((await overview()).text).toMatch(/^₹1,500 spent in December\. There is no monthly budget in Spending/);
     await m.spend("spending.limit.set.v1", { limit: 1000 });
     expect(await overview()).toMatchObject({ left: -500, text: expect.stringMatching(/^₹500 over ₹1,000 in December\./) });
   });
