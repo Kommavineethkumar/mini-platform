@@ -106,14 +106,15 @@ export function lookNow(noticed = false): void {
 
 let reading: Promise<void> | undefined;
 /** The apps to read at the next turn, besides what is always read; `all` for every one. */
-let wanted: { all: boolean; ids: Set<string> } | undefined;
+interface Wanted { all: boolean; ids: Set<string> }
+let wanted: Wanted | undefined;
 /** Read what no signal holds: the core settings, and what the apps keep. `ids`: only these apps; none given is all of them. */
 function readFacts(ids?: readonly string[]): Promise<void> {
   wanted ??= { all: false, ids: new Set() };
   if (ids) for (const id of ids) wanted.ids.add(id); else wanted.all = true;
   reading ??= (async () => {
-    for (let now = wanted; now; now = wanted) {
-      wanted = undefined;
+    const next = (): Wanted | undefined => { const w = wanted; wanted = undefined; return w; };
+    for (let now = next(); now; now = next()) {
       const facts = await loadChangedFacts();
       let list = historyFacts.peek()?.apps;
       const here = apps.peek().filter((a) => a.enabled !== false).map((a) => a.id).sort().join(" ");
@@ -121,13 +122,13 @@ function readFacts(ids?: readonly string[]): Promise<void> {
         const all = await api.apps().catch(() => undefined);
         if (all) list = all.filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.manifest.name, defs: plainDefs(a.id, a.manifest.settings ?? []), values: list?.find((x) => x.id === a.id)?.values }));
       }
-      const next: AppHere[] = [];
+      const read: AppHere[] = [];
       // One after another: this is not work anybody waits for.
       for (const a of list ?? []) {
         const labs = LABS.some((l) => l.switch.kind === "app" && l.switch.app === a.id), stale = now.all || now.ids.has(a.id) || !a.values;
-        next.push((a.defs.length || labs) && stale ? { ...a, values: await api.settings(a.id).catch(() => undefined) } : a);
+        read.push((a.defs.length || labs) && stale ? { ...a, values: await api.settings(a.id).catch(() => undefined) } : a);
       }
-      historyFacts.value = { facts, apps: next };
+      historyFacts.value = { facts, apps: read };
     }
   })().finally(() => { reading = undefined; });
   return reading;

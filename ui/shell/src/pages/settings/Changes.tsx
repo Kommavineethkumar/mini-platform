@@ -124,12 +124,14 @@ export function Changes({ navigate, toast }: PageProps) {
   );
 }
 
+/** General holds several pages: these two have a picture of their own. */
+const TAB_ICON: Readonly<Record<string, string>> = { shortcuts: "keyboard", tabs: "window", labs: "wand" };
 const rank = (s: string) => { const i = ORDER.indexOf(s); return i < 0 ? ORDER.length : i; };
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const few3 = (names: readonly string[]) => (names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", "));
 
 function PartIcon({ scope, name }: { scope: string; name: string }) {
-  return scope.startsWith("app:") ? <AppIcon appId={scope.slice(4)} name={name} size={24} /> : <span class="chs-i" aria-hidden="true"><Icon name={navItemOf(scope)?.icon ?? "gear"} size={14} /></span>;
+  return scope.startsWith("app:") ? <AppIcon appId={scope.slice(4)} name={name} size={24} /> : <span class="chs-i" aria-hidden="true"><Icon name={TAB_ICON[scope] ?? navItemOf(scope)?.icon ?? "gear"} size={14} /></span>;
 }
 
 function Row({ c, row, place, busy, onUndo, onOpen }: { c: Change; row?: HistoryRow; place: string; busy: boolean; onUndo: () => void; onOpen: () => void }) {
