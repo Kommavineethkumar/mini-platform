@@ -4,6 +4,7 @@
 pub mod access;
 pub mod access_reviews;
 pub mod admin;
+pub mod announcements;
 pub mod blocked_escalation;
 pub mod bots;
 pub mod check_digests;

@@ -114,7 +114,7 @@ it("waits while the person records, and never hides that", async () => {
 it("asks before it leaves a section with words half written in it", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   await show(scopeOf("Sam"));
-  await press("Voice settings"); await press("More voice options");
+  await press("Voice settings"); await press("Open Words and snippets");
   const box = root.querySelector<HTMLInputElement>('[aria-label="When Voice hears"]'); if (!box) throw new Error(said());
   await act(() => { box.value = "Pria"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await askFor(KEY);

@@ -27,7 +27,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
+import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
@@ -889,7 +889,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (!id || !view || !what || (d.carries !== "words" && d.carries !== "shape")) return null;
       const params = plainParams(d.params, d.carries === "shape" ? TAKE_SHAPE_BYTES_MAX : TAKE_PARAMS_BYTES_MAX);
       if (!params) return null;
-      return { type: "places.take", id, view, params, carries: d.carries, what };
+      if (d.withWords === undefined) return { type: "places.take", id, view, params, carries: d.carries, what };
+      const withWords = d.carries === "shape" ? plainParams(d.withWords, TAKE_NAMED_BYTES_MAX) : null;
+      return withWords ? { type: "places.take", id, view, params, carries: d.carries, withWords, what } : null;
     }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
