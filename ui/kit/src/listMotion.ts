@@ -15,6 +15,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow, sameLook, type RowPlace } from "./exit";
 import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { lift } from "./lift";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -90,39 +91,6 @@ function measure(root: HTMLElement, selector: string, keys: readonly string[], n
     row.look = sameLook(row.el);
   }
   return out;
-}
-
-/** The colour behind `el`: the nearest solid fill. Null where that is not a plain colour (glass, a picture). */
-function ground(el: HTMLElement): string | null {
-  for (let n: HTMLElement | null = el.parentElement; n; n = n.parentElement) {
-    const cs = getComputedStyle(n);
-    if (cs.backgroundImage !== "none") return null;
-    const c = cs.backgroundColor;
-    if (!c || c === "transparent" || /[,/]\s*0\)$/.test(c)) continue;
-    return /^rgba\(|\/\s*[\d.]+%?\)$/.test(c) ? null : c;
-  }
-  return null;
-}
-
-/** For the length of a flight, a row that passes over others is above them and covers their words. Returns the undo. */
-function lift(el: HTMLElement): () => void {
-  const was = { position: el.style.position, zIndex: el.style.zIndex, background: el.style.background, transition: el.style.transition };
-  const cs = getComputedStyle(el);
-  if (cs.position === "static") el.style.position = "relative";
-  el.style.zIndex = "1";
-  // On a plane that is not drawn as a plain fill (a tinted or clear sidebar) the list says what stands for it.
-  const under = cs.getPropertyValue("--list-ground").trim() || ground(el);
-  if (under && cs.backgroundImage === "none") {
-    const own = cs.backgroundColor;
-    // Rows ease their hover colour; the cover must be there, and gone, in one frame or words show through and the row blinks.
-    el.style.transition = "none";
-    el.style.background = `linear-gradient(${own}, ${own}), ${under}`;
-  }
-  return () => {
-    el.style.position = was.position; el.style.zIndex = was.zIndex; el.style.background = was.background;
-    if (el.isConnected) void getComputedStyle(el).backgroundColor;
-    el.style.transition = was.transition;
-  };
 }
 
 /** A list that a press changed: its rows and what stands around it, read before the change. */
