@@ -190,7 +190,7 @@ export function quoteActions({ pick, newId, assists, undoing, keepClient, blank,
         }
         const same = was.answer?.is === status;
         if (same && !given && input.reason === undefined) throw refuse(`${was.number} was marked as ${status} on ${shortDay(was.answer?.on ?? now, now)} already.`, "conflict");
-        const on = same && !given ? was.answer?.on ?? now : day, sent = was.sent ?? (was.date <= on ? was.date : on);
+        const on = same && !given ? was.answer?.on ?? now : day, sent = was.sent ?? (daysBetween(was.date, on) < 0 ? on : was.date);
         if (on < sent) throw refuse(`It was sent on ${shortDay(sent, now)}. Choose that day or a later one.`);
         const why = input.reason === undefined ? (same ? was.answer?.why ?? "" : "") : textOf(input.reason, "The reason", REASON_MAX), replaced = await replace(d, all, was, on);
         const q = all.put({ ...was, sent, from: was.from ?? d.book.details, answer: { is: status, on, ...(why ? { why } : {}) } }), late = lateBy(quoteRowOf(q));

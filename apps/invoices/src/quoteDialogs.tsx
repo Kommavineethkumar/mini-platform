@@ -18,7 +18,7 @@ export function AnswerDialog({ of, is, desk, onClose }: { of: QuoteRowOut; is: A
       <form class="fields" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <ErrorNote error={error} />
         <Segmented kind="choice" label="What the client said" value={answer} onChange={(v) => { clear(); setAnswer(v); }} items={[{ value: "accepted", label: "Accepted" }, { value: "declined", label: "Declined" }]} />
-        <DateField label={answer === "accepted" ? "Accepted on" : "Declined on"} value={date} max={today} onInput={(v) => { clear(); setDate(v); }} hint={answer === "accepted" && late > 0 ? `It held until ${longDay(of.until)}. You can still accept it.` : undefined} />
+        <DateField label={answer === "accepted" ? "Accepted on" : "Declined on"} value={date} min={of.sentOn} max={today} onInput={(v) => { clear(); setDate(v); }} hint={answer === "accepted" && late > 0 ? `It held until ${longDay(of.until)}. You can still accept it.` : undefined} />
         <Field label={answer === "accepted" ? "What they said, if you like" : "Why, if they said"} value={reason} onInput={(v) => { clear(); setReason(v.slice(0, REASON_MAX)); }} hint="Only for you. It is not on the quote." />
         <button type="submit" hidden>Save</button>
       </form>

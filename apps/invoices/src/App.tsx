@@ -128,6 +128,9 @@ export function App() {
 
   const toQuote = (to: QuoteWhere): void => { setPlace("quotes"); setQuote(to); page.current?.scrollTo?.(0, 0); };
 
+  /** The quote an invoice was made from. It may be deleted since. */
+  const fromQuote = (id: string): void => { api.call("invoices.quote.get.v1", { id }).then(() => toQuote({ at: "one", id }), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? new Error("That quote is not there any more.") : e)); };
+
   // One that is linked to something in another app, once the list is here.
   const [linked, setLinked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen(setLinked), []);
@@ -196,7 +199,7 @@ export function App() {
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
-            onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={(id) => toQuote({ at: "one", id })} />
+            onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={fromQuote} />
         : (
           <div class="column">
             {places}

@@ -170,7 +170,7 @@ export function readQuote(v: unknown): Quote | null {
   const inv = isObj(v) ? readInvoice({ ...v, due: v.until }) : null;
   if (!inv || !isObj(v)) return null;
   const { due, payments: _payments, sent: _sent, over: _over, quote: _quote, ...rest } = inv;
-  return { ...rest, until: due < inv.date ? inv.date : due, opening: text(v.opening), terms: text(v.terms), pay: v.pay === true, ...marksOf(v) };
+  return { ...rest, until: daysBetween(inv.date, due) < 0 ? inv.date : due, opening: text(v.opening), terms: text(v.terms), pay: v.pay === true, ...marksOf(v) };
 }
 
 export const readQuoteRows = (v: unknown): QuoteRow[] => listOf(isObj(v) ? v.rows : undefined).flatMap((r) => {
