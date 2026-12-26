@@ -188,7 +188,8 @@ Added 2026-12-24. For a teammate whose clock is an hour or more from the reader'
 - **Their own hours** count in place of eight to seven for whoever wrote them in "Meet your team", once this window has read what people wrote there (`state/aboutStore.ts`).
 - **The time** is in the reader's way of writing one (12 or 24 hours), follows summer time on both sides, and moves with the status clock every 30 s, which stands still while the window is hidden.
 - **Beside a choice** (handing an item or one's work over, a mention, a question, asking somebody to join from the command bar) there is one line at most: that somebody is away, else what they say of themselves, else the hour. A time that was said stays for ten minutes, so a screen reader does not hear every minute. It informs and stops nobody.
-- **Not there:** on the paired phone, in the Portal, and for apps and agents. A weekend is Saturday and Sunday everywhere.
+- **In the Portal** a person's profile shows their time of day and whether it is within their hours, from this same room (`docs/PORTAL_API.md`, Profiles). Hours written there carry `hoursFrom: "profile"`, which "Meet your team" keeps (`withProfile`, `state/aboutStore.ts`) and the Portal server does not tell guests.
+- **Not there:** on the paired phone, and for apps and agents. A weekend is Saturday and Sunday everywhere.
 
 ### Before you go
 

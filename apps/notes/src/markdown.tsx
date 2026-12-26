@@ -13,6 +13,8 @@ import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { codeBlocks, type CodeBlock } from "./code/block";
 import { CodeCard, type CodeCards } from "./code/CodeCard";
+import { ColumnsView } from "./columns/ColumnsView";
+import { columnsIn } from "./columns/model";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { isDiagram } from "./rich/diagram";
 import { BoxView, DiagramView, MathBlock, MathInLine, type ChangeLine } from "./rich/RichViews";
@@ -69,6 +71,8 @@ export interface MarkdownProps {
    * a line outside code and lists; the text itself is never changed. Without it every line reads as before.
    */
   block?: (line: string) => ComponentChildren | null;
+  /** A part of another note (liveparts/): a line that this answers for is drawn as what it returns, also right under other words. Keep it the same function between renders. */
+  part?: (line: string, n: number) => ComponentChildren | null;
   /** A box's kind, or whether it starts closed, was changed on the page (rich/): one line of the note. Without it boxes are only read. Keep it the same function between renders. */
   onChangeLine?: ChangeLine;
 }
@@ -263,7 +267,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
   const pictures = (at: number) => c.pictures?.row(lines[at]?.text ?? "") ?? null;
-  const starts = (at: number) => startsBlock(lines, at) || !!pictures(at);
+  const part = (at: number) => { const l = lines[at]; return l && c.part ? c.part(l.text, l.n) : null; };
+  const starts = (at: number) => startsBlock(lines, at) || !!pictures(at) || part(at) !== null;
   if (c.note) {
     i = Math.max(0, lines.findIndex((l) => l.text.trim()));
     // Pictures at the top stand over the title, which is the first line with words (core.ts `titleSpan`).
@@ -321,6 +326,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const box = boxAt((k) => lines[k]?.text, i);
       if (box) {
         const inside = lines.slice(i + 1, box.to).map((l, k) => ({ text: box.body[k] ?? "", n: l.n })), filled = inside.some((l) => l.text.trim());
+        if (box.head.look === "columns") {
+          const say = (l: Line | undefined) => ({ n: l?.n, text: l ? c.written?.[l.n] ?? "" : "" });
+          out.push(<ColumnsView head={box.head} title={box.head.title ? inline(box.head.title, c) : null} first={say(lines[i])} last={say(lines[box.to - 1])} onChange={c.readOnly ? undefined : c.onChangeLine}
+            columns={columnsIn(box.body).map((k) => { const own = inside.slice(k.from, k.to); return { filled: own.some((l) => l.text.trim()), drawn: blocks(own, { ...c, note: false, table: undefined, lineEnd: undefined }) }; })} />);
+          i = box.to;
+          continue;
+        }
         out.push(
           <BoxView head={box.head} title={box.head.title ? inline(box.head.title, { ...c, inLink: box.head.fold !== "" ? true : c.inLink, ...(box.head.fold ? { onWikiLink: undefined, onTag: undefined } : {}) }) : null} filled={filled} line={at} written={at === undefined ? "" : c.written?.[at] ?? ""} onChange={c.readOnly ? undefined : c.onChangeLine}>
             {filled && blocks(inside, { ...c, note: false, table: undefined, lineEnd: undefined })}
@@ -401,6 +413,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       continue;
     }
 
+    const shown = part(i);
+    if (shown !== null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{shown}</div>); i++; continue; }
+
     const own = c.block?.(lines[i]?.text ?? "");
     if (own != null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{own}</div>); i++; continue; }
 
@@ -442,6 +457,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.names !== p.names ||
       next.note !== p.note ||
       next.block !== p.block ||
+      next.part !== p.part ||
       next.onChangeLine !== p.onChangeLine
     );
   }
