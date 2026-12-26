@@ -1,5 +1,6 @@
 // Every open to-do across the notes, for other apps, recipes and agents (`notes.todos.open.v1`). Pure: bundled into worker.js.
 // (The ones ticked lately are ticked.ts.)
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { clampLimit, type Note } from "../core";
 import { filterTodos, plainWords, todosIn, withoutDate } from "./model";
 
@@ -36,14 +37,13 @@ export function msOf(v: unknown, what: string): number | undefined {
   return v;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "Pay the deposit 2026-12-25" as people say it, with the year when it is another one. */
 function saidOf(shown: string, due: string | null, today: string): string {
   const words = due ? withoutDate(shown, due, today) : shown;
   // Written in words already ("Ship by 5 Jan"), it stays as the person put it.
   if (!due || !shown.slice(words.length).includes(due)) return cut(shown);
   const [y = "", m = "", d = ""] = due.split("-");
-  return `${cut(words)}, due ${Number(d)} ${MONTHS[Number(m) - 1]}${y === today.slice(0, 4) ? "" : ` ${y}`}`;
+  return `${cut(words)}, due ${sayDate(Number(d), SHORT_MONTHS[Number(m) - 1] ?? "", y === today.slice(0, 4) ? undefined : y)}`;
 }
 
 /** To-dos under their note's title, as plain points: saved in a note, they do not become to-dos a second time. */

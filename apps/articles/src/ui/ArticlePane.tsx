@@ -21,7 +21,9 @@ import { Sun } from "./marks";
 import { MoreMenu, MoreRows } from "./Menu";
 import { growTitle, type From } from "./motion";
 import { useOrigin } from "./origin";
-import type { Reading } from "./params";
+import { copyLink, openPage } from "./links";
+import { keyOf, type Reading } from "./params";
+import { keepPlace, placeIn } from "./places";
 import { PlaysPart } from "./PlaysPart";
 import { ArticleSkeleton } from "./Skeletons";
 import type { State, Store } from "./store";
@@ -99,6 +101,9 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   /** Something to watch or to hear: none of what belongs to a text (its minutes, how far it was read, reading it aloud). */
   const plays = post?.plays ?? page?.plays, keptAt = got?.pageId, savedHere = plays ? undefined : keptAt;
 
+  /** A post that is not saved keeps its place too, on this device. */
+  const mark = !keptAt && post && got && !got.short && !plays ? keyOf({ kind: "post", siteId: post.siteId, id: post.id }) : undefined, holds = !!savedHere || !!mark;
+
   const load = useCallback(() => {
     setError(null);
     let live = true;
@@ -117,25 +122,26 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const tell = useCallback(() => {
     const p = place.current;
     clearTimeout(p.timer);
-    if (!savedHere || Math.abs(p.at - p.told) < 0.01) return;
+    if (!holds || Math.abs(p.at - p.told) < 0.01) return;
     p.told = p.at;
-    void store.progress(savedHere, p.at, p.at >= DONE);
-  }, [savedHere]);
+    if (savedHere) void store.progress(savedHere, p.at, p.at >= DONE);
+    else if (mark) keepPlace(mark, p.at > 0.02 && p.at < DONE ? p.at : 0);
+  }, [savedHere, mark]);
   useLayoutEffect(() => {
-    const el = scroller.current, start = got?.page?.progress ?? 0;
-    if (!savedHere || !el) return;
+    const el = scroller.current, start = mark ? placeIn(mark) : got?.page?.progress ?? 0;
+    if (!holds || !el) return;
     // Opened where words were found, it stays there.
     if (!finds.current && !got?.page?.finishedAt && start > 0.02 && start < DONE) el.scrollTop = start * (el.scrollHeight - el.clientHeight);
     place.current.at = place.current.told = start;
     if (bar.current) bar.current.style.transform = `scaleX(${finds.current || (progressOf(el) === 1 && start < DONE) ? start : progressOf(el)})`;
     return tell;
-  }, [savedHere]);
+  }, [savedHere, mark]);
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
     setScrolled(el.scrollTop > 96);
     // Jumping from match to match, or to a highlight, is not reading: how far the person got stays as it was.
-    if (!savedHere || finds.current || performance.now() < jumped.current) return;
+    if (!holds || finds.current || performance.now() < jumped.current) return;
     const p = place.current;
     p.at = progressOf(el);
     if (bar.current) bar.current.style.transform = `scaleX(${p.at})`;
@@ -157,7 +163,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     if (!plays) return;
     void openAddress(plays.url).then(() => { if (keptAt && isSaved) void store.progress(keptAt, 1, true); }, (e) => store.failed("Could not open it.", e));
   };
-  const open = () => { void openAddress(url).catch((e) => store.failed("Could not open the page.", e)); };
+  const open = () => { void openPage(store, url); };
 
   // -------------------------------------------------- reading aloud: for as long as this article is open and on screen
   const listener = useMemo(() => new Listener(() => store.say("That was the whole article")), []);
@@ -196,7 +202,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   // A post found on its site's page is only a headline here, so its text is fetched without asking. Once: after that there is a button.
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
-  const copy = async () => { try { await navigator.clipboard.writeText(url); store.toast({ text: "Link copied." }); } catch { store.toast({ text: "Could not copy the link.", kind: "danger", icon: "warn" }); } };
+  const copy = () => copyLink(store, url);
   const cards = useMemo(() => (got && !got.short ? makeCardsFrom(url, name, got.blocks) : null), [got, name, url]);
   const makesApp = useMakeApp(), seed = useMemo(() => (makesApp && got ? makeAppFrom(reading, name, got.blocks) : null), [makesApp, got, name]);
   const makeApp = () => {
@@ -220,7 +226,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         {!tight && !samePage && <Button kind="ghost" icon="globe" disabled={!url} onClick={open}>Open page</Button>}
         <MoreMenu label="More for this article">{(close) => <>
           {tight && !samePage && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
-          {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{markWords(post)}</MenuItem>}
+          {post && <MenuItem icon="mail" shortcut="M" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{markWords(post)}</MenuItem>}
           {canListen() && !plays && <MenuItem icon={listening ? "stop" : "speaker"} shortcut={listening ? undefined : "L"} disabled={!got} onClick={() => { close(); if (listening) listener.stop(); else void listen(); }}>{listening ? "Stop reading aloud" : "Read aloud"}</MenuItem>}
           {post && site && <MenuItem icon="filter" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
@@ -228,8 +234,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {shared && team ? <MenuItem icon="users" onClick={() => { close(); onTeam(); }}>{`See what ${team.place} shares`}</MenuItem>
             : mayShare && <MenuItem icon="share" onClick={() => { close(); setSharing(true); }}>{`Share with ${team.place}…`}</MenuItem>}
-          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, savedHere, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
-            {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, holds, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
+            {holds && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
             <MenuItem icon="layers" disabled={!cards} onClick={() => { close(); if (cards) void askForCards(store, cards); }}>{MAKE_CARDS_LABEL}</MenuItem>
             {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
           </MoreRows>
@@ -237,7 +243,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="plus" shortcut="+" disabled={textStep >= 3} onClick={() => onTextStep(1)}>Larger text</MenuItem>
           <MenuItem icon="minus" shortcut="-" disabled={textStep <= -1} onClick={() => onTextStep(-1)}>Smaller text</MenuItem>
         </>}</MoreMenu>
-        {savedHere && <span class="reached" aria-hidden="true"><i ref={bar} /></span>}
+        {holds && <span class="reached" aria-hidden="true"><i ref={bar} /></span>}
       </div>
       {finding.open > 0 && <FindBar finding={finding} scroller={scroller} text={got} />}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the text scrolls, so the keyboard needs to reach it */}

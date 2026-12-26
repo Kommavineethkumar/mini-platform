@@ -5,6 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import type { Exercise } from "./exercises";
+import { usePop } from "./motion";
 import { More, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
 import { type AnyDistance, bareTime, clock, isBlank, isWhole, type Kind, readNumber, readTime, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
@@ -28,7 +29,7 @@ const WEIGHT_STEP = { kg: 2.5, lb: 5 }, DISTANCE_STEP: Record<AnyDistance, numbe
 
 export function Editor(p: EditorProps) {
   const { desk, items, change, exercises } = p;
-  const [picking, setPicking] = useState(false), box = useRef<HTMLDivElement>(null), added = useRef<string | null>(null);
+  const [picking, setPicking] = useState(false), [swapping, setSwapping] = useState<OpenItem | null>(null), box = useRef<HTMLDivElement>(null), added = useRef<string | null>(null);
   useKeepFocus(box);
   useListMotion(box, items.map((i) => i.key));
 
@@ -50,6 +51,23 @@ export function Editor(p: EditorProps) {
     });
     desk.say(`${name}, now ${items.findIndex((x) => x.key === key) + by + 1} of ${items.length}.`);
   };
+  /** What was going to come next comes last: the machine is taken. */
+  const later = (item: OpenItem, name: string): void => {
+    const at = items.indexOf(item);
+    change((list) => [...list.filter((i) => i.key !== item.key), ...list.filter((i) => i.key === item.key)]);
+    desk.tell(`${name} is last now.`, () => change((list) => { const now = list.find((i) => i.key === item.key), rest = list.filter((i) => i.key !== item.key); return now ? [...rest.slice(0, at), now, ...rest.slice(at)] : list; }));
+  };
+  /** Another exercise in the same place, with as many sets. What was written down of the first one stays, above it. */
+  async function swap(item: OpenItem, e: Exercise): Promise<void> {
+    setSwapping(null);
+    const old = exercises.get(item.ex);
+    if (!old || e.id === item.ex) return;
+    const last = await p.onKnow(e), done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = Math.max(1, item.sets.length - done.length), key = `i${Date.now().toString(36)}`;
+    const fresh: OpenItem = { key, ex: e.id, sets: Array.from({ length: left }, () => ({ v: {} })) };
+    change((list) => list.flatMap((x) => (x.key !== item.key ? [x] : done.length ? [{ ...x, sets: done }, fresh] : [fresh])));
+    desk.tell(`${e.name} in place of ${old.name}.`, () => change((list) => { const at = list.findIndex((x) => x.key === key), rest = list.filter((x) => x.key !== key); return at < 0 ? list : done.length ? rest.map((x) => (x.key === item.key ? item : x)) : [...rest.slice(0, at), item, ...rest.slice(at)]; }));
+    setTimeout(() => { const card = box.current?.querySelector<HTMLElement>(`[data-key="${key}"]`); card?.scrollIntoView?.({ block: "nearest" }); card?.querySelector<HTMLElement>("input")?.focus(); }, 60);
+  }
   const remove = (item: OpenItem, name: string): void => {
     const at = items.indexOf(item);
     change((list) => list.filter((i) => i.key !== item.key));
@@ -70,7 +88,7 @@ export function Editor(p: EditorProps) {
         return e && (
           <ExerciseCard key={item.key} desk={desk} item={item} exercise={e} last={p.last.get(item.ex)} onSet={p.onSet}
             change={(sets) => change((list) => list.map((x) => (x.key === item.key ? { ...x, sets: sets(x.sets) } : x)))}
-            onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onRemove={() => remove(item, e.name)} />
+            onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onLater={i < items.length - 2 ? () => later(item, e.name) : undefined} onSwap={() => setSwapping(item)} onRemove={() => remove(item, e.name)} />
         );
       })}
       {items.length > 0 && <div class="editor-add"><Button icon="plus" haspopup="dialog" onClick={() => setPicking(true)}>Add exercise</Button></div>}
@@ -83,15 +101,19 @@ export function Editor(p: EditorProps) {
           <TextArea label="Note" value={note} rows={2} maxLength={NOTE_MAX} onInput={(v) => p.onAbout({ note: v })} />
         </div>
       </Disclosure>}
+      {swapping && <PickExercise desk={desk} title={`In place of ${exercises.get(swapping.ex)?.name ?? "it"}`} onPick={(e) => void swap(swapping, e)} onClose={() => setSwapping(null)} />}
       {picking && <PickExercise desk={desk} onPick={(e) => void add(e)} onClose={() => setPicking(false)} />}
     </div>
   );
 }
 
-function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onRemove }: {
-  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onRemove: () => void;
+function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onLater, onSwap, onRemove }: {
+  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onLater?: () => void; onSwap: () => void; onRemove: () => void;
 }) {
   const { kind } = e, { units } = desk, box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  // Sets have no name of their own and only the last one comes or goes: they are told apart by their place.
+  useListMotion(list, item.sets.map((_, i) => String(i)), { selector: ":scope > .set" });
   const plan = targetText(kind, item.target, units), metres = metresFor(e.id, [...item.sets.map((s) => s.v), ...(last?.sets ?? [])]), distance: AnyDistance = metres ? "m" : units.distance;
   const since = last && `Last time, ${dayInWords(last.date, desk.today)}`;
   const heads = kind === "weight" ? [units.weight, "Reps"] : kind === "reps" ? ["Reps"] : kind === "time" ? ["Time"] : [distance, "Time"];
@@ -122,12 +144,14 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
           { label: "See every time", icon: "history", onSelect: () => desk.openExercise(e.id) },
           ...(onUp ? [{ label: "Move up", icon: "up" as const, onSelect: onUp }] : []),
           ...(onDown ? [{ label: "Move down", icon: "down" as const, onSelect: onDown }] : []),
+          ...(onLater ? [{ label: "Do it last", icon: "down" as const, onSelect: onLater }] : []),
+          { label: "Swap for another…", icon: "refresh", onSelect: onSwap },
           ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: takeLast }] : []),
           { label: "Take out exercise", icon: "trash", danger: true, onSelect: onRemove },
         ]} />
       </header>
       <div class="set-heads" data-kind={kind} data-last={last ? "" : undefined} aria-hidden="true"><span /><span class="set-last">{since}</span>{heads.map((h) => <span key={h}>{h}</span>)}<span /></div>
-      <ol>
+      <ol ref={list}>
         {item.sets.map((s, i) => (
           <SetRow key={i} n={i + 1} name={e.name} kind={kind} set={s} before={last?.sets[i]} hasLast={!!last} offer={offered(kind, item, i, last)} units={units} distance={distance} onChange={(v, was) => set(i, v, was)} onDone={onSet} onward={onward} />
         ))}
@@ -141,7 +165,8 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   n: number; name: string; kind: Kind; set: OpenSet; before?: SetVals; hasLast: boolean; offer: SetVals | null; units: Desk["units"]; distance: AnyDistance;
   onChange: (v: SetVals, was?: SetVals) => void; onDone?: () => void; onward: (from: HTMLElement) => void;
 }) {
-  const v = shownIn(set.v, units), from = offer && shownIn(offer, units), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null);
+  const v = shownIn(set.v, units), from = offer && shownIn(offer, units), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null), mark = useRef<HTMLSpanElement>(null);
+  usePop(mark, done);
   /** What the set holds right now: a press and the field it leaves come before the next drawing. */
   const now = useRef(set);
   now.current = set;
@@ -189,7 +214,7 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
       <span class="set-n num" aria-hidden="true">{n}</span>
       <span class="set-last num muted">{kind === "time" && before ? timeWords(before.seconds ?? 0) : last ?? ""}</span>
       {kind === "weight" ? [fields.weight(), fields.reps()] : kind === "reps" ? fields.reps() : kind === "time" ? fields.time() : [fields.distance(), fields.time()]}
-      <button type="button" class="tick" data-done={done || undefined} aria-pressed={done} aria-label={done ? `${label} done, ${setText(kind, v)}` : says ? `${label}: write down ${says}` : `${label}: write it down`} title={done ? "Clear this set" : says || "Fill in this set"} onClick={tick}><Icon name="check" size={16} stroke={2} /></button>
+      <button type="button" class="tick" data-done={done || undefined} aria-pressed={done} aria-label={done ? `${label} done, ${setText(kind, v)}` : says ? `${label}: write down ${says}` : `${label}: write it down`} title={done ? "Clear this set" : says || "Fill in this set"} onClick={tick}><span ref={mark} class="tick-mark"><Icon name="check" size={16} stroke={2} /></span></button>
     </li>
   );
 }

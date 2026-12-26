@@ -1,7 +1,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Actor } from "@mini/sdk/worker";
 import { addressParts, type TaskAssignee } from "@mini/types";
-import type { BoardData, Comment, FieldDef, Milestone, Person, Task } from "../src/core";
+import type { BoardData, Comment, FieldDef, Milestone, Person, Task, MyTask } from "../src/core";
 
 export const ME: Person = { id: "usr_me", name: "Vinny Kumar", email: "vinny@acme.test", role: "developer" };
 export const PRIYA: Person = { id: "usr_priya", name: "Priya Raman", email: "priya@acme.test", role: "admin" };
@@ -18,7 +18,7 @@ export const fields: FieldDef[] = [
 export interface Call { method: string; path: string; body?: any }
 
 /** The slice of the portal's Team board API the worker uses, in memory, with the portal's response shapes and errors. */
-export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; milestones?: Milestone[]; /** Projects of another workspace of the same person. */ elsewhere?: string[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
+export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; milestones?: Milestone[]; /** Projects of another workspace of the same person. */ /** This person's tasks in the whole organisation. With it, the workspace's own board is no project's. */ orgTasks?: MyTask[]; elsewhere?: string[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
   const defs = opts.fields ?? [];
   const tasks: Task[] = [];
   const comments: Comment[] = [];
@@ -70,6 +70,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
     const [path, query = ""] = rawPath.split("?");
     const q = new URLSearchParams(query);
     for (const [part, status] of Object.entries(opts.fails ?? {})) if (path?.includes(part)) return err(status, status === 404 ? "not_found" : "internal", "The portal says no.");
+    if (method === "GET" && opts.orgTasks && /^orgs\/[^/]+\/tasks$/.test(path ?? "")) return { status: 200, body: { tasks: opts.orgTasks } };
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
     if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
     if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };
@@ -99,7 +100,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
       if (q.get("label")) list = list.filter((t) => t.labels.some((l) => l.toLowerCase() === q.get("label")!.toLowerCase()));
       if (q.get("q")) list = list.filter((t) => `${t.title} ${t.notes}`.toLowerCase().includes(q.get("q")!.toLowerCase()));
       const data: BoardData = {
-        board: { id: "brd_x", workspace: opts.elsewhere?.some((id) => path === `projects/${id}/board`) ? { id: "ws_2", name: "Finance" } : { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns, fields: defs, cardFields: defs.slice(0, 2).map((d) => d.id), template: null, onboarded: true },
+        board: { id: "brd_x", workspace: opts.elsewhere?.some((id) => path === `projects/${id}/board`) ? { id: "ws_2", name: "Finance" } : { id: "ws_1", name: "Engineering" }, project: opts.orgTasks && path.startsWith("workspaces/") ? null : { id: "prj_1", name: "Mini 1.4" }, columns, fields: defs, cardFields: defs.slice(0, 2).map((d) => d.id), template: null, onboarded: true },
         tasks: list, people, can: { write: opts.canWrite !== false, delete: false, columns: false },
       };
       return { status: 200, body: data };

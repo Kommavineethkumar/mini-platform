@@ -4,16 +4,16 @@
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRulesTogether.e2e.test.ts
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabScope, ContextsTree } from "@mini/types";
-import type { Rule, Step } from "@mini/types/teamRules";
+import type { Rule, Step, When } from "@mini/types/teamRules";
 import { team } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
-/** `meanwhile`: what somebody else does just before this window's next change to a task reaches the Portal. */
+/** `meanwhile`: what somebody else does just before this window's next change to a task, a poll or a look back reaches the Portal. */
 const as = vi.hoisted(() => ({ call: null as Call | null, meanwhile: null as (() => Promise<unknown>) | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: unknown) => {
-    const first = method === "PATCH" ? as.meanwhile : null;
+    const first = method === "PATCH" || path.includes("/asked/ops") ? as.meanwhile : null;
     if (first) { as.meanwhile = null; await first(); }
     try { return await as.call?.(method, path.replace(/^\/api\/v1/, ""), body); }
     catch (e) {
@@ -24,6 +24,9 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
+import { looksOf, noteKey, noteValue } from "@mini/types/lookBacks";
+import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
+import { coreRoomPath, readCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts } from "./store";
 import { takeRules } from "./ruleElsewhere";
@@ -54,7 +57,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("in the same moment", () => {
   const changes = (p: One, id: string, patch: object) => p.call("PATCH", `/portal/${p.account}/tasks/${id}`, patch);
   /** What a task looks like to Asha. */
   const seen = async (id: string) => ((await asha.call("GET", `/portal/${asha.account}/tasks/${id}`)) as { task: { assignee: string | null; column: string; labels: string[] } }).task;
-  const rule = async (...does: Step[]): Promise<Rule> => { const { id } = await keepRule(scope, { when: { on: "added" }, does }, null), r = (await readRules(scope)).rules.find((x) => x.id === id); if (!r) throw new Error("no rule"); return r; };
+  const ruleOn = async (when: When, ...does: Step[]): Promise<Rule> => { const { id } = await keepRule(scope, { when, does }, null), r = (await readRules(scope)).rules.find((x) => x.id === id); if (!r) throw new Error("no rule"); return r; };
+  const rule = (...does: Step[]): Promise<Rule> => ruleOn({ on: "added" }, ...does);
   const runs = async (r: Rule, id: string) => { const now = await readTask(ben.account, id); if (!now) throw new Error("no task"); return runRule(scope, r, `e2e ${id}`, { item: { app: "dev.mini.teamboard", key: id, title: now.title }, words: now.title, now }, true); };
   const did = async (id: string) => { const r = (await readRules(scope)).runs.find((x) => x.item.key === id); if (!r) throw new Error("nothing was done"); return r; };
   const to = (p: One) => ({ id: p.id, name: p.name });
@@ -118,5 +122,29 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("in the same moment", () => {
     as.meanwhile = () => changes(cy, two, { column: third.id });
     expect(await undoRun(scope, await did(two))).toMatch(/^Nothing was taken back/);
     expect((await seen(two)).column).toBe(third.id);
+  });
+
+  it("a question of a rule stays with its answer when a teammate answers while it is taken back, and so does a look back", async () => {
+    /** What Cy's window writes into the room of polls and look backs. */
+    const says = async (id: string, value: unknown) => {
+      const at = ((await cy.call("GET", "/contexts")) as ContextsTree).active, path = coreRoomPath({ ...scope, account: at?.account ?? "", workspaceId: at?.workspace ?? "" }, "asked", "/ops") ?? "";
+      expect(((await cy.call("POST", path.replace(/^\/api\/v1/, ""), { session: "e2e-cy", ops: [{ op: "set", id, value }] })) as { applied: unknown[] }).applied).toHaveLength(1);
+    };
+    const asked = async () => (await readCoreRoom(scope, "asked"))?.entries ?? [], polls = async () => pollsOf(await asked(), Date.now()).open, looks = async () => looksOf(await asked(), Date.now()).open;
+    const q = await ruleOn({ on: "time", each: "week", day: 1 }, { do: "ask", text: "Which day?", answers: ["Mon", "Tue"], days: 2 }), one = await task(`Page ${++n}`), two = await task(`Page ${++n}`);
+    await runs(q, one);
+    const [poll] = await polls();
+    if (!poll) throw new Error("nobody was asked");
+    as.meanwhile = () => says(pollPickId(poll.poll, cy.id), pollPickValue(poll.poll, [1]));
+    expect(await undoRun(scope, await did(one))).toBe("Nothing was taken back: somebody has changed it since");
+    expect((await polls()).map((c) => c.tally.picked)).toEqual([[[], [cy.id]]]);
+
+    const l = await ruleOn({ on: "done" }, { do: "look" });
+    await runs(l, two);
+    const [look] = await looks();
+    if (!look) throw new Error("no look back");
+    as.meanwhile = () => says(noteKey(look.look.id, cy.id, "n1"), noteValue({ part: "well", text: "The page", byName: "Cy", asked: Date.now() }));
+    expect(await undoRun(scope, await did(two))).toBe("Nothing was taken back: somebody has changed it since");
+    expect((await looks()).map((x) => x.notes.map((y) => y.text))).toEqual([["The page"]]);
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
+import { missing, missingSaid, type OpenTable, readTables, withTable } from "../core/openTables";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
@@ -95,6 +96,9 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const [over, setOver] = useState(false);
   const [data, setData] = useState<{ said?: string; name?: string; error?: string; asText?: () => void }>({});
   const pasted = useRef(0), root = useRef<HTMLElement>(null), toScript = useFocusAfter();
+  const tables = useRef<OpenTable[]>([]);
+  useEffect(() => { void store.get("play:tables").then((was) => { tables.current = readTables([...tables.current, ...readTables(was).filter((t) => !tables.current.some((x) => x.name === t.name))]); }).catch(() => { /* Play then says only that the name is not defined */ }); }, [store]);
+  const opened = (name: string, file: string) => { tables.current = withTable(tables.current, { name, file }); void store.set("play:tables", tables.current).catch(() => { /* as above */ }); };
   const openData = async (file: File | null | undefined) => {
     if (!file) return;
     if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
@@ -107,6 +111,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         value = parseCsv(book?.text ?? await tableText(bytes));
       } else value = readData(file.name, await file.text());
       const name = session.addData(file.name, value);
+      opened(name, file.name);
       setData({ said: openedLine(file.name, book ?? undefined), name });
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
@@ -117,8 +122,9 @@ export function Playground({ services, inspect, active = true, incoming, announc
     if (!rows) return false;
     pasted.current += 1;
     const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows);
+    opened(name, "");
     setData({
-      said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
+      said: `Your pasted table is open, ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
       asText: () => {
         // What was typed since stays: the cells go in where they were pasted, or at the end once the script before that is another one.
         const now = text.current ?? "", at = now.startsWith(was.slice(0, from)) ? from : -1;
@@ -157,6 +163,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   }
 
   const failed = result.state === "done" && !result.outcome.result.ok ? result.outcome.result.error : undefined;
+  const gone = failed && missing(failed.message, tables.current);
   const room = useResultRoom(failed ? "failed" : result.state);
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
@@ -198,6 +205,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
         ? <Debugger error={failed} source={result.source} printed={result.outcome.printed} onInspect={inspect}
+            help={gone && <p class="mo-note">{missingSaid(gone)}{gone.file && <> <Button size="sm" onClick={() => picker.current?.click()}>Open a data file…</Button></>}</p>}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
         : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} again={room.again} />)}
       </Room>

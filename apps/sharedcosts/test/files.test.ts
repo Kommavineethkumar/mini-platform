@@ -57,6 +57,13 @@ describe("a Splitwise export", () => {
     // Ben owes all of it, and two paid: each of them exactly what came back to them.
     expect(entries[4]).toMatchObject({ what: "Tickets for Ben", paid: [{ person: "Me", amount: 15 }, { person: "Ana", amount: 25 }] });
   });
+  it("says where a damaged file stops, and does not promise the same balances then", async () => {
+    const p = await look(SPLITWISE.replace('"Taxi, airport"', '"Taxi'), { me: 0 });
+    expect(p).toMatchObject({ adds: 1, leftOut: 0 });
+    expect(p.notes).toContain("The file could be read only up to row 4: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more.");
+    expect(p.notes).toContain("What is left out changes who owes whom, so the balances will not be the same as in the file.");
+    await expect(look(`${HEAD}2026-12-01,"Dinner,Dining out,100.00,EUR,66.66,-33.33,-33.33\n`, { me: 0 })).rejects.toThrow("only up to row 3");
+  });
   it("says how it reads days that fit two ways, by where its money is used", async () => {
     const file = (code: string) => `${HEAD}02/03/2026,Dinner,Dining out,100.00,${code},50.00,-50.00,0.00\n`;
     const eur = await look(file("EUR"), { me: 0 }), usd = await look(file("USD"), { me: 0 });

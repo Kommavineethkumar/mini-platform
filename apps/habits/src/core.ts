@@ -1,6 +1,6 @@
 // What a habit is and how it is going: when it is due, what a day counts as, runs of days, and the plain sentences for them.
 // Pure: no storage, no clock (the caller passes today).
-import { DAY_IDS, type DayId, dateText, dayOf, longDate, mondayOf, parseDate, shortWeekday, weekdayName, weekdayOf, wordList, yearOf } from "./days";
+import { DAY_IDS, type DayId, dateText, dayOf, longDate, mondayOf, parseDate, shortWeekday, weekdayName, weekdayOf, weekOf, wordList, yearOf } from "./days";
 
 export const NAME_MAX = 60;
 export const UNIT_MAX = 20;
@@ -119,6 +119,8 @@ export class Marks {
   private start = Number.POSITIVE_INFINITY;
   /** The earliest day with anything on it, of what is loaded. */
   first: number | undefined;
+  /** `week`: the day this person's weeks begin on, 1 for Monday to 7 for Sunday. */
+  constructor(readonly week = 1) {}
 
   /** Takes in one more year. Years come from the newest back, without a gap. */
   add(year: number, page: YearPage, unread = false): this {
@@ -156,9 +158,9 @@ export const pausedOn = (h: Habit, day: number): boolean => pauseOn(h, day) !== 
 const trackedOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped) && !pausedOn(h, day);
 const doneOn = (h: Habit, marks: Marks, day: number): boolean => { const m = marks.at(day); return !m.skip && m.n >= planOn(h, day).amount; };
 
-function weekCount(h: Habit, marks: Marks, monday: number, until: number): number {
+function weekCount(h: Habit, marks: Marks, from: number, until: number): number {
   let n = 0;
-  for (let d = monday; d <= Math.min(monday + 6, until); d++) if (doneOn(h, marks, d)) n++;
+  for (let d = from; d <= Math.min(from + 6, until); d++) if (doneOn(h, marks, d)) n++;
   return n;
 }
 
@@ -167,7 +169,7 @@ export function dueToday(h: Habit, marks: Marks, today: number): boolean {
   if (!trackedOn(h, today)) return false;
   const p = planOn(h, today);
   if (p.every === "days") return p.days.includes(weekdayOf(today));
-  return p.every === "day" || weekCount(h, marks, mondayOf(today), today - 1) < p.times;
+  return p.every === "day" || weekCount(h, marks, weekOf(today, marks.week), today - 1) < p.times;
 }
 
 /**
@@ -211,39 +213,49 @@ function dayStep(h: Habit, marks: Marks, day: number, today: number): Step {
 }
 const planned = (p: Plan, day: number): boolean => p.every === "day" || (p.every === "days" && p.days.includes(weekdayOf(day)));
 
-function weekStep(h: Habit, marks: Marks, monday: number, today: number): Step {
-  const last = Math.min(monday + 6, today), plan = planOn(h, last);
+function weekStep(h: Habit, marks: Marks, from: number, today: number): Step {
+  const last = Math.min(from + 6, today), plan = planOn(h, last);
   if (plan.every !== "week") return "ends";
-  if (weekCount(h, marks, monday, today) >= plan.times) return "adds";
-  if (monday + 6 >= today) return "keeps";
+  if (weekCount(h, marks, from, today) >= plan.times) return "adds";
+  if (from + 6 >= today) return "keeps";
   if (last < h.from) return "ends";
   // A week with a day off in it (skipped, paused, before the start, or under another rule) is never held against the person.
-  for (let d = monday; d <= last; d++) if (marks.at(d).skip || !trackedOn(h, d) || planOn(h, d).every !== "week") return "keeps";
+  for (let d = from; d <= last; d++) if (marks.at(d).skip || !trackedOn(h, d) || planOn(h, d).every !== "week") return "keeps";
   return "ends";
 }
+
+/** Where the weeks of a run begin. Weeks were once counted from Monday for everyone, so a run that is longer that way keeps its length. */
+const weekStarts = (day: number, week: number): number[] => (week === 1 ? [mondayOf(day)] : [weekOf(day, week), mondayOf(day)]);
 
 /** The run that is on now. Days not due, skipped days and pauses do not end it, and neither does today while it is not over. */
 export function runNow(h: Habit, marks: Marks, today: number): Run {
   const unit = unitOf(planOn(h, today));
   const weeks = unit === "weeks";
-  let count = 0;
-  for (let d = weeks ? mondayOf(today) : today; !marks.short; d -= weeks ? 7 : 1) {
-    const step = weeks ? weekStep(h, marks, d, today) : dayStep(h, marks, d, today);
-    if (step === "ends") break;
-    if (step === "adds") count++;
+  let most = 0;
+  for (const start of weeks ? weekStarts(today, marks.week) : [today]) {
+    let count = 0;
+    for (let d = start; !marks.short; d -= weeks ? 7 : 1) {
+      const step = weeks ? weekStep(h, marks, d, today) : dayStep(h, marks, d, today);
+      if (step === "ends") break;
+      if (step === "adds") count++;
+    }
+    most = Math.max(most, count);
   }
-  return { count, unit };
+  return { count: most, unit };
 }
 
 /** The longest run so far, counted the way the habit is counted now. `marks` must hold every year. */
 export function bestRun(h: Habit, marks: Marks, today: number): Run {
   const unit = unitOf(planOn(h, today));
   const weeks = unit === "weeks", start = Math.min(h.from, marks.first ?? today, today);
-  let count = 0, best = 0;
-  for (let d = weeks ? mondayOf(start) : start; d <= today; d += weeks ? 7 : 1) {
-    const step = weeks ? weekStep(h, marks, d, today) : dayStep(h, marks, d, today);
-    if (step === "ends") count = 0;
-    else if (step === "adds") best = Math.max(best, ++count);
+  let best = 0;
+  for (const from of weeks ? weekStarts(start, marks.week) : [start]) {
+    let count = 0;
+    for (let d = from; d <= today; d += weeks ? 7 : 1) {
+      const step = weeks ? weekStep(h, marks, d, today) : dayStep(h, marks, d, today);
+      if (step === "ends") count = 0;
+      else if (step === "adds") best = Math.max(best, ++count);
+    }
   }
   return { count: best, unit };
 }
@@ -365,7 +377,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
     id: h.id, name: h.name, every: plan.every, days: plan.days.map((d) => DAY_IDS[d] as DayId), times: plan.times, amount: plan.amount, unit: plan.unit,
     from: dateText(h.from), howOften: howOften(plan), status,
     today: { due: dueToday(h, marks, today), state: stateOn(h, marks, today, today), amount: marks.at(today).n },
-    week: { done: weekCount(h, marks, mondayOf(today), today), of: plan.every === "week" ? plan.times : plan.every === "days" ? plan.days.length : 7 },
+    week: { done: weekCount(h, marks, weekOf(today, marks.week), today), of: plan.every === "week" ? plan.times : plan.every === "days" ? plan.days.length : 7 },
     run: { ...run, text: runText(run) }, last30: { ...month, text: last30Text(month) },
     recent: Array.from({ length: 7 }, (_, i) => dayView(h, marks, today - 6 + i, today)),
     ...(until === undefined ? {} : { pausedUntil: dateText(until) }),
@@ -410,9 +422,9 @@ export function pressed(h: HabitView, amount: number): HabitView {
 
 export interface HistoryView { habit: HabitView; best: Run & { text: string }; from: string; to: string; days: DayView[]; more: boolean; text: string }
 
-/** Whole weeks from a Monday up to today, with the best run and one sentence that says what the picture shows. `marks` must hold every year. */
+/** Whole weeks up to today, with the best run and one sentence that says what the picture shows. `marks` must hold every year. */
 export function historyView(h: Habit, marks: Marks, today: number, weeks: number): HistoryView {
-  const start = mondayOf(today) - 7 * (weeks - 1), best = bestRun(h, marks, today);
+  const start = weekOf(today, marks.week) - 7 * (weeks - 1), best = bestRun(h, marks, today);
   const days = Array.from({ length: today - start + 1 }, (_, i) => dayView(h, marks, start + i, today));
   const count = (s: DayState) => days.filter((d) => d.state === s).length;
   const says = (n: number, what: string) => (n ? `${what} on ${n} ${n === 1 ? "day" : "days"}` : "");

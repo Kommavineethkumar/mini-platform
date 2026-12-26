@@ -155,7 +155,7 @@ export function maybeOld(i: MemoryItem, now: number): string | undefined {
   return undefined;
 }
 
-const when = (t: number) => new Date(t).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+const when = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 // ---------------------------------------------------------------- what the person should look at
 

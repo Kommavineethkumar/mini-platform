@@ -29,7 +29,7 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
   return (
-    <li class="tr-booking" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
+    <li class="tr-booking mini-home-card" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
         <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>

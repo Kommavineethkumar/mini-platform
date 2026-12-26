@@ -161,7 +161,7 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
       <div class="te" ref={box}>
         {team.offline.value && <p class="te-note" role="status">You are offline. Changes are sent when Mini is back online.</p>}
         {team.failed.value && <div class="te-gone" role="alert"><span>Team links could not be opened.</span><Button size="sm" onClick={() => void team.retry()}>Try again</Button></div>}
-        {rows.length > 0 ? <ul class="te-list" ref={list} aria-label="Team links">{rows}</ul> : !writes && team.list.value && <EmptyPanel size="compact" icon="users" title="No team links yet." />}
+        {rows.length > 0 ? <ul class="te-list" ref={list} aria-label="Team links">{rows}</ul> : !writes && team.list.value && <EmptyPanel size="compact" icon="users" title="No team links yet" />}
         {problem && <p class="te-problem" role="alert">{problem}</p>}
         {writes && <NewLink onAdded={(title) => setSaid(`${title} is added for everyone.`)} />}
         <div class="sr" role="status">{said}</div>

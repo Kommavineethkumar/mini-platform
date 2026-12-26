@@ -1,10 +1,11 @@
 // The file a row was read from: "Invoices/March.pdf, page 2", the way a note names a source (docs/design/sources.md), in the column called File of
-// a table made from files (Files' own "Make a table from these files"). Pure.
+// a table made from files (makeTable.ts, and Files' own "Make a table from these files"). Pure.
 import { parseSource, type SourceRef } from "@mini/sdk";
 import type { Sheet } from "@mini/tables";
 import { folderOf, isBlocked, joinPath, normalizePath } from "./policy";
 
 export const FILE_COLUMN = "File";
+export const sourceText = (file: string, page?: number): string => (page && /\.pdf$/i.test(file) ? `${file}, page ${page}` : file);
 
 /** A cell that names a file, as a place that opens. `beside`: the folder of the table, for a name that stands alone. */
 export function readSourceText(text: string, beside = ""): { place: SourceRef; name: string }[] {

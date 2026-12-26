@@ -486,7 +486,8 @@ describe("the list", () => {
       expect(line(mail)).toBe("You: Exact second mail");
       expect(world.calls).toEqual([
         ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 0, 1], ["history", "c2", 1, 1],
-        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c2", 1, 1],
+        // A resync says that changes were missed: a line whose head stayed may have been corrected, so it is read again too.
+        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 1, 1],
       ]);
     } finally { release(); }
   });
@@ -1376,6 +1377,21 @@ describe("new conversations", () => {
     await act(() => button(/^Create channel$/).click());
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(calls()).toHaveLength(2);
+  });
+
+  it("says who was picked for a mail, and who was taken off, in a line that was there before", async () => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to"), said = to?.closest(".msg-field")?.querySelector('[role="status"]');
+    if (!to || !said) throw new Error("No line beside the To box");
+    expect(said.textContent).toBe("");
+    await act(() => to.focus());
+    await type(to, "bea");
+    await key(to, "Enter");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund added"));
+    await key(to, "Backspace");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund removed"));
   });
 
   it.each(["Subject","Message"] as const)("waits for finished %s composition in new mail", async field => {

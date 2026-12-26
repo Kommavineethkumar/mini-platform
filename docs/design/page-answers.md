@@ -24,6 +24,7 @@ The code is `apps/browser/src/pageAnswer/`, the form `ui/PageAnswerDialog.tsx`. 
   (`tell: "notice"`), within the times of [page-updates.md](page-updates.md): it waits for the end of quiet hours, and the fourth in a day waits for
   the summary. With **every time**, the same answer is news again. Opening it or putting the card away marks it as looked at; one that
   was asked for again on the card sends no notice.
+* **Copy** takes the answer, the page's name and address, and when the page said so (`readAt`): a look that failed later does not move that time.
 
 ## Finding the answer
 

@@ -39,21 +39,24 @@ export { tzName };
 const WHEN_LINE = "You hear from it only when it needs you. Change “When done” under More options.";
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
+const copyName = (label: string): string => `${label.slice(0, 73).trimEnd()} (copy)`;
 
-export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, start, idea, ready, onKeep, cover, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** An idea of Recipes (../madeIdeas.ts), not kept yet. */ idea?: boolean; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: (r: Routine) => Promise<() => Promise<unknown>>; /** A teammate's ask for cover that this one answers: its times and its end are theirs. */ cover?: Cover; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, like, fixing: opened, presetInputs, start, idea, ready, onKeep, cover, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; /** "Make a copy": a new one that begins as this one is. */ like?: RoutineRow | undefined; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** An idea of Recipes (../madeIdeas.ts), not kept yet. */ idea?: boolean; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: (r: Routine) => Promise<() => Promise<unknown>>; /** A teammate's ask for cover that this one answers: its times and its end are theirs. */ cover?: Cover; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; /** `made`: the id of one that is new. */ onSaved: (made?: string) => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const covering = useMemo(() => coveringOf(cover, routine), [cover, routine]);
-  const [label, paintLabel] = useState(routine?.label ?? (cover ? `${recipe.title}, for ${cover.by}`.slice(0, 80) : start?.label) ?? ready?.title ?? recipe.title);
+  /** What the form begins as. A copy has none of the other one's runs, pauses or skipped days. */
+  const [begin] = useState((): RoutineRow | undefined => routine ?? (like && { ...like, label: copyName(like.label), enabled: true, history: [], host: undefined, nextSlot: undefined, skipUntil: undefined, failures: undefined, pausedReason: undefined, cover: undefined, held: undefined }));
+  const [label, paintLabel] = useState(begin?.label ?? (cover ? `${recipe.title}, for ${cover.by}`.slice(0, 80) : start?.label) ?? ready?.title ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
-  const f = useRoutineForm({ recipe, routine, presetInputs, start: cover ? { schedule: cover.schedule } : start, ready, recipes, routines, installed, actions });
+  const f = useRoutineForm({ recipe, routine: begin, presetInputs, start: cover ? { schedule: cover.schedule } : start, ready, recipes, routines, installed, actions });
   const { sched, form, tz, canWait, wait, own, event, source, onEvent, when, trigger, after, watch, record, cooldown, catchUp, respectFocus, notify, setting, fill, values, givesOfNow, error, setError, formError, preview } = f;
-  const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
-  const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
-  const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
-  const [allow, paintAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
+  const [bot, setBot] = useState<{ id: string; title: string }>({ id: begin?.botTrigger?.botId ?? "", title: begin?.botTrigger?.botTitle ?? "" });
+  const [botEvent, setBotEvent] = useState(begin?.botTrigger?.event ?? ROUTINE_EVENT);
+  const [botSend, setBotSend] = useState<string[]>(() => Object.keys(begin?.botTrigger?.payload ?? {}).filter((k) => begin?.botTrigger?.payload?.[k] === `{{${k}}}`));
+  const [allow, paintAllow] = useState<string[]>(begin?.allow?.length ? begin.allow : recipe.actions);
   const currentAllow = useRef(allow);
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const mutating = useRef(false);
@@ -71,7 +74,7 @@ export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, st
   const { kind, every, unit, at, days, cron } = sched;
   const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, trigger === RECORD ? record : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
-  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
+  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, begin?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
   const trying = useWhenTry();
@@ -135,11 +138,11 @@ export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, st
         } catch (e) {
           if (active.current) setError(`Routine saved. Could not confirm the immediate run: ${explain(e)} Check the run history before trying again.`);
         }
-        if (active.current) onSaved();
+        if (active.current) onSaved(routine ? undefined : r.id);
         return;
       }
       mini.ui.toast(cover ? `You cover for ${cover.by} until ${dayWords(cover.day)}` : pausedToast() || (mends ? `Saved “${r.label}” and turned it back on` : onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`));
-      onSaved();
+      onSaved(routine ? undefined : r.id);
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };

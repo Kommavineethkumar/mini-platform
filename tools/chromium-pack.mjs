@@ -73,21 +73,28 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-async function json(url) {
-  let r;
-  try { r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); } catch (e) { throw new Error(`could not reach ${new URL(url).host} (${e.cause?.code ?? e.message})`); }
-  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
-  return r.json();
+/** One of Google's lists, and whether it reads as this command knows it: `known` says so. */
+async function list(url, known) {
+  const { host } = new URL(url);
+  let r, body;
+  try { r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); body = await r.text(); } catch (e) { throw new Error(`could not reach ${host} (${e.cause?.code ?? e.message})`); }
+  if (!r.ok) throw new Error(`${host} answered ${r.status} instead of its list`);
+  let value;
+  try { value = JSON.parse(body); } catch { /* not a list at all */ }
+  if (!known(value)) throw new Error(`${host} answered, but not with the list this command knows. If a browser shows ${url} as usual, Google has changed the list and tools/chromium-pack.mjs has to follow`);
+  return value;
 }
+const isVersion = (v) => typeof v === "string" && /^\d+(\.\d+){3}$/.test(v);
+/** A release as the list of dates names it. Its time is in milliseconds: one in seconds would read as a day in 1970. */
+const isRelease = (r) => isVersion(r?.version) && Number.isFinite(r.time) && r.time > 1e12;
 
 /** The stable version of Chrome for Testing and the day it came out, from Google's lists. */
 export async function currentStable(sources = SOURCES) {
-  const list = await json(sources.versions), version = list?.channels?.Stable?.version;
-  if (!/^\d+(\.\d+){3}$/.test(version ?? "")) throw new Error("the list of Chrome for Testing versions names no stable version");
+  const { version } = (await list(sources.versions, (l) => isVersion(l?.channels?.Stable?.version))).channels.Stable;
   // The first day any desktop got it. A version can miss on one of them.
   const days = [];
-  for (const platform of ["Linux", "Mac", "Windows"]) for (const r of await json(sources.dates + platform)) if (r?.version === version && Number.isFinite(r.time)) days.push(r.time);
-  if (!days.length) throw new Error(`the list of releases does not have ${version} yet`);
+  for (const platform of ["Linux", "Mac", "Windows"]) for (const r of await list(sources.dates + platform, (l) => Array.isArray(l) && l.some(isRelease))) if (isRelease(r) && r.version === version) days.push(r.time);
+  if (!days.length) throw new Error(`Google's list of releases does not have ${version} yet`);
   return { version, released: new Date(Math.min(...days)).toISOString().slice(0, 10), source: "googlechromelabs.github.io/chrome-for-testing (the version) and chromiumdash.appspot.com/fetch_releases (the date)" };
 }
 
@@ -151,7 +158,7 @@ const here = { darwin: `mac-${process.arch === "arm64" ? "arm64" : "x64"}`, linu
 /** Everything `pnpm chromium:update` does. `run` starts a command in the repository and says whether it went well. */
 export async function update({ root = ROOT, wanted, sources = SOURCES, binary, run, log = console.log }) {
   const before = JSON.parse(read(root, MANIFEST)).engine;
-  const to = wanted ?? await currentStable(sources).catch((e) => { throw new Error(`${e.message}. Look the version up yourself and pass --version, --released and --source (docs/dev/chromium-update.md).`); });
+  const to = wanted ?? await currentStable(sources).catch((e) => { throw new Error(`The current Chrome version could not be found: ${e.message}.\nNothing was changed. The pack still has Chrome ${before.version}, which Mini starts until ${age(before.minUpstream).until}.\nTry again later, or look the version up yourself (docs/dev/chromium-update.md says where) and give all three:\n\n    pnpm chromium:update --version <version> --released <year-month-day> --source <address you found it at>`); });
   if (!/^\d+(\.\d+){3}$/.test(to.version ?? "")) throw new Error("--version is a version like 159.0.8154.112.");
   if (dayOf(to.released) > dayOf(today())) throw new Error(`${to.released} has not come yet.`);
   if (!to.source?.trim()) throw new Error("--source says where the version and the date come from.");

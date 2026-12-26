@@ -57,13 +57,15 @@ export const BOARD_EXPLAIN_TOOL = "board_explain";
 export const BOARD_OPEN_TOOL = "board_open";
 export const BOARD_GATE_TOOL = "board_gate";
 export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_OPEN_TOOL, BOARD_GATE_TOOL]);
-export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
+/** The person's work panel, in a chat whose setup says how to work (core/harness/). */
+export const WORK_NOTE = "work_note";
+export const SELF_NOTE_TOOLS = new Set([WORK_NOTE, TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
 /**
  * What the run does to its own list, plan and goal, and to what it already holds (a result it read, its list of tools). Such a
  * step changes nothing and reaches nothing, in Mini or outside it. Nothing that starts a command, writes a bot's memory,
  * draws on a board or messages a sub-agent belongs here.
  */
-export const UPKEEP_TOOLS: ReadonlySet<string> = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, READ_OUTPUT_TOOL, ACTIVATE_TOOLS]);
+export const UPKEEP_TOOLS: ReadonlySet<string> = new Set([WORK_NOTE, TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, READ_OUTPUT_TOOL, ACTIVATE_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** A bot looking around by itself brings its person one thing (core/bot-updates.ts). */
 export const BRING_UPDATE = "bring_update";
@@ -84,6 +86,7 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 
 /** What a person reads for one of the loop's own tools, wherever a step has only its name to go by. */
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
+  [WORK_NOTE]: "Write in the work panel",
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan", [CHECK_PLAN]: "Check the result against the plan", [START_PLAN]: "Start the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
   [ASK_TOOL]: "Ask you a question", [CHANGE_TOGETHER]: "Make changes together", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [SEARCH_APPS]: "Search your apps", [DELEGATE_TOOL]: "Start a helper", [DELEGATE_PARALLEL_TOOL]: "Start helpers",

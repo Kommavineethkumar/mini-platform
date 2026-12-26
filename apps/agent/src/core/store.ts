@@ -1,4 +1,5 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
+import { wordsIn } from "./memory/text";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { KEY as MEM_KEY } from "./memory/keys";
 import { clearBotRunLedger } from "./bot-ledger";
@@ -14,6 +15,7 @@ import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
+import { lastSaid, ROW_SAID_MAX } from "./bot-said";
 import { PRUNED_IMAGE } from "./vision";
 import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
@@ -274,6 +276,8 @@ export const K = {
   worktreeTrust: "worktree-trust",
   /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
   skillHints: "skillHints",
+  /** Which suggestions the person put away and how often they used an idea, by id (`IdeasKept`, core/ideasNow.ts). */
+  ideas: "ideas",
   /** Which skills the person turned off, and the fingerprint of each they read and allowed (`SkillChoices`, core/skillChoices.ts). */
   skillChoices: "skill-choices",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
@@ -287,6 +291,12 @@ export const K = {
   /** Pictures given on the board that the run has not taken yet: their message ids, and each picture (core/liveboard/pictures.ts). */
   pictures: (runId: string) => `pictures:${runId}`,
   picture: (runId: string, id: string) => `picture:${runId}:${id}`,
+  /** The work panel of a chat whose setup says how to work (`WorkState`, core/harness/work.ts): deleted with the chat. */
+  harness: (convId: string) => `harness:${convId}`,
+  /** What such a setup learned (`Kept`, core/harness/kept.ts). */
+  harnessKept: (setupId: string) => `harness-kept:${setupId}`,
+  /** The chat that last worked by the setup an app brought (core/harness/app.ts). */
+  harnessApp: (appId: string) => `harness-app:${appId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -490,7 +500,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -788,12 +798,15 @@ export function runSummary(r: Run): RunSummary {
 
 export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
-  const activeAt = c.bot && !c.mailOf && !c.workOf ? botLastActiveAt(c) : undefined;
+  const ownBot = !!c.bot && !c.mailOf && !c.workOf;
+  const activeAt = ownBot ? botLastActiveAt(c) : undefined;
+  const said = ownBot ? lastSaid(c, ROW_SAID_MAX) : "";
   return {
     id: c.id,
-    ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
+    ...(ownBot ? { bot: true } : {}),
     ...(c.mailOf ? { mailOf: c.mailOf } : {}),
     ...(c.workOf ? { workOf: c.workOf } : {}),
+    ...(c.setup?.work ? { setup: { id: c.setup.id, name: c.setup.name } } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
     ...(c.botMode ? { botMode: c.botMode } : {}),
     ...(c.botModel ? { botModel: c.botModel } : {}),
@@ -821,6 +834,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(activeAt !== undefined ? { lastActiveAt: activeAt } : {}),
+    ...(said ? { botSaid: said } : {}),
     ...(c.freshAt ?{ freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
@@ -882,6 +896,10 @@ export function isUnread(c: Pick<Conversation, "doneAt" | "seenAt" | "lastStatus
 export async function updateKv<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined): Promise<T | undefined> {
   return readModifyWrite(kv, key, update, false);
 }
+
+const isSchedule = (v: unknown): v is import("./types").ChatSchedule => { const s = v as Partial<import("./types").ChatSchedule> | null; return typeof s === "object" && s !== null && typeof s.id === "string" && typeof s.chatId === "string" && typeof s.expression === "string"; };
+/** The schedules that can be read. A list that is none at all has none to show; a change to it is refused (`leftOut`). */
+const schedulesIn = (stored: unknown): import("./types").ChatSchedule[] => (Array.isArray(stored) ? stored.filter(isSchedule) : []);
 
 /**
  * `updateKv` for records that decide whether something runs (idempotency keys, dead-letter retries, runs per hour): only
@@ -1424,15 +1442,15 @@ export class AgentStore {
    * tried again on the next list.
    */
   async listSchedules(): Promise<import("./types").ChatSchedule[]> {
-    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+    return schedulesIn(await this.kv.get<unknown>("agent:schedules:v1"));
   }
 
   private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
     const key = "agent:schedules:v1";
     for (let attempt = 0; attempt < 20; attempt++) {
-      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
-      const next = change(previous ?? []);
-      if (next === false) return false;
+      const previous = await this.kv.get<unknown>(key), changed = change(schedulesIn(previous));
+      if (changed === false) return false;
+      const next = [...changed, ...leftOut(previous, isSchedule, "Your schedules")];
       if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
       if (await this.kv.compareExchange(key, previous, next)) return true;
     }
@@ -3265,17 +3283,17 @@ const EVERYDAY = new Set("a about after again ago agree agreed all also am an an
 /** The words a question is about, without their endings and without the everyday ones. */
 export function questionWords(query: unknown): string[] {
   if (typeof query !== "string") return [];
-  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = wordsIn(query.toLowerCase());
   return [...new Set(words.filter((w) => !EVERYDAY.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:ings?|ed|es|s|e)$/, "") : w)))].slice(0, 16);
 }
 
 /** What may follow a short word for it to be the same one ("work", "works", "working", not "worktop"). */
-const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{N}])/u;
+const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{M}\p{N}])/u;
 
 /** Does a (lower-case) text hold this word, with any ending? */
 function holdsWord(text: string, word: string): boolean {
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+    if ((at === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
     // Languages written without spaces have no word starts to go by.
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
   }

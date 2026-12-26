@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WATCH_KV } from "./store";
 import type { Watch, WatchEvent } from "./core/types";
 import { readUpdates, readUpdatesAndWatching, UPDATES_ACTION, UPDATES_ID } from "./updates";
+import widgets from "../widget-worker";
 import { watchActions, type Ctx } from "./worker";
 
 const MIN = 60_000, at = (day: number, clock: string) => { const [h = 0, m = 0] = clock.split(":").map(Number); return new Date(2026, 11, day, h, m).getTime(); };
@@ -194,9 +195,9 @@ describe("who may ask", () => {
     const dashboard = { kind: "app", appId: "dev.mini.dashboard" }, h = host({}, ["a"]);
     await h.change("a", "1", "0");
     await expect(watchActions["browser.watch.seen.v1"]({ ids: ["a"] }, h.ctx(dashboard, "run_1"))).rejects.toMatchObject({ code: "forbidden" });
-    expect(await watchActions["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "list", value: 1, items: [{ id: "a", subtitle: "“1”", open: { params: { update: "a" } } }] });
+    expect(await widgets["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "list", value: 1, items: [{ id: "a", subtitle: "“1”", open: { params: { update: "a" } } }] });
     expect(await watchActions["browser.watch.seen.v1"]({ ids: ["a"], upTo: clock }, h.ctx(dashboard))).toEqual({ changed: 1 });
-    expect(await watchActions["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "empty" });
+    expect(await widgets["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "empty" });
   });
 });
 

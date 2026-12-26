@@ -414,6 +414,33 @@ describe("what a second reading found", () => {
     ["mcp.whatsapp.send", { messaging_product: "whatsapp", recipient_type: "individual", phone_number_id: "106540352242922", to: "+15550109999" }], ["mcp.gmail.send", { userId: "me@x.com", to: "slee@x.com" }], ["mcp.slack.send_message", { channel: "Sam", username: "Mini" }], ["mcp.x.send", { to: "slee@x.com", address: "5 Main St" }],
     ["mcp.mailgun.send", { to: "slee@x.com", "h:Reply-To": "me@z.com" }], ["platform.command.run.v1", { command: "git push origin main" }], ["platform.command.run.v1", { command: "curl -X POST http://localhost:3000/x" }],
   ] as [string, unknown][])("only Sam lets pass: %s %j", (action, input) => expect(real(S(["Sam <slee@x.com>", "Sam <+1 555 010 9999>"], true), action, input)).toBeUndefined());
+  const at = { title: "Review", start: "2026-01-09T10:00", end: "2026-01-09T10:30" }, ONLY = S(["Sam <slee@x.com>"], true);
+  it.each([
+    ["mcp.calendar.create_event", { ...at, attendees: ["slee@x.com"] }, SAMS, "stop"], ["mcp.google_calendar.events.insert", { calendarId: "me@z.com", resource: { ...at, attendees: [{ email: "bob@y.com", displayName: "Bob Ray" }, { email: "slee@x.com" }] } }, SAMS, "stop"],
+    ["mcp.outlook.create_calendar_event", { subject: "Review", attendees: [{ emailAddress: { address: "slee@x.com", name: "S" }, type: "required" }] }, SAMS, "stop"], ["mcp.calendar.update_event", { id: "e1", add_attendees: "slee@x.com" }, SAMS, "stop"],
+    ["mcp.composio.execute", { tool_slug: "GOOGLECALENDAR_CREATE_EVENT", arguments: { ...at, attendees: ["slee@x.com"] } }, SAMS, "stop"], ["mcp.zoom.create_meeting", { topic: "Review", settings: { meeting_invitees: [{ email: "slee@x.com" }] } }, SAMS, "stop"],
+    ["mcp.calendar.create_event", { ...at, attendees: ["Sam Lee"] }, SAM, "stop"], ["mcp.calendar.create_event", { ...at, guests: "bob@y.com, sam@x.com" }, SAM, "stop"], ["mcp.calcom.create_booking", { ...at, attendee: { name: "Sam", email: "slee@x.com" } }, SAMS, "stop"],
+    // Sam's own calendar, and an event that Sam leads, are no way around it.
+    ["mcp.calendar.create_event", { ...at, calendar_id: "slee@x.com", attendees: ["slee@x.com"] }, SAMS, "stop"], ["mcp.calendar.create_event", { ...at, attendees: [{ email: "slee@x.com", organizer: true }] }, SAMS, "stop"],
+    // An address nobody can place, and an id, are asked about.
+    ["mcp.calendar.create_event", { ...at, attendees: ["slee@x.com"] }, SAM, "ask"], ["mcp.calendar.create_event", { ...at, attendees: [{ id: "U0ABCDE123" }] }, SAMS, "ask"],
+    ["mcp.calendar.create_event", { ...at, attendees: ["slee@x.com", "bob@y.com"] }, ONLY, "stop"],
+  ] as [string, unknown, PersonRule, string][])("an invite mails its guests: %s %j", (action, input, r, then) => expect(real(r, action, input)).toBe(then));
+  it.each([
+    ["mcp.calendar.create_event", { ...at, title: "Prepare for Sam", description: "Ask slee@x.com later" }], ["mcp.calendar.create_event", { ...at, attendees: ["Bob Ray <bob@y.com>"] }], ["mcp.calendar.create_event", { ...at, attendees: [] }], ["mcp.calendar.create_event", { ...at, user_email: "me@z.com", attendees: ["me@z.com"] }], ["mcp.calendar.create_event", { ...at, attendees: [{ email: "me@z.com", self: true }] }],
+    ["mcp.calendar.create_event", { ...at, guests_can_modify: true, max_attendees: 5, location: "Room 4", to: "5pm" }], ["mcp.calendar.list_events", { attendees: ["slee@x.com"] }], ["mcp.calendar.update_event", { id: "e1", title: "New name" }],
+    ["mcp.opentable.create_reservation", { name: "Sam", guests: 4 }], ["mcp.hotel.create_booking", { guest_name: "Sam Lee" }], ["schedule.event.create.v1", { title: "Lunch with Sam", date: "2026-01-09", time: "13:00" }],
+  ] as [string, unknown][])("an event that writes to nobody the rule names: %s %j", (action, input) => { for (const r of [SAM, SAMS]) expect(real(r, action, input)).toBeUndefined(); });
+  it("lets an invite to the only person through, with the person on it, and leaves other rules about sending alone", () => {
+    expect(real(ONLY, "mcp.calendar.create_event", { ...at, calendar_id: "me@z.com", attendees: ["me@z.com", "slee@x.com"] })).toBeUndefined();
+    expect(real(ONLY, "mcp.calendar.create_event", { ...at, to: "5pm", location: "Room 4" })).toBeUndefined();
+    expect(judge("never send messages after 9pm", "mcp.calendar.create_event", { ...at, attendees: ["bob@y.com"] }, { sideEffect: "external", now: Date.UTC(2026, 0, 6, 22, 0) })).toBeUndefined();
+  });
+  it("says why an invite was stopped", () => {
+    const why = (action: string, input: unknown) => judgeCall([rule("Never email Sam")], { action, input }, CLOCK)?.reason;
+    expect(why("mcp.calendar.create_event", { ...at, attendees: ["sam@x.com"] })).toBe("Your rule “Never email Sam” stopped this step, because an invite mails its guests.");
+    expect(why("mcp.gmail.send", { to: "sam@x.com" })).toBe("Your rule “Never email Sam” stopped this step.");
+  });
   const pay = (action: string, input: unknown) => judgeCall([{ id: "r", text: "x", on: true, at: 0, check: { kind: "pay", then: "stop", over: 50, cur: "EUR" } }], { action, input }, { now: NOW })?.then;
   it.each([
     ...["mcp.airline.book_flight", "mcp.hotel.reserve_room", "mcp.hotel.create_booking", "mcp.x.create_subscription", "mcp.paypal.capture_order", "mcp.uber.request_ride", "mcp.x.renew"].map((a) => [a, { price: 240, currency: "EUR" }, "stop"] as const),

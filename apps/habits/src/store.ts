@@ -6,6 +6,9 @@ import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark
 import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
+/** The day this person's weeks begin on, as the view last saw it (useHabits.ts): a worker cannot ask where the person is. */
+export const WEEK = "week";
+export const weekIn = (stored: unknown): number => { const first = (stored as { first?: unknown } | null | undefined)?.first; return first === 6 || first === 7 ? first : 1; };
 /** How long a deleted habit can still be brought back. */
 const KEEP_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
 export const habitKey = (id: string) => `${HABIT}${id}`;
@@ -114,7 +117,8 @@ export async function claim(ctx: WorkerCtx, ids: readonly string[], found: reado
 
 /** What each habit is like today. Older years are read only for the habits whose run reaches back into them. */
 export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<HabitView[]> {
-  const all = habits.map((h) => ({ h, marks: new Marks(), view: undefined as HabitView | undefined }));
+  const week = weekIn(await get(ctx, WEEK));
+  const all = habits.map((h) => ({ h, marks: new Marks(week), view: undefined as HabitView | undefined }));
   let waiting = all, year = yearOf(today);
   for (let years = 1; waiting.length; years = Math.min(4, years * 2)) {
     const read = Array.from({ length: years }, (_, i) => year - i);
@@ -140,7 +144,7 @@ export async function allMarks(ctx: WorkerCtx, h: Habit, today: number): Promise
   const prefix = `${TICKS}${h.id}:`;
   const pages = new Map((await getPrefix(ctx, prefix)).map((e) => [Number(e.key.slice(prefix.length)), e.value] as const));
   const start = Math.min(firstYear(h, today), ...[...pages.keys()].filter(Number.isInteger));
-  const marks = new Marks();
+  const marks = new Marks(weekIn(await get(ctx, WEEK)));
   for (let year = yearOf(today); year >= start; year--) marks.add(year, readPage(pages.get(year)), pageUnread(pages.get(year)));
   return marks;
 }

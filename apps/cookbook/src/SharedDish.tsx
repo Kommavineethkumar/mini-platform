@@ -9,6 +9,7 @@ import { About, copying, Ingredients, NewAmounts, Steps, textOfDish } from "./Di
 import { LIMITS } from "./dish";
 import { More, Top, useEscape, Words } from "./parts";
 import { useOnShow } from "./told";
+import { useCook } from "./unfinished";
 import type { SharedDinners } from "./useDinners";
 import type { NotEaten } from "./useNotEaten";
 
@@ -44,6 +45,7 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = servingsAsked(asked);
   const there = shared?.plan ? shared.dish(id) : null, name = there?.dish.name;
+  const cook = useCook(`dinner ${id}`, desk.today);
   useEscape(onBack);
   useOnShow(`dinner:${id}`, name);
 
@@ -62,7 +64,7 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
   return (
     <>
       <Top title={dish.name} back={back}>
-        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>Cook</Button>}
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>{cook}</Button>}
         <Button onClick={() => void keep()}>Save to your dishes</Button>
         <More label="More" items={[{ label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) }]} />
       </Top>

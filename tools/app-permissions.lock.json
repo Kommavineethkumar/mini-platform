@@ -109,7 +109,8 @@
       "shell.sidebar": {},
       "shell.views": {},
       "storage.kv": {},
-      "vault": {}
+      "vault": {},
+      "web.data": {}
     }
   },
   "dev.mini.engine.chromium": {
@@ -134,7 +135,8 @@
         "create": "New app"
       },
       "shell.views": {},
-      "storage.kv": {}
+      "storage.kv": {},
+      "web.data": {}
     }
   },
   "dev.mini.canvas": {
@@ -142,6 +144,7 @@
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
+      "host.webview": {},
       "model": {},
       "portal.api": {},
       "shell.sidebar": {
@@ -510,6 +513,7 @@
       "portal.api": {},
       "schedule": {},
       "shell.launcher": {},
+      "shell.settings": {},
       "storage.kv": {}
     }
   },

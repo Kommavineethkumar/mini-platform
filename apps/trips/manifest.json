@@ -29,7 +29,7 @@
   ],
   "launcher": {
     "search": {
-      "action": "trips.launcher.open.v1"
+      "action": "trips.launcher.find.v1"
     },
     "commands": [
       {
@@ -1840,6 +1840,10 @@
           "onSchedule": {
             "type": "boolean",
             "description": "For an undo: its days go back on their Schedule, which the change took them off"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -5114,6 +5118,15 @@
       "output": {
         "type": "object"
       },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.launcher.find.v1",
+      "title": "Find a trip or a booking in the command bar",
+      "description": "The trips with their bookings and plans, as rows of Mini's command bar. To read them, use trips.list.v1 or trips.get.v1.",
+      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
+      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
       "sideEffect": "none",
       "handler": "worker"
     },

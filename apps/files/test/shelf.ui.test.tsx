@@ -1845,3 +1845,20 @@ it("tells who opened it and when, starts again after an update, and believes nob
   expect(line()).toBe("Opened by Ben");
   expect(pane()?.querySelector(".shelf-opened-who")?.textContent).toContain("Before the last update<i>Priya</i>");
 });
+
+it("says that your comment was added or deleted, and how many files a filter leaves", async () => {
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  for (let i = 0; i < 9; i++) await bens(`Other ${i}.txt`, "x");
+  await openShelf();
+  const said = () => [...(sheet()?.querySelectorAll('.sr-only[role="status"]') ?? [])], lines = said();
+  await type(sheet()?.querySelector<HTMLInputElement>('input[aria-label="Filter shared files"]') ?? null, "agenda"); await settle();
+  expect(lines.map((el) => el.textContent)).toContain("1 file found");
+  await pick("Agenda.md");
+  const talk = [...(pane()?.querySelectorAll('.shelf-talk .sr-only[role="status"]') ?? [])];
+  await type(pane()?.querySelector("textarea") ?? null, "Fine by me");
+  await press(button(pane(), "Add comment")); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment added");
+  await press(pane()?.querySelector<HTMLButtonElement>('button[aria-label^="Delete your comment"]') ?? null); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment deleted. You can undo it.");
+});

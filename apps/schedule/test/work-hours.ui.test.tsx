@@ -211,6 +211,8 @@ it("Copy my free times and Find a time offer them only, and say so", async () =>
   lab.shared.rows = [row("a", { title: "Sync", host: asha, attendees: [me], start: on(11, 10), end: on(11, 13) })];
   await start();
   await press("More");
+  // One row over what fits in one list, so the rows about the person's own time are under one name.
+  await press("Your time");
   await press("Copy my free times");
   expect(need(document.querySelector<HTMLTextAreaElement>(".share-text"), "text").value).toContain("- Sun 11 Feb, 2 PM to 7 PM");
   expect(need(document.querySelector<HTMLTextAreaElement>(".share-text"), "text").value).not.toMatch(/Fri|Sat/);

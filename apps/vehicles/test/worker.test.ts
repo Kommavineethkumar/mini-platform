@@ -1,23 +1,24 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
-import { launcherCommandsOf } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { ENTRIES_MAX } from "../src/core";
-import worker, { type Actions, type Changed } from "../src/worker";
+import worker, { type Actions, type Added } from "../src/worker";
 import { misfit, type Schema } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: ReturnType<typeof createTestHost>, restore: () => void;
 beforeEach(() => { host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); });
 afterEach(() => restore());
 
 async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> {
   const out = await host.run<Actions[K]["output"]>(worker, action, input), schema = manifest.actions.find((a) => a.id === action)?.output;
-  if (!action.includes("widget")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
+  if (!/widget|launcher/.test(action)) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (c: Changed) => run("vehicles.restore.v1", { id: String(c.undo.input.id) });
+const undo = (c: Added) => run("vehicles.restore.v1", { id: String(c.undo?.input.id) });
 const add = (name = "Swift", x: Actions["vehicles.vehicle.v1"]["input"] = {}) => run("vehicles.vehicle.v1", { name, currency: "INR", ...x });
 const book = (vehicle?: string) => run("vehicles.get.v1", vehicle ? { vehicle } : {});
 
@@ -162,8 +163,22 @@ describe("the widget", () => {
     await add("Activa");
     for (let i = 1; i <= 9; i++) await run("vehicles.paper.v1", { vehicle: "Activa", what: `Paper ${i}`, until: `2027-0${i}-01` });
     const w = await widget();
-    expect([w.items?.length, w.items?.[0]?.title, w.items?.[1]?.title, w.footer?.text]).toEqual([8, "Swift: Insurance", "Activa: Paper 1", "2 more"]);
+    expect([w.items?.length, w.items?.[0]?.title, w.items?.[1]?.title, (w as { value?: number }).value]).toEqual([8, "Swift: Insurance", "Activa: Paper 1", 10]);
   });
+});
+
+it("writes the same down once when an assistant asks twice, and twice when a person does", async () => {
+  await add();
+  const asks = [["vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 }], ["vehicles.work.v1", { what: "Oil change", odometer: 1000 }], ["vehicles.paper.v1", { what: "Insurance", until: "2027-06-01" }]] as const;
+  for (const [action, input] of asks) {
+    const ask = (): Promise<unknown> => (worker[action] as (i: unknown, ctx: unknown) => Promise<unknown>)(input, host.ctxFor(AGENT)), first = await ask() as Added;
+    expect(first).not.toHaveProperty("already");
+    expect(await ask()).toEqual({ id: first.id, vehicle: first.vehicle, text: first.text, already: true, undo: null });
+  }
+  const { fills, works, papers } = await book();
+  expect([fills, works, papers].map((l) => l.length)).toEqual([1, 1, 1]);
+  await run("vehicles.work.v1", asks[1][1]);
+  expect((await book()).works).toHaveLength(2);
 });
 
 describe("vehicles.linked.items.v1", () => {
@@ -179,4 +194,19 @@ describe("vehicles.linked.items.v1", () => {
     expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
   });
   it("refuses another app", async () => { await expect(ask({ query: "swift" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+describe("the command bar", () => {
+  it("finds a vehicle and what runs out, and opens that vehicle", async () => {
+    const find = async () => { const s = await run("vehicles.launcher.find.v1", { query: "ins" }); expect(checkLauncherScreen(s)).toBeNull(); return (s as { sections: { items: LauncherItem[] }[] }).sections.flatMap((x) => x.items); };
+    expect(await find()).toEqual([]);
+    const { id } = await add();
+    await run("vehicles.paper.v1", { what: "Insurance", until: "2026-12-30" });
+    await run("vehicles.paper.v1", { what: "Road tax", until: "2028-12-30" });
+    const items = await find();
+    expect(items.map((i) => i.title)).toEqual(["Swift", "Insurance", "Road tax"]);
+    expect(items[0]?.subtitle).toMatch(/^Car · Insurance: /);
+    expect(items[1]?.subtitle).toMatch(/^Swift · /);
+    for (const i of items) expect(i.actions, i.title).toEqual([{ do: "open", title: "Open the vehicle", view: "main", params: { vehicle: id } }]);
+  });
 });

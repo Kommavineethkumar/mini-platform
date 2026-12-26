@@ -161,6 +161,7 @@ try {
   const openHistory = async (f, title) => {
     // On the row once the page has changed, else in its menu.
     const row = rows(f).filter({ hasText: title }), there = row.getByRole("button", { name: /^Changes over time/ });
+    await there.waitFor({ timeout: 2000 }).catch(() => undefined); // the list is read again when it is opened
     if (await there.count()) await there.click();
     else { await row.getByRole("button", { name: /^More for/ }).click(); await f.getByRole("menuitem", { name: "Changes over time" }).click(); }
     await history(f).locator(".wh-step").first().waitFor();
@@ -172,6 +173,7 @@ try {
       "“Few tickets left” became “Sold out”, and 2 more changes", "“Buy tickets” became “Few tickets left”, and 1 more change", "“Seats from €24 to €60” became “Seats from €28 to €60”",
       "“Tickets go on sale on 3 December” became “Buy tickets”, and 1 more change", "“Tickets go on sale soon” became “Tickets go on sale on 3 December”", "How the page was at first"]);
     assert.equal(await fits(frame), 0);
+    assert.equal(await history(frame).getByRole("button", { name: /^Copy this change/ }).count(), 5);
     await snap(win, "watch-history-light");
   });
   await check("any two versions are compared, by keyboard too", async () => {

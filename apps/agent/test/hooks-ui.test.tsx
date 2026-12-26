@@ -127,6 +127,12 @@ describe("the rules a person writes", () => {
     expect(page()).toContain("Ask me first");
     await press("Friday");
     const to = [...document.querySelectorAll<HTMLInputElement>("input")].find((x) => /AM|10:00/i.test(x.value))!;
+    // The line about a time that cannot be read is there before it has words, and is the box's own.
+    const why = () => document.querySelector('.yr-when [role="status"]');
+    expect(why()?.textContent).toBe("");
+    await act(async () => { to.value = "soon"; to.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(document.getElementById(to.getAttribute("aria-describedby") ?? "")).toBe(why());
+    expect(why()?.textContent).toContain("Write two different times");
     await act(async () => { to.value = "11 am"; to.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save rule");
     expect((await loadRules({ store: d.kv, personStore: d.person }))[0]).toMatchObject({ id: "pr1", check: { kind: "book", then: "stop", when: { days: [5], from: 0, to: 660 } } });

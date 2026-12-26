@@ -24,9 +24,11 @@ const KINDS: readonly Kind[] = [
   [["html.mini-call"], /^Call Mini plainly/, "A part of the app is not connected to Mini"],
   [["app.job"], /^The job |more than \d+ jobs/, "Something it does on a schedule is not set up right"],
   [["app.tool"], /^The tool |more than \d+ tools/, "What the Agent can do with the app is not set up right"],
+  [["app.setup"], /^The Agent setup/, "The setup it brings for the Agent is not right"],
   [["app.sample"], /^The sample answer/, "An example in the app is not set up right"],
   [["send.off", "show.off"], /mini\.(?:send|show)\b/, "The app tries to hand something to another app, which it can't do"],
   [["use.dynamic", "use.unknown", "use.many"], /mini\.(?:use|watch)\b|actions of other apps/, "The app asks another app for something it can't have"],
+  [["web.dynamic", "web.unknown", "web.many", "web.around"], /mini\.web(?:Read)?\b/, "The app asks for data from a website that it can't have"],
   [["app.uses"], /"uses"|does not declare/, "What the app asks to use does not match what it does"],
 ];
 

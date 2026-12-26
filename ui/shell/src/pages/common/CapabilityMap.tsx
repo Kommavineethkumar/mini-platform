@@ -451,7 +451,7 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
       const note = live.current.again ?? ALLOW_AGAIN;
       setNotes((cur) => ({ ...cur, [id]: { r, note } }));
       timers.current.set(id, { r, t: setTimeout(() => dropNote(id, r), TOUCH_UNDO_MS) });
-      notify(withTold(`${lost}. ${note}.`, appName, tell ? await tell : false));
+      notify(withTold(`${lost}. ${r.ended ? `${r.ended}. ` : ""}${note}.`, appName, tell ? await tell : false));
     }
     reload();
   };

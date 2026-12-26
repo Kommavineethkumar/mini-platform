@@ -13,6 +13,6 @@ export function folderFiles(entries: readonly Pick<FsEntry, "name" | "kind">[] |
   return (entries ?? [])
     .filter((e) => e.kind === "file" && !e.name.startsWith(".") && !NOT_TEXT.has(extname(e.name)) && fileIcon(e.name) !== "image")
     .map((e) => e.name)
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
     .slice(0, FOLDER_FILES);
 }

@@ -20,6 +20,8 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
   useFocusBack(busy, () => box.current?.querySelector("textarea")); // Add comment stays off until there are words again
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<Comment>();
+  /** What the person's own press did: the row that comes or goes says nothing by itself. */
+  const [did, setDid] = useState("");
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, rows.map((c) => c.id));
   const said = useSaid(rows.map((c) => ({ id: c.id, words: c.by.id === me?.id ? "" : `${c.by.name} added a comment` })), live.status !== "loading");
@@ -30,6 +32,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
     if (busy) return false;
     setBusy(true);
     setError("");
+    setDid("");
     try { await work(); return true; }
     catch (e) { setError(shelfWords(e)); return false; }
     finally { setBusy(false); }
@@ -37,14 +40,15 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
   const add = async () => {
     if (talk !== "no" || !room || !me || !clean || !online || full) return;
     const id = newToken(), value: Comment = { v: 1, id, text: clean, by: { id: me.id, name: me.name }, at: Date.now() };
-    if (await run(() => room.update(id, value))) { setText(""); setUndo(undefined); }
+    if (await run(() => room.update(id, value))) { setText(""); setUndo(undefined); setDid("Comment added"); }
   };
   const remove = (comment: Comment) => run(async () => {
     await room?.remove(comment.id);
     const { v, id, text: words, by, at } = comment;
     setUndo({ v, id, text: words, by, at });
+    setDid("Comment deleted. You can undo it.");
   });
-  const putBack = () => run(async () => { if (undo) await room?.update(undo.id, undo); setUndo(undefined); });
+  const putBack = () => run(async () => { if (undo) await room?.update(undo.id, undo); setUndo(undefined); setDid("Comment is back"); });
   // Deleting takes the pressed button away: the keyboard goes on from the list.
   useLayoutEffect(() => { if (focusFell()) list.current?.focus({ preventScroll: true }); }, [rows.length]);
 
@@ -54,6 +58,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
   return <section class="shelf-talk" aria-label={old ? "Earlier comments" : "Comments"}>
     <h4>{old ? "Earlier comments" : rows.length ? plural(rows.length, "comment") : "Comments"}</h4>
     <div class="sr-only" role="status">{said}</div>
+    <div class="sr-only" role="status">{did}</div>
     {failed ? <p class="shelf-quiet">The comments can't be opened right now. <button type="button" class="shelf-link" onClick={retry}>Try again</button></p>
       : live.status === "loading" ? <p class="shelf-quiet" role="status"><Spinner />Reading the comments…</p>
         : <ul ref={list} tabIndex={-1} class="shelf-comments">{rows.map((c) => <li key={c.id} data-flip-key={c.id}>
@@ -62,7 +67,7 @@ export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: Sh
           <p class="shelf-words">{c.text}</p>
         </li>)}</ul>}
     {!old && !failed && live.status !== "loading" && !rows.length && <p class="shelf-quiet">{mayWrite.role ? "No comments yet." : "No comments yet. You can read them here when there are some."}</p>}
-    {undo && <p class="shelf-quiet" role="status">Comment deleted. <button type="button" class="shelf-link" disabled={busy || !online} onClick={() => void putBack()}>Undo</button></p>}
+    {undo && <p class="shelf-quiet">Comment deleted. <button type="button" class="shelf-link" disabled={busy || !online} onClick={() => void putBack()}>Undo</button></p>}
     {error && <p class="error-note" role="alert">{error}</p>}
     {old && text.trim() && <div class="shelf-unsent"><p class="shelf-quiet">You started a comment here. It was not sent. Copy it into the discussion if you still want to say it.</p><p class="shelf-words">{text.trim()}</p></div>}
     {talk === "no" && mayWrite.role && me && !failed && <form ref={box} class="shelf-add" onSubmit={(e) => { e.preventDefault(); void add(); }}

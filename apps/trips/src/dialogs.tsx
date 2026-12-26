@@ -1,4 +1,5 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
+import { sayDaysOf } from "@mini/sdk/days";
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
@@ -43,7 +44,7 @@ export function TripForm({ trip, today, planned = 0, due = 0, name: start = "", 
     <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} typed={[name, dated, ownFrom, ownTo, when, places, note]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
-        <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} placeholder={today && !trip ? "Tuscany, or Tuscany 3 to 7 May" : "Tuscany"} hint={read && today ? <><b>{read.name}</b>, {daysText(read, today)}</> : undefined} autoFocus />
+        <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} placeholder={today && !trip ? `Tuscany, or Tuscany ${sayDaysOf(3, 7, "May")}` : "Tuscany"} hint={read && today ? <><b>{read.name}</b>, {daysText(read, today)}</> : undefined} autoFocus />
         <div class="tr-field"><span class="lbl">Dates</span>
           <Segmented kind="choice" label="Dates" value={dated} onChange={(v) => { take(); setDated(v); }} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
           {dated === "yes" ? <div class="tr-row">

@@ -39,21 +39,10 @@ export const ALLOWED = {
 
 const mark = (name) => `__notInAWorker_${name}`;
 
-/** `[{ file, name, line }]` for one worker's source. */
-export async function missingIn(entry, base = root) {
-  const out = await esbuild.build({
-    entryPoints: [entry], bundle: true, write: false, format: "esm", logLevel: "silent", absWorkingDir: base, legalComments: "none",
-    // Only a name that nothing in the bundle declares is replaced, so an app's own `confirm` or `location` is left alone.
-    define: Object.fromEntries(MISSING.map((n) => [n, mark(n)])),
-    plugins: [{ name: "raw", setup(b) {
-      b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: "raw" }));
-      b.onLoad({ filter: /.*/, namespace: "raw" }, () => ({ contents: "", loader: "text" }));
-    } }],
-    loader: { ".md": "text", ".css": "empty", ".svg": "text" },
-  });
+function scanBundleText(text) {
   const found = [];
   let file = "";
-  for (const line of out.outputFiles[0].text.split("\n")) {
+  for (const line of text.split("\n")) {
     const at = /^\/\/ (\S+\.\w+)$/.exec(line);
     if (at) file = at[1];
     for (const [, name] of line.matchAll(/__notInAWorker_(\w+)/g)) if (!ALLOWED[file]?.includes(name)) found.push({ file, name, line: line.trim().replaceAll("__notInAWorker_", "") });
@@ -61,10 +50,44 @@ export async function missingIn(entry, base = root) {
   return found;
 }
 
+const DEFINE_MISSING = Object.fromEntries(MISSING.map((n) => [n, mark(n)]));
+const RAW_PLUGIN = {
+  name: "raw",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: "raw" }));
+    b.onLoad({ filter: /.*/, namespace: "raw" }, () => ({ contents: "", loader: "text" }));
+  },
+};
+
+/** `[{ file, name, line }]` for one worker's source. */
+export async function missingIn(entry, base = root) {
+  const out = await esbuild.build({
+    entryPoints: [entry], bundle: true, write: false, format: "esm", logLevel: "silent", absWorkingDir: base, legalComments: "none",
+    // Only a name that nothing in the bundle declares is replaced, so an app's own `confirm` or `location` is left alone.
+    define: DEFINE_MISSING,
+    plugins: [RAW_PLUGIN],
+    loader: { ".md": "text", ".css": "empty", ".svg": "text" },
+  });
+  return scanBundleText(out.outputFiles[0].text);
+}
+
 /** Every app that has a worker, and what it names. */
 export async function allWorkers(base = root) {
   const apps = readdirSync(join(base, "apps")).filter((a) => existsSync(join(base, "apps", a, "src/worker.ts")));
-  return Promise.all(apps.map(async (app) => ({ app, missing: await missingIn(join(base, "apps", app, "src/worker.ts"), base) })));
+  if (apps.length === 0) return [];
+  const entryPoints = Object.fromEntries(apps.map((app) => [app, join(base, "apps", app, "src/worker.ts")]));
+  const out = await esbuild.build({
+    entryPoints, outdir: "__virtual__", bundle: true, write: false, format: "esm", logLevel: "silent", absWorkingDir: base, legalComments: "none",
+    define: DEFINE_MISSING,
+    plugins: [RAW_PLUGIN],
+    loader: { ".md": "text", ".css": "empty", ".svg": "text" },
+  });
+  const byApp = new Map();
+  for (const f of out.outputFiles) {
+    const app = f.path.split(/[\\/]/).pop().replace(/\.js$/, "");
+    byApp.set(app, scanBundleText(f.text));
+  }
+  return apps.map((app) => ({ app, missing: byApp.get(app) ?? [] }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -46,7 +46,7 @@ import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
-import { justSent, useActedSettle } from "./motion";
+import { justSent, useActedSettle, useAnswerEnds } from "./motion";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -64,6 +64,7 @@ import { AppsUsed, Dot, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
+import { onToNew } from "./keyFocus";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { retryWords, runSummaryLine, stepCount } from "./run/summary";
@@ -940,9 +941,10 @@ export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; st
               const at = all ? i : start + i, s = made[at];
               return s
                 ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
-                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
+                : <div key={at} class="script-next" tabIndex={-1} title={shown(line)}>{shown(line)}</div>;
             })}
-            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
+            {/* The button goes with its press: the keyboard goes on to the first line that came. */}
+            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={(e) => { onToNew(e, ".explore-body", ":scope > :is(.step, .script-next)", start > 0 ? (reads.length === 1 ? 1 : 0) : undefined); setAll(true); }}>Show all {listed.length}</button>}
           </QuietLiveSteps.Provider>
         </div>
       )}
@@ -1174,6 +1176,8 @@ export interface RunHooks {
  * to its steps. The count of steps and attempts, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: ComponentChildren; /** The reply's own buttons, first on the line. */ actions?: ComponentChildren }) {
+  const foot = useRef<HTMLDivElement>(null);
+  useAnswerEnds(foot, run.endedAt);
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
@@ -1192,7 +1196,7 @@ function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: 
   // The price already on the line is not read a second time.
   const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
-    <div class="run-foot">
+    <div ref={foot} class="run-foot">
       {(actions || menu) && <div class="msg-actions">{actions}{menu}</div>}
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>

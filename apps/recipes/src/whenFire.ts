@@ -5,7 +5,7 @@
 // Everything in an event is somebody else's words. A step gets the real value, because it needs the real file; the agent gets
 // the event itself only inside the quoted block (core.ts `eventContextBlock`).
 import type { Creator, EventContext, Recipe, Routine, RunRecord, SideEffect } from "./core";
-import { appInfo, describeSchedule, mayRun, resolveInputs, stepName } from "./core";
+import { appInfo, describeSchedule, mayRun, resolveInputs, spelledDay, stepName } from "./core";
 import { isQuestion } from "./question";
 import { eachAsks } from "./stepEach";
 import type { ChainSoFar } from "./chainStart";
@@ -183,11 +183,11 @@ export function meetingsIn(answer: unknown): Meeting[] | null {
   }).sort((a, b) => a.start - b.start);
 }
 
-/** "24 December 2026, 10:00 to 10:45", for a line a person reads. */
+/** "24 December 2026, 10:00 to 10:45", or "December 24, 2026, …", for a line a person reads. */
 export function timeWords(startText: string, endText?: string): string {
   const say = (text: string | undefined) => {
     const at = localTime(text);
-    return at === undefined ? undefined : { day: new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), clock: String(text).slice(11) };
+    return at === undefined ? undefined : { day: spelledDay(new Date(at)), clock: String(text).slice(11) };
   };
   const from = say(startText), to = say(endText);
   if (!from) return startText;

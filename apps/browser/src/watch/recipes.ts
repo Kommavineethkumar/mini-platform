@@ -26,11 +26,23 @@ export function pageChanged(event: WatchEvent, watch: Watch): RoutineEventPayloa
 
 /** The most of the page's words a recipe is given: a line of a note, the name of a task. */
 export const WORDS_MAX = 200;
+/** The most lines a recipe is given of new posts, the one kind there may be many of: the last one then says how many were left out. An event keeps the first few of every other change (`LINES_TOLD`). */
+export const LINES_MAX = 12;
 /**
  * What changed, for a recipe that may use it: what is new (`news`), what stood there before (`was`), the price, and the day that the
- * new words name. All of it is the page's own text or taken from it: Recipes makes plain words of it and never follows it.
+ * new words name; and line by line, one under the other, what is new on the page (`added`), what is gone from it (`removed`), and both
+ * with a word before each that says which (`lines`). All of it is the page's own text or taken from it: Recipes makes plain words of it and never follows it.
  */
-export interface PageWords { news: string; was?: string; price?: string; date?: string }
+export interface PageWords { news: string; was?: string; price?: string; date?: string; added?: string; removed?: string; lines: string }
+function changedLines(e: WatchEvent, w: Pick<Watch, "rule">, news: string, was: string): Pick<PageWords, "added" | "removed" | "lines"> {
+  // A price, a stock and an answer are one thing that was another before; the lines of their page say less than that.
+  if (e.answer || w.rule.kind === "price" || w.rule.kind === "stock") return { lines: `New: ${news}${was ? `\nBefore: ${was}` : ""}` };
+  const tidy = (all: readonly string[] | undefined): string[] => (all ?? []).map((l) => cut(clean(l), WORDS_MAX)).filter(Boolean);
+  const all = tidy(e.posts ? e.posts.list.map((p) => p.title) : e.added), gone = e.posts ? [] : tidy(e.gone), added = all.slice(0, LINES_MAX);
+  const more = all.length > added.length ? [`and ${all.length - added.length} more`] : [];
+  const lines = [...added.map((l) => `New: ${l}`), ...more, ...gone.map((l) => `Gone: ${l}`)];
+  return { ...(added.length ? { added: [...added, ...more].join("\n") } : {}), ...(gone.length ? { removed: gone.join("\n") } : {}), lines: lines.join("\n") || (e.quote ? `New: ${news}` : news) };
+}
 export function pageWords(e: WatchEvent, w: Pick<Watch, "rule">, now: number): PageWords {
   const line = (all: readonly (string | undefined)[] | undefined): string => cut(clean((all ?? []).filter(Boolean).join(" · ")), WORDS_MAX);
   const price = e.price ? priceWords(e.price) : "", gone = line(e.gone);
@@ -38,7 +50,7 @@ export function pageWords(e: WatchEvent, w: Pick<Watch, "rule">, now: number): P
     : e.posts ? line(e.posts.list.map((p) => p.title)) : line(e.added) || line([e.quote]) || (gone ? cut(`Gone: ${gone}`, WORDS_MAX) : "The page changed");
   const was = e.answer ? (e.was ? line(answerWords(e.was).split("\n")) : "") : e.price?.was !== undefined ? priceWords({ ...e.price, n: e.price.was }) : line(e.added) ? gone : "";
   const date = dayIn([news, ...(e.added ?? []), e.quote ?? ""].join("\n"), now);
-  return { news, ...(was ? { was } : {}), ...(price ? { price } : {}), ...(date ? { date } : {}) };
+  return { news, ...(was ? { was } : {}), ...(price ? { price } : {}), ...(date ? { date } : {}), ...changedLines(e, w, news, was) };
 }
 
 /** Does a routine that is on use what this page says? Recipes answers with the watches, "*" for any the person set up. No answer is a no. */

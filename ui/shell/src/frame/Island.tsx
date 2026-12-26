@@ -17,6 +17,7 @@ import { glanceRequest, shields } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { requestStainHint, stainOf } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
+import { TipButton } from "./TipButton";
 import { useStainCopies } from "./useStainCopies";
 import { useStainPlaces } from "./useStainPlaces";
 import { placesCountLine, readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
@@ -46,9 +47,9 @@ import { IslandControls } from "./IslandControls";
 /** The way into Voice where the island's own pill is not in the bar: its mic and its word, always both. */
 function VoiceRest({ style }: { style?: JSX.CSSProperties }) {
   return (
-    <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")} style={style}>
+    <TipButton class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" tip="Start voice" onClick={() => startVoice("button")} style={style}>
       <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
-    </button>
+    </TipButton>
   );
 }
 
@@ -334,6 +335,8 @@ export function IslandView() {
       if (pressEnd() === "click") islandOpen.value = !islandOpen.peek();
     },
   } : {};
+  // Pressed and held, the island answers the pointer itself (labs.islandcc): it stays a plain button then.
+  const IslandButton = cc ? "button" : TipButton;
   const onIsland = () => { if (swallow.current) { swallow.current = false; return; } islandOpen.value = !open; };
   return (
     <>
@@ -356,8 +359,8 @@ export function IslandView() {
           )
           : (
             <>
-              {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}${e && live(e) ? pctWords(e, text) : ""}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
-                title={cc ? `Click for every entry. ${CC_HINT}.` : e ? undefined : "Activity: nothing is running"} {...holdProps} onClick={onIsland}>
+              {!tail && <IslandButton class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}${e && live(e) ? pctWords(e, text) : ""}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
+                {...(cc ? { title: `Click for every entry. ${CC_HINT}.` } : { tip: e ? undefined : "Activity: nothing is running" })} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
@@ -365,11 +368,11 @@ export function IslandView() {
                     {more > 0 && <span class="isl-n">+{more}</span>}
                   </span>
                 )}
-              </button>}
+              </IslandButton>}
               {cc && !tail && <span id="isl-cc-hint" class="isl-cc-hint">{CC_HINT}</span>}
               {/* Beside the island's own dot Voice rests hidden until hover or focus reaches it; while the mic is live it stays shown. */}
               {voice && tail && !mic && <VoiceRest />}
-              {voice && !(tail && !mic) && <button type="button" class="voice" data-rest={mic ? undefined : "hover"} aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
+              {voice && !(tail && !mic) && <TipButton class="voice" data-rest={mic ? undefined : "hover"} aria-label="Start voice" tip="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</TipButton>}
             </>
           )}
         {mic && (

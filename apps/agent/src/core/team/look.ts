@@ -1,6 +1,7 @@
 // What the person's agent can look up among the chats their team shared, so work a teammate already did is found before it is done
 // again. It reads what the person can read on the Shared chats page, changes nothing, and tells nobody it looked. The words are
 // another person's, so the loop hands them to the model as untrusted text, like a web page's (core/loop.ts).
+import { wordsIn } from "../memory/text";
 import type { ToolSpec } from "../types";
 import { TEAM_CHATS } from "../virtual-names";
 import { carryChat } from "./carry";
@@ -44,7 +45,7 @@ export const CHAT_CHARS = 24_000;
 const LINES = 3, LINE_CHARS = 280;
 
 const fold = (text: string) => text.normalize("NFKC").toLocaleLowerCase();
-export const wordsOf = (find: string): string[] => [...new Set(fold(find).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1))].slice(0, 12);
+export const wordsOf = (find: string): string[] => [...new Set(wordsIn(fold(find)).filter((w) => w.length > 1))].slice(0, 12);
 
 /** The part of a message round the first word it holds. */
 function lineOf(text: string, words: readonly string[]): string {

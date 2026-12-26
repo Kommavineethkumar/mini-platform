@@ -2,6 +2,7 @@
 // One `storage.kv` key per local workspace holds its columns' tasks and comments; a long board has more (boardParts.ts). It speaks
 // the same `BoardApi` as the portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
+import { isStill } from "@mini/sdk/undo";
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
 import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
@@ -446,7 +447,7 @@ function unlessChanged(cur: Task, p: TaskPatch): void {
   const { base } = p;
   if (!base) return;
   for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
-    if (p[field] === undefined || !(field in base) || base[field] === cur[field] || p[field] === cur[field]) continue;
+    if (p[field] === undefined || !(field in base) || isStill({ [field]: base[field] }, cur) || p[field] === cur[field]) continue;
     throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
   }
 }
@@ -769,6 +770,16 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       s.comments.push(c);
       t.commentCount += 1;
       return c;
+    }),
+    removeComment: (id: string, comment: string) => change((s) => {
+      const t = find(s, id), was = s.comments.find((c) => c.id === comment && c.taskId === id && !c.from);
+      if (was) { s.comments = s.comments.filter((c) => c !== was); t.commentCount = Math.max(0, t.commentCount - 1); }
+      return out(s, id);
+    }),
+    restoreComment: (c: Comment) => change((s) => {
+      const t = find(s, c.taskId);
+      if (!s.comments.some((x) => x.id === c.id)) { s.comments = [...s.comments, c].sort((a, b) => a.createdAt - b.createdAt); t.commentCount += 1; }
+      return out(s, c.taskId);
     }),
     config: async () => ({ values: { columns: PERSONAL_COLUMNS, fields: PERSONAL_FIELDS, cardFields: ["priority"], onboarded: true }, sources: {}, layers: {} }),
     putConfig: async () => { throw fixedSetup(); },

@@ -44,8 +44,15 @@ An answer of the recipe can be what the page says. In the sheet it is one more c
 | Use what it said before | `was` | What stood there, or the price it is compared with |
 | Use the new price | `price` | Only of a watch for a price or stock |
 | Use the day that the news names | `date` | `YYYY-MM-DD`, today or later, and only when it can be read one way: "12 March" is, "12/03" is not (`dayIn.ts`) |
+| Use every line that changed, new and gone | `lines` | One line for each, with "New:" or "Gone:" before it. For a price, a stock or an answer "New:" and "Before:" |
+| Use the lines that are new | `added` | The same without the word, for a change of the page's lines. New posts by their titles |
+| Use the lines that are gone | `removed` | The same |
 
 Each is one line of at most 200 characters. The page may not have one (`maybe`): the answer is then empty.
+
+The last three have several lines, at most 1,000 characters in all. An event keeps the first 6 new lines and the first 6 gone ones
+(`LINES_TOLD`), and of posts at most 12 are given, with "and 2 more". An answer that takes several lines keeps them apart; in any other they
+are one line, cut at 200 characters.
 
 * **Only the person ticks it.** It is never suggested. A link (`params.routine.eventInputs`) and `recipes.offer.v1` open the sheet without it,
   and `recipes.routine.create.v1` refuses it from an agent, another app or a recipe's own step.
@@ -53,9 +60,12 @@ Each is one line of at most 200 characters. The page may not have one (`maybe`):
   watches whose words a routine that is on uses (`*`: any the person set up). The Browser alone gets that part of the answer. Recipes then
   gives each routine only what is ticked for it (`wordsFor`), and keeps nothing else.
 * **Plain words** (`plainWords` in `pageWords.ts`). No link, picture, code, tag, mention, box to tick or `{{template}}` of the page's, and no
-  start that a spreadsheet works out. Read by a person it says the same. The page's name goes through it too.
+  start that a spreadsheet works out. Of several lines each is made plain by itself and stands behind a "•" (`plainLines`), so none begins a
+  heading, a list or a box to tick. Read by a person it says the same. The page's name goes through it too.
 * **Never followed.** The [next part](#a-page-is-a-strangers-text) holds for them. Neither do they say where something goes: a recipe that
   would put them in an address, a file's path, an id, a person or a column is refused (`aimsProblem`).
+* **Not from pages behind a sign-in.** Those are watched in the person's own tab and kept in a list of their own
+  ([watch-signed-in.md](watch-signed-in.md)), which tells Recipes nothing: neither their lines nor that they changed.
 * **"Try it"** shows the recipe with what the page last said, or with an example when it has not changed yet, and says which.
 
 ## Ready-made ones
@@ -64,15 +74,16 @@ Each is one line of at most 200 characters. The page may not have one (`maybe`):
 
 | Title | What it does | Action |
 | --- | --- | --- |
-| Write it in a note | A line on top of the note "Page changes", one note for all pages: the day, the page as a link, what is new | `notes.append.v1` |
+| Write it in a note | A line on top of the note "Page changes", one note for all pages: the day, the page as a link, and under it each line that is new or gone | `notes.append.v1` |
 | Add a to-do | "Look at Flights to Goa: ₹3,900" in the To-dos note, due on the day that the news names | `notes.todo.add.v1` |
-| Make a task on Board | The same as a task, with the news and the address in its notes. Everyone in the workspace sees it, and it says so | `teamboard.task.create.v1` |
+| Make a task on Board | The same as a task, with each line that is new or gone and the address in its notes. Everyone in the workspace sees it, and it says so | `teamboard.task.create.v1` |
 | Put its day in Schedule | The day that the news names, as a whole day for the person alone. No day: nothing. A day that Schedule does not take is passed over | `schedule.event.create.v1` |
 
 * **What it would write is said before it is chosen.** The line under each is made from the recipe's own step with what the page last said
   (`pickLine`), or with an example, and the sheet says which.
 * **The words are ticked by Recipes here, not by the link that opened it,** and the sheet says that they are the page's own. Nothing is kept
   or runs until Save; then the recipe is the person's own, to change as they like, and a second page uses the same one.
+* One kept before there were lines stays as the person has it, and still gets what is new on the page (`news`). Its line says what theirs writes.
 * **An app that is not here** has its row, with the way to get it. If it goes away later, the run says which app is missing.
 * One that does this for the page already says so, and opens that routine.
 * **Quiet hours and Do Not Disturb** hold back notices, and these runs give none unless something needs the person. So the line is written at

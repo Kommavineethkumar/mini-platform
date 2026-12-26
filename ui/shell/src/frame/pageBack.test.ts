@@ -2,6 +2,7 @@
 // The keyboard goes back to the web page when something over it closes (frame/pageBack.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
+import { personActed } from "@mini/kit";
 
 const h = vi.hoisted(() => ({ post: vi.fn(), call: vi.fn(async () => null), press: null as (() => void) | null, reasons: null as any, held: null as any, focused: null as any, mode: "main" }));
 vi.mock("../state/occlusion", () => { h.reasons = signal<string[]>([]); h.held = signal(false); return { occlusionReasons: h.reasons, desktopHeld: h.held, postDesktop: h.post }; });
@@ -119,5 +120,12 @@ describe("pageBack", () => {
     expect(h.post).not.toHaveBeenCalled();
     click(b);
     expect(bandPressed(b)).toBe(false);
+  });
+
+  it("a key or a press in the page is a press here: what it changes in the sidebar is followed by the eye", () => {
+    add("input"); key("a", document.activeElement as Element);
+    expect(personActed()).toBe(false);
+    pageKeyed();
+    expect(personActed()).toBe(true);
   });
 });

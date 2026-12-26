@@ -1,9 +1,7 @@
 // Where watches are kept, on this device (`storage.kv`): the list with every watch's state, what each remembers of its page, its last
 // checks, and the events of all. A check is saved in one write, only if the watch is still as it was when the check began: a watch the
 // person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
-import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
-import { readPartRef } from "../core/pagePart";
-import { readTableRef } from "./table/ref";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
 import { mended } from "./core/cadence";
 import { fitEvents } from "./core/eventRoom";
 import { keepFitting, joined, unpack, withCheck, type Costs, type History, type Version } from "./core/history";
@@ -11,42 +9,15 @@ import { ruleOf, readRule } from "./core/rule";
 import { addPoint, readPoints } from "./core/shop";
 import type { EventDraft, Settled } from "./core/step";
 import { CHECKS_KEPT, MINUTE, type Check, type Memory, type PricePoint, type Watch, type WatchEvent } from "./core/types";
+import { type Events, eventsOf, get, type List, soundBy, type StoreCtx, WATCH_KV } from "./stored";
 
-export interface StoreCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
+export { get, readEvents, type StoreCtx, WATCH_KV } from "./stored";
 
-export const WATCH_KV = {
-  list: "browser.watch.list",
-  events: "browser.watch.events",
-  /** What background loads have used today (core/backgroundLimits.ts `Ledger`). */
-  ledger: "browser.watch.ledger",
-  /** When the person was last told that pages cannot be checked, and why due checks wait now. */
-  trouble: "browser.watch.trouble",
-  page: (id: string) => `browser.watch.page.${id}`,
-  checks: (id: string) => `browser.watch.checks.${id}`,
-  /** How the price has moved (core/shop.ts). */
-  prices: (id: string) => `browser.watch.prices.${id}`,
-  /** How the page has changed: versions of its text (core/history.ts). */
-  history: (id: string) => `browser.watch.history.${id}`,
-  /** When the person last looked at each page's news (updates.ts). */
-  seen: "browser.watch.seen",
-} as const;
-
-interface List { v: 1; watches: Watch[] }
-interface Events { v: 1; next: number; events: WatchEvent[] }
-
-export const get = async <T>(ctx: StoreCtx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 
 /** Everything a stored watch must have; one that lacks it is left out rather than breaking the rest. */
-export function sound(w: Watch | null | undefined): Watch | null {
-  if (!w || typeof w.id !== "string" || typeof w.url !== "string" || typeof w.every !== "number" || typeof w.until !== "number" || !w.owner) return null;
-  const { part: kept, table: held, ...rest } = w, part = kept === undefined ? undefined : readPartRef(kept), table = held === undefined ? undefined : readTableRef(held);
-  // A watch on one part or one table must not become a watch on the whole page because that cannot be read back.
-  if (part === null || table === null) return null;
-  return { ...rest, ...(part ? { part } : {}), ...(table ? { table } : {}), ask: typeof w.ask === "string" ? w.ask : "", rule: readRule(w.rule) ?? ruleOf(String(w.ask ?? "")) };
-}
+export const sound = (w: Watch | null | undefined): Watch | null => soundBy(w, (k) => readRule(k.rule) ?? ruleOf(String(k.ask ?? "")));
 const listOf = (raw: List | undefined): Watch[] => (Array.isArray(raw?.watches) ? raw.watches.map(sound).filter((w): w is Watch => !!w) : []);
-const eventsOf = (raw: Events | undefined): Events => (Array.isArray(raw?.events) && typeof raw.next === "number" ? raw : { v: 1, next: 1, events: [] });
 
 export const readWatches = async (ctx: StoreCtx): Promise<Watch[]> => listOf(await get<List>(ctx, WATCH_KV.list));
 export const readMemory = async (ctx: StoreCtx, id: string): Promise<Memory | undefined> => {
@@ -56,7 +27,6 @@ export const readMemory = async (ctx: StoreCtx, id: string): Promise<Memory | un
 export const readChecks = async (ctx: StoreCtx, id: string): Promise<Check[]> => { const c = await get<Check[]>(ctx, WATCH_KV.checks(id)); return Array.isArray(c) ? c : []; };
 export const readPrices = async (ctx: StoreCtx, id: string): Promise<PricePoint[]> => readPoints(await get(ctx, WATCH_KV.prices(id)));
 export const readHistory = async (ctx: StoreCtx, id: string): Promise<Version[]> => unpack(await get(ctx, WATCH_KV.history(id)));
-export const readEvents = async (ctx: StoreCtx): Promise<WatchEvent[]> => eventsOf(await get<Events>(ctx, WATCH_KV.events)).events;
 
 const TRIES = 12;
 

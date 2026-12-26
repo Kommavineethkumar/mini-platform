@@ -13,11 +13,11 @@ export const canInvite = computed(() => {
   const s = activeTeamScope.value;
   return s?.kind === "workspace" && !!s.self && mayInvite(s) && connection.value === "online" && appById.value.get(PORTAL_APP)?.enabled === true;
 });
-/** Bring up the Portal's invite dialog with this workspace ticked. False when it did not open. */
-export function openInvite(): boolean {
+/** Bring up the Portal's invite dialog with this workspace ticked, and `mail` as the one it is for. False when it did not open. */
+export function openInvite(mail?: string): boolean {
   const s = activeTeamScope.peek();
   if (!s || !canInvite.peek()) return false;
-  return openView({ appId: PORTAL_APP, viewId: "main", params: { section: "members", workspace: bare(s.workspaceId), invite: String(Date.now()) } }) !== null;
+  return openView({ appId: PORTAL_APP, viewId: "main", params: { section: "members", workspace: bare(s.workspaceId), invite: String(Date.now()), ...(mail ? { mail } : {}) } }) !== null;
 }
 
 // ------------------------------------------------------------------ on Home

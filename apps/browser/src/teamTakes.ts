@@ -5,7 +5,7 @@ import { TEAM_TAKES_MAX, cleanTake, pageOfTake, spentTakes, takeEntryId, type Te
 import type { TeamRow } from "./core/teamPages";
 import { mini } from "./mini";
 import { uid } from "./state";
-import { GONE, TEAM_CLOSED, askOfTeam, said, teamHere, teamPages, teamPlace, teamPagesStatus, teamTakes, teamWhy } from "./teamPages";
+import { GONE, TEAM_CLOSED, askOfTeam, goneAt, said, teamHere, teamPages, teamPlace, teamPagesStatus, teamTakes, teamWhy } from "./teamPages";
 
 /** The page the dialog asks about. */
 export const teamTakeAsk = askOfTeam<{ page: TeamRow }>();
@@ -41,5 +41,5 @@ export async function removeTake(page: TeamRow): Promise<string | null> {
 export const startTeamTakes = (): (() => void) => effect(() => {
   if (teamPagesStatus.value !== "ready") return;
   const at = teamHere();
-  if (at?.self && at.room.status === "live") for (const id of spentTakes(at.room.entries(), at.self.id, Date.now())) void at.room.remove(id).catch(() => { /* next time */ });
+  if (at?.self && at.room.status === "live") for (const id of spentTakes(at.room.entries(), at.self.id, Date.now(), goneAt(at.room))) void at.room.remove(id).catch(() => { /* next time */ });
 });

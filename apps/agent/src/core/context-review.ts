@@ -359,14 +359,16 @@ export interface MemorySelection {
   items: MemoryItem[];
   hits: { item: MemoryItem; score: number }[];
   pages: ScopedPage[];
+  /** Minutes east of UTC where the person is, for the days the blocks show. */
+  tz?: number;
 }
 
 export const NO_MEMORY: MemorySelection = { core: NONE, recalled: NONE, coreItems: [], recalledItems: [], profileItems: [], profilePages: [], usedIds: [], items: [], hits: [], pages: [] };
 
-export async function selectMemory(memory: Pick<MemoryEngine, "select">, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
+export async function selectMemory(memory: Pick<MemoryEngine, "select"> & { tz?: number }, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
   // One read of the notes for the list, the recall and the one-pagers: each shard is a round trip to the host.
   const { items, hits, pages } = await memory.select(text, ctx, { limit: cfg.retrievalK * 3, pages: cfg.onePagerTokens > 0 });
-  return memoryBlocks(items, hits, cfg, canWrite, pages);
+  return memoryBlocks(items, hits, cfg, canWrite, pages, undefined, memory.tz);
 }
 
 /** The memory blocks rebuilt from the notes a review kept (redacted), so no note the person did not see can slip in. */
@@ -380,7 +382,7 @@ export function reviewedMemory(sel: MemorySelection, scope: ContextScope, allowe
   const pages = sel.profilePages
     .filter((x) => allowed.has(contextItemId("memory", scope, pageLocalId(x))) && pageValid(x.page, sel.items) && !Object.keys(x.page.basis).some((id) => leftOut.has(id)))
     .map((x) => ({ ...x, page: { ...x.page, text: redactSecrets(x.page.text).text } }));
-  return memoryBlocks(sel.items.filter(keep).map(clean), sel.hits.filter((h) => keep(h.item)).map((h) => ({ ...h, item: clean(h.item) })), cfg, canWrite, pages, () => true);
+  return memoryBlocks(sel.items.filter(keep).map(clean), sel.hits.filter((h) => keep(h.item)).map((h) => ({ ...h, item: clean(h.item) })), cfg, canWrite, pages, () => true, sel.tz);
 }
 
 /**
@@ -388,11 +390,11 @@ export function reviewedMemory(sel: MemorySelection, scope: ContextScope, allowe
  * core block in the same text, so it sits in the stable part of the prompt; a note it lists is not recalled a second time.
  * `pageOk` is for a reviewed run, whose pages were already checked against the full set of notes.
  */
-export function memoryBlocks(items: MemoryItem[], hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, canWrite: boolean, pages: ScopedPage[] = [], pageOk?: (p: Page) => boolean): MemorySelection {
+export function memoryBlocks(items: MemoryItem[], hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, canWrite: boolean, pages: ScopedPage[] = [], pageOk?: (p: Page) => boolean, tz?: number): MemorySelection {
   const list = coreBlock(items, cfg, canWrite);
-  const profile = pageBlock(pages, items, cfg, new Set(list.ids), pageOk);
+  const profile = pageBlock(pages, items, cfg, new Set(list.ids), pageOk, tz);
   const core: Injected = profile.text ? { ...list, text: [list.text, profile.text].filter(Boolean).join("\n\n"), tokens: list.tokens + profile.tokens, omitted: list.omitted + profile.omitted } : list;
-  const recalled = retrievedBlock(hits, cfg, new Set([...list.ids, ...profile.ids]));
+  const recalled = retrievedBlock(hits, cfg, new Set([...list.ids, ...profile.ids]), tz);
   const pick = (ids: string[], from: MemoryItem[]) => ids.map((id) => from.find((x) => x.id === id)).filter((x): x is MemoryItem => !!x);
   const listed = new Set(profile.ids);
   const matched = hits.slice(0, cfg.retrievalK).map((h) => h.item.id).filter((id) => listed.has(id));

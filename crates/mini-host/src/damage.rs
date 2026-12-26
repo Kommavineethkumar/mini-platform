@@ -14,6 +14,15 @@ pub fn at_start(s: &S) {
     if let Some(copy) = s.store.kept_copy() {
         tell(s, "Part of what you saved last is damaged and may be missing. Mini kept a copy of it.", copy);
     }
+    // The vault is a file of its own.
+    let status = s.vault.as_ref().and_then(|v| v.status().ok()).unwrap_or_default();
+    let message = match status["reason"].as_str() {
+        Some("vault_missing") => "The file with your saved passwords and keys is missing. Open Vault in Settings to bring them back.",
+        Some("vault_damaged") => "The file with your saved passwords and keys is damaged. Open Vault in Settings to see what you can do.",
+        _ => return,
+    };
+    s.log(&Actor::System, None, EVENT, None, message, "error", json!({}), None, None);
+    s.emit(Event::new(EVENT, json!({ "message": message, "section": "vault" })));
 }
 
 /// Look through the whole database (about a second for each gigabyte). Blocking.

@@ -46,7 +46,7 @@ try {
     await snap(page, "page-answer-form-daily");
     await frame.getByRole("button", { name: "Get it", exact: true }).click();
     await frame.locator(".job-item .job-answer", { hasText: "18:09" }).waitFor();
-    await frame.getByText("Every day at 07:30, when it is different").waitFor();
+    await frame.getByText("Every day at 7:30 AM, when it is different").waitFor();
     const list = (await kv())["browser.watch.list"].watches;
     assert.equal(list.length, 1); assert.deepEqual(list[0].rule, { kind: "answer", speak: "different" });
   });

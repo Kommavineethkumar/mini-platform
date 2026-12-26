@@ -6,6 +6,7 @@
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, spokenKeys, useExit, useFocusScope, longTip, enterWord, isApplePlatform } from "@mini/kit";
+import { useSettlePicked } from "../pages/common/hooks";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo, MiniEvent } from "@mini/types";
@@ -114,6 +115,7 @@ import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemComm
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { labPaletteItems } from "./labsPalette";
+import { settingPlaceItems } from "./settingPlaces";
 import { RecallNarrowHint } from "./RecallNarrowHint";
 import "./recallClue.css";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
@@ -154,7 +156,7 @@ import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/
 import type { Place, PlaceHost } from "./picker/Place";
 import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed, understoodFirst } from "./picker/named";
-import { appSearches, splitThings, useAppThings } from "./picker/appThings";
+import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
@@ -619,6 +621,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useScrollCue(scopesRef, 'button[aria-selected="true"]', `${scope} ${fewScopes}`);
   const listRef = useRef<HTMLDivElement>(null);
   useVScrollCue(listRef);
+  // Another place to search, picked with a press, brings its list; what typing changes stays still.
+  useSettlePicked(listRef, scope);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;
@@ -992,7 +996,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // The people of this workspace, and of Keep in touch, by name (palette/people.ts); "task for Sam: …" is one of the rows below.
   const people = usePeople({ on: scope === "all" && !only && !locked && !showsLock(protection.value) && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: keepSelected });
-  // A web link in the field, alone or after what to do with it ("snooze https://… friday").
+  // A web link in the field, alone, after what to do with it ("snooze https://… friday") or in a message that was pasted.
   const webLink = useMemo(() => (scope === "all" && !locked && !reelFocus ? readLink(q) : null), [q, scope, locked, reelFocus]);
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
   // Several things at once, or lines pasted from a message, sorted into the apps they belong in (palette/sortOpen.tsx).
@@ -1161,7 +1165,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     // Labs by name: a row opens its switch in Settings › Labs (labsPalette.ts). The floating palette cannot name a row, so not there.
-    if (scope === "all" && !locked && !standalone) extra.push(...labPaletteItems(query));
+    if (scope === "all" && !locked && !standalone) extra.push(...settingPlaceItems(query), ...labPaletteItems(query)); // and settings by theirs (settingPlaces.ts)
     if (scope === "all" && !locked && query) extra.push(...sort.last);
     if ((scope === "all" && !calm) || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
@@ -1177,12 +1181,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
     const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, calm ? CALM_EACH : 6, usage);
     // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
-    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || !!things.rows.length);
+    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead: calmInstead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || (!!things.rows.length && !thingsInstead(things.rows)));
+    // An app's things that were found but for a slip are for when nothing else was found.
+    const thingsNear = thingsInstead(things.rows), thingsHere = thingsNear && !calmInstead && (crossFound.length || standardRows.length || rankedExtra.length || teamFound.length) ? [] : things.rows, instead = calmInstead ?? (thingsHere.length ? thingsNear : undefined);
     // One row for each of the team's items: a pinned one and one called by its alias have theirs, and what an app or the shelf's
     // own command found of the same item stands behind it.
     const theirs = team ? teamRows(team, teamFound, Date.now(), (i) => { const row = shelfRowOf(i); return alias?.item.id === row || pinned.some((p) => p.id === row); }) : [];
     const ownWord = hitOfRow(alias?.item);
-    const said = currentRecipes(things.rows, query); // recipes by typing them (palette/recipeRows.ts)
+    const said = currentRecipes(thingsHere, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
@@ -1273,13 +1279,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // So does a Mini link: the field holds a place to go.
     // So does a web address, which used to be offered only as words to ask about or search for.
     // With it stands the best thing to do with the page without opening it (palette/linkChoices.ts); the rest are in its Actions.
-    const pastedLead: PaletteGroup[] = webLink
-      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: linkRows(webLink, actions, Date.now(), usage) }]
+    // Words that say what to make, or that Mini reads as something else, come before a link that stands among them.
+    const linkGroup: PaletteGroup | null = webLink && !(webLink.amongWords && (linkItem || pastedRow)) ? { kind: "web", key: ADDRESS_GROUP_KEY, title: webLink.amongWords ? "Link in this text" : "Address", items: linkRows(webLink, actions, Date.now(), usage) } : null;
+    const linkLater = !!webLink?.amongWords && quick.length > 0;
+    const pastedLead: PaletteGroup[] = linkGroup && !linkLater
+      ? [linkGroup]
       : linkItem
       ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
       : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
-    const out = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+    const laid = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+    const out = linkGroup && linkLater ? [...laid.slice(0, 1), linkGroup, ...laid.slice(1)] : laid;
     // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
@@ -1292,7 +1302,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const rest = ordered.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== kinItem.id) })).filter((g) => g.items.length);
     const kinGroup: PaletteGroup = { kind: kinItem.kind, key: KIN_FOCUS_GROUP_KEY, title: "From the sidebar", items: [kinItem] };
     return first ? [rest[0] ?? first, kinGroup, ...rest.slice(1)] : [kinGroup, ...rest];
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, webLink, actions, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, webLink, quick, actions, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
 
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
@@ -1322,11 +1332,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
   const barPaneId = barOn && !wholeWindow ? pane?.id ?? null : null;
-  const [place, setPlace] = useState<BarPlacement | null>(null);
   // Read only while the lab is on, so a palette with it off re-renders exactly as before.
   const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
+  const placeNow = () => (barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+  // Known from the first render: placed an effect later, the bar opened mid-window and then slid to its pane, and over a web
+  // page the room made for it moved along.
+  const [place, setPlace] = useState<BarPlacement | null>(placeNow);
   useLayoutEffect(() => {
-    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+    const next = placeNow();
+    setPlace((was) => (was && next && was.centre === next.centre && was.top === next.top && was.width === next.width && was.tail === next.tail ? was : next));
   }, [barPaneId, wW, wH, lay]);
   // The pane the bar belongs to marks itself (Panes.tsx `data-bar-anchor`) while the bar is open over it.
   const anchoredTo = place ? barPaneId : null;
@@ -2597,6 +2611,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.id === BROWSE_ROW_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Opens the Agent's skills so you can try one.</div>}
       {isAnswerRow(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{answerSays(askedOf(cur))} <Kbd>{formatShortcut(ANSWER_KEY)}</Kbd> does this from any row.</div>}
       {cur.kind === "agent" && !isAnswerRow(cur) && !isSkillRow(cur) && cur.id !== BROWSE_ROW_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {cur.id === ADDRESS_ID && <div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{(cur.data as { url: string }).url}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id === SEL_OPEN_ID || cur.id === ADDRESS_ID ? `Opens this address in the Browser. Nothing opens until you press ${enterWord()}.` : cur.id.startsWith("sel:") ? `Opens a web search for the selected text in the Browser. Nothing is searched until you press ${enterWord()}.` : `Opens a web search for what you typed in the Browser. Nothing is searched until you press ${enterWord()}.`}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="muted pal-calc-of">{cur.sub}</div><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Press {enterWord()} to copy {(cur.data as CalcResult).copy}.</div></div>}

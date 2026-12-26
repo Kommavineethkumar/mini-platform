@@ -10,6 +10,7 @@ import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
+import { outsideUrl } from "./openOutside";
 import { ADD_ON_DATA_MAX } from "@mini/types/extensionPoints";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
@@ -36,7 +37,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { FIRST_DONE, parseFirstDone, type FirstDoneMessage } from "@mini/types/firstDone";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
-import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
@@ -103,8 +104,9 @@ export type AppMessage =
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
-   *  sent back as `toast.action` with its label, exactly as `action`'s is. */
-  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error" }
+   *  sent back as `toast.action` with its label, exactly as `action`'s is. `copy` (2026-12-25): the person's own words, which nobody
+   *  else has any more. Without an `action`, the toast has a button that copies them. */
+  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error"; copy?: string }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
@@ -191,6 +193,7 @@ export type AppMessage =
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person made a board in Canvas; it joins the project the window is in (frame/projectBoardFrames.ts). */
   | { type: "project.board.made"; board: string }
+  | { type: "project.board.ask"; name?: string }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
   /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
@@ -239,6 +242,7 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  | { type: "open.outside"; id: string; url: string }
   // Add-ons in an app's own menu (frame/addOnsBridge.ts checks the point and the row against the manifests).
   | { type: "addons.menu"; id: string; point: string }
   | { type: "addons.run"; id: string; point: string; item: string; input: unknown }
@@ -641,6 +645,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case BOARD_ASK: return { type: BOARD_ASK, ...(typeof d.name === "string" && d.name.trim() ? { name: d.name.trim().slice(0, 120) } : {}) }; // the same: "Lay out pages…" in Canvas
     case BOARD_MADE: { // Projects (labs): read only from a Canvas frame, with the lab on, in a project (frame/projectBoardFrames.ts)
       const board = parseBoardId(d);
       return board ? { type: BOARD_MADE, board } : null;
@@ -806,7 +811,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // A second button only beside a first, and never one the person could not tell from it (the app learns which was
       // pressed by its label alone). Otherwise it is left out and the toast shows as before.
       const secondAction = action && second && second.trim().toLowerCase() !== action.trim().toLowerCase() ? second : undefined;
-      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}) };
+      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}),
+        ...(!action && typeof d.copy === "string" && d.copy.trim() ? { copy: d.copy.slice(0, 60_000) } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;
@@ -854,6 +860,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       let size = Infinity;
       try { size = (JSON.stringify(d.input) ?? "").length; } catch { /* cyclic: drop */ }
       return size > ADD_ON_DATA_MAX ? null : { type: "addons.run", id, point, item, input: d.input };
+    }
+    case "open.outside": { // needs an id (the answer is `open.outside.result {re}`)
+      const url = outsideUrl(d.url);
+      return id && url ? { type: "open.outside", id, url } : null;
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;

@@ -2,8 +2,9 @@
 // itself, ticked and unticked by a person, with a few words of their own; and the recap as everybody reads it. Nobody but the person
 // writing sees the lines before they share it, and none of them says who did what.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Select, Skeleton, TextArea, agoInline } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Select, Skeleton, TextArea, Waiting, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useMoreRows } from "../pages/common/hooks";
 import { goalsRead, openGoals } from "../state/goalsStore";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
@@ -79,7 +80,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
     </>}>
       {!read || !lines ? (failed
         ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : <div class="week-wait" role="status" aria-label={`Reading the week in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : <Waiting class="week-wait" role="status" aria-label={`Reading the week in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : (
         <div class="week-body" ref={box}>
           <Select label="Week" value={week} options={weekChoices(read.recaps, now)} disabled={busy} width={220} onChange={(v) => { setWeek(v); setEdit(false); setAll(new Set()); setError(undefined); }} />
@@ -101,10 +102,13 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
 }
 
 function Choose({ part, title, lines, off, busy, all, onAll, onTick }: { part: Part; title: string; lines: Lines[Part]; off: ReadonlySet<string>; busy: boolean; all: boolean; onAll: () => void; onTick: (ticks: readonly string[], on: boolean) => void }) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  // After the name and the line that counts.
+  useMoreRows(box, all, SHOWN + 2, ".mini-check");
   if (!lines.length) return null;
   const shown = all || lines.length <= SHOWN + 1 ? lines : lines.slice(0, SHOWN), on = lines.filter((x) => !off.has(tickOf(part, x))).length;
   return (
-    <fieldset class="week-part" disabled={busy}>
+    <fieldset ref={box} class="week-part" disabled={busy}>
       <legend>{title}</legend>
       {lines.length > 4 && <div class="week-count"><span>{on} of {lines.length} chosen</span>
         <Button size="sm" kind="ghost" label={`${on < lines.length ? "Choose all" : "Choose none"}: ${title}`} disabled={busy} onClick={() => onTick(lines.map((x) => tickOf(part, x)), on < lines.length)}>{on < lines.length ? "Choose all" : "Choose none"}</Button></div>}

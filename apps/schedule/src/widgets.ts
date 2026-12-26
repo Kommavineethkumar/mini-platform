@@ -4,6 +4,7 @@
 //   collab/v1/p/schedule-private/e/<id>  "Only me" events kept next to a team's schedule
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
@@ -145,11 +146,10 @@ export function storedEvents(entries: { id: string; record: unknown }[], isPriva
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "today", "tomorrow", "on Monday", or "on 8 Jan" from a week away: no locale is assumed, the worker may not have one. */
+/** "today", "tomorrow", "on Monday", or "on 8 Jan", "on Jan 8" from a week away. */
 function dayWord(ts: number, now: number): string {
   const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000), day = new Date(ts);
-  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${days < 7 ? WEEKDAYS[day.getDay()] : `${day.getDate()} ${MONTHS[day.getMonth()]}`}`;
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${days < 7 ? WEEKDAYS[day.getDay()] : sayDate(day.getDate(), SHORT_MONTHS[day.getMonth()] ?? "")}`;
 }
 
 /** The words for when the next thing starts, shown even where the title is hidden: no title, only how soon. */

@@ -57,7 +57,7 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
 
   const adds = help ? 0 : fresh.length;
   return (
-    <Dialog title="Bring in a list" sub="A file from Goodreads, Letterboxd, a spreadsheet (CSV or .xlsx), or this app. You see what it adds before anything changes." width={540} onClose={onClose}
+    <Dialog title="Import a list" sub="A file from Goodreads, Letterboxd, a spreadsheet (CSV or .xlsx), or this app. You see what it adds before anything changes." width={540} onClose={onClose}
       footer={<><Button onClick={onClose}>{list && !adds ? "Close" : "Cancel"}</Button>{adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${titles(adds)}`}</BusyButton>}</>}>
       <div class="wr-form">
         <FilePicker label="File" accept={TABLE_ACCEPT} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)}

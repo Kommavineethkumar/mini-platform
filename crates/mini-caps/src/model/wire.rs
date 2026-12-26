@@ -6,6 +6,8 @@
 //! and `{type:"error", message, code?}`. Reasoning (PAR15) adds `{type:"thinking", text}` deltas to show,
 //! `{type:"thinking_block", thinking, signature}` and `{type:"redacted_thinking", data}` to hand back
 //! unchanged on the next request (Anthropic requires it during tool use).
+//! For a tool the caller named in `toolDrafts`, `{type:"tool_draft", id, name, text}` carries the arguments' JSON text as it
+//! is written: something to show, never to run. The whole call still comes as `tool_use`.
 use mini_contract::{MiniError, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -130,6 +132,15 @@ fn thinking_chunk(t: &str) -> Value {
 fn tool_chunk(id: &str, name: &str, input: Value) -> Value {
     json!({ "type": "tool_use", "id": id, "name": name, "input": input })
 }
+/// A piece of a call's arguments as the model writes them, only for a tool the caller asked to see drafted.
+fn draft_chunk(id: &str, name: &str, text: &str) -> Value {
+    json!({ "type": "tool_draft", "id": id, "name": name, "text": text })
+}
+/// The arguments of a finished call. A drafted tool's are not checked by the provider before they are sent (that is what
+/// makes them arrive as they are written), so broken ones go back to the model as `{"_unparsed": …}` instead of ending the reply.
+fn finished_args(raw: &str, drafted: bool) -> Result<Value, ()> {
+    parse_args(raw).or_else(|()| if drafted { Ok(json!({ "_unparsed": raw })) } else { Err(()) })
+}
 /// Token counts of one reply. `input` is the whole prompt (cached tokens included), so callers that
 /// ignore the extra fields still see the same total as before.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +191,8 @@ pub trait StreamParser: Send {
 
 #[derive(Default)]
 pub struct AnthropicParser {
+    /// The tools whose arguments the caller wants to see as they are written.
+    drafts: Vec<String>,
     tool: Option<(String, String, String)>,
     /// The thinking block being streamed: (text so far, signature).
     thinking: Option<(String, String)>,
@@ -194,6 +207,11 @@ pub struct AnthropicParser {
 }
 
 impl AnthropicParser {
+    /// One that also tells the arguments of the tools named in `drafts` while they are written.
+    pub fn drafting(drafts: &[String]) -> Self {
+        AnthropicParser { drafts: drafts.to_vec(), ..Default::default() }
+    }
+
     fn read_usage(&mut self, u_: &Value, start: bool) {
         // `message_start` carries the prompt side; `message_delta` repeats it on some servers and adds output.
         if start || u_.get("input_tokens").is_some() {
@@ -235,11 +253,11 @@ impl AnthropicParser {
                 let b = &v["content_block"];
                 match b["type"].as_str() {
                     Some("tool_use") => {
-                        self.tool = Some((
-                            b["id"].as_str().unwrap_or("").to_string(),
-                            b["name"].as_str().unwrap_or("").to_string(),
-                            String::new(),
-                        ));
+                        let (id, name) = (b["id"].as_str().unwrap_or(""), b["name"].as_str().unwrap_or(""));
+                        if self.drafts.iter().any(|d| d == name) {
+                            out.push(draft_chunk(id, name, ""));
+                        }
+                        self.tool = Some((id.to_string(), name.to_string(), String::new()));
                     }
                     Some("text") => {
                         if let Some(t) = b["text"].as_str().filter(|t| !t.is_empty()) {
@@ -283,10 +301,13 @@ impl AnthropicParser {
                         }
                     }
                     Some("input_json_delta") => {
-                        if let (Some((_, _, buf)), Some(p)) =
+                        if let (Some((id, name, buf)), Some(p)) =
                             (self.tool.as_mut(), d["partial_json"].as_str())
                         {
                             buf.push_str(p);
+                            if !p.is_empty() && self.drafts.contains(name) {
+                                out.push(draft_chunk(id, name, p));
+                            }
                         }
                     }
                     _ => {}
@@ -297,7 +318,7 @@ impl AnthropicParser {
                     out.push(json!({ "type": "thinking_block", "thinking": text, "signature": signature }));
                 }
                 if let Some((id, name, buf)) = self.tool.take() {
-                    match parse_args(&buf) {
+                    match finished_args(&buf, self.drafts.contains(&name)) {
                         Ok(input) => out.push(tool_chunk(&id, &name, input)),
                         Err(()) => out.push(error_chunk(format!(
                             "the model sent invalid input for tool `{name}`"
@@ -353,6 +374,8 @@ impl StreamParser for AnthropicParser {
 
 #[derive(Default)]
 pub struct OpenAiParser {
+    /// The tools whose arguments the caller wants to see as they are written.
+    drafts: Vec<String>,
     calls: BTreeMap<usize, (String, String, String)>,
     flushed: bool,
     emitted_tools: bool,
@@ -375,6 +398,11 @@ fn openai_stop(r: &str) -> String {
 }
 
 impl OpenAiParser {
+    /// One that also tells the arguments of the tools named in `drafts` while they are written.
+    pub fn drafting(drafts: &[String]) -> Self {
+        OpenAiParser { drafts: drafts.to_vec(), ..Default::default() }
+    }
+
     fn flush_calls(&mut self, out: &mut Vec<Value>) {
         if self.flushed {
             return;
@@ -386,7 +414,7 @@ impl OpenAiParser {
             } else {
                 id
             };
-            match parse_args(&args) {
+            match finished_args(&args, self.drafts.contains(&name)) {
                 Ok(input) => {
                     self.emitted_tools = true;
                     out.push(tool_chunk(&id, &name, input));
@@ -470,8 +498,13 @@ impl OpenAiParser {
                 if let Some(nm) = tc["function"]["name"].as_str() {
                     e.1.push_str(nm);
                 }
-                if let Some(a) = tc["function"]["arguments"].as_str() {
-                    e.2.push_str(a);
+                let args = tc["function"]["arguments"].as_str().unwrap_or("");
+                // The first piece is told even when it is empty: the call has begun.
+                let begins = e.2.is_empty() && tc["function"]["name"].is_string();
+                e.2.push_str(args);
+                if (begins || !args.is_empty()) && self.drafts.contains(&e.1) {
+                    let id = if e.0.is_empty() { format!("call_{idx}") } else { e.0.clone() };
+                    out.push(draft_chunk(&id, &e.1, args));
                 }
             }
         }
@@ -732,6 +765,10 @@ pub struct Request {
     /// `cache: false` in the request: do not mark the stable prefix (tools, system, conversation so far) for the
     /// provider's cache. Marking is the default.
     pub no_cache: bool,
+    /// `toolDrafts`: the tools whose arguments the caller wants to see as they are written (`tool_draft` chunks).
+    pub tool_drafts: Vec<String>,
+    /// The provider takes `eager_input_streaming` on a tool (Anthropic's own API).
+    pub eager: bool,
     /// OpenAI `prompt_cache_key`: requests that share a prefix share a key. At most 64 characters.
     pub prompt_cache_key: Option<String>,
 }
@@ -928,6 +965,7 @@ impl Request {
         }
         req.tools = parse_tools(args.get("tools"))?;
         req.later_tools = parse_tools(args.get("laterTools"))?;
+        req.tool_drafts = args["toolDrafts"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| req.tools.iter().any(|t| t.name == *n)).map(String::from).collect();
         Ok(req)
     }
 
@@ -1153,7 +1191,15 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
         body["system"] = if cache { json!([{ "type": "text", "text": s, "cache_control": ephemeral() }]) } else { json!(s) };
     }
     if !req.tools.is_empty() {
-        let tool = |t: &Tool| json!({ "name": t.name, "description": t.description, "input_schema": t.schema });
+        let tool = |t: &Tool| {
+            let mut v = json!({ "name": t.name, "description": t.description, "input_schema": t.schema });
+            // Without it the service holds each argument back until it is whole, so a long one arrives in one piece.
+            // <https://platform.claude.com/docs/en/agents-and-tools/tool-use/fine-grained-tool-streaming>
+            if req.eager && req.tool_drafts.contains(&t.name) {
+                v["eager_input_streaming"] = json!(true);
+            }
+            v
+        };
         let front: Vec<&Tool> = req.tools.iter().filter(|t| !named.contains(t.name.as_str())).collect();
         let shown: std::collections::HashSet<&str> = front.iter().map(|t| t.name.as_str()).collect();
         let mut tools: Vec<Value> = front.iter().map(|t| tool(t)).collect();

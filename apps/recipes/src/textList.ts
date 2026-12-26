@@ -5,6 +5,7 @@
 // What a list holds comes from other apps, pages and people: it is data. Each value goes in as one line of text, and one that
 // would start a heading, a list item, a quote or a box at the start of a line is escaped, so nothing in it can change the
 // shape of the text. Pure: the clock and the time zone are handed in.
+import { monthFirst, sayDate, sayDaysOf, SHORT_MONTHS } from "@mini/sdk/days";
 import { localParts, lookup } from "./core";
 import { itemTitle } from "./readable";
 
@@ -35,7 +36,6 @@ export interface TextListOutput { text: string; count: number; shown: number }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // ---------------------------------------------------------------- reading what was given
@@ -92,16 +92,17 @@ function wholeDays(start: unknown, end: unknown, tz: number, now: number): strin
   const first = shortDate(a.ms, tz, now, true) ?? "", last = shortDate(b.ms - 1, tz, now, true) ?? "";
   if (first === last) return first;
   const p = localParts(a.ms, tz), q = localParts(b.ms - 1, tz);
-  return p.m === q.m && p.y === q.y ? `${p.d} to ${last}` : `${p.y === q.y ? first.replace(/ \d{4}$/, "") : first} to ${last}`;
+  const year = q.y === localParts(now, tz).y ? undefined : q.y;
+  return p.m === q.m && p.y === q.y ? sayDaysOf(p.d, q.d, SHORT_MONTHS[p.m - 1] ?? "", year) : `${p.y === q.y ? first.replace(/,? \d{4}$/, "") : first} to ${last}`;
 }
 
-/** "24 Dec", "24 Dec 14:30", and the year when it is another one. */
+/** "24 Dec", "24 Dec 14:30", or "Dec 24", "Dec 24, 14:30", and the year when it is another one. */
 export function shortDate(v: unknown, tz: number, now: number, dayOnly = false): string | undefined {
   const t = timeOf(v, tz);
   if (!t) return undefined;
   const p = localParts(t.ms, tz);
-  const day = `${p.d} ${MONTHS[p.m - 1]}${p.y === localParts(now, tz).y ? "" : ` ${p.y}`}`;
-  return t.day || dayOnly ? day : `${day} ${pad(p.h)}:${pad(p.min)}`;
+  const day = sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", p.y === localParts(now, tz).y ? undefined : p.y);
+  return t.day || dayOnly ? day : `${day}${monthFirst() ? "," : ""} ${pad(p.h)}:${pad(p.min)}`;
 }
 
 // ---------------------------------------------------------------- picking and sorting

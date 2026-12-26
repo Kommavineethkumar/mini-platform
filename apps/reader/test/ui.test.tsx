@@ -144,6 +144,36 @@ describe("chrome", () => {
     expect(host.querySelector(".mode.auto .swatch .aa")).toBeTruthy();
   });
 
+  it("Contents opens at the chapter that is on the page and follows it, and stays put while the row is in sight", async () => {
+    const outline = Array.from({ length: 50 }, (_, i) => ({ title: `Chapter ${i + 1}`, page: i * 20 + 1, level: 1, source: "pdf" as const }));
+    // Rows of 20 px in a box of 200, as a layout would have them.
+    const place = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const box = host.querySelector(".side-body"), n = [...host.querySelectorAll(".outline button")].indexOf(this);
+      return n < 0 ? new DOMRect(0, 0, 280, 200) : new DOMRect(0, n * 20 - (box?.scrollTop ?? 0), 280, 20);
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    const show = async (chapter: number, tab: "outline" | "results" = "outline") => { await act(async () => { render(<Sidebar tab={tab} onTab={noop} outline={outline} chapter={outline[chapter]} hits={[]} totalHits={0} query="x" textReady progress="" onPage={noop} onHit={noop} onClose={noop} />, host); }); return host.querySelector(".side-body")?.scrollTop; };
+    expect(await show(25)).toBe(410);
+    expect(await show(26)).toBe(410);
+    expect(await show(31)).toBe(446);
+    await show(31, "results");
+    expect(await show(0)).toBeLessThanOrEqual(0);
+    place.mockRestore(); height.mockRestore();
+  });
+  it("gives the keyboard to the chapter on the page when Contents was opened with a key, and leaves it with a pointer", async () => {
+    const outline = [1, 2, 3].map((n) => ({ title: `Chapter ${n}`, page: n, level: 1, source: "pdf" as const }));
+    const button = document.body.appendChild(document.createElement("button"));
+    button.setAttribute("aria-label", "Contents and search results");
+    const matches = vi.spyOn(button, "matches");
+    for (const key of [true, false]) {
+      matches.mockReturnValue(key);
+      button.focus();
+      await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} />, host); });
+      expect(document.activeElement?.textContent).toBe(key ? "Chapter 22" : "");
+      await act(async () => { render(null, host); });
+    }
+    button.remove();
+  });
   it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {
     const onPage = vi.fn(), onHit = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }, { title: "Two", page: 4, level: 2, source: "pdf" as const }];

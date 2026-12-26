@@ -77,7 +77,7 @@ const INLINE_RE = new RegExp([
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
   "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
-].join("|"), "g");
+].join("|"), "gu");
 
 /**
  * A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened: the preview's
@@ -345,7 +345,7 @@ const MD_NAME = /\.(md|markdown)$/i;
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
 const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
 const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
-const NOTE_TAG = new RegExp(`^${TAG_BODY}$`);
+const NOTE_TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
 function noteTag(raw: string): string | null {

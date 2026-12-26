@@ -3,7 +3,10 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
+import { copyText } from "@mini/kit/src/copyText";
+import { LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -13,8 +16,8 @@ import { localDay, yearOf } from "./days";
 import { DeletedDialog, EditDialog, ExportDialog } from "./dialogs";
 import { ImportDialog } from "./ImportDialog";
 import type { Given } from "./listFile";
-import { atText, compareRows, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, usedOf, yearsOf } from "./rows";
-import { fold, type Kind, KINDS, type Length, LENGTHS, type State } from "./title";
+import { atText, compareRows, foundInNotes, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, tellText, usedOf, VERDICT_WORD, yearsOf } from "./rows";
+import { fold, type Kind, KINDS, type Length, LENGTHS, type State, type Verdict, VERDICTS } from "./title";
 import { Dots, Tile } from "./Tile";
 import { finishedGroups, openGroups, TitleList } from "./TitleList";
 import { TitlePage } from "./TitlePage";
@@ -43,7 +46,7 @@ const focusFirst = () => requestAnimationFrame(() => document.querySelector<HTML
 function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
   const card = useRef<HTMLDivElement>(null);
   useSettle(card, id, SETTLE_SM);
-  return <div ref={card} class="wr-beside-card">{children}</div>;
+  return <div ref={card} class="wr-beside-card mini-home-card">{children}</div>;
 }
 
 /** One title out of those that are shown, for whoever cannot choose. */
@@ -53,7 +56,7 @@ function Picked({ row, of, onStart, onAnother, onOpen, onClose }: { row: Row; of
   // The button that asked for a pick is gone: the keyboard stands on the one for another.
   useEffect(() => box.current?.querySelector<HTMLElement>(".wr-acts > button:nth-of-type(2)")?.focus(), []);
   return (
-    <section ref={box} class="wr-picked" aria-label="Picked for you">
+    <section ref={box} class="wr-picked mini-home-card" aria-label="Picked for you">
       <div ref={card} class="wr-top"><Tile row={row} large />
         <div><p class="wr-state">{row.name}</p><p class="muted"><Dots text={row.line} /></p>{row.notes && <p class="wr-excerpt">{row.notes}</p>}</div>
         <IconButton icon="x" label="Put the pick away" onClick={onClose} />
@@ -68,7 +71,7 @@ export function App() {
   const { list, error, reload } = useTitles(), wide = useWide();
   const [openId, setOpenId] = useState<string | null>(() => titleOf(mini.view?.params)), [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]), toastId = useRef(0);
-  const [tab, setTab] = useState<Tab>("open"), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState("");
+  const [tab, setTab] = useState<Tab>("open"), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState(""), [verdictSaid, setVerdict] = useState<Verdict | "">("");
   const [picked, setPicked] = useState<{ id: string; of: number; seen: string[] } | null>(null);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false), all = useRef<HTMLElement>(null);
   const close = () => setDialog(null);
@@ -78,9 +81,9 @@ export function App() {
   const usual = useMemo(() => ({ people: usedOf(rows, "from"), places: usedOf(rows, "where") }), [rows]);
   // A choice counts only while something here still has it: the last one from Ravi may just have been finished.
   const places = usedOf(here, "where"), people = usedOf(here, "from"), lengths = LENGTHS.filter((l) => here.some((r) => r.length === l));
-  const where = places.find((p) => fold(p) === fold(whereSaid)) ?? "", from = people.find((p) => fold(p) === fold(fromSaid)) ?? "", length = lengths.find((l) => l === lengthSaid) ?? "";
+  const where = places.find((p) => fold(p) === fold(whereSaid)) ?? "", from = people.find((p) => fold(p) === fold(fromSaid)) ?? "", length = lengths.find((l) => l === lengthSaid) ?? "", verdicts = VERDICTS.filter((v) => here.some((r) => r.verdict === v)), verdict = finished ? verdicts.find((v) => v === verdictSaid) ?? "" : "";
   const kinds = KINDS.map((k) => ({ kind: k, count: here.filter((r) => r.kind === k).length })).filter((k) => k.count), kind = kinds.length > 1 ? kinds.find((k) => k.kind === kindSaid)?.kind : undefined;
-  const wanted = { query, kind, length: length || undefined, where, from }, key = JSON.stringify([tab, wanted]), narrowed = !!(query.trim() || kind || length || where || from);
+  const wanted = { query, kind, length: length || undefined, where, from, verdict: verdict || undefined }, key = JSON.stringify([tab, wanted]), narrowed = !!(query.trim() || kind || length || where || from || verdict);
   const shown = useMemo(() => search(here, wanted), [here, key]), elsewhere = narrowed && !shown.length ? search(rows.filter((r) => (r.state === "finished") !== finished), wanted).length : 0;
   const waiting = shown.filter((r) => r.state === "waiting"), pick = picked && waiting.find((r) => r.id === picked.id);
   const open = rows.find((r) => r.id === openId);
@@ -100,7 +103,8 @@ export function App() {
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, rows.length ? list.summary : undefined); }, [list]);
   useEffect(() => setPicked(null), [key]);
   useKeepFocus(all);
-  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", ready: !!list });
+  useBesidePlace(all, ".wr-main", wide ? open?.id : null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", aside: true, ready: !!list });
 
   /** In a wide pane the page opens after the whole list, so a title opened with the keyboard takes it along; Escape brings it back. */
   const openTitle = (id: string, keyboard: boolean) => { goAlong.current = keyboard; setOpenId(id); if (keyboard && id === openId) beside.current?.focus(); };
@@ -141,6 +145,8 @@ export function App() {
     focusRow(beside);
   });
 
+  const copy = (row: Row) => void copyText(tellText(row)).then((ok) => (ok ? say(`Copied: ${tellText(row)}`) : failed(new Error("This window cannot copy."))));
+
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
   async function add(fields: Details) {
     const { titles: [title], undo } = await watchread.call("watchread.add.v1", fields);
@@ -173,15 +179,20 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onKeep={keep} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onKeep={keep} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
   const named = (names: string[]) => names.map((n) => ({ value: n, label: n }));
-  const filters = [choose("How long it takes", "Length", length, lengths.map((l) => ({ value: l, label: LENGTH_WORD[l] })), setLength), choose("Where to find it", "Where", where, named(places), setWhere), choose("Who told you", "Told by", from, named(people), setFrom)].filter(Boolean);
+  const filters = [finished && choose("How it was", "How it was", verdict, verdicts.map((v) => ({ value: v, label: VERDICT_WORD[v] })), setVerdict), choose("How long it takes", "Length", length, lengths.map((l) => ({ value: l, label: LENGTH_WORD[l] })), setLength), choose("Where to find it", "Where", where, named(places), setWhere), choose("Who told you", "Told by", from, named(people), setFrom)].filter(Boolean);
   /** What was typed and is nowhere here, also not behind what else was chosen. */
   const unknown = !shown.length && !elsewhere && !search(rows, { query }).length ? query.trim().slice(0, UNKNOWN_MAX) : "";
-  const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); };
+  const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); setVerdict(""); };
+  const openFirst = () => { const first = (finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows)))[0]?.rows[0]; if (query.trim() && first) openTitle(first.id, true); };
+  /** Down goes from the search box into the list, and Up from its first row comes back. */
+  const box = () => all.current?.querySelector<HTMLElement>(".wr-filters input[type=search]");
+  const intoList = (e: KeyboardEvent) => { const row = e.key === "ArrowDown" && e.target === box() ? all.current?.querySelector<HTMLElement>("li[data-id] button") : null; if (row) { e.preventDefault(); row.focus(); } };
+  const outOfList = () => { const to = box(); to?.focus(); return !!to; };
 
   return (
     <main ref={all} class="mini-root watchread" data-beside={wide && page ? "" : undefined} data-page-scroll>
@@ -189,6 +200,8 @@ export function App() {
       {!list ? (error ? <ErrorNote error={error} /> : <div class="wr-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <div class="wr-main">
           {error && <ErrorNote error={error} />}
+          {!none && <LeftForm key={mini.context?.workspace} host={mini} what="a title" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
+            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} />}
           {none ? (
             <EmptyPanel fill level={2} icon="book" title="What should you watch or read next?" body="Write down what people tell you about, and find it again on a free evening.">
               <FirstTitle {...adding} onImport={() => setDialog({ kind: "import" })} />
@@ -196,20 +209,21 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="wr-head">
-              <p class="wr-sum">{finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"}</p>
+              <p class="wr-sum mini-home-figure"><RollingFigures text={finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"} /></p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add title</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
-            {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<span class="wr-count num">{count(value)}</span></> }))} />}
-            {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters">
-              {searching && <Field ariaLabel="Search your titles" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+            {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> }))} />}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
+            {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters" onKeyDown={intoList}>
+              {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} onEnter={openFirst} />}
               {choosing && filters}
               {choosing && kinds.length > 1 && <ChipGroup label="Show only">{kinds.map((k) => <Chip key={k.kind} pressed={kind === k.kind} count={k.count} onClick={() => setKind(kind === k.kind ? undefined : k.kind)}>{KIND_WORD[k.kind].many}</Chip>)}</ChipGroup>}
             </div>}
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "title" : "titles"} found` : ""}</p>
             {shown.length > 0 ? (
-              <TitleList view={key} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
+              <TitleList view={key} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
                 groups={finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows))}
                 beside={waiting.length > 1 && !pick && <Button size="sm" icon="wand" onClick={() => void pickOne([])}>Pick one for me</Button>}>
                 {pick && <Picked row={pick} of={picked.of} onStart={() => { setPicked(null); move(pick, "underway"); }} onAnother={() => void pickOne(picked.seen)} onOpen={() => openTitle(pick.id, true)} onClose={() => setPicked(null)} />}
@@ -227,8 +241,8 @@ export function App() {
       )}
       {!wide && page && <Sheet title={open.name} width={420} scrim onClose={closePage}>{page}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
-        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Bring in a list</MenuItem>
-        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Take your list out</MenuItem>
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import a list</MenuItem>
+        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export your list</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted titles</MenuItem>}
       </Popover>}
       {dialog && (

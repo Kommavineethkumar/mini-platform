@@ -466,7 +466,7 @@ describe("accessibility sweep", () => {
     await show(c);
     const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
     expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
-    const css = readFileSync("src/ui/agent.css", "utf8");
+    const css = ["agent", "chatList"].map((f) => readFileSync(`src/ui/${f}.css`, "utf8")).join("\n");
     expect(css).toMatch(/\.ag-list \.row:focus-within \.del/);
     expect(css).toMatch(/@media \(hover: none\), \(pointer: coarse\) \{ \.ag-list \.del \{ opacity: 1; \} \}/);
     expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*\.mini \.send \{ width: 40px; height: 40px/);
@@ -683,6 +683,16 @@ describe("Long chats", () => {
     await act(() => btn("Show earlier messages (5)")?.click());
     expect(shown()).toBe(27);
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("keeps the keyboard in the chat when the button that showed the last of them goes", async () => {
+    await open(27);
+    const press = async (label: string) => { btn(label)?.focus(); await act(() => btn(label)?.click()); };
+    await press("Show earlier messages (11)");
+    expect(document.activeElement).toBe(btn("Show earlier messages (5)"));
+    await press("Show earlier messages (5)");
+    // The one right above what was on screen: notes hold no control of their own.
+    expect(document.activeElement).toBe(root.querySelector('[data-item="n4"]'));
   });
 
   it("starts at the latest turns, at the end, when the person comes back to it", async () => {

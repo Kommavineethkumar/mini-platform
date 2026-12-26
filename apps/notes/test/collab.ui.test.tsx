@@ -217,6 +217,8 @@ const type = async (text: string) => {
   await act(async () => { leave(ta); });
   await tick();
 };
+/** Offered once Notes knows that Board cannot be added to from here. */
+const review = async () => { await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy()); await click(byText("Review task title")); };
 const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
 const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
 
@@ -678,7 +680,7 @@ describe("Notes in a team workspace", () => {
       await asha.update("n_b", note("n_b", "Other plan\n- [ ] Other task"));
       await mount(teamScope("member"));
       await click(host.querySelector(".item [title='Release plan']") ?? [...host.querySelectorAll(".item")].find(row => row.textContent?.includes("Release plan")));
-      await click(byText("Review task title"));
+      await review();
       const select = () => must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
       const choose = async (line: string) => act(() => { select().value = line; select().dispatchEvent(new Event("change", { bubbles: true })); });
       expect([...select().options].map(o => o.textContent)).toEqual(["Choose an item", "Line 3: Check fixtures", "Line 4: Check fixtures"]);
@@ -694,7 +696,7 @@ describe("Notes in a team workspace", () => {
       expect(clipboard).not.toHaveBeenCalled();
 
       const count = net.log.length;
-      await click(byText("Review task title"));
+      await review();
       await choose("3");
       await click(byText("Copy task title"));
       expect(clipboard).toHaveBeenCalledExactlyOnceWith("Check fixtures");
@@ -716,6 +718,7 @@ describe("Notes in a team workspace", () => {
       await mount(teamScope("member"));
       await click(host.querySelector(".item"));
       const count = net.log.length;
+      await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
       const open = must(byText("Review task title"));
       open.focus();
       await click(open);
@@ -726,11 +729,11 @@ describe("Notes in a team workspace", () => {
       expect(document.activeElement).toBe(byText("Review task title"));
 
       textarea().focus();
-      await click(byText("Review task title"));
+      await review();
       expect(document.activeElement).toBe(textarea());
       await click(byText("Close task title review"));
       expect(document.activeElement).toBe(textarea());
-      await click(byText("Review task title"));
+      await review();
       await act(async () => { await asha.update("n_a", note("n_a", `${text}\nRemote edit`, false, 2)); });
       await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
       expect(document.activeElement).toBe(textarea());
@@ -750,7 +753,7 @@ describe("Notes in a team workspace", () => {
       await mount(teamScope("member"));
       await click(host.querySelector(".item"));
       const selectItem = async () => {
-        await click(byText("Review task title"));
+        await review();
         const input = must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
         await act(() => { input.value = "2"; input.dispatchEvent(new Event("change", { bubbles: true })); });
       };
@@ -781,6 +784,7 @@ describe("Notes in a team workspace", () => {
         await mount(teamScope("member"));
         await click(host.querySelector(".item"));
         const sent = net.log.length;
+        await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
         const begin = must(byText("Review task title"));
         begin.focus();
         await click(begin);
@@ -831,7 +835,7 @@ describe("Notes in a team workspace", () => {
       await mount(teamScope("member"));
       await click(host.querySelector(".item"));
       const choose = async () => {
-        await click(byText("Review task title"));
+        await review();
         const select = must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
         await act(() => { select.value = "2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
       };
@@ -855,7 +859,7 @@ describe("Notes in a team workspace", () => {
     await mount(teamScope(mode === "viewer" ? "viewer" : "member"));
     await click(host.querySelector(".item"));
     if (mode === "dirty") {
-      expect(byText("Review task title")).toBeTruthy();
+      await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
       const editor = textarea();
       await act(() => {
         editor.value = "Release plan\n- [ ] Not yet saved";

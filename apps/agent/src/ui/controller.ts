@@ -118,8 +118,14 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { ideaUntouched } from "@mini/types";
+import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
+import { appSetupId } from "../core/harness/app";
+import { setupForTask } from "../core/harness/board";
+import type { TaskWords } from "../core/harness/pick";
+import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
 import type { ModelCheckActions } from "./controllerModelCheck";
@@ -145,7 +151,7 @@ import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { OFFICE_ATTACH, isPdfFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
+import { OFFICE_ATTACH, isPdfFile, isTextFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -157,6 +163,7 @@ import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
 import { leaveOff } from "../core/together-run";
+import { LiveSurfaces } from "./liveSurfaces";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -429,6 +436,8 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** Labs (live drawing): the cards that are drawn while the agent writes them (liveSurfaces.ts). */
+  readonly liveSurfaces = new LiveSurfaces(() => Object.values(this.state.runs), () => this.set({}));
   /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
   readonly receipts = {
     state: (r: ReceiptReview) => receiptState(this.byPress(), r),
@@ -569,8 +578,12 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Read, allow, turn off and remove, from the Skills sheet (controllerSkillKeep.ts). */
   readonly skillKeep: SkillKeepActions;
+  /** What the Agent can do, and what fits today (controllerIdeas.ts). */
+  readonly ideas: IdeaActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
+  readonly workPanel: PanelActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
   readonly hooks: HookActions;
   /** The rules the person wrote in their own words (core/person-rules.ts). */
@@ -849,6 +862,8 @@ export class Controller {
       isDisposed: () => this.disposed,
     });
     this.setups = new SetupActions({
+      begin: (setup, start) => this.workPanel.begin(setup, start),
+      ask: async (action) => { const r = await platform.invoke(action, {}, undefined); return r.status === "ok" ? r.output : undefined; },
       kv: mini.kv,
       getState: () => this.state, set: (patch) => this.set(patch),
       isDisposed: () => this.disposed,
@@ -856,6 +871,11 @@ export class Controller {
       setModel: (model) => this.setModel(model),
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
+      view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
+    });
+    this.workPanel = new PanelActions({
+      kv: platform.store, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      improve: (id, change) => this.setups.improve(id, change), now: () => Date.now(), newId: (prefix) => partId(prefix),
     });
     this.hooks = new HookActions({
       kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
@@ -872,6 +892,7 @@ export class Controller {
     };
     this.skillEdit = new SkillEditActions(skillHost);
     this.skillKeep = new SkillKeepActions(skillHost);
+    this.ideas = new IdeaActions(this, { store: platform.store, isDisposed: () => this.disposed });
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
 
@@ -920,6 +941,7 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsLiveUi: cfg.labsLiveUi,
       labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
@@ -953,7 +975,7 @@ export class Controller {
       interactionMode: picked.interactionMode,
       ...backup,
       // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
-      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
+      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup, ...(this.state.setup.work ? { harness: this.workPanel.start() } : {}) } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
       ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
       ...(plan ? { activePlan: plan } : {}),
@@ -2384,7 +2406,7 @@ export class Controller {
     }
   }
 
-  /** How long an attachment's text was before it was cut to fit, when it was cut. */
+  /** How long an attachment's text was before it was cut to fit, when it was cut. `Infinity`: longer than was read. */
   attachmentCut(a: ContextAttachment): number | undefined {
     return this.cutAttachments.get(a);
   }
@@ -2426,7 +2448,7 @@ export class Controller {
   }
 
   /**
-   * PDF, Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * PDF, Word, Excel, PowerPoint and text files the person dropped, pasted or picked: the words are read here, in the window, and each file
    * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
    * the composer by file name; the rest are still attached.
    */
@@ -2446,19 +2468,23 @@ export class Controller {
           errors.push(OFFICE_ATTACH.tooMany);
           break;
         }
+        // The reader that tells a file by its bytes, with sentences of its own for what it refuses.
+        const byBytes = isPdfFile(f) || isTextFile(f);
         try {
-          const doc = isPdfFile(f) ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
+          const doc = byBytes ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
           if (!read.current()) break;
           if (full(doc.label)) {
             errors.push(OFFICE_ATTACH.tooMany);
             break;
           }
           const a: ContextAttachment = { kind: "file", label: doc.label, text: doc.text, untrusted: true };
-          if (doc.cutFrom) this.cutAttachments.set(a, doc.cutFrom);
+          // A PDF or a text file is read only as far as it goes along, so how long it is stays unknown.
+          const whole = doc.cutFrom ?? ("cut" in doc && doc.cut ? Infinity : undefined);
+          if (whole) this.cutAttachments.set(a, whole);
           this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
           added++;
         } catch (e) {
-          errors.push(`${officeLabel(f.name)}: ${isPdfFile(f) ? errMessage(e) : officeReadError(e)}`);
+          errors.push(`${officeLabel(f.name)}: ${byBytes ? errMessage(e) : officeReadError(e)}`);
         }
       }
     } finally {
@@ -2493,7 +2519,32 @@ export class Controller {
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
+    if (l.setupOf && !this.state.conv) void this.startSetup(l.setupOf);
+    if (l.bySetup && !this.state.conv) void this.setups.load().then(() => (this.disposed || this.state.conv ? false : this.setups.choose(l.bySetup)));
+    if (l.task && !this.state.conv && !this.state.setup) void this.fitTask(l.task);
     if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
+  }
+
+  /** An app's page starts work by the setup it brought. One the person has not added yet is shown first: its words tell the Agent how to work. */
+  private async startSetup(of: NonNullable<Launch["setupOf"]>): Promise<void> {
+    await this.setups.load();
+    if (this.disposed || this.state.conv) return;
+    const id = appSetupId(of.app), setup = this.state.setups.find((x) => x.id === id);
+    if (!setup) {
+      this.setups.after = { id, start: of.start };
+      await this.setups.open();
+      this.set({ setupsSheet: { ...this.state.setupsSheet, notice: "Add the app's setup, then press Use. What you filled in comes along." } });
+      return;
+    }
+    if (await this.setups.choose(id)) await this.workPanel.begin(setup, of.start);
+  }
+
+  /** A task handed over from the Board starts with the setup that fits it. The person sees which and why, and can take it off before they send. */
+  private async fitTask(task: TaskWords): Promise<void> {
+    const p = await setupForTask(this.platform.store, task).catch(() => undefined);
+    if (!p || this.disposed || this.state.conv || this.state.setup) return;
+    await this.setups.load();
+    if (await this.setups.choose(p.setup.id, true)) await this.workPanel.picked(p.setup, p.why);
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -2756,6 +2807,8 @@ export class Controller {
         // A memory row on Notes' shelf (`kept.items`): only the Memory sheet opens, at that note; nothing else is taken from it.
         const kept = keptMemoryParam(args.params);
         if (kept) { void this.openMemory(kept); return; }
+        // "What the Agent can do", or one idea of it (Home, the Dashboard, the command bar): the sheet, or the idea in the message box.
+        if (this.ideas.fromParams(args.params)) return;
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -3990,7 +4043,7 @@ export class Controller {
    */
   private ownedUnsent(): Map<string, UnsentContent> {
     const out = new Map<string, UnsentContent>();
-    const has = (text: string, chips: ContextAttachment[]) => !!text.trim() || chips.length > 0;
+    const has = (text: string, chips: ContextAttachment[]) => (!!text.trim() && !ideaUntouched(text)) || chips.length > 0;
     const recovery = (rec: string) => {
       const route = this.reviewedDrafts.get(rec)?.original;
       return route ? { reviewedModelRoute: route } : {};
@@ -11093,6 +11146,7 @@ export class Controller {
     switch (ev.type) {
       case "run": {
         this.toastSettled(ev.run, this.state.runs[ev.run.id]?.status);
+        this.liveSurfaces.sync(ev.run);
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
         this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
@@ -11122,6 +11176,9 @@ export class Controller {
         this.streamed(ev.runId, { ...run, segments: segs });
         break;
       }
+      case "surface_draft":
+        this.liveSurfaces.take(ev);
+        break;
       case "conversation": {
         // Before the list gets it: whether the list already had it says whether it can be a new chat's first save.
         this.holdFirstSave(ev.conversation);
@@ -11138,6 +11195,9 @@ export class Controller {
         this.tasksChanged();
         break;
       }
+      case "work":
+        this.workPanel.take(ev.conversationId, ev.work);
+        break;
       case "canvas": {
         const moved = <T extends { id: string; canvas?: boolean }>(x: T): T => (x.id === ev.conversationId ? { ...x, canvas: true } : x);
         this.set({ convs: this.state.convs.map(moved), ...(this.state.conv ? { conv: moved(this.state.conv) } : {}) });
@@ -11152,6 +11212,7 @@ export class Controller {
       }
       case "settled":
         // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
+        void this.workPanel.settled(ev.conversationId);
         this.tasksChanged();
         if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) this.botsQuiet((b) => b.loadDeadLetters(this.state.studioBotId));
         if (ev.skillOffer) void this.showSkillOffer(ev.conversationId, ev.skillOffer);

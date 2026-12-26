@@ -208,6 +208,11 @@ export function clearGhosts(): void {
   for (const done of [...ghosts.values()]) done();
 }
 
+/** Remove the copies `which` picks: what they leave has not gone after all (a dialog whose place the next one takes at once). */
+export function dropGhosts(which: (copy: HTMLElement) => boolean): void {
+  for (const [copy, done] of [...ghosts]) if (which(copy)) done();
+}
+
 /** How many copies are on screen (tests, diagnostics). */
 export function ghostCount(): number { return ghosts.size; }
 

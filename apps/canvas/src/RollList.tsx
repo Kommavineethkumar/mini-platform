@@ -3,7 +3,7 @@
 // closes it, and focus returns to the button.
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, frameHidden, Icon, peerHue, peerInitials, peerShape } from "@mini/kit";
+import { Button, frameHidden, Icon, peerHue, peerInitials, peerShape, useLeaving } from "@mini/kit";
 import { lineOf, peopleOf, type RollRow } from "./rollcall";
 
 // Distinguish reachable names using the place already printed on the row. People in the same place
@@ -45,7 +45,7 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null), leaves = useLeaving(list);
   const before = list.current, opener = button.current, doc = before?.ownerDocument;
   // A departing teammate (or a stopped location signal) can remove the active action without closing Roll Call.
   const focused = open && doc?.hasFocus() && !frameHidden(doc) ? doc.activeElement : null;
@@ -82,7 +82,7 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
         {(n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{faces === 0 ? n : n > faces ? `+${n - faces}` : `${n} here`}</span>}
       </button>
       {open && (
-        <div class="rollcall-list" ref={list}>
+        <div class="rollcall-list" ref={leaves}>
           <ul aria-label="Who is here">
             {p.rows.map((r) => (
               <li key={r.key} class="rollcall-row" data-leading={r.leading ? "" : undefined}>

@@ -4,12 +4,12 @@
 //! choose. The portal stores the chosen values per app at three levels, org, workspace and project, and
 //! answers with the *effective* configuration: defaults, then org, then workspace, then project, key by
 //! key, with the level each key came from. Nothing in here knows what a setting means; apps that need
-//! more than a type check plug a normaliser into [`normalize_setting`] (today only the Team board does).
+//! more than a type check plug a normaliser into [`normalize_setting`] (the Team board, the Dashboard and Builder do).
 
 use crate::boardcfg;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::service::{audit, find_org, orgs, packages};
+use crate::service::{audit, find_org, orgs, packages, vibe};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
@@ -242,7 +242,11 @@ pub fn builtin_schema(app_id: &str) -> Option<(&'static str, Vec<OrgSettingDef>)
     if let Some(defs) = boardcfg::builtin_schema(app_id) {
         return Some((boardcfg::TEAMBOARD_NAME, defs));
     }
-    (app_id == DASHBOARD_ID).then(|| (DASHBOARD_NAME, dashboard_schema()))
+    match app_id {
+        DASHBOARD_ID => Some((DASHBOARD_NAME, dashboard_schema())),
+        vibe::BUILDER_ID => Some((vibe::BUILDER_NAME, vibe::schema())),
+        _ => None,
+    }
 }
 
 /// The Dashboard's team layout is checked when it is written, so a typo is refused with its place instead of silently showing nothing:
@@ -380,7 +384,10 @@ fn config_json(
     project_id: Option<&str>,
 ) -> MiniResult<Value> {
     let layers = load_layers(tx, org_id, &schema.app_id, workspace_id, project_id)?;
-    let eff = merge(&schema.defs, &layers);
+    let mut eff = merge(&schema.defs, &layers);
+    if schema.app_id == vibe::BUILDER_ID {
+        vibe::effective(&mut eff, &layers);
+    }
     let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org_id.into()))?;
     let can_ws = match workspace_id {
         Some(w) => Some(perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.into()))?),
@@ -539,6 +546,9 @@ pub fn write_level(
     if check_impact {
         guard(tx, scope, &schema.app_id, level, &next)?;
     }
+    if schema.app_id == vibe::BUILDER_ID {
+        vibe::guard(tx, user, scope, level, &current, &next)?;
+    }
     store_level(tx, user, &schema.app_id, scope, level, &next)?;
     let cleared: Vec<&String> = changed.iter().filter(|k| !next.contains_key(*k)).collect();
     audit(
@@ -582,6 +592,9 @@ fn normalize_setting(app_id: &str, key: &str, v: Value, previous: Option<&Value>
     if app_id == DASHBOARD_ID && key == DASHBOARD_LAYOUT_KEY {
         return dashboard_layout(v);
     }
+    if app_id == vibe::BUILDER_ID {
+        return vibe::normalize_setting(key, v);
+    }
     Ok(v)
 }
 
@@ -613,6 +626,13 @@ fn guard(tx: &mut Tx<'_>, scope: &ScopeIds, app_id: &str, level: Level, next: &M
 #[cfg(test)]
 mod dashboard_tests {
     use super::*;
+
+    #[test]
+    fn the_builder_manifest_declares_what_the_portal_knows() {
+        let ours = serde_json::to_value(vibe::schema()).unwrap();
+        let manifest: Value = serde_json::from_str(include_str!("../../../apps/builder/manifest.json")).unwrap();
+        assert_eq!(manifest["orgSettings"], ours, "apps/builder/manifest.json orgSettings is out of date:\n{}", serde_json::to_string_pretty(&ours).unwrap());
+    }
 
     /// The manifest and the portal must declare the same settings.
     #[test]

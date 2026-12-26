@@ -6,7 +6,7 @@
 // What crossed, Band steps aside…, What Notes can touch, Trust ledger for Notes and Move to workspace…) wait behind one More…
 // row, which shows them in place and puts the keyboard on the first of them. Nothing is removed, and a short menu is as before.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
 import type { ContextsTree } from "@mini/types";
@@ -27,8 +27,9 @@ import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
-import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
+import { MENU_BUDGET, MORE_LABEL, folds, useMoreRoom } from "./menuFold";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
+import { chordLabel } from "../state/shortcuts";
 import { strip } from "../state/topbarActions";
 import { customizing } from "./MoreActions";
 
@@ -40,7 +41,7 @@ export { MENU_BUDGET as VIEW_MENU_BUDGET, MORE_LABEL as VIEW_MENU_MORE, folds as
 const workspaceCount = (t: ContextsTree): number => t.local.length + t.accounts.reduce((n, a) => n + a.orgs.reduce((m, o) => m + o.workspaces.length, 0), 0);
 
 
-export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
+export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: number; y: number; /** The button that stands for this menu, when a right click elsewhere opened it. */ from?: HTMLElement | null; onClose: () => void }) {
   const slots = slotsOf(item);
   const run = (f: () => void) => () => { onClose(); f(); };
   const isApp = item.appId !== CORE;
@@ -97,6 +98,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0) + (ownActions ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
+  const moreRoom = useMoreRoom(!folded);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
   const mark = useRef<HTMLSpanElement>(null);
   const landed = useRef(false);
@@ -108,7 +110,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
     }
   }, [more]);
   return (
-    <Popover x={x} y={y} width={MENU_W} onClose={onClose} label="View options">
+    <Popover x={x} y={y} width={MENU_W} from={from} onClose={onClose} label="View options">
       {talkShown > 0 && <>{talkRows.slice(0, talkShown)}<MenuSep /></>}
       {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
       <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
@@ -121,6 +123,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       {toSide && <MenuItem icon="sidepanel" disabled={!!why(toSideAct)} sub={why(toSideAct)} onClick={run(() => moveItem(item.id, toSideAct.target))}>Show in sidebar panel</MenuItem>}
       <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
       {asApp && <MenuItem icon="box" onClick={run(() => { void openAsApp(item); })}>Open as an app</MenuItem>}
+      <div ref={moreRoom} class="menu-more" role="none">
       {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{MORE_LABEL}</MenuItem> : (
         <>
           <span ref={mark} hidden />
@@ -145,8 +148,9 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>
       )}
+      </div>
       <MenuSep />
-      <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
+      <MenuItem icon="x" shortcut={chordLabel("closeView")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
       {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );

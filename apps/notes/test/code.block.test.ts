@@ -8,7 +8,8 @@ import { appendBlock, captureModes, createInput, parseCapture, previewOf, source
 import { blockKey, codeBlocks, codeMarkdown, takeEdit } from "../src/code/block";
 import { Looks, readLooks } from "../src/code/looks";
 import { codeRows } from "../src/code/rows";
-import { extractTags, extractWikiLinks, scanLines } from "../src/core";
+import { extractTags, extractWikiLinks, scanLines, tagsOf } from "../src/core";
+import { INLINE_RE } from "../src/inline";
 import { markdownHtml, noteMarkdown } from "../src/portable";
 import { takeTagOff } from "../src/picknotes/tags";
 import { detailOf, listEdit, listMarkdown, listSources } from "../src/sources/list";
@@ -153,4 +154,12 @@ it("in a narrow pane the head wraps, and neither the path nor the state is cut",
   for (const name of ["code-head", "code-what", "code-side", "code-acts"]) expect(rule(name)).toContain("flex-wrap: wrap");
   for (const name of ["code-name", "code-where"]) expect(rule(name)).toContain("overflow-wrap: anywhere");
   expect(css).not.toMatch(/ellipsis|white-space: nowrap|#[0-9a-f]{3}/i);
+});
+
+describe("tags in any script", () => {
+  it("reads a tag in Hindi, Tamil or Arabic whole, with its vowel signs", () => {
+    expect(extractTags("buy milk #घर #அம்மா #العائلة/سفر. #café, a#b")).toEqual(["घर", "அம்மா", "العائلة/سفر", "café"]);
+    expect(tagsOf("buy milk #घर #அம்மா #हिन्दी")).toEqual(["घर", "அம்மா", "हिन्दी"]);
+    expect([..."pay #வீடு now".matchAll(INLINE_RE)].map((m) => m[12])).toEqual(["வீடு"]);
+  });
 });

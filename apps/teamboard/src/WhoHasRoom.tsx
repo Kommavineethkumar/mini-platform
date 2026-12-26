@@ -151,7 +151,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
 
           <section class="wb-sec" aria-label="People">
             <h3>People</h3>
-            {room.people.length === 0 ? <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nobody is listed on this board." />
+            {room.people.length === 0 ? <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nobody is listed on this board" />
               : <>
                 <p class="wb-sec-hint muted">{ahead ? "By name. Days show time away, hours busy and tasks due. A blank day has nothing shared, so ask first."
                   : asking ? "By name. Days show the tasks due."

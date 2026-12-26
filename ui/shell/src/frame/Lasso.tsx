@@ -16,6 +16,7 @@ import { isAddPerson, peopleTakes } from "../state/lassoPeople";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { apps, openCore, openView, toast } from "../state/store";
 import { askWhereFrom, WHERE_FROM_LABEL } from "../state/whereFrom";
+import { focusOrigin, returnFocus } from "./focusReturn";
 import { intentAsk } from "./IntentChooser";
 import "./lasso.css";
 
@@ -87,6 +88,15 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
     return () => { window.removeEventListener("resize", place); ro?.disconnect(); };
   }, [x, y, w, h]);
 
+  // An area chosen with the keyboard: the card takes the focus (it sits last on the page, so Tab hardly got to it) and gives it back.
+  // The card itself, not its first row: an Enter still held down from choosing the area must not send the picture.
+  useEffect(() => {
+    if (!sel.byKeys) return;
+    const from = focusOrigin();
+    root.current?.focus({ preventScroll: true });
+    return () => { if (root.current?.contains(document.activeElement)) returnFocus(from); };
+  }, [sel.image]);
+
   // Escape closes. An outside press in the shell closes too, except while a run is going (the intent chooser is outside the card).
   // A press inside an app frame never reaches this document: the app's own selection collapsing closes the card instead.
   useEffect(() => {
@@ -112,6 +122,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (!idle || !count || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     e.preventDefault();
+    if (document.activeElement === root.current) { root.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.focus(); return; }
     move((active + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
   };
   const send = () => { const t = typed.trim(); if (t) void runLasso({ typed: t }); };
@@ -128,7 +139,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const thumb = sel.kind === "image" && sel.image && IMAGE_TYPE.test(sel.image.mediaType) ? `data:${sel.image.mediaType};base64,${sel.image.data}` : null;
 
   return (
-    <div ref={root} class={`ls${pos ? "" : " measuring"}`} role="dialog" aria-label="Shortcuts for your selection" data-side={pos?.side} data-ready={ready ? "1" : "0"}
+    <div ref={root} class={`ls${pos ? "" : " measuring"}`} role="dialog" aria-label="Shortcuts for your selection" tabIndex={sel.byKeys ? -1 : undefined} data-side={pos?.side} data-ready={ready ? "1" : "0"}
       style={{ left: pos?.left ?? 0, top: pos?.top ?? 0 }} onMouseDown={keepFocus} onKeyDown={onKeyDown}
       onFocusIn={() => { lassoPanelFocused.value = true; }} onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) lassoPanelFocused.value = false; }}>
       <div class="ls-head">
@@ -171,7 +182,8 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
       ) : (
         <div class="ls-run">
           {run.status === "running" && <div class="ls-busy" role="status" aria-live="polite"><Spinner />{run.label ? `${run.label}…` : "Working…"}</div>}
-          {run.status === "done" && <section class="ls-answer" data-selectable="" aria-label="Answer">{run.answer}</section>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {run.status === "done" && <section class="ls-answer" data-selectable="" tabIndex={0} aria-label="Answer">{run.answer}</section>}
           {run.status === "error" && <div class="ls-error" role="alert"><Icon name="warn" size={14} />{run.error}</div>}
           {run.status !== "running" && (
             <div class="ls-actions">

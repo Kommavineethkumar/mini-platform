@@ -204,8 +204,8 @@ export function buildReview(input: ReviewInput, week: ReviewWeek): Review {
   }
   const found = usable(input.notes) && isObj(input.notes.out) && Array.isArray(input.notes.out.notes) ? input.notes.out.notes.filter(isObj) : null;
   silent(input.notes, "Notes", found === null);
-  // Notes' own meeting notes end their title with the day, said like this.
-  const says = daysOf(week.first, week.last).flatMap((d) => [undefined, "en-GB"].map((l) => `, ${noon(d).toLocaleDateString(l, { day: "numeric", month: "long", year: "numeric" })}`));
+  // Notes' own meeting notes end their title with the day, in the order that was used where the person was when it was written.
+  const says = daysOf(week.first, week.last).flatMap((d) => [undefined, "en-GB", "en-US"].map((l) => `, ${noon(d).toLocaleDateString(l, { day: "numeric", month: "long", year: "numeric" })}`));
   for (const n of [...(found ?? [])].sort((a, b) => Number(a.createdAt) - Number(b.createdAt))) {
     const body = typeof n.text === "string" ? n.text : "", title = text(n.title, 120), dated = says.find((d) => title.endsWith(d));
     // A review holds what was decided too: it is no source for itself.

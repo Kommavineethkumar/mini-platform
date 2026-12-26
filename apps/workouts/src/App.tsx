@@ -11,7 +11,7 @@ import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
-import { call, type CurrentOut, type Desk, type ExerciseOut, isGone, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
+import { call, type CurrentOut, type Desk, type ExerciseOut, isGone, messageOf, newBests, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
 import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { CopiesDialog } from "./CopiesDialog";
 import { dayOf } from "./days";
@@ -116,6 +116,7 @@ export function App() {
       mini.onViewParams((p, handoff) => {
         if (asksFirstStep(p)) setFirst((n) => n + 1);
         if (typeof p.workout === "string") setTrail([{ at: "workout", id: p.workout }]);
+        if (p.plans === true) { setTab("plans"); setTrail([]); }
         if (typeof p.exercise === "string") setTrail([{ at: "exercise", id: p.exercise }]);
         // A pane that is drawn again hears what it was opened with once more: that begins no second workout.
         if (typeof p.start === "string" && !handoff?.resume && !handoff?.redelivered) setWish(p.start ? { plan: p.start } : {});
@@ -145,7 +146,11 @@ export function App() {
   }, [data, wish]);
 
   const state = !data ? undefined : work ? "Under way" : data.thisWeek ? `${data.thisWeek} this week` : undefined;
-  useEffect(() => { mini.ui.setTitle("Workouts", state); }, [state]);
+  // While the person rests, the title of the pane counts down too: they may be looking at something else in Mini meanwhile.
+  const resting = useRef<string | null>(null), stands = useRef(state);
+  stands.current = state;
+  const band = useCallback((text: string | null): void => { if (resting.current === text) return; resting.current = text; mini.ui.setTitle("Workouts", text ?? stands.current); }, []);
+  useEffect(() => { mini.ui.setTitle("Workouts", resting.current ?? state); }, [state]);
   const where = `${screen.at} ${"id" in screen ? screen.id : ""} ${screen.at === "tab" ? tab : ""}`;
   useSettle(panel, where, SETTLE_SM);
 
@@ -194,8 +199,8 @@ export function App() {
       const r = await call("workouts.finish.v1", {});
       setNewest(r.workout.id);
       home();
-      await refresh();
-      tell(r.message, async () => { if (r.undo) await mini.call(r.undo.action, r.undo.input); setTrail([{ at: "now" }]); });
+      const [bests] = await Promise.all([newBests(r.workout), refresh()]);
+      tell(r.message + bests, async () => { if (r.undo) await mini.call(r.undo.action, r.undo.input); setTrail([{ at: "now" }]); });
     } catch (e) { fail(e); }
   }
   /** `quiet`: nothing was in it, so there is nothing to say or to bring back. */
@@ -231,7 +236,7 @@ export function App() {
     );
   }
   const desk: Desk = {
-    today, units, setup: data.setup, exercises: data.exercises, busy: work !== null, tell, fail, refresh, start, say: setSaid, typing: (on) => { typed.current = on; },
+    today, units, setup: data.setup, exercises: data.exercises, busy: work !== null, tell, fail, refresh, start, band, say: setSaid, typing: (on) => { typed.current = on; },
     openWorkout: (id) => go({ at: "workout", id }), openExercise: (id) => go({ at: "exercise", id }), edit: (workout) => go({ at: "edit", workout }), remove: (w) => void remove(w),
   };
   const none = data.workouts.length === 0, startMenu = (e: MouseEvent): void => { if (data.plans.length) setMenu(under(e)); else start({}); };

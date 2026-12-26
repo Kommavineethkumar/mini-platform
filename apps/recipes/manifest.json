@@ -1834,6 +1834,7 @@
           "routine": {
             "type": "object"
           },
+          "schedule": { "type": ["object", "null"], "description": "Mini's own record of when it runs. Left out while it waits to be switched on" },
           "timeZone": {
             "type": "object",
             "description": "The time zone the schedule uses and where it came from: given, device or assumed-utc."
@@ -1981,6 +1982,7 @@
           "routine": {
             "type": "object"
           },
+          "schedule": { "type": ["object", "null"], "description": "Mini's own record of when it runs. Left out while it waits to be switched on" },
           "runs": {
             "type": "string",
             "description": "When it runs now, in words"

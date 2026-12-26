@@ -79,6 +79,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: [],
     build: '{"id":"net.listen","reason":"…"}; in a view, for await (const e of mini.capStream("net.listen","serve",{port?,answers})) gives {type:"listening",id,url} and then each call. See developer/capabilities.md.',
   },
+  "web.data": {
+    id: "web.data", title: "Website data", does: "Rows from a website, such as a price list, a table of scores or new jobs, fetched by Mini without the page being open.",
+    when: "Use it for anything that stands on a public web page and changes. It is lighter than opening the page, it is checked on every read, and one read serves every app. The person sets a source up in Browser (Use data from this page) or asks you to, and says yes to each app that reads it. Never for a page behind a sign-in.",
+    tools: ["browser.sitedata.list.v1", "browser.sitedata.look.v1", "browser.sitedata.save.v1", "browser.sitedata.read.v1"],
+    build: '{"id":"web.data","reason":"…"}; mini.webData.read(source,{input?,maxAge?}) gives {rows,fields,at,stale?}; mini.webData.watch(source,(d)=>…) keeps it new while it is on screen; ctx.cap("web.data","read",{source}) in a worker.',
+  },
   "host.webview": {
     id: "host.webview", title: "Web pages", does: "Shows and drives real web pages inside Mini.",
     when: "Open, read, click and type in web pages. Agents do this through Browser.",
@@ -227,6 +233,13 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1", "platform.launcher.show.v1"],
     build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}) or "show",{title,items:[…]}. For commands of your own app use the manifest\'s launcher block.',
     agentNote: "A command you add is asked about the first time the person uses it. A list you show runs nothing until they press a row.",
+  },
+  "shell.settings": {
+    id: "shell.settings", title: "Everyday settings", does: "Reads and changes a short list of the person's settings: light or dark, accent colour, density, motion, contrast, transparency, where Mini opens, and Do Not Disturb.",
+    when: "The person asks for dark mode, a calmer look, a different start page, or quiet for a while.",
+    tools: ["platform.settings.get.v1", "platform.settings.set.v1"],
+    build: "Mini's own apps only. An app of your own takes the look the person chose: read it from the kit.",
+    agentNote: "Security, privacy, spending and what an agent may do are not in the list. The person changes those in Settings.",
   },
 };
 

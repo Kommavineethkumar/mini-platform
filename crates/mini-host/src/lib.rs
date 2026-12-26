@@ -48,9 +48,11 @@ pub mod engines;
 pub mod env;
 pub mod environments;
 pub mod error;
+mod give_back; // memory Mini has freed goes back to the system (Linux)
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
+mod icon_pack; // the icons the sidebar shows, for apps that show another app
 mod icon_tile; // a bare outline icon on a coloured tile, so an app is recognisable wherever it is shown
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
@@ -60,7 +62,9 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_oauth;
 mod mcp_setup;
+mod mcp_sign_in;
 mod mcp_tools;
 mod mcp_wire;
 pub mod metrics;
@@ -94,6 +98,7 @@ pub mod portal_gateway; // the org model gateway summary cached per org, lent to
 pub mod live_entries; // CONTRACT § 3.11: the live entries that are up, for a shell that starts or comes back
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
+pub mod everyday; // the capability `shell.settings`: the everyday settings an agent may change for the person
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
 pub mod protect;
 pub mod receipts;
@@ -131,6 +136,8 @@ pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
+pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
+pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
 mod ws;
@@ -167,6 +174,8 @@ pub const DEFAULT_PORT: u16 = 7410;
 pub struct HostBuilder {
     pub profile_dir: PathBuf,
     pub port: u16,
+    /// Nobody chose the port: come back on the one this profile first had, `<profile>/port` (default true).
+    pub keep_port: bool,
     pub dev: bool,
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
@@ -216,6 +225,7 @@ impl HostBuilder {
         Self {
             profile_dir: profile_dir.into(),
             port: DEFAULT_PORT,
+            keep_port: true,
             dev: false,
             role: "server".into(),
             capabilities: Vec::new(),
@@ -243,8 +253,10 @@ impl HostBuilder {
         self.personal_portal = yes;
         self
     }
+    /// A port the caller chose. Without this call the profile keeps the port it first had.
     pub fn port(mut self, port: u16) -> Self {
         self.port = port;
+        self.keep_port = false;
         self
     }
     pub fn dev(mut self, dev: bool) -> Self {
@@ -314,7 +326,7 @@ impl HostBuilder {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
         let profile_lock = ProfileLock::acquire(&self.profile_dir)?;
-        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(NotStarted)?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
         // The desktop's remote environments: records only until one is opened (no port, no dial, no keystore read).
@@ -333,7 +345,7 @@ impl HostBuilder {
         #[cfg(feature = "caps")]
         {
             // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
-            vaultkeys::register(&protection, &self.profile_dir);
+            vaultkeys::register(&protection, &store, &self.profile_dir);
             if self.vault.is_none() {
                 caps_adapters::finish_restore(&store, &self.profile_dir);
                 self.vault = caps_adapters::open_vault(&self.profile_dir);
@@ -344,9 +356,9 @@ impl HostBuilder {
         }
         // Shell, CLI and app tokens are valid for one host run.
         for k in [TokenKind::Shell, TokenKind::Cli, TokenKind::App, TokenKind::AgentRun] {
-            store.tokens_delete_kind(k).map_err(|e| anyhow::anyhow!(e.message))?;
+            store.tokens_delete_kind(k).map_err(NotStarted)?;
         }
-        store.tokens_delete_expired().map_err(|e| anyhow::anyhow!(e.message))?;
+        store.tokens_delete_expired().map_err(NotStarted)?;
         let (events, _) = broadcast::channel(1024);
         // Each page has at most `FRAME_WINDOW` frames unacknowledged, so a few pages' worth is plenty; a small ring also
         // bounds the pictures a slow socket keeps alive.
@@ -388,7 +400,7 @@ impl HostBuilder {
                     created_at: mini_contract::now_ms(),
                     expires_at: None,
                 })
-                .map_err(|e| anyhow::anyhow!(e.message))?;
+                .map_err(NotStarted)?;
             Ok(t)
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
@@ -429,6 +441,7 @@ impl HostBuilder {
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
+            webdata: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
@@ -448,6 +461,7 @@ impl HostBuilder {
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             watching: schedule::Watching::default(),
+            taken: tokio::sync::watch::Sender::new(0),
             proactive: proactive::Hub::default(),
             live_entries: live_entries::Hub::default(),
             remote: remote::Hub::default(),
@@ -456,7 +470,7 @@ impl HostBuilder {
             token_changed: tokio::sync::Notify::new(),
             caches: Default::default(),
         });
-        state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        state.current_context().map_err(NotStarted)?;
         // A harness line appeared, was struck or ended with its agent: the ledger changed (TRUST-HOST.md Part 3).
         let me = Arc::downgrade(&state);
         state.acp_sessions.harness().on_change(move |line| {
@@ -501,9 +515,21 @@ impl HostBuilder {
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }
-        Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+        Ok(Host { state, profile_lock, port: self.port, keep_port: self.keep_port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
     }
 }
+
+/// The profile's data could not be opened: what the store said, with its `reason`, for the desktop to put in plain words.
+#[derive(Debug)]
+pub struct NotStarted(pub mini_contract::MiniError);
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for NotStarted {}
 
 struct ProfileLock(std::fs::File);
 
@@ -533,6 +559,7 @@ pub struct Host {
     environments: Option<Arc<environments::Manager>>,
     profile_lock: ProfileLock,
     port: u16,
+    keep_port: bool,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
     write_runtime: bool,
@@ -554,7 +581,7 @@ impl Host {
     pub async fn serve(self) -> anyhow::Result<RunningHost> {
         // Background, bounded, best-effort: a GUI launch sees the PATH and keys from the login shell.
         shell_env::start();
-        let listener = bind(self.port).await?;
+        let listener = if self.keep_port { bind_home(&self.state.profile, self.port).await? } else { bind(self.port).await? };
         let addr = listener.local_addr()?;
         let state = self.state;
         state.set_port(addr.port());
@@ -980,6 +1007,27 @@ async fn bind(port: u16) -> anyhow::Result<tokio::net::TcpListener> {
         }
     }
     Err(anyhow::anyhow!("ports {port}–{} are all in use: {:?}", port.saturating_add(19), last))
+}
+
+/// The port this profile's window is at home on. The window keeps things on its own address (the apps left open, the text
+/// size, how the sidebar was left), so an address with another port starts as if Mini were new. The first port a profile
+/// got is remembered and tried first; when something else has it once, the next start is home again.
+async fn bind_home(profile: &std::path::Path, port: u16) -> anyhow::Result<tokio::net::TcpListener> {
+    let file = profile.join("port");
+    let home = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u16>().ok()).filter(|p| *p >= 1024);
+    if let Some(home) = home {
+        match tokio::net::TcpListener::bind(("127.0.0.1", home)).await {
+            Ok(l) => return Ok(l),
+            Err(e) => tracing::warn!(port = home, error = %e, "Mini's usual port is taken; starting on another one this time"),
+        }
+    }
+    let l = bind(port).await?;
+    if home.is_none() {
+        if let Err(e) = std::fs::write(&file, l.local_addr()?.port().to_string()) {
+            tracing::warn!(error = %e, "could not remember Mini's port");
+        }
+    }
+    Ok(l)
 }
 
 fn restrict_dir(p: &std::path::Path) {

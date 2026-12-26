@@ -3,7 +3,7 @@
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
 import {
-  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
+  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote, storeOver,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
 } from "./core/highlights";
 import { KV } from "./core/types";
@@ -92,12 +92,12 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
       const raw = await kv().get<unknown>(KV.highlights);
       const next = fn(readStore(raw));
       if (!next) return false;
-      const k = kv();
+      const k = kv(), kept = storeOver(raw, next);
       if (k.compareExchange) {
-        const swapped = await k.compareExchange(KV.highlights, raw, next);
+        const swapped = await k.compareExchange(KV.highlights, raw, kept);
         if (swapped === false) continue;
-        if (swapped === undefined) await k.set(KV.highlights, next);
-      } else await k.set(KV.highlights, next);
+        if (swapped === undefined) await k.set(KV.highlights, kept);
+      } else await k.set(KV.highlights, kept);
       latestReadBeforeSavedWrite = readBeforeWrite;
       highlightStore.value = next;
       return true;

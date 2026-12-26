@@ -123,7 +123,7 @@ export function connectError(e: unknown): ConnectFailure {
   if (status === 404 || status === 405 || /no such endpoint/i.test(raw)) return say("That address does not look like a Mini portal. Check the address, then try again.", { field: "portal" });
   if (/did not return a token/i.test(raw)) return say("The portal did not sign you in. Try again, or ask the person who runs it.", { field: "portal" });
   if (/certificate|\btls\b|ssl|unknownissuer|handshake/i.test(raw)) return say("Mini could not make a secure connection to that portal. Check that the address is right and that the portal has a valid certificate.", { field: "portal" });
-  if (/dns|resolve|lookup|no such host|not known|os error (8|-2|-3)/i.test(raw)) return say("Mini could not find that portal address. Check it for typing mistakes.", { field: "portal", transient: true });
+  if (/dns|resolve|lookup|no such host|not known|os error (8|-2|-3)/i.test(raw)) return say("Mini could not find that portal address. Check that you are online and that the address is right.", { field: "portal", transient: true });
   if (/connection refused|os error (61|111)|econnrefused/i.test(raw)) return say("Mini could not reach the portal. Check the address and that the portal is running, then try again.", { field: "portal", transient: true });
   if (/timeout|timed out/i.test(raw)) return say("The portal took too long to answer. Check the address, then try again.", { field: "portal", transient: true });
   if (typeof status === "number" && status >= 500) return say("The portal had a problem and could not answer. Try again in a moment, or ask the person who runs it.", { transient: true });

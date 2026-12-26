@@ -106,10 +106,10 @@ export function SnippetPicker(props: {
       return;
     }
     if (draft.current || currentFill.current || e.target !== input.current) return;
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];
+    if (!by && e.key !== "Enter") return;
     const currentResults = find(list.current.current, input.current?.value ?? q);
-    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(currentResults.length - 1, selection.current + 1))); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selection.current - 1)); }
+    if (by) { e.preventDefault(); setI(Math.max(0, Math.min(currentResults.length - 1, selection.current + by))); }
     else if (e.key === "Enter") {
       e.preventDefault();
       if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(currentResults[selection.current]);

@@ -137,7 +137,7 @@ export function whenWords(stamp: string, now: number): string {
   const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
   const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(at).replace(/[\u2009\u202f\u00a0]/g, " ");
   if (days === 0) return `Today ${time}`;
-  const day = new Intl.DateTimeFormat("en-US", days > 0 && days < 7 ? { weekday: "short" } : { weekday: "short", month: "short", day: "numeric" }).format(at);
+  const day = new Intl.DateTimeFormat(undefined, days > 0 && days < 7 ? { weekday: "short" } : { weekday: "short", month: "short", day: "numeric" }).format(at);
   return `${day}${days > 0 && days < 7 ? "" : ","} ${time}`;
 }
 

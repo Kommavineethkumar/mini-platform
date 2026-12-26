@@ -3,12 +3,14 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { leftAs } from "@mini/sdk/undo";
 import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
+import { realDay } from "./comesRound";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
-import type { BoardData, Comment, Ctx, FieldDef, Person, Risk, SlimTask, Task } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, MyTask, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
@@ -19,7 +21,7 @@ import { blockedFacts } from "./triage";
 import { carry, listToday, markTodo, mayPick, picksOn, parseKept, readCarry, todayKey, todayTasks, writeKept } from "./todayPicks";
 import { TICK, askNotes, tickInput } from "./noteTodos";
 import type { ListedToday, Planned } from "./todayPicks";
-import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
+import { dueSoonWidget, labelChoices, myOpenWidget, onProjects, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
@@ -208,7 +210,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
  * as Team board: never "started" (only the owner's Start in the sheet says that), so the Agent's gate decides alone.
  */
 export const workerRun = (ctx: Pick<WorkerCtx, "invoke">): RunPersonal => async (botId, t, o = {}) => {
-  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.driver ? { driver: o.driver } : {}), ...(o.sentAt !== undefined ? { sentAt: o.sentAt } : {}) });
+  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, ...(t.labels?.length ? { labels: t.labels } : {}), writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.driver ? { driver: o.driver } : {}), ...(o.sentAt !== undefined ? { sentAt: o.sentAt } : {}) });
   if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
   return r;
 };
@@ -375,7 +377,8 @@ function putBack(was: Task, now: Task, place: number): { action: string; input: 
   const a = was.fields ?? {}, b = now.fields ?? {}, fields = Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [k, a[k] ?? null]));
   if (Object.keys(fields).length) input.fields = fields;
   if (!Object.keys(input).length) return null;
-  return { action: "teamboard.task.update.v1", input: { id: was.id, ...input, base: { ...base, updatedAt: now.updatedAt, was: was.updatedAt } }, title: "Put the task back as it was" };
+  // Long notes go in once: an undo over 8 KB is not offered.
+  return { action: "teamboard.task.update.v1", input: { id: was.id, ...input, base: { ...leftAs(base), updatedAt: now.updatedAt, was: was.updatedAt } }, title: "Put the task back as it was" };
 }
 
 function labelsOf(v: unknown): string[] | undefined {
@@ -391,7 +394,12 @@ function dueOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null) return v as undefined | null;
   if (typeof v !== "string") throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
   const days = DUE_WORDS[v.trim().toLowerCase()];
-  if (days === undefined) return v.trim() === "" ? null : v.trim();
+  if (days === undefined) {
+    const day = v.trim();
+    // Written as a day, and there is none such: 30 February would come due on no day at all.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day) && !realDay(day)) throw Object.assign(new Error(`There is no ${day}. "due" must be a real day like 2026-12-01.`), { code: "invalid_input" });
+    return day === "" ? null : day;
+  }
   const now = new Date();
   return dayString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 }
@@ -402,6 +410,13 @@ function chosenIn(input: WidgetInput): Chosen {
   const read = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
   const project = read(input?.project, 80), label = read(input?.label, 100);
   return { ...(project ? { project } : {}), ...(label ? { label } : {}) };
+}
+
+/** What this person has on the projects of a workspace, for its own board's cards (`onProjects`). None when the portal does not say in time: what is on the board is still right. */
+async function onItsProjects(ctx: WorkerCtx, data: BoardData, c: Chosen): Promise<MyTask[]> {
+  if (isPersonal(ctx) || data.board.project || !data.board.workspace) return [];
+  const rows = await soon(Promise.resolve().then(() => need(ctx).orgTasks({ assignee: "me" })), NOTES_WAIT_MS);
+  return Array.isArray(rows) ? onProjects(rows, data, bare(ctx.context.workspace), c) : [];
 }
 
 /**
@@ -454,13 +469,13 @@ async function todays(ctx: WorkerCtx): Promise<{ day: string; raw: unknown; pick
 const ORG_PAGE = 500;
 const ROOM_WAIT_MS = 5_000;
 /** An answer the rest can do without: null when it is refused or takes too long. */
-async function soon<T>(asked: Promise<T>): Promise<T | null> {
+async function soon<T>(asked: Promise<T>, ms = ROOM_WAIT_MS): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ROOM_WAIT_MS); });
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); });
   try { return await Promise.race([asked.catch(() => null), late]); } finally { clearTimeout(timer); }
 }
 
-/** A widget's whole read may take five seconds; without Notes' answer by then the tasks are shown alone. */
+/** A widget's whole read may take five seconds; without this answer by then (Notes', or what is on the projects) the board's tasks are shown alone. */
 const NOTES_WAIT_MS = 3_000;
 /** How the picked to-dos stand in their notes, asked only when one is picked on a personal board. Null: no answer, or no Notes. */
 async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[]) {
@@ -475,17 +490,17 @@ async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, input, async (d, c) => {
-      const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c };
+      const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c }, mine = await onItsProjects(ctx, d, c);
       // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
       const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, ask, now).items?.some((i) => !i.action);
       const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
-      return dueSoonWidget(d, ask, now, meId);
+      return dueSoonWidget(d, ask, now, meId, mine);
     });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
     // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
-    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", input, (d, c) => myOpenWidget(d, { limit: input?.limit, ...c }));
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", input, async (d, c) => myOpenWidget(d, { limit: input?.limit, ...c }, Date.now(), await onItsProjects(ctx, d, c)));
   },
 
   /** What "Choose what it shows…" offers for the two widgets above: the projects of this workspace. A personal board has none. */

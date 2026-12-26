@@ -79,6 +79,11 @@ export function focusToast(back?: () => void): boolean {
 
 const GAP = 8;
 
+/** A pointer that lay still this long before it let go was not flicking. */
+const REST_MS = 80;
+/** Whether a sideways drag puts the message away: far enough, or a short quick flick that was still going the same way. `speed` is in px per ms. */
+export const thrownAway = (dx: number, speed: number): boolean => Math.abs(dx) > 80 || (Math.abs(dx) > 16 && Math.abs(speed) > 0.4 && Math.sign(speed) === Math.sign(dx));
+
 /** Menus, popovers and the command palette (`.mini-menu`, `.collab-pop`, `.palette`) are what a person is using right now; a toast stack that has grown up over
  * one of them, as it does on a narrow window over the last rows of a tall panel, steps aside until they close. */
 const OPEN_SURFACES = ".mini-menu, .collab-pop, .palette";
@@ -314,7 +319,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<0 | 1 | -1>(0);
-  const drag = useRef<{ x0: number; dx: number; id: number } | null>(null);
+  const drag = useRef<{ x0: number; dx: number; id: number; at: number; speed: number } | null>(null);
   const el = useRef<HTMLElement | null>(null);
   const gone = useRef(false);
   // One taken away by its own action (Undo) or by the app fades where it stood; one that slid out is clear by then.
@@ -325,7 +330,8 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   };
   // The dismiss timer: `left` ms remain, counted from `at` while it runs. A pause banks the time that passed.
   const timer = useRef<{ total: number; left: number; at: number } | null>(null);
-  const running = !!ms && !paused && !leaving;
+  // While its own action is still working it stays: an Undo that took a while used to lose its message, and with it the word on how it went.
+  const running = !!ms && !paused && !leaving && busy === null;
   useEffect(() => {
     if (!ms) { timer.current = null; return; }
     if (timer.current?.total !== ms) timer.current = { total: ms, left: ms, at: 0 };
@@ -354,22 +360,24 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   const fixed = t.dismissible === false;
   const onDown = (e: PointerEvent) => {
     if (fixed || (e.target as HTMLElement).closest("button")) return;
-    drag.current = { x0: e.clientX, dx: 0, id: e.pointerId };
+    drag.current = { x0: e.clientX, dx: 0, id: e.pointerId, at: e.timeStamp, speed: 0 };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
     const d = drag.current; if (!d || !el.current) return;
-    d.dx = e.clientX - d.x0;
+    const dx = e.clientX - d.x0, ms = e.timeStamp - d.at;
+    if (ms > 0) { d.speed = (dx - d.dx) / ms; d.at = e.timeStamp; }
+    d.dx = dx;
     el.current.classList.add("dragging");
     el.current.style.transform = `translate(${d.dx}px, ${-y}px)`;
     el.current.style.opacity = String(Math.max(0.2, 1 - Math.abs(d.dx) / 220));
   };
-  const onUp = () => {
+  const onUp = (e: Pick<PointerEvent, "type" | "timeStamp">) => {
     const d = drag.current; drag.current = null;
     if (!d || !el.current) return;
     el.current.classList.remove("dragging");
     el.current.style.opacity = "";
-    if (Math.abs(d.dx) > 80) { el.current.style.transform = `translate(${Math.sign(d.dx) * 120}%, ${-y}px)`; leave(d.dx > 0 ? 1 : -1); }
+    if (e.type !== "pointercancel" && thrownAway(d.dx, e.timeStamp - d.at > REST_MS ? 0 : d.speed)) { el.current.style.transform = `translate(${Math.sign(d.dx) * 120}%, ${-y}px)`; leave(d.dx > 0 ? 1 : -1); }
     else el.current.style.transform = "";
   };
   // The part of the card the shortcut goes to, as `focusToast` picks it.

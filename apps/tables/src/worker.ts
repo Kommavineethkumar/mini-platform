@@ -5,13 +5,14 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, type LinkedItem, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
+import { AGENT_APP, type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
 import { type Added, appendRows, appendWords, createTable, type Known, namesOf, readRows } from "./append";
 import { isNoFolder } from "./disk";
 import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
-import { linkId, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
+import { type MakeIn, makeTable, workerDisk } from "./makeTable";
+import { linkId, moveLink, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
 import { roomHere } from "@mini/sdk/teamCopy";
 import { badTable, idOf, LIST_ROOM, type TeamTable } from "./teamTables";
@@ -28,12 +29,14 @@ export type TablesActions = {
   "tables.append.v1": { input: { path: string; columns: string[]; rows: string[][]; once?: boolean; expectedWorkspace?: string }; output: Added };
   /** The empty table such a log begins with. */
   "tables.create.v1": { input: { name: string; columns: string[]; expectedWorkspace?: string }; output: { path: string; /** "noFolder": the workspace has no folder yet. */ why?: string; words?: string } };
+  /** A new table with all its rows, for Mini's Agent. */
+  "tables.make.v1": { input: MakeIn; output: { path: string; name: string; rows: number } };
   /** The tables a log can go into, by name, for that same app's own list. */
   "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[]; why?: "noFolder" } };
   /** A new CSV file with a page's table in it, which follows the page from then on (docs/design/page-tables.md). `id` is the caller's name for the link. */
   "tables.page.start.v1": { input: { id: string; url: string; title: string; name: string; when: string; table: PageTableIn; /** Which of its columns, by place; all when left out. */ take?: number[]; expectedWorkspace?: string }; output: Startup };
   /** The page's table as it is now. Without `table`: go on with the one that waits, `anyway` as the person says that it is right. */
-  "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; expectedWorkspace?: string }; output: Updated };
+  "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; /** Where the person says the file is now. */ file?: string; expectedWorkspace?: string }; output: Updated };
   "tables.page.state.v1": { input: { id: string }; output: { link: PageLink | null } };
   /** The file stays, and no longer follows the page. `back` takes that back. */
   "tables.page.stop.v1": { input: { id: string; back?: boolean; expectedWorkspace?: string }; output: { done: boolean } };
@@ -69,6 +72,10 @@ function forLog(ctx: WorkerCtx, workspace?: string): void {
   const a = ctx.actor;
   if (ctx.task || !(a.kind === "user" || a.kind === "system" || (a.kind === "app" && LOGGERS.has(a.appId)))) throw Object.assign(new Error("Only a log or a page you set up yourself can write into a table."), { code: "forbidden" });
   if (workspace !== undefined && workspace !== ctx.context.workspace) throw Object.assign(new Error("The workspace changed. Go back to the one the table is in."), { code: "conflict" });
+}
+/** Mini's Agent may make new tables, and only new ones ("Yes, new tables only", 25 December 2026). Nobody else has this door: not an outside agent, not another app. */
+function forAgent(ctx: WorkerCtx): void {
+  if (ctx.actor.kind !== "agent" || ctx.actor.appId !== AGENT_APP) throw Object.assign(new Error("Only Mini's Agent makes a table this way."), { code: "forbidden" });
 }
 const diskOf = (ctx: WorkerCtx) => diskOver((op, args) => ctx.cap("host.fs", op, args), plainBase64);
 /** Under which names a log's columns were found the last time, so a column the person calls something else is still found. */
@@ -127,6 +134,11 @@ export default defineWorker<TablesActions>({
     return r.path ? { path: r.path } : { path: "", ...("words" in r ? { why: r.why, words: r.words } : { words: appendWords("other", "The table") }) };
   },
 
+  async "tables.make.v1"(input, ctx) {
+    forAgent(ctx);
+    return makeTable(input, workerDisk((c, op, args) => ctx.cap(c, op, args)));
+  },
+
   async "tables.files.v1"(_input, ctx) {
     forLog(ctx);
     const list = async (folder: string) => (await ctx.cap<{ entries?: Listed[] }>("host.fs", "list", { path: hostPath(folder) }))?.entries ?? [];
@@ -144,7 +156,9 @@ export default defineWorker<TablesActions>({
   async "tables.page.update.v1"(input, ctx) {
     forLog(ctx, input?.expectedWorkspace);
     const id = linkId(input?.id), store = storeOf(ctx), given = input?.table === undefined ? null : { page: readPage(input.table), when: stampOf(input.when) };
-    return updateLink(diskOf(ctx), store, id, given, { anyway: input?.anyway === true, unsaved: async (path) => !!(await new Keep(store).recent(path))?.unsaved });
+    const unsaved = async (path: string) => !!(await new Keep(store).recent(path))?.unsaved;
+    if (input?.file !== undefined) return moveLink(diskOf(ctx), store, id, requireTable(input.file), { unsaved });
+    return updateLink(diskOf(ctx), store, id, given, { anyway: input?.anyway === true, unsaved });
   },
 
   async "tables.page.state.v1"(input, ctx) {

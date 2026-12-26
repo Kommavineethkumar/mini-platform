@@ -24,7 +24,7 @@ import {
 import { fillFor } from "./events";
 import { waitsOn } from "./when";
 import { overProblem } from "./once";
-import { type ExpectedRoutine, KEPT_DAYS, type RecipesUndo, keptExpired, routineName } from "./undo";
+import { type ExpectedRoutine, KEPT_DAYS, type RecipesUndo, keptExpired, routineName, standsAt } from "./undo";
 
 export type RoutineUpdateInput = Pick<RoutineCreateInput,
   "label" | "inputs" | "prompt" | "every" | "daily" | "days" | "weekdays" | "monthly" | "weeks" | "from" | "once" | "at" | "cron" | "timeZone" | "tzOffsetMinutes" | "catchUp" | "notify" | "cooldownSec">
@@ -205,8 +205,8 @@ export function editUndone(r: Routine, k: KeptEdit): Routine {
 }
 
 /** A routine just changed: put it back as it was before, only while it is as the change left it. */
-export function undoUpdate(changed: Pick<Routine, "id" | "label" | "enabled" | "updatedAt">, keptAt: number): RecipesUndo {
-  return { action: "recipes.routine.restore.v1", input: { id: changed.id, keptAt, expectedRoutine: { updatedAt: changed.updatedAt, enabled: changed.enabled } }, title: `Change ${routineName(changed.label)} back` };
+export function undoUpdate(changed: Pick<Routine, "id" | "label" | "enabled" | "updatedAt">, before: Pick<Routine, "updatedAt" | "stands">, keptAt: number): RecipesUndo {
+  return { action: "recipes.routine.restore.v1", input: { id: changed.id, keptAt, expectedRoutine: { updatedAt: changed.updatedAt, enabled: changed.enabled, was: standsAt(before) } }, title: `Change ${routineName(changed.label)} back` };
 }
 
 /** Why a change can't be taken back for `who`, or null: nothing kept, too old, or neither the person nor the one that made the change. */

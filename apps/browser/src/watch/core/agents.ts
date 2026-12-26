@@ -3,7 +3,7 @@
 import { scanAll, untrustedEnvelope, type InjectionResult, type Untrusted } from "../../core/injection";
 import { isSearchPage, isSignInPage } from "../../core/noteText";
 import { everyWords } from "./cadence";
-import { problemWords, seenWords } from "./trouble";
+import { problemWords, seenWords, troubleOf } from "./trouble";
 import { clean, cut, hostName } from "./page";
 import { QUOTE_MAX, ruleWords } from "./rule";
 import { TITLE_MAX, type PriceNews, type Watch, type WatchEvent } from "./types";
@@ -147,7 +147,7 @@ export function foundView(e: { at: number; kind?: WatchEvent["kind"]; result?: s
 }
 
 export type State = "watching" | "cannot_check" | "paused" | "done" | "ended";
-export interface AgentWatch { id: string; name: string; url?: string; site: string; ask: string; when: string; state: State; checked?: string; missed?: string; problem?: string; found?: Found[] }
+export interface AgentWatch { id: string; name: string; url?: string; site: string; ask: string; when: string; state: State; checked?: string; missed?: string; problem?: string; since?: string; fix?: string; found?: Found[] }
 export function watchView(w: Watch, name: string, tz: number, seen: string[], now = Date.now()): AgentWatch {
   return given({
     id: w.id, name, site: hostName(w.url), ask: words(w.ask, seen) || "anything changes", when: everyWords(w.every, w.at),
@@ -158,8 +158,12 @@ export function watchView(w: Watch, name: string, tz: number, seen: string[], no
     // Said, so that "it found nothing" is not taken for "nothing happened" while Mini was closed.
     missed: seenWords(w, now).note,
     problem: w.problem && problemWords(w.problem.code),
+    // Mini's own words for what the person can do, as the list of watched pages says them.
+    ...(failing(w) && w.problem ? { since: localTime(w.problem.since, tz), fix: troubleOf(w.problem, w.url).todo } : {}),
   });
 }
+/** Mini tries to look at it and cannot. One that is paused or over is not tried. */
+const failing = (w: Watch): boolean => w.status === "on" && !!w.problem;
 
 /** Everything a page said goes to the model as data: marked, and with the check's verdict, which makes a run ask before every change. */
 export function asData<T extends object>(out: T, seen: readonly string[], fields: string[]): T & { injection: InjectionResult; untrusted: Untrusted } {
@@ -170,7 +174,7 @@ export function asData<T extends object>(out: T, seen: readonly string[], fields
 export interface ListAsk { query?: unknown; days?: unknown; tzOffsetMinutes?: unknown }
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The watches with the last things each found, those with the newest first. */
+/** The watches with the last things each found, those with the newest first, and of the rest those that cannot be checked first. */
 export function listForAgent(watches: readonly Watch[], events: readonly WatchEvent[], ask: ListAsk | null | undefined, now: number) {
   const days = ask?.days;
   if (days !== undefined && (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 366)) throw invalid("days must be a whole number from 1 to 366.");
@@ -181,13 +185,13 @@ export function listForAgent(watches: readonly Watch[], events: readonly WatchEv
   const last = (w: Watch) => Math.max(0, ...(of.get(w.id) ?? []).map((e) => e.at));
   const fits = watches
     .filter((w) => { const hay = `${names.get(w.id)} ${hostName(w.url)} ${plain(w.ask)}`.toLowerCase(); return want.every((q) => hay.includes(q)); })
-    .sort((a, b) => last(b) - last(a) || b.createdAt - a.createdAt);
+    .sort((a, b) => last(b) - last(a) || Number(failing(b)) - Number(failing(a)) || b.createdAt - a.createdAt);
   const seen: string[] = [];
   const shown = fits.slice(0, LIST_MAX).map((w): AgentWatch => {
     seen.push(plain(w.title));
     return { ...watchView(w, names.get(w.id) ?? "", tz, seen, now), found: (of.get(w.id) ?? []).slice(-FINDS_EACH).reverse().map((e) => foundView(e, tz, seen)) };
   });
-  const news = fits.filter((w) => of.get(w.id)?.some((e) => e.kind === "match")).length, more = fits.length - shown.length;
-  const summary = fits.length ? `${count(fits.length, "page watch", "page watches")}, ${news ? `${news} found what you wait for` : "nothing found"}` : want.length ? "No page watch fits those words" : "No page watches";
+  const news = fits.filter((w) => of.get(w.id)?.some((e) => e.kind === "match")).length, more = fits.length - shown.length, stuck = fits.filter(failing).length;
+  const summary = fits.length ? `${count(fits.length, "page watch", "page watches")}, ${news ? `${news} found what you wait for` : "nothing found"}${stuck ? `, ${stuck} can't be checked now` : ""}` : want.length ? "No page watch fits those words" : "No page watches";
   return asData({ summary, watches: shown, ...(more > 0 ? { more } : {}) }, seen, ["watches"]);
 }

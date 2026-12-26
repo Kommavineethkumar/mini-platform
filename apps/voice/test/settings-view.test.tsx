@@ -157,6 +157,23 @@ describe("Voice settings", () => {
     } finally { Object.assign(host, was); }
   });
 
+  it("says a download began once, not every megabyte of it", async () => {
+    const was = { packs: host.packs, pack: host.pack };
+    const at = (over: Record<string, unknown>) => ({ supported: true, items: [{ id: "small", role: "transcribe", name: "Whisper small", detail: "", bytes: 5e6, licence: "", ...over }] }) as never;
+    host.packs = async () => at({ state: "available" });
+    host.pack = async () => at({ state: "installing", received: 1e6, total: 5e6 });
+    try {
+      const el = await openSettings();
+      const list = () => must(el.querySelector(".packlist"));
+      const said = () => [...list().querySelectorAll('[role="status"]')].map((x) => x.textContent);
+      expect(said()).toEqual([""]);
+      await act(() => must(list().querySelector("button")).click());
+      await flush();
+      expect(list().textContent).toContain("(20%)");
+      expect(said()).toEqual(["Downloading Whisper small."]);
+    } finally { Object.assign(host, was); }
+  });
+
   it("turning it on deletes nothing", async () => {
     forgot = 0;
     const el = await openSettings({ keepRecent: false });

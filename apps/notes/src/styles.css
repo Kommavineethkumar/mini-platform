@@ -25,17 +25,20 @@ body { overflow: hidden; background: var(--ground); }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- Left sidebar (240px, --side, 1px --hair) */
-.notes .list { width: 240px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--hair); }
+/* Wider with larger text, so names and the words in the search box keep their room; never more than the text needs. */
+.notes .list { width: min(calc(240px * max(1, var(--text-scale, 1))), 40%); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--hair); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
+.notes .trash-find { flex: none; padding: 0 var(--sp-25) var(--sp-2); }
+.notes .trash-find .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); font-size: var(--fs-label); }
 .notes .list-head .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); padding-right: var(--sp-25); font-size: var(--fs-sm); }
 .notes .list-head .search-key { display: flex; pointer-events: none; padding-right: var(--sp-1); }
 .notes .list-head span:has(> .search-key) { pointer-events: none; }
 .notes .list-head .inp:focus + span > .search-key { display: none; }
 /* The "/" keycap shows only over an empty box: there the hint keeps clear of it, and shortens instead of running under it when text is large. */
 .notes .list-head .inp:placeholder-shown { padding-right: calc(var(--sp-6) + var(--sp-05)); text-overflow: ellipsis; }
-.notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
+.notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 2px var(--focus-ring); outline: none; }
 .notes .list-head .ib { width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* The button that clears the search sits in the box, so it is smaller than the ones beside it. */
@@ -85,6 +88,11 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar > .btn + .btn { margin-left: var(--sp-1); }
 /* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
 .notes .bar .hist-toggle { height: var(--hit); min-height: var(--hit); }
+/* The way back from a link: the name of the note it was in, which gives way before the bar's buttons do. */
+.notes .bar-start { flex: 1; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.notes .bar .way-back { flex: 0 1 auto; min-width: 0; max-width: 240px; height: var(--hit); min-height: var(--hit); }
+.notes .bar .way-back .icon { flex: none; }
+.notes .bar .way-back-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; margin-left: auto; }
 .notes.in-shell .bar { padding-left: var(--sp-2); }
 
@@ -99,6 +107,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 .notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .foot .saved { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
 .notes .foot { container-type: inline-size; position: relative; z-index: 1; /* style-ok: over the text while it slides back up from under a closed History */ }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
@@ -291,6 +300,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md .md-task { --fs-body: 1em; align-items: flex-start; }
 .notes .md .md-task.done .md-task-text { color: var(--muted); }
 .notes .md .md-done-words { text-decoration: line-through; text-decoration-color: var(--hair3); }
+/* Ticked just now: the words go quiet and the line through them comes, over the time it takes to look from the box to the words, so it
+   is seen which line was meant; taken back, they come forward again. A page of ticked to-dos is simply there (`touched` is the kit's). */
+.notes .md .md-task.done > .mini-check.touched .md-task-text, .notes .todo-row.done:has(> .mini-check.touched) .todo-words { animation: md-quiet var(--dur-slow) var(--ease); }
+.notes .md .md-task.done > .mini-check.touched .md-done-words, .notes .todo-row.done:has(> .mini-check.touched) .todo-words { animation: md-crossed var(--dur-slow) var(--ease), md-quiet var(--dur-slow) var(--ease); }
+.notes .md .md-task:not(.done) > .mini-check.touched .md-task-text { animation: md-again var(--dur-slow) var(--ease); }
+@keyframes md-quiet { from { color: var(--ink) } }
+@keyframes md-crossed { from { text-decoration-color: transparent } }
+@keyframes md-again { from { color: var(--muted) } }
 /* Read only (Trash, a view-only space, a quote): the box is dimmed, since it cannot be ticked; the words are there to be read. */
 .notes .md .md-task > .mini-check.disabled { opacity: 1; }
 .notes .md .md-task > .mini-check.disabled > .box { opacity: var(--op-dim); }
@@ -404,8 +421,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-diff .d-theirs { background: var(--wash); }
 /* As wide as the longer of the two tags ("Shared: "), so every line's own text starts in one column. */
 .notes .brief-diff .d-tag { flex: none; min-width: 9ch; color: var(--muted); }
-.notes .mini-dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); }
-.notes .mini-dialog dt { color: var(--muted); } .notes .mini-dialog dd { margin: 0; min-width: 0; }
+.notes .mini-dialog :not(.mini-keys) > dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); }
+.notes .mini-dialog :not(.mini-keys) > dl > dt { color: var(--muted); } .notes .mini-dialog :not(.mini-keys) > dl > dd { margin: 0; min-width: 0; }
 
 /* Baton (labs): who has the pen, the marker, and the review of the Agent's held edits. Tokens only. */
 .notes .baton-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }

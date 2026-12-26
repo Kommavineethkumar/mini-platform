@@ -254,7 +254,7 @@ describe("looking", () => {
   });
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
-    expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
+    expect(await run("chores.widget.due.v1", {})).toMatchObject({ value: 17, footer: { text: "All chores" } });
   });
   it("finds a chore for the launcher's search, and Return opens it instead of marking it done", async () => {
     await add("Wash the car");

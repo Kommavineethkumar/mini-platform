@@ -94,7 +94,7 @@ describe("workspace guard", () => {
 describe("presets", () => {
   it.each([
     [{ presets: "nope" }],
-    [{ presets: [{ title: "x", minutes: 14 }] }],
+    [{ presets: [{ title: "x", minutes: 9 }] }],
     [{ presets: [{ title: "x", minutes: 181 }] }],
     [{ presets: [{ title: "x", minutes: 20.5 }] }],
     [{ presets: [{ title: 5, minutes: 30 }] }],

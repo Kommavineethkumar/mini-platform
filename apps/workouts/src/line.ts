@@ -1,6 +1,7 @@
 // The line for something already done: "ran 5 km in 28 min yesterday", "bench press 60 kg 3x8", "squat 100x5, 100x5, 90x8",
 // "pull-ups 10, 8, 8", several exercises after another. What it understood is shown before it is saved, so a likely reading
 // is made; where two are as likely, the person is told what to type. Pure.
+import { sayDate } from "@mini/sdk/days";
 import { noSuchDay, takeDay } from "./days";
 import { type Exercise, meantBy, NAME_MAX, oneLine } from "./exercises";
 import { type AnyDistance, checkSet, isWhole, type Kind, metresOf, misfit, type SetVals, type Units } from "./sets";
@@ -138,6 +139,8 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
       if (isWeight(a)) { setWeight(a); reps.push({ n: b.n, of: 1 }); }
       else if (isWeight(b)) { setWeight(b); reps.push({ n: a.n, of: 1 }); }
       else if (!plain(b)) timed.push({ t: b, of: a.n });
+      // "Plank 60 s x 3", "run 400 m x 4": what each one was, and how many.
+      else if (!plain(a)) timed.push({ t: a, of: b.n });
       else if (!own && !loose.length && !chains.some((x) => x.of.some(isWeight)) && !going.waiting && kind !== "reps" && !c.sets && (going.weightFirst || a.n > MANY_SETS || !Number.isInteger(a.n))) { setWeight(a); going.weightFirst = true; reps.push({ n: b.n, of: 1 }); }
       else if (kind === "reps" && a.n > MANY_SETS) reps.push({ n: a.n, of: b.n });
       else reps.push({ n: b.n, of: a.n });
@@ -251,7 +254,7 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
-  if (!day && noSuchDay(text)) return { ok: false, help: "There is no such day. Write one like 3 December." };
+  if (!day && noSuchDay(text)) return { ok: false, help: `There is no such day. Write one like ${sayDate(3, "December")}.` };
   // A weight is kept to two decimals, so three digits after a comma are thousands: "1,000 lb".
   const line = SPOKEN.reduce((t, [re, min]) => t.replace(re, min), day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
@@ -266,6 +269,8 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
     before = [];
     if (names.length || !last) groups.push({ names, parts: [p] }); else last.parts.push(p);
   }
+  // "P90X": a number in a name, and none of how much. Without an exercise the workout would not be kept.
+  if (!groups.length) return { ok: false, help: howMuch(units) };
   if (groups.some((g) => !g.names.length)) return { ok: false, help: `Say what it was, like ${exampleIn(units)}.` };
   try {
     const items: LineItem[] = [], notes = [...before];

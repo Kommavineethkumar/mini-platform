@@ -218,3 +218,20 @@ describe("the Hyper key", () => {
     expect(root.textContent).not.toContain("not yet");
   });
 });
+
+it("a new key lands in its row once the recording box has gone, and the rows under the box move for it", async () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const played: HTMLElement[] = [];
+  let y = 0;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => { y = (y + 4) % 600; return { left: 0, top: y, right: 100, bottom: y + 40, width: 100, height: 40, x: 0, y, toJSON: () => ({}) } as DOMRect; });
+  proto.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {} }; };
+  try {
+    act(() => { rowOf("pane.dock").querySelector<HTMLElement>(".sc-ctl button")?.click(); });
+    expect(played.some((el) => el.matches(".sc-row"))).toBe(true);
+    played.length = 0;
+    press("KeyD", "d", { ...mod, shiftKey: true, altKey: true });
+    await flush();
+    expect(rowOf("pane.dock").querySelector(".sc-keys")).not.toBeNull();
+    expect(played.filter((el) => el.matches(".sc-keys, .sc-none")).map((el) => el.closest<HTMLElement>(".sc-row")?.dataset.cmd)).toEqual(["pane.dock"]);
+  } finally { delete proto.animate; rect.mockRestore(); }
+});

@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage } from "../state/bridgeMsg";
@@ -20,7 +21,7 @@ import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { expectBesideOpen } from "../state/besideOpen";
 import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
-import { startGoalFor } from "./goalCommands";
+import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
 import { openRulesFor } from "../state/teamRulesOpen";
@@ -809,6 +810,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (inPlace) reviewRequestId.value = inPlace;
             // A goal pressed on the Dashboard's first card whose app is not here yet: added and opened as first run does it.
             else if (startGoalFor(a.id, msg.view, params)) break;
+            // The same for something the Agent can do, whose app is not here yet.
+            else if (startIdeaFor(a.id, msg.view, params)) break;
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
@@ -838,6 +841,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toast": {
           // Either button's press goes back to the app the same way, `toast.action` with the label pressed.
           const pressed = (action: string) => () => post(reg.ctx, { type: "command", name: "toast.action", args: { action } });
+          const words = msg.copy;
+          if (words) {
+            toast(msg.text, { from: a.manifest.name, icon: "warn", private: true, ttl: 20_000, action: "Copy the words",
+              onAction: () => void copyText(words).then((ok) => { if (ok) toast("Copied.", { icon: "copy" }); else toast("Mini could not copy that.", { icon: "warn" }); }) });
+            break;
+          }
           toast(msg.text, {
             from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined,
             onAction: msg.action ? pressed(msg.action) : undefined,

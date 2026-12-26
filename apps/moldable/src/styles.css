@@ -111,6 +111,14 @@
 /* views */
 .mo-scroll { overflow-x: auto; }
 .mo-scroll > .mo-table { width: calc(100% - 1px); } /* a part of a pixel must not bring a scroll bar */
+/* The column names stay in sight, and a group's own under them (ui/headInSight.ts); a focused row stops below both. */
+.mo-scroll[data-table] { --mo-names: 30px; }
+.mo-scroll[data-table] .mo-group-head th { top: calc(var(--mo-stop, 0px) + var(--mo-names)); z-index: 0; background: var(--cover) linear-gradient(var(--fill), var(--fill)); }
+.mo-scroll[data-table] .mo-item { scroll-margin-top: calc(var(--mo-stop, 0px) + var(--mo-names) * 2); }
+.mo-scroll[data-table="fits"] { --mo-stop: var(--mo-tabs); overflow: visible; }
+.mo-scroll[data-table="fits"] thead th { top: var(--mo-stop); }
+.mo-scroll[data-table="wide"] { overflow: auto; max-height: max(240px, calc(var(--mo-sees) - var(--mo-tabs) - var(--row) * 3)); }
+.mo-scroll[data-table="wide"]:has(~ .mo-foot) { max-height: max(240px, calc(var(--mo-sees) - var(--mo-tabs) - var(--row) * 4.5)); }
 /* Under a sorted column of numbers. In a pane it stays in sight while the rows scroll, and a focused row stops above it. */
 .mo-foot { margin: 0; padding: var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mo-pane .mo-foot { position: sticky; bottom: 0; background: var(--ground); }

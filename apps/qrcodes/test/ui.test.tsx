@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,8 +59,19 @@ describe("making a code", () => {
     expect(plain).toBeTruthy();
     await press("Make it a link");
     expect(field("Link or text").value).toBe("https://example.com");
+    expect(document.activeElement).toBe(field("Link or text"));
     expect(code()?.innerHTML).not.toBe(plain);
     expect(host.kv.size).toBe(0);
+  });
+  it("offers the kind of code that an address or a number alone is for", async () => {
+    await mount();
+    await type("Link or text", "ana@example.com"); await press("Make it an email code"); await settle(30);
+    expect(field("Email address").value).toBe("ana@example.com"); expect(code()).toBeTruthy(); expect(document.activeElement).toBe(field("Email address"));
+    await type("What it is for", "text"); await type("Link or text", "asha@okbank"); await press("Make it a payment code"); await settle(30);
+    expect(field("UPI ID").value).toBe("asha@okbank"); expect(text()).toContain("Enter the name of who gets the money.");
+    await type("What it is for", "text"); await type("Link or text", "+44 20 7946 0958"); await press("Make it a phone code"); await settle(30);
+    expect(field("Phone number").value).toBe("+44 20 7946 0958");
+    await type("What it is for", "text"); await type("Link or text", "Table 4"); expect(text()).not.toContain("Phones show this as plain text");
   });
   it("says in the code's place what is missing or too long", async () => {
     await mount();
@@ -104,6 +116,8 @@ describe("saved codes", () => {
     expect(top()?.textContent).toContain("The Wi-Fi password is kept on this computer with the code");
     await enter(await type("Name", "Guest Wi-Fi"));
     expect(rows()).toEqual([expect.stringContaining("Guest Wi-Fi")]);
+    // A long name goes on under itself.
+    expect(root.querySelector("li .mini-lr")?.hasAttribute("data-wrap")).toBe(true);
     expect(field("Network name").value).toBe(""); expect(document.activeElement).toBe(field("Network name"));
     expect(shell.setTitle).toHaveBeenLastCalledWith("QR codes", "1 saved code");
     await press("Undo"); expect(rows()).toEqual([]);
@@ -115,7 +129,29 @@ describe("saved codes", () => {
     await press("Close", top() ?? document);
     await press("Delete Menu");
     expect(rows()).toEqual([]); expect(text()).toContain("Deleted: Menu");
+    expect(document.activeElement).toBe(field("Link or text"));
     await press("Undo"); expect(rows()).toHaveLength(1);
+  });
+  it("says what a scan does, and copies the part that someone asks for", async () => {
+    const wrote = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await host.run(worker, "qrcodes.save.v1", { name: "Guest", kind: "wifi", network: "Home", password: "correct horse" });
+    await host.run(worker, "qrcodes.save.v1", { name: "Shop", kind: "upi", upi: "asha@okbank", payee: "Asha" });
+    await mount(); await press("Guest");
+    expect(top()?.textContent).toContain("Point a phone's camera at it to join the Wi-Fi."); expect(top()?.textContent).not.toContain("correct horse");
+    await press("Copy the password", top() ?? document); expect(wrote).toHaveBeenLastCalledWith("correct horse"); expect(text()).toContain("Copied.");
+    await press("Close", top() ?? document); await press("Shop");
+    expect(top()?.textContent).toContain("Scan it with a payment app to pay."); expect(button("Copy the UPI ID", top() ?? document)).toBeTruthy();
+  });
+  it("goes from the search into the list and back, and opens the first found with Enter", async () => {
+    for (const name of ["Menu A", "Menu B", "C", "D", "E", "F", "G", "H"]) await host.run(worker, "qrcodes.save.v1", { name, text: name });
+    await mount();
+    const box = root.querySelector<HTMLInputElement>('[aria-label="Search your codes"]') as HTMLInputElement, key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+    await act(async () => { box.focus(); box.value = "menu"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const names = rows();
+    await key("ArrowDown"); expect(document.activeElement?.textContent).toBe(names[0]);
+    await key("ArrowDown"); expect(document.activeElement?.textContent).toBe(names[1]);
+    await key("ArrowUp"); await key("ArrowUp"); expect(document.activeElement).toBe(box);
+    await key("Enter"); await settle(20); expect(names[0]).toContain(top()?.querySelector("h2")?.textContent ?? "none");
   });
   it("changes a saved code, then gives back what stood in the form", async () => {
     await host.run(worker, "qrcodes.save.v1", { name: "Guest", kind: "wifi", network: "Home", password: "correct horse" });
@@ -142,6 +178,15 @@ describe("saved codes", () => {
     await mount(); await press("Delete B");
     expect(root.querySelector("ul")?.contains(document.activeElement)).toBe(true);
   });
+  it("says how many codes a search left", async () => {
+    for (const name of ["Menu A", "Menu B", "C", "D", "E", "F", "G", "H"]) await host.run(worker, "qrcodes.save.v1", { name, text: name });
+    await mount();
+    const said = root.querySelector('section > .sr-only[role="status"]'), box = root.querySelector<HTMLInputElement>('[aria-label="Search your codes"]') as HTMLInputElement;
+    const look = async (q: string) => { await act(async () => { box.value = q; box.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    expect(said?.textContent).toBe("");
+    await look("menu"); expect(said?.textContent).toBe("2 saved codes");
+    await look("zzz"); expect(said?.textContent).toBe("Nothing fits.");
+  });
   it("opens what the launcher or a widget names", async () => {
     const { code: made } = await host.run<{ code: { id: string } }>(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
     await mount({ code: made.id }); expect(top()?.textContent).toContain("Menu");
@@ -160,5 +205,42 @@ describe("saved codes", () => {
     await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "x" });
     await act(async () => send("storage.changed", { appId: "dev.mini.qrcodes", workspace: "local:ws_1", key: "code:1" })); await settle(90);
     expect(rows()).toHaveLength(1); expect(field("Link or text").value).toBe("half");
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a saved code comes, a deleted one goes, and the fields of another kind drop in", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
+    await mount(); applyMotion("full"); const seen = watchMoves();
+    typedLast(); await type("Link or text", "hello"); expect(seen).toEqual([]);
+    await press("Save"); await press("Save", top() ?? document); expect(seen).toContainEqual(expect.stringMatching(/^comes hello/)); expect(seen).toContainEqual(expect.stringMatching(/^slides Menu/));
+    seen.length = 0; await type("What it is for", "wifi"); expect(seen).toContainEqual(expect.stringMatching(/^comes Network name/)); expect(seen.some((s) => s.startsWith("comes What it is for"))).toBe(false);
+    seen.length = 0; await press("Delete Menu"); expect(seen).toContainEqual(expect.stringMatching(/^goes Menu/));
+    seen.length = 0; applyMotion("off"); await type("What it is for", "phone"); await press("Delete hello"); expect(seen).toEqual([]);
+  });
+  it("a saved code that is changed settles into the form, and nothing moves for one saved elsewhere", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
+    await mount(); applyMotion("full"); const seen = watchMoves();
+    await press("Menu"); await press("Change"); expect(seen.filter((s) => s.startsWith("comes What it is for"))).toHaveLength(1);
+    await press("Cancel"); seen.length = 0; typedLast();
+    await host.run(worker, "qrcodes.save.v1", { name: "Door", text: "x" }); await act(async () => send("storage.changed", { appId: "dev.mini.qrcodes", workspace: "local:ws_1", key: "code:1" })); await settle(90);
+    expect(text()).toContain("Door"); expect(seen).toEqual([]);
   });
 });

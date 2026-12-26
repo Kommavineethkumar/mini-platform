@@ -48,6 +48,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     try { const r = await work(); await desk.refresh(); desk.tell(r.message, r.undo); return true; } catch (e) { desk.fail(e); await desk.refresh(); return false; }
   }
   async function add(): Promise<void> {
+    if (!mayWrite) return;
     if (!text.trim()) { entry.current?.focus(); return; }
     // What is typed while this one is on its way stays.
     if (await run(() => shop.add(text))) setText((now) => (now === text ? "" : now));
@@ -111,19 +112,21 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     <>
       <header class="head">
         <div class="head-text">
-          <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
+          <h1 class="mini-home-figure">{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
           {/* There from the start: the first tick must not push the list down under the pointer. */}
           {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
-        {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
-        {menu.length > 0 && <More label="More" items={menu} />}
+        {(list.left > 0 || menu.length > 0) && <span class="top-acts">{list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
+          {menu.length > 0 && <More label="More" items={menu} />}</span>}
       </header>
       {top}
-      {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      {/* What was being typed stays for someone who may only look from now on, to copy it. */}
+      {!mayWrite && text.trim() && <p class="small" role="status">You can only look at this list now, so this cannot be added. Copy your words if you still need them.</p>}
+      {(mayWrite || text.trim()) && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         {several ? <textarea ref={entry} class="inp" rows={Math.min(LINES_SHOWN, text.split("\n").length)} enterkeyhint="done" maxLength={TYPED_MAX} aria-label="Add something to buy" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) { e.preventDefault(); void add(); } }} />
         : <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste} />}
-        <Button kind="primary" type="submit">Add</Button>
+        <Button kind="primary" type="submit" disabled={!mayWrite}>Add</Button>
       </form>}
       {!items.length && empty}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the boxes inside; nothing here is pressed */}
@@ -132,7 +135,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
           <section key={g.id} aria-label={g.name}>
             <div class="group-head"><h2>{g.name}</h2>{groupGet(g)}</div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul class="items" role="list">
+            <ul class="items mini-home-list" role="list">
               {g.items.map((i) => (
                 <li key={i.id} data-item={i.id} data-flip-key={i.id} data-ticked={i.ticked || undefined}>
                   <div class="item" onFocusIn={() => setAt(i.id)}>

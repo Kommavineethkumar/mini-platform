@@ -189,7 +189,7 @@ export function TogetherList({ together, today, onKeep }: { together: Together; 
     <section class="others" aria-labelledby={id}>
       <h2 id={id} class="t-title">Together in {together.place}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="rows" role="list">
+      <ul ref={list} class="rows mini-home-list" role="list">
         {open.map((g) => {
           const rest = others(g), elsewhere = rest.length < g.people.length, start = startsOn(g, today);
           return (

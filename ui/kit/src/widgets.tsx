@@ -14,7 +14,7 @@ import "./widgets.css";
 import type { ComponentChildren, JSX, RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
-import { Icon } from "./components";
+import { Icon, pastDay } from "./components";
 import { useKeepFocus } from "./focusPlace";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
@@ -145,7 +145,7 @@ export function doneWithNext(done: string, output: unknown): string {
 }
 /** The second line of a row that comes at a moment: the time itself, then what the app says. */
 const dueSub = (it: { subtitle?: string }, at: number, now: number): string => [wgWhen(at, now), it.subtitle].filter(Boolean).join(" · ");
-/** Relative time: "Just now", "5 min ago", "3 h ago", "Yesterday", "Nov 21". */
+/** Relative time: "Just now", "5 min ago", "3 h ago", "Yesterday", "Nov 21", "Nov 21, 2025". */
 export function wgAgo(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 0) return wgWhen(ms, now);
@@ -157,7 +157,7 @@ export function wgAgo(ms: number, now = Date.now()): string {
   // "Yesterday" is the calendar day before today, not anything under 48 hours.
   const d = new Date(ms), n = new Date(now);
   if (sameDay(d, new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1))) return "Yesterday";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return pastDay(ms, now);
 }
 
 /** Markdown reduced to plain lines: a compact widget shows text, never HTML. */

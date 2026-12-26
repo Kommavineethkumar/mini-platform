@@ -286,6 +286,13 @@ export function noteKept(id: string, kept: Kept): void {
   void saveDownloadHistory();
 }
 
+/** Mini no longer has the id it gave this download (it was started again since), so a copy is not offered for it any more. */
+export function dropKeepId(id: string): void {
+  if (!downloads.peek().some(d => d.id === id && d.keepId)) return;
+  downloads.value = downloads.peek().map(({ keepId, ...d }) => d.id === id || !keepId ? d : { ...d, keepId });
+  void saveDownloadHistory();
+}
+
 export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {

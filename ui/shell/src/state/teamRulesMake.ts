@@ -2,6 +2,7 @@
 // the app's own shared room, as the person who set the rule off, linked to the task it is about so each is found from the other. Nobody
 // is invited: everybody who has the place sees both.
 import type { CollabScope } from "@mini/types";
+import type { CoreEntry } from "@mini/types/coreRoom";
 import { ABOUT_MAX, looksOf } from "@mini/types/lookBacks";
 import { goalLine } from "@mini/types/teamGoals";
 import { pollsOf } from "@mini/types/teamPolls";
@@ -76,20 +77,26 @@ export async function askEverybody(scope: CollabScope, s: Extract<Step, { do: "a
     throw e;
   }
 }
+/** Take one out while nobody has said anything in it, and put it back when somebody did in that very moment. `find`: it, and whether anybody did. False when somebody has. */
+async function dropUnused(scope: CollabScope, find: (all: Iterable<CoreEntry>) => { key: string; used: boolean } | undefined, drop: () => Promise<{ undo: () => Promise<void> }>): Promise<boolean> {
+  const had = (await entriesNow(scope)) ?? never(), it = find(had.values()), was = it && had.get(it.key);
+  if (!it || !was) return true;
+  if (it.used) return false;
+  const { undo } = await drop(), now = await entriesNow(scope);
+  if (!now || !find([...now.values(), was])?.used) return true;
+  await undo();
+  return false;
+}
 /** Take a poll back out while nobody has answered. False when somebody has. */
-export async function dropAsked(scope: CollabScope, key: string): Promise<boolean> {
-  const all = pollsOf((await entriesNow(scope))?.values() ?? never(), Date.now()), it = [...all.open, ...all.over].find((c) => c.poll.key === key);
-  if (it && (it.tally.people || it.made?.length)) return false;
-  if (it) await dropPoll(scope, key);
-  return true;
-}
+export const dropAsked = (scope: CollabScope, key: string): Promise<boolean> => dropUnused(scope, (entries) => {
+  const all = pollsOf(entries, Date.now()), it = [...all.open, ...all.over].find((c) => c.poll.key === key);
+  return it && { key, used: !!(it.tally.people || it.made?.length) };
+}, () => dropPoll(scope, key));
 /** Take a look back out while nobody has written in it. False when somebody has. */
-export async function dropLookBack(scope: CollabScope, id: string): Promise<boolean> {
-  const all = looksOf((await entriesNow(scope))?.values() ?? never(), Date.now()), it = [...all.open, ...all.over].find((l) => l.look.id === id);
-  if (it && (it.notes.length || it.next.length)) return false;
-  if (it) await dropLook(scope, id);
-  return true;
-}
+export const dropLookBack = (scope: CollabScope, id: string): Promise<boolean> => dropUnused(scope, (entries) => {
+  const all = looksOf(entries, Date.now()), it = [...all.open, ...all.over].find((l) => l.look.id === id);
+  return it && { key: it.look.key, used: !!(it.notes.length || it.next.length) };
+}, () => dropLook(scope, id));
 const never = (): never => { throw new NotKept("Mini cannot reach your team right now."); };
 /** Take out what was made while nobody has changed it. False when somebody has. */
 export async function dropMade(scope: CollabScope, b: Extract<Back, { kind: "note" | "event" }>): Promise<boolean> {

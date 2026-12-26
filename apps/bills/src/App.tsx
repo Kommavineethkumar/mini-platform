@@ -8,6 +8,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures, useKeepFocus } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
@@ -375,6 +376,7 @@ export function App() {
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
+  useBesidePlace(whole, ".bi-main", wide ? open?.id ?? shownSub?.key : null);
   useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMine={(b) => void payItMyself(b)} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
     watches={watches} change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} onUnlink={(b) => void unlinkPage(b)} />;
@@ -396,7 +398,7 @@ export function App() {
           {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onMore={openMore} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Type a bill the way you would say it. You see what is next and what it all costs in a year. Bills never pays anything itself.">
               <div class="bi-first">
-                <BillLine today={list.today} asked={first} onAdd={addLine} />
+                <BillLine today={list.today} asked={first} bills={all} onAdd={addLine} />
                 <p class="muted">{`Amounts are in ${list.currency.name}. `}<LinkButton size="inline" onClick={() => setDialog({ kind: "currency" })}>Change currency</LinkButton></p>
                 <p class="muted">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton>{". Rather fill in a form? "}<LinkButton size="inline" haspopup="dialog" onClick={add}>Add bill</LinkButton></p>
               </div>
@@ -404,7 +406,7 @@ export function App() {
           </> : <>
             <header class="bi-head">
               <div class="bi-sum">
-                <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
+                <p class="bi-to-come mini-home-figure">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
                 {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
               <span class="bi-head-acts">
@@ -412,7 +414,8 @@ export function App() {
                 <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
               </span>
             </header>
-            {lined && <BillLine today={list.today} asked={0} onAdd={addLine} onClose={() => setLined(false)} />}
+            {/* It comes in the place of the empty screen's own line, so the keyboard goes on in it. */}
+            {lined && <BillLine today={list.today} asked={1} bills={all} onAdd={addLine} onClose={() => setLined(false)} />}
             {tabs}
             <div ref={panel}>
             {way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
@@ -424,7 +427,7 @@ export function App() {
       {wide && shown && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
         <aside ref={aside} tabIndex={-1} class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
-          <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
+          <div ref={beside} class="bi-beside-card mini-home-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {shown}</div>
         </aside>
       )}

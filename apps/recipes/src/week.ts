@@ -2,6 +2,7 @@
 // device's own time, worked out from what the Routines tab already holds. The times come from core.ts `nextRuns`, so each
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { saidAt } from "./saidClock";
 import { afterWords } from "./chainWords";
 import { recordWhen } from "./recordStart";
@@ -53,7 +54,6 @@ const BAND_STEP = 6 * 60 * MINUTE;
 export const CLASH_WINDOW = 5 * MINUTE;
 const CLASH_MIN = 3;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The device's clock: its zone when it can tell, else its fixed offset from UTC. */
@@ -98,7 +98,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
   const first = starts[0] as number, last = starts[starts.length - 1] as number;
   const days: WeekDay[] = starts.slice(0, -1).map((start, i) => {
     const p = partsAt(c, start + 12 * 60 * MINUTE); // midday is always inside the day, whatever the clocks do at midnight
-    return { start, end: starts[i + 1] as number, today: i === 0, name: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${WEEKDAYS[p.wd]} ${p.d} ${MONTHS[p.m - 1]}`, entries: [], bands: [] };
+    return { start, end: starts[i + 1] as number, today: i === 0, name: i === 0 ? "Today" : i === 1 ? "Tomorrow" : sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", undefined, WEEKDAYS[p.wd]), entries: [], bands: [] };
   });
   const put = (at: number, e: Omit<WeekEntry, "at" | "time">) => {
     const day = days.find((d) => at >= d.start && at < d.end);

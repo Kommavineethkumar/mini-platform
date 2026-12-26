@@ -286,7 +286,7 @@ file-make.e2e.mjs
 watch-log.e2e.mjs
 # Added 2026-12-24 with a table that follows a web page (docs/design/page-tables.md): the tick in the Browser's panel, the file that Tables'
 # worker makes and updates in Mini's own runtime, columns moved, the person's own cells and order, changes not saved, a pause, two people
-# saving the same file twenty times, a spreadsheet program's way of writing numbers, and 2,000 rows. 9 of 9. Needs packed apps. About 40 seconds.
+# saving the same file twenty times, a spreadsheet program's way of writing numbers, and 2,000 rows. a renamed file shown to Mini again. 10 of 10. Needs packed apps. About 45 seconds.
 page-table.e2e.mjs
 
 # Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.

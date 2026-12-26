@@ -8,7 +8,7 @@ type Shelf = readonly [name: string, labs: readonly LabId[]];
 export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [AGENT_APP]: [
     ["Safety and memory", ["stain", "customs", "leash", "agentids", "notebook", "replay"]],
-    ["Chatting", ["shades", "zoom", "genui", "comparesources", "livecards", "stream"]],
+    ["Chatting", ["shades", "zoom", "genui", "livedraw", "comparesources", "livecards", "stream"]],
     ["Watching it work", ["porthole", "crew", "helperstory", "liveboard", "planactual", "awayrecap"]],
     ["Time and cost", ["timesplit", "costsplit", "spendpace"]],
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
@@ -20,7 +20,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [
-    ["Drawing and arranging", ["sprout", "ports", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings"]],
+    ["Drawing and arranging", ["sprout", "ports", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings", "boardpages"]],
     ["Diagrams", ["diagram", "flow", "loops"]],
     ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "speakernotes", "outandback", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
@@ -65,7 +65,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   ],
   [BROWSER_APP]: [
     ["Reading", ["typeset", "translate", "comparepages", "pagelinks", "pagewords", "videonotes"]],
-    ["Quieter pages", ["cookienotices", "darkpages", "hideparts", "askwhere", "framerefused"]],
+    ["Quieter pages", ["cookienotices", "darkpages", "hideparts", "askwhere"]],
     ["Doing things on a page", ["filldetails", "typedkept", "pageguide", "pageoffers"]],
     ["Tabs and sound", ["sametab", "openlinks", "player", "enginesites"]],
     ["With the Agent", ["hands", "designpick", "practice"]],

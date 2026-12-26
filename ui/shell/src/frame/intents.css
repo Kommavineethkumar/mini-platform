@@ -85,7 +85,8 @@
 /* An app writes this text: a long one ends in an ellipsis (the tooltip has it whole) instead of crowding the island. */
 .tb-status .tb-st-t { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
 .tb-st-bar { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--fill2); overflow: hidden; }
-.tb-st-bar > i { display: block; height: 100%; background: currentColor; transition: width var(--t-quick) var(--e-quick); }
+.tb-st-bar > i { display: block; height: 100%; background: currentColor; transform-origin: left; transition: transform var(--dur-settle) var(--ease-settle); }
+[dir="rtl"] .tb-st-bar > i { transform-origin: right; }
 .tb-st-img { width: 15px; height: 15px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .tb-st-bar > i { transition: none; } }
 

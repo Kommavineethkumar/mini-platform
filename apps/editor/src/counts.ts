@@ -19,3 +19,14 @@ export function selectionLabel(c: SelectionCount): string {
 export function linesLabel(n: number): string {
   return plural(n, "line");
 }
+
+/** Longer than this (characters), a file's words are not counted: it would hold up the typing. */
+export const WORDS_MAX = 1_000_000;
+/** The words of a whole text, as someone reading it would count them: where a Markdown link or picture leads is not read. Undefined for a very long one. */
+export function countWords(doc: { length: number; toString(): string }): number | undefined {
+  return doc.length > WORDS_MAX ? undefined : countSelection(doc.toString().replace(/\]\([^()\s]*(?:\s+"[^"]*")?\)/g, "] ")).words;
+}
+/** "840 words": how long a file of prose is. */
+export function wordsLabel(n: number): string {
+  return plural(n, "word");
+}

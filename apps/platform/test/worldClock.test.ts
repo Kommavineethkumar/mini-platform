@@ -85,3 +85,15 @@ describe("world clock", () => {
     expect(checkWidgetData(manifest.widgets.find((w) => w.id === "clock")?.preview)).toBeNull();
   });
 });
+
+it("cities that cannot be read are not written over, and one odd city stays with the others", async () => {
+  const host = createTestHost({ manifest: manifest as never }), odd = { place: { zone: "Asia/Tokyo" } }, newer = { v: 2, cities: [TOKYO] };
+  host.kv.set("clock:cities", [odd, PARIS]);
+  await host.run(worker as never, "platform.clock.add.v1", { city: "Delhi" });
+  expect(host.kv.get("clock:cities")).toEqual([PARIS, expect.objectContaining({ label: "Delhi" }), odd]);
+  await host.run(worker as never, "platform.clock.remove.v1", { zone: "Europe/Paris" });
+  expect(host.kv.get("clock:cities")).toContainEqual(odd);
+  host.kv.set("clock:cities", newer);
+  for (const [action, input] of [["platform.clock.add.v1", { city: "Paris" }], ["platform.clock.remove.v1", { zone: "Asia/Tokyo" }]] as const) await expect(host.run(worker as never, action, input)).rejects.toThrow("could not be read. Nothing was changed");
+  expect(host.kv.get("clock:cities")).toEqual(newer);
+});

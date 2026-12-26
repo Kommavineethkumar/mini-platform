@@ -22,7 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
-    widgetFails: false,
+    widgetFails: false, widgetData: undefined as unknown,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {
@@ -45,6 +45,7 @@ const m = vi.hoisted(() => {
       if (method === "POST" && path === "/api/v1/remote/act") {
         state.acts.push(body);
         if (body.op === "read_widget" && state.widgetFails) return { ok: false, error: { code: "unavailable", message: "The app is not running." } };
+        if (body.op === "read_widget" && state.widgetData) return { ok: true, widget: { status: "ok", data: state.widgetData } };
         if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
         return { ok: true, status: "ok", output: {} };
       }
@@ -174,6 +175,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
   });
 
+  it("a card says its figure with the words that belong to it", async () => {
+    m.state.widgetData = { kind: "list", title: "Next hour", value: 25, subtitle: "min to go", items: [{ title: "Write the report" }] };
+    await mountDesktop();
+    expect(host.querySelector(".widget-head")?.textContent).toBe("Next hour25 min to go");
+    m.state.widgetData = undefined;
+  });
+
   it("says what the bar is for, and offers a phone in words until one is paired", async () => {
     m.mini.view.slot = "dock";
     const setTitle = vi.fn();
@@ -191,6 +199,16 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".follow-toggle")).toBeNull();
     expect(host.textContent).not.toMatch(/Ask the Agent|Actions/);
     expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
+  });
+
+  it("sets what the agent may do with the arrow keys, from one Tab stop", async () => {
+    await mountDesktop();
+    const choices = () => [...byLabel("What the agent may do").querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(choices().map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+    const press = async (key: string) => { await act(async () => { byLabel("What the agent may do").querySelector('[aria-checked="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); await flush(); };
+    await press("ArrowLeft");
+    expect(acts("set_agent_mode")).toEqual([{ op: "set_agent_mode", mode: "read" }]);
+    expect(choices().map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
   });
 
   it("switches the focused app from the App Switcher and back to Follow Active", async () => {
@@ -1190,6 +1208,14 @@ describe("declutter: moved controls stay reachable", () => {
       try { await search(); } finally { m.mini.request.mockImplementation(real); }
       expect(host.querySelector(".notice.show")).toBeTruthy();
       expect(offer()).toBeNull();
+      // One that did not run comes back with what was typed, and can be sent again. One that waits is on its way.
+      const again = host.querySelector<HTMLFormElement>('[aria-label="Action: Search notes"]');
+      expect(again?.querySelector<HTMLInputElement>("#f-query")?.value).toBe(_n === "failed" ? "milk" : undefined);
+      if (!again) return;
+      expect(again.querySelector("[role=alert]")?.textContent).toBe("No. What you typed is still here.");
+      await submit(again);
+      expect(host.querySelector('[aria-label="Action: Search notes"]')).toBeNull();
+      expect(acts("invoke_action").at(-1)).toMatchObject({ action: "notes.search.v1", input: { query: "milk" } });
     });
 
     it("is not offered where the bar has no place left for a pin", async () => {
@@ -1315,6 +1341,16 @@ describe("declutter: moved controls stay reachable", () => {
       return env;
     }
     const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+
+    it("keeps what is being written while another tab is looked at", async () => {
+      await phone(snapshot());
+      const box = () => must("textarea") as unknown as HTMLInputElement;
+      await type(box(), "Summarise this for");
+      await click(must('.m-tabs button[aria-selected="false"]'));
+      expect(host.querySelector("textarea")).toBeNull();
+      await click(must(".m-tabs button"));
+      expect(box().value).toBe("Summarise this for");
+    });
 
     it("offers Keep on the bar on a line of its own over the bar", async () => {
       await phone(snapshot());

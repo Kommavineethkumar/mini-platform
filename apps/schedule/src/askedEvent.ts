@@ -19,6 +19,7 @@ import { TypedLine, eventFromLine } from "./typedAsk";
 import { projectIn, type Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { idsFor } from "./weekdays";
 import { isWholeDays, lastDayOf, wholeSpan } from "./wholeDays";
 
 export const CREATE_ACTION = "schedule.event.create.v1";
@@ -162,7 +163,7 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
 }
 
 /** The event of an ask from Chat (fields) or of a line the person typed. */
-const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } =>
+const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } =>
   input instanceof TypedLine ? eventFromLine(input, now, me) : eventFromAsk(input, now, me);
 
 /** The part of a collab room the write needs, so a test can stand in for it. */
@@ -194,17 +195,18 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   const where = planTarget(d.plan);
   const room = where ? d.roomFor(where === "private") : null;
   if (!room) return { created: false, message: NO_ROOM };
-  const { value } = asked;
+  const { value, others = [] } = asked;
   // An event the person made themselves with the same words is not the time set aside for a task, so it does not stand in for it.
   const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end
     && (!value.about || (e.value.about?.app === value.about.app && e.value.about.task === value.about.task)));
   if (same) return { created: false, id: same.id, message: "That is already on your schedule." };
+  if (others.some((o) => room.entries().some((e) => e.value.title === o.title && e.value.start === o.start && e.value.end === o.end))) return { created: false, message: "One of those days is already on your schedule. Add the other days to it there." };
   // Two asks that arrive together (a retry while the first is still being saved) have not reached `entries` yet: keep a key for each write in progress.
   const key = `${value.title}\u0000${value.start}\u0000${value.end}\u0000${value.about?.task ?? ""}`;
   if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
   writing.add(key);
   try {
-    return await write(room, value, d);
+    return await write(room, value, others, d);
   } finally {
     writing.delete(key);
   }
@@ -213,15 +215,35 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
 const writing = new Set<string>();
 
 /** The last event written here, for the notice that says so. An undo removes only the version this wrote. */
-interface Added { id: string; value: ScheduleEvent; version?: number; takeBack: () => Promise<void> }
+interface Added { id: string; value: ScheduleEvent; /** Its other weekdays, when it is on several. */ others: ScheduleEvent[]; version?: number; takeBack: () => Promise<void> }
 let last: Added | null = null;
 /** The one the typed line's notice is about. Events other apps add are never taken back by that Undo. */
 let typed: Added | null = null;
 
-async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
+async function write(room: AskRoom, value: ScheduleEvent, others: ScheduleEvent[], d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
-  last = { id, value, ...(saved.pending ? {} : { version: saved.seq }), takeBack: async () => { await room.remove?.(id, { ifSeq: saved.seq }); } };
+  const rows = [{ id, seq: saved.seq }];
+  const remove = async () => { for (const r of rows) await room.remove?.(r.id, { ifSeq: r.seq }); };
+  if (others.length) {
+    const ids = idsFor(id, [value, ...others], (x) => room.entries().some((e) => e.id === x));
+    try {
+      for (const [i, other] of others.entries()) {
+        const at = ids[i + 1] ?? d.newId();
+        rows.push({ id: at, seq: (await room.update(at, other, { ifSeq: 0 })).seq });
+      }
+    } catch (e) {
+      // All of its days or none: a class on half of them would look as if it had been added.
+      await remove().catch(() => undefined);
+      throw e;
+    }
+  }
+  // Only this window's own Undo knows of the other days, so an event on several has no version for anyone else to take back by.
+  last = { id, value, others, ...(saved.pending || others.length ? {} : { version: saved.seq }), takeBack: async () => {
+    const now = new Map(room.entries().map((e) => [e.id, e.seq]));
+    if (others.length && rows.some((r) => now.get(r.id) !== r.seq)) throw new Error("changed since");
+    await remove();
+  } };
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
   return {
     created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), ...(isWholeDays(value) ? { until: dayKey(lastDayOf(value)) } : {}), where: "Only me",
@@ -316,10 +338,10 @@ export type Say = (text: string, undo?: boolean) => void;
  * shows nothing of the answer; a line that could not become one is thrown as its plain sentence, so the widget says that and
  * keeps the words in the box.
  */
-export async function addTyped(line: TypedLine, words: (e: ScheduleEvent) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
+export async function addTyped(line: TypedLine, words: (e: ScheduleEvent, others: ScheduleEvent[]) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
   const answer = await runCreate(line, waitMs, pollMs);
   if (!answer.created) throw Object.assign(new Error(answer.message ?? "Could not add that event. Try again."), { code: "invalid_input" });
-  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value), true); }
+  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value, last.others), true); }
   return answer;
 }
 

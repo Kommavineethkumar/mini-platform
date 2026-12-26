@@ -1,0 +1,21 @@
+/* The switcher in the bar, and what every other view of a table shares: its line of choices on top and the ground it stands on. */
+.view-on { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; white-space: nowrap; }
+.view-on > svg { flex: none; color: var(--muted); }
+.view-on:hover { background: var(--hover); color: var(--ink); }
+.view-on[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.view-on-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+
+.view-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-1); padding: var(--sp-05); }
+.view-tile { display: flex; flex-direction: column; min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; }
+.view-tile:hover { background: var(--hover); }
+.view-tile:active { background: var(--press); }
+.view-tile[aria-checked="true"] { background: var(--sel); }
+.view-tile:focus-visible { outline-offset: -2px; }
+.view-sketch { display: grid; place-items: center; height: 48px; margin-bottom: var(--sp-15); border-radius: var(--r-sm); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); }
+.view-sketch > svg { width: 56px; height: 36px; }
+.view-tile[aria-checked="true"] .view-sketch { box-shadow: inset 0 0 0 var(--bw-strong) var(--accent); }
+.view-tile-name { font-weight: var(--fw-semibold); }
+.view-tile-says { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+
+@media (max-width: 559px) { .view-on-name { display: none; } .view-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (forced-colors: active) { .view-tile[aria-checked="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; } }

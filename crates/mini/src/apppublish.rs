@@ -55,7 +55,7 @@ impl Scope {
 
     fn noun(kind: &str) -> &'static str {
         match kind {
-            "org" => "organization",
+            "org" => "organisation",
             "workspace" => "workspace",
             "project" => "project",
             "public" => "public catalog",
@@ -63,7 +63,7 @@ impl Scope {
         }
     }
 
-    /// For a person: "your own account", "the public catalog", "organization org_1".
+    /// For a person: "your own account", "the public catalog", "organisation org_1".
     pub fn words(&self) -> String {
         match (self.kind, &self.id) {
             ("user", _) => "your own account".into(),

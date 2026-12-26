@@ -75,7 +75,7 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
       <AddSection title="For everyone" add="Add for everyone" placeholder="First-aid kit" onAdd={fixed ? undefined : add}
         aside={items.length > 0 && <span class="tr-aside num">{free ? `${plural(free, "thing")} without anyone` : "All taken care of"}</span>}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        {items.length > 0 ? <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
+        {items.length > 0 ? <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
           : <p class="tr-tip">{fixed ? "Nothing here yet." : "Add what only one of you needs to bring, like a first-aid kit. Then somebody says they bring it."}</p>}
       </AddSection>
     </div>

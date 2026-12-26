@@ -2,10 +2,11 @@
 // them. Its name opens the switches, so five sets are five short rows. It draws the page's own rows and turns them the page's own way, so it holds no state of theirs.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, RollingTally } from "@mini/kit";
 import type { Lab } from "../../state/labs";
+import { andList } from "../../state/unsaved";
 import { labSetId, type LabSetInfo } from "../../state/labSets";
-import { Setting } from "./SettingsUi";
+import { Room, Setting } from "./SettingsUi";
 
 const countOf = (n: number) => (n === 1 ? "1 switch" : `${n} switches`);
 
@@ -57,14 +58,14 @@ export function LabSet({ set, labs, ready, isOn, needs, flip, was, toast, row }:
       <Setting id={labSetId(set.id)} what={set.gives}
         title={<span class="lab-set-h">
           <button type="button" class="lab-set-t" aria-expanded={open} aria-controls={open ? listId : undefined} title={open ? "Hide the switches" : "Show the switches"} onClick={() => setOpen(!open)}><Icon name={set.icon} size={16} />{set.name}</button>
-          <span class="lab-count num" role="status">{ready ? `${on.length} of ${labs.length} on` : ""}</span>
+          <span class="lab-count num" role="status">{ready ? <><RollingTally value={on.length} />{` of ${labs.length} on`}</> : ""}</span>
         </span>}
-        sub={away.length > 0 ? `Some need ${away.join(" and ")}, which ${away.length === 1 ? "is" : "are"} not available here.` : undefined}
+        sub={away.length > 0 ? `Some need ${andList(away)}, which ${away.length === 1 ? "is" : "are"} not available here.` : undefined}
         control={<Button size="sm" label={`${all} in ${set.name}`} busy={!!busy} disabled={!ready || !can.length} onClick={() => turn(to)}>{all}</Button>} />
-      {open && <div class="lab-rows" id={listId}>
+      <Room shows={open ? "open" : ""}>{open && <div class="lab-rows" id={listId}>
         {labs.map((l) => row(l))}
         {to && on.length > 0 && <div class="lab-set-off"><Button size="sm" kind="ghost" label={`Turn off all in ${set.name}`} disabled={!ready || !!busy} onClick={() => turn(false)}>Turn off all</Button></div>}
-      </div>}
+      </div>}</Room>
     </>
   );
 }

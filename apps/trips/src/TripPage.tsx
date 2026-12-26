@@ -1,5 +1,6 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { AsideTime, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, askTheAgent, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -13,10 +14,11 @@ import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
 import { usePages } from "./PagePart";
 import { dots } from "./parts";
+import { packText } from "./packs";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
-import { attempt, goAfterAll, trips, under, type Desk, type Sharing, type Tab } from "./shared";
+import { attempt, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
@@ -24,7 +26,7 @@ import type { TripOut } from "./worker";
 const MENU = 280;
 type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" | "export" | "deleted";
 
-export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
+export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; /** The booking to bring into sight (shared.ts `Place`). */ at?: Place["at"]; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
   const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
   const pages = usePages(data, desk);
@@ -36,6 +38,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
   /** What they do for the trip, as it was when they said that they do not go. */
   const [theirs, setTheirs] = useState<ReturnType<typeof stillTheirs>>([]);
   const [show, setShow] = useState<string | null>(null), [toDo, setToDo] = useState(false);
+  useEffect(() => { if (at) setShow(at.booking); }, [at]);
   const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
@@ -52,6 +55,13 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
+  const copyList = async () => { if (await copyText(packText(packing.groups))) desk.tell("Copied the packing list", undefined, "As plain text, to send to someone."); else desk.fail(new Error("This window cannot copy.")); };
+  // Escape goes back to the trips, as the arrow does. A menu, a window and a line that is open take it first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !e.repeat && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) { e.preventDefault(); onBack(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
   const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
@@ -64,7 +74,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
     <header class="tr-head tr-trip-head">
       <IconButton icon="left" label="All trips" onClick={onBack} />
       <div class="tr-grow">
-        <h1 ref={title} tabIndex={-1}>{trip.name}</h1>
+        <h1 ref={title} class="mini-home-figure" tabIndex={-1}>{trip.name}</h1>
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
         {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
         {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}
@@ -86,11 +96,13 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {tab === "packing" && packing.total > 0 && <>
         <MenuItem icon="list" onClick={pick(() => setStarting(true))}>Add from a list…</MenuItem>
         <MenuItem icon="bookmark" onClick={pick(() => setOpen("save"))}>Save as my list…</MenuItem>
+        <MenuItem icon="copy" onClick={pick(() => void copyList())}>Copy the packing list</MenuItem>
         {packing.packed > 0 && <MenuItem icon="refresh" onClick={pick(() => void untickAll(data, desk))}>Untick all</MenuItem>}
         <MenuItem icon="x" onClick={pick(() => void clear())}>Empty the packing list</MenuItem>
         <MenuSep />
       </>}
       {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
+      {tab !== "packing" && !shared && trip.status === "ahead" && trip.from && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), `Get my trip “${trip.name}” ready: tell me what is still to book, pack or do before I leave.`, (m) => desk.tell(m)))}>Ask the Agent what is left to do</MenuItem>}
       {/* Once there is something on it, the list itself has the way to add more. */}
       {tab !== "packing" && !fixed && !shared?.unread && !data.todo && (trip.status === "ahead" || trip.status === "open") && <MenuItem icon="check" onClick={pick(() => { setToDo(true); if (tab !== "plan") onTab("plan"); })}>To do before you go</MenuItem>}
       {tab !== "packing" && calendar.label && <MenuItem icon="cal" onClick={pick(() => void toSchedule())}>{calendar.label}</MenuItem>}

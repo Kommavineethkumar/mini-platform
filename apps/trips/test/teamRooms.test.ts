@@ -1278,6 +1278,14 @@ describe("what the team is told of a change", () => {
     await asha.here("trips.remove.v1", { trip: lisbon, items: [letters] });
     expect(did(asha)).toEqual([]);
   });
+  it("says there is no room left when the shared trip is full, and that something is too long only when it is", async () => {
+    const refuse = (detail?: object) => { team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_too_large", ...(detail ? { detail } : {}) }); }; };
+    refuse({ entries: 2000, bytes: 90_000, maxEntries: 2000, maxRoomBytes: 4_194_304 });
+    expect(await said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" }))).toBe("There is no room left for this. Take something out first, then try again.");
+    refuse();
+    expect(await said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" }))).toContain("too long to be shared");
+    team.before = null;
+  });
   it("tells nothing of a change that was refused, or that waits for a connection", async () => {
     team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_forbidden" }); };
     expect(await said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" }))).toContain("not change it");

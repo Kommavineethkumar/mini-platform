@@ -29,6 +29,15 @@ const FIXTURE =
 const draftOf = (members: Member[] = MEMBERS) => buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21", members, project: PROJECT });
 
 describe("debrief draft", () => {
+  it("keeps every thing to do as a task, however many a long debrief holds", () => {
+    const d = buildDraft({ id: "d", transcript: Array.from({ length: 80 }, (_, i) => `Priya will check item ${i + 1}. Item ${i + 1} went well.`).join(" "), today: "2026-11-21", members: MEMBERS });
+    expect([d.tasks.length, d.summary.length, d.tasks.at(-1)?.text]).toEqual([80, 80, "Priya will check item 80"]);
+    expect(new Set(d.tasks.map((t) => t.id)).size).toBe(80);
+  });
+  it("makes one task of a thing that is said twice in the same words", () => {
+    const d = buildDraft({ id: "d", transcript: "Remind me to call the caterer. It went well. Remind me to call the caterer! We should ask Ben.", today: "2026-11-21" });
+    expect([d.tasks.map((t) => t.text), d.summary.map((l) => l.text)]).toEqual([["Remind me to call the caterer", "Ask Ben"], ["It went well."]]);
+  });
   it("splits a transcript into a summary, open questions and proposed tasks", () => {
     const d = draftOf();
     const visible = d.summary.filter((l) => !d.excerpts.find((x) => x.id === l.from)!.removed).map((l) => l.text);

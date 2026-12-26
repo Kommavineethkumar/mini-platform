@@ -758,6 +758,15 @@ describe("Omnibox paste and go", () => {
     expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]); // no way to copy is given, so no Copy link
   });
 
+  it("opens the same menu with Shift+F10, which a Mac turns into no right-click", async () => {
+    await mount(spies());
+    await focusField();
+    const e = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { input().dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
+  });
+
   it("leaves a right-click on an unfocused field alone", async () => {
     await mount(spies());
     const e = await rightClick();

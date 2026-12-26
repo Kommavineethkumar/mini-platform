@@ -20,7 +20,7 @@ const params = (over: Record<string, unknown> = {}) => ({ teamMeeting: { v: 1, a
 const rows = new Map<string, { value: Note }>();
 const room = { status: "live", capabilities: { canWrite: true }, get: (id: string) => rows.get(id), update: vi.fn(async (id: string, value: Note) => { rows.set(id, { value }); }) };
 let team: typeof room | null, personal: boolean, status = "";
-const open = vi.fn(async (_id: string) => {}), said = vi.fn(), setError = vi.fn(), flush = vi.fn(async () => true);
+const open = vi.fn(async (_id: string, _made: boolean) => {}), said = vi.fn(), setError = vi.fn(), flush = vi.fn(async () => true);
 let hear: (p: unknown) => boolean = () => false;
 function View() {
   hear = useTeamMeeting({ team: () => team as unknown as NotesRoom | null, personal, status, flush, open, announce: said, setError }).hear;
@@ -38,11 +38,13 @@ afterEach(async () => { await act(async () => render(null, host)); vi.useRealTim
 it("makes the note only if there is none, opens it, and does so once", async () => {
   expect(await ask()).toBe(true);
   expect(room.update).toHaveBeenCalledWith(ID, expect.objectContaining({ id: ID, text: expect.stringMatching(/^Launch, /) }), { ifSeq: 0 });
-  expect(open.mock.calls).toEqual([[ID]]);
+  // Made just now, it opens ready to type in; opened again, it does not take the keyboard.
+  expect(open.mock.calls).toEqual([[ID, true]]);
   status = "b"; await draw(); await act(async () => { vi.advanceTimersByTime(10_000); });
   expect(open).toHaveBeenCalledTimes(1);
   await ask();
   expect(room.update).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenLastCalledWith(ID, false);
   expect(open).toHaveBeenCalledTimes(2);
   expect(words()).toEqual([]);
 });
@@ -50,7 +52,7 @@ it("makes the note only if there is none, opens it, and does so once", async () 
 it("opens a teammate's when they were first by a moment", async () => {
   room.update.mockImplementationOnce(async (id, value) => { rows.set(id, { value }); throw Object.assign(Object.create(CollabConflictError.prototype), { message: "conflict" }); });
   await ask();
-  expect(open.mock.calls).toEqual([[ID]]);
+  expect(open.mock.calls).toEqual([[ID, false]]);
   expect(words()).toEqual([]);
 });
 
@@ -59,7 +61,7 @@ it("waits for the room of a view that has just opened", async () => {
   await ask();
   expect(open).not.toHaveBeenCalled();
   team = room; status = "live"; await draw();
-  expect(open.mock.calls).toEqual([[ID]]);
+  expect(open.mock.calls).toEqual([[ID, true]]);
 });
 
 it("makes nothing offline, for someone who can only read, or for a window that came back; each opens a note that is there", async () => {
@@ -75,7 +77,7 @@ it("makes nothing offline, for someone who can only read, or for a window that c
     expect(open).not.toHaveBeenCalled();
     rows.set(ID, { value: { id: ID } as Note });
     await ask(over);
-    expect(open.mock.calls).toEqual([[ID]]);
+    expect(open.mock.calls).toEqual([[ID, false]]);
   }
   expect(room.update).not.toHaveBeenCalled();
 });
@@ -91,7 +93,7 @@ it("goes to the team's notes once when Notes was left on the person's own", asyn
   await ask();
   expect(setMode.mock.calls).toEqual([["team"]]);
   personal = false; team = room; status = "live"; await draw();
-  expect(open.mock.calls).toEqual([[ID]]);
+  expect(open.mock.calls).toEqual([[ID, true]]);
   expect(words()).toEqual([]);
 
   // It does not come: it says where to look, and does not ask again.

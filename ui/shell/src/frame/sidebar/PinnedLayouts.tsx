@@ -4,7 +4,7 @@
 // one attaches the stage first.
 import { signal } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
 import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
 import { RenameField, SavedGlyph } from "../LayoutPicker";
@@ -61,6 +61,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
     [...restore.list.querySelectorAll<HTMLButtonElement>("[data-more]")].find((button) => button.dataset.more === restore.id)?.focus({ preventScroll: true });
   }, [renaming]);
   const list = pinnedLayouts.value;
+  useListMotion(listRef, list.map((s) => s.id), { selector: ":scope > li" });
   if (!list.length) return null;
   const active = list.find(isLayoutActive)?.id ?? null;
   const apply = (s: SavedLayout) => openOnStage(() => applySavedLayout(s.id));

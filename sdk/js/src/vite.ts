@@ -413,19 +413,35 @@ export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolv
 /** An installed `@mini/kit` imports its own stylesheets, which Node cannot load: Vitest has to run it through Vite, as it does in the workspace. */
 const TEST_SERVER = { deps: { inline: [/@mini[\\/]kit/] } };
 
+function testPrebundleConfig(): { aliases: { find: RegExp; replacement: string }[]; server: { deps: { inline: RegExp[]; external?: RegExp[] } } } {
+  const dir = process.env.VITEST ? process.env.MINI_TEST_PREBUNDLE_DIR : "";
+  if (!dir) return { aliases: [], server: TEST_SERVER };
+  const candidates: [RegExp, string][] = [
+    [/^@mini\/types$/, join(dir, "types.mjs")],
+    [/^@mini\/sdk$/, join(dir, "sdk.mjs")],
+    [/^@mini\/kit$/, join(dir, "kit.mjs")],
+  ];
+  const aliases = candidates.filter(([, p]) => existsSync(p)).map(([find, replacement]) => ({ find, replacement }));
+  if (!aliases.length) return { aliases: [], server: TEST_SERVER };
+  return { aliases, server: { deps: { inline: [/@mini[\\/]kit/], external: [/mini-test-bundles/] } } };
+}
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
   const outDir = join(packageDir, opts.headless ? ".headless" : "ui");
   const pack = miniPackage(root, packageDir, outDir, opts.packageDir !== undefined, opts.worker);
+  const pre = testPrebundleConfig();
+  const testCfg = { setupFiles: TEST_SETUP_FILES, css: false, server: pre.server };
   if (opts.headless) {
     // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
+      ...(pre.aliases.length ? { resolve: { alias: pre.aliases } } : {}),
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
-      test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
+      test: testCfg,
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
@@ -433,10 +449,14 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     root,
     base: "./",
     plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preactJsx(), pack],
-    resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
+    ...(process.env.VITEST ? { esbuild: { sourcemap: false } } : {}),
+    resolve: {
+      dedupe: ["preact", "preact/hooks", "@preact/signals"],
+      ...(pre.aliases.length ? { alias: pre.aliases } : {}),
+    },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
-    test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
+    test: testCfg,
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

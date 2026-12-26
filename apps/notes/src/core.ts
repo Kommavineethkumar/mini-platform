@@ -1,4 +1,5 @@
 // Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
+import { folded, searchTerms, unaccent } from "./accents";
 import { NOTE_LINE } from "./facts/footnotes";
 import type { LauncherAnswer } from "@mini/types";
 import { markOf } from "./mark";
@@ -164,6 +165,15 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
   const rev = [...revs].reverse().find((r) => r?.text === before);
   if (!rev || before === after.text) return null;
   return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt, expectedMark: markOf(after.text) }, title: `Put back “${titleOf(before)}” as it was` };
+}
+
+/** The undo of a pin, or of another kind, alone: just that goes back, whatever was written since. */
+export function undoLook(before: Note, after: Note): UndoHint {
+  const pin = before.pinned !== after.pinned, name = `“${titleOf(after.text)}”`;
+  return {
+    action: "notes.update.v1", input: { id: after.id, ...(pin ? { pinned: before.pinned } : {}), ...(kindOf(before) === kindOf(after) ? {} : { kind: kindOf(before) }) },
+    title: !pin ? `Put the kind of ${name} back` : before.pinned ? `Pin ${name} again` : `Unpin ${name} again`,
+  };
 }
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
@@ -359,6 +369,7 @@ export function plainLine(line: string): string {
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
+    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_, title: string, shown?: string) => (shown ?? title).trim())
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
@@ -419,7 +430,7 @@ function picturesSay(text: string, max: number): string {
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */
 export function tagsOf(text: string, max = 3): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,23})/gu)) {
+  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,23})/gu)) {
     const tag = m[1].toLowerCase();
     if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
     if (out.length >= max) break;
@@ -482,8 +493,8 @@ export function stampWriter(cur: Note, next: Note, agent: boolean): Note {
   return agent ? { ...rest, editedBy: "agent" } : rest;
 }
 
-const titleCollator = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, { sensitivity: "base" }) : null;
-const compareTitle = (a: string, b: string): number => titleCollator ? titleCollator.compare(a, b) : a.localeCompare(b, undefined, { sensitivity: "base" });
+const titleCollator = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, { sensitivity: "base", numeric: true }) : null;
+const compareTitle = (a: string, b: string): number => titleCollator ? titleCollator.compare(a, b) : a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
 
 /**
  * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title
@@ -508,6 +519,7 @@ export function sortNotes<T extends Note>(notes: T[], by: "recent" | "title" = "
   return [...notes].sort(noteOrder<T>(by, (n) => titleOf(n.text)));
 }
 
+/** A text's words as they are written, in lower case. What a search looks for is `searchTerms` (accents.ts). */
 export const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** Drain edits made while a save was in flight; stop on failure. */
@@ -527,12 +539,12 @@ function hasInlineMd(s: string): boolean {
   return false;
 }
 
-/** Where in `s` the letter stands that starts at `i` of `s.toLowerCase()`: a capital İ is two letters there, so what follows it is further on. */
+/** Where in `s` the letter stands that starts at `i` of `folded(s)`: an accent kept as a mark of its own is gone there, so what follows it is further on. */
 function atInText(s: string, low: string, i: number): number {
   if (low.length === s.length) return i;
   let at = 0, lowAt = 0;
   for (const c of s) {
-    const next = lowAt + c.toLowerCase().length;
+    const next = lowAt + folded(c).length;
     if (next > i) break;
     lowAt = next;
     at += c.length;
@@ -584,7 +596,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
       const end = nl < 0 ? len : nl;
       const raw = text.slice(pos, end);
       if (raw.length > 0) {
-        const lowRaw = raw.toLowerCase();
+        const lowRaw = folded(raw);
         let candidate = false;
         for (let i = 0; i < ws.length; i++) {
           if (lowRaw.indexOf(ws[i] ?? "") >= 0) { candidate = true; break; }
@@ -600,7 +612,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
           } else {
             const p = plainLine(raw);
             if (p) {
-              const lowP = p.toLowerCase();
+              const lowP = folded(p);
               let best = -1;
               for (let i = 0; i < ws.length; i++) {
                 const idx = lowP.indexOf(ws[i] ?? "");
@@ -665,7 +677,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   const under = flatten(body, max, (soFar) => {
     if (found < 0) {
       const from = Math.max(0, looked - beyond);
-      const low = soFar.slice(from).toLowerCase();
+      const low = folded(soFar.slice(from));
       for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (found < 0 || from + i < found)) found = from + i; }
       looked = soFar.length;
     }
@@ -673,10 +685,10 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   });
   const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
   // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
-  const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
+  const has = (t: string) => { const low = folded(t); return ws.some((w) => low.includes(w)); };
   // With no picture and nothing cut, the line under the title already holds every word the note does.
   const flat = under && (has(under) || (under.length < max - 1 && !text.includes("![")) || !has(plain(text.slice(bodyStart)))) ? under : plain(text);
-  const low = flat.toLowerCase();
+  const low = folded(flat);
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
   if (at < 0) return flat.slice(0, wholeAt(flat, limit));
@@ -693,19 +705,19 @@ const countIn = (low: string, terms: readonly string[]): number => terms.reduce(
 
 /**
  * The excerpt of a found note. It shows the first word it meets; when several were typed, the line that has more of them says better
- * why the note was found ("invoice luis": the to-do that says both). `terms` are in lower case.
+ * why the note was found ("invoice luis": the to-do that says both). `terms` are as `searchTerms` gives them.
  */
 export function excerptFor(text: string, terms: string[]): string {
   const first = snippetFor(text, terms);
   if (terms.length < 2) return first;
-  let most = countIn(first.toLowerCase(), terms), best = "";
+  let most = countIn(folded(first), terms), best = "";
   if (most === terms.length) return first;
   for (let at = titleSpan(text)?.end ?? 0; at < text.length && most < terms.length; ) {
     let end = text.indexOf("\n", at);
     if (end < 0) end = text.length;
-    const line = text.slice(at, end), n = countIn(line.toLowerCase(), terms);
+    const line = text.slice(at, end), n = countIn(folded(line), terms);
     // What it shows of a long line may hold no more words than the first excerpt did.
-    if (n > most) { const shown = snippetFor(`T\n${line}`, terms), has = countIn(shown.toLowerCase(), terms); if (has > most) { most = has; best = shown; } }
+    if (n > most) { const shown = snippetFor(`T\n${line}`, terms), has = countIn(folded(shown), terms); if (has > most) { most = has; best = shown; } }
     at = end + 1;
   }
   return best || first;
@@ -716,7 +728,7 @@ const noteSearchCache = new WeakMap<Note, { text: string; lower: string; titleLo
 function loweredNote(note: Note): { lower: string; titleLower: string } {
   const hit = noteSearchCache.get(note);
   if (hit && hit.text === note.text) return hit;
-  const entry = { text: note.text, lower: note.text.toLowerCase(), titleLower: titleOf(note.text).toLowerCase() };
+  const entry = { text: note.text, lower: folded(note.text), titleLower: folded(titleOf(note.text)) };
   noteSearchCache.set(note, entry);
   return entry;
 }
@@ -755,7 +767,7 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
     if (count === 0) return undefined;
     score += count;
   }
-  const titleLower = title ?? titleOf(note.text).toLowerCase();
+  const titleLower = title ?? folded(titleOf(note.text));
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i];
     if (titleLower.includes(term)) score += 10;
@@ -764,9 +776,9 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   return score;
 }
 
-/** Notes containing every word of the query (title or text); title matches rank first, then pinned, then recency. */
+/** Notes containing every word of the query (title or text), whatever its accents, and words in quotation marks as they stand together; title matches rank first, then pinned, then recency. */
 export function searchNotes(notes: readonly Note[], query: string, limit = 50): SearchHit[] {
-  const ws = words(query);
+  const ws = searchTerms(query);
   if (!ws.length || limit <= 0) return [];
   const top: { n: Note; score: number }[] = [];
   for (let i = 0; i < notes.length; i++) {
@@ -789,6 +801,21 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
     }
   }
   return top.map(({ n }) => searchHit(n, ws));
+}
+
+/**
+ * A search's answer with the notes of `notes` that say the words with other accents than they were typed with, after the rest. The
+ * host's index holds a text as it is written, so it does not name them.
+ */
+export function withAccents(hits: SearchHit[], notes: readonly Note[], query: string, kind: NoteKind | null, limit: number): SearchHit[] {
+  if (hits.length >= limit) return hits;
+  const terms = searchTerms(query), has = new Set(hits.map((h) => h.id));
+  const others = notes.filter((n) => {
+    if (has.has(n.id) || isTrashed(n) || (kind && kindOf(n) !== kind) || scoreNote(n, terms) === undefined) return false;
+    const low = n.text.toLowerCase();
+    return !terms.every((t) => low.includes(t));
+  });
+  return others.length ? [...hits, ...searchNotes(others, query, limit - hits.length)] : hits;
 }
 
 const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: excerptFor(n.text, terms) });
@@ -1192,9 +1219,9 @@ export function uncovered(line: string): string {
     return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
   });
 }
-/** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
-export const TAG_BODY = "[A-Za-z][\\w/-]*";
-const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+/** A tag starts a word, in any script: `#plan`, `#work/q3`, `#घर`. Needs the `u` flag. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
+export const TAG_BODY = "\\p{L}[\\p{L}\\p{M}\\p{N}_/-]*";
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 
 /** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {
@@ -1304,12 +1331,12 @@ export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | 
 export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, notes: T[]): T[] {
   const title = titleOf(note.text);
   if (title === "Untitled") return [];
-  const needle = title.trim().toLowerCase();
+  const needle = title.trim().toLowerCase(), written = unaccent(needle);
   const out: T[] = [];
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
-    if (loweredNote(n).lower.indexOf(needle) < 0) continue;
+    if (loweredNote(n).lower.indexOf(written) < 0) continue;
     if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);

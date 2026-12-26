@@ -2,7 +2,7 @@
 // that are not open have published: tabs (folders, lineage, "Earlier today"), Tasks, Sessions, Chats and runs and each app's
 // items. Sections show only when they have entries.
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, useBump, useHoverCard } from "@mini/kit";
+import { Icon, RollingTally, useBump, useHoverCard } from "@mini/kit";
 import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
@@ -12,7 +12,7 @@ import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
 import { topPhase, withoutCarriedRuns } from "../../state/agentRow";
 import { openRows } from "../../state/openApps";
-import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
+import { OPEN_SECTION, OpenAppRows, OpenAppsHead, type AppItems } from "./OpenApps";
 import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDrag, sbDragAll, sbDrop, startDrag } from "./dnd";
 import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
@@ -46,7 +46,7 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
             <span class="sb-disc in"><Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
             <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
             <span class="t">{f.title}</span>
-            <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
+            <span class="sb-right"><RollingTally class="sb-meta num" value={f.count} /></span>
           </button>
         </div>
       )}</GroupMenuHost>
@@ -102,7 +102,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <PlacesSection />
       {open.length > 0 && (
         <>
-          <SectionHead id={OPEN_SECTION} title="Open apps" count={sectionOpen ? undefined : open.length} />
+          <OpenAppsHead count={sectionOpen ? undefined : open.length} />
           {sectionOpen && <OpenAppRows itemsOf={itemsOf} />}
         </>
       )}

@@ -1,3 +1,7 @@
+import { setForApp, setForPerson, workForApp } from "./core/harness/app";
+import { readTogether } from "./core/harness/overview";
+import { OVERVIEW_LIMITS, type AgentOverview } from "@mini/types/agentWork";
+import { fitTaskChat, readTaskWords } from "./core/harness/board";
 import { runCard, runWasPrivate } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
@@ -571,8 +575,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // The person's own sheet always works; everyone else (the agent, another app, a bot) stops where the person turned memory off here.
   if (who.author !== "person" && !(await memoryEnabled(platform.store, { project: mctx.project }))) throw invalid("Memory is off here.");
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
-  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
-  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  const tz = await personOffsetMinutes(store.kv);
   return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
@@ -764,6 +767,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       ...(live ? { saveWords: true } : {}),
       cause: o.cause,
@@ -1042,6 +1046,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     onRun: (run) => control.bind(run.id),
     text: task,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       childDepth: parentRun ? 1 : 0,
       childRootRunId: parentRun || undefined,
@@ -1545,7 +1550,7 @@ interface BotWorkInput {
   org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
-  task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
+  task?: { id?: string; title?: string; notes?: string; labels?: unknown[]; writers?: unknown[]; assignedVia?: unknown };
   /** `personal`: the owner pressed Start on a task someone else wrote. */
   started?: boolean;
   /** `personal`: how long the run may take (ms) before it is stopped and the task fails; the caller's own time limit, less a margin. */
@@ -1866,6 +1871,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     mustExist: true,
     signal: ac.signal,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
@@ -1896,10 +1902,24 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
 }
 
 /** The task's chat, made once and brought up to the bot's settings before each run. */
-async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string): Promise<string> {
+/** The app whose page asks about the work of its own setup. */
+function setupApp(ctx: WorkerCtx): string {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (actor?.kind !== "app" || !actor.appId) throw Object.assign(new Error("Only an app that brought a setup reads or fills in its work."), { code: "forbidden" });
+  return actor.appId;
+}
+
+/** What only the person sees and changes: their own window, and Canvas, which shows it on their own boards alone. */
+function ownBoardOnly(ctx: WorkerCtx): void {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (actor?.kind !== "user" && !(actor?.kind === "app" && actor.appId === CANVAS_APP_ID)) throw Object.assign(new Error("Only the person can see or change this, in the Agent or on their board."), { code: "denied" });
+}
+
+async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string, task: unknown): Promise<string> {
   const id = workChatId(bot.id, taskId);
   if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
   else await store.saveConversation(workChat(bot, taskId, Date.now()));
+  await fitTaskChat(store, id, readTaskWords(task), Date.now());
   return id;
 }
 
@@ -1955,8 +1975,8 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     kv: platform.store,
     owner: me,
     bot: (id) => store.getConversation(id).catch(() => undefined),
-    run: async (bot, prompt, trigger, signal) => {
-      const chat = await ensureWorkChat(store, bot, trigger.taskId);
+    run: async (bot, prompt, trigger, signal, task) => {
+      const chat = await ensureWorkChat(store, bot, trigger.taskId, task);
       return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign }, signal);
     },
   };
@@ -2087,7 +2107,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
     await kv.delete?.(stopKey!)?.catch(() => undefined);
     return lostRun;
   }
-  const chat = await ensureWorkChat(store, bot, id);
+  const chat = await ensureWorkChat(store, bot, id, t);
   // the caller's time (or, from a caller that gives none, a claim's): a run still going at the end of it is stopped, and the
   // task fails rather than staying "running"
   const budget = typeof input?.budgetMs === "number" && Number.isFinite(input.budgetMs) && input.budgetMs > 0 ? Math.min(input.budgetMs, 3_600_000) : DEFAULT_PERSONAL_BUDGET_MS;
@@ -2653,6 +2673,7 @@ export default {
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
     const baseOpts: Partial<RunOptions> = {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
       model: modelId,
@@ -3231,9 +3252,29 @@ export default {
     return { line: copiesSaid(requestCopies(ask, run, await runTree(store, run))) };
   },
 
+  /** The panel of the chat that works by the setup the calling app brought, for its own page (Builder's `mini.work`). Any other caller has none. */
+  async "agent.work.get.v1"(_input: unknown, ctx: WorkerCtx) {
+    const app = setupApp(ctx);
+    return workForApp(new AgentStore(createWorkerPlatform(ctx).store), app);
+  },
+  async "agent.work.set.v1"(input: unknown, ctx: WorkerCtx) {
+    const store = new AgentStore(createWorkerPlatform(ctx).store), chat = trimmed((input as { chat?: unknown } | null)?.chat, 200);
+    // The person's own window and their board name the chat; an app that brought a setup reaches the one chat that works by it.
+    if (chat) { ownBoardOnly(ctx); return setForPerson(store, chat, input, Date.now()); }
+    return setForApp(store, setupApp(ctx), input, Date.now());
+  },
+  /** Every setup and the work by them (core/harness/overview.ts), for the Tasks page and the live cards on the person's own board. */
+  async "agent.setups.overview.v1"(input: { chats?: unknown }, ctx: WorkerCtx): Promise<AgentOverview> {
+    ownBoardOnly(ctx);
+    const asked = Array.isArray(input?.chats) ? input.chats.filter((c): c is string => typeof c === "string" && !!c && c.length <= 200).slice(0, OVERVIEW_LIMITS.asked) : [];
+    const kv = createWorkerPlatform(ctx).store;
+    return readTogether(new AgentStore(kv), kv, asked);
+  },
+
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+    // What a bot last wrote is for the Agent's own list: another app gets which chats there are, not what was said in them.
+    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)).map(({ botSaid: _said, ...c }) => c) };
   },
 
   /**
@@ -3358,7 +3399,10 @@ async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
   };
 }
 
-/** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */
+/**
+ * Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. Every run that no window started
+ * takes it too: without it a bot that runs at five in the morning in India would take today for yesterday.
+ */
 async function personOffsetMinutes(kv: { get<T>(key: string): Promise<T | undefined> }): Promise<number> {
   const v = await kv.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
   return typeof v === "number" && Number.isFinite(v) ? v : -new Date().getTimezoneOffset();

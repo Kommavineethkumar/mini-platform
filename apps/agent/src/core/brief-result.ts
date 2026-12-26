@@ -6,6 +6,8 @@
 //
 // What names one thing (a note, a file, a trip) is never cut here: it was asked for whole.
 
+import { wordsIn } from "./memory/text";
+
 type Obj = Record<string, unknown>;
 
 /** Shorter answers than this are left as they are: there is little to win. */
@@ -133,7 +135,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
   if (whole.length <= BRIEF_CUT_FROM || WHOLE.test(action)) return lossless;
 
   const asked = isObj(input) ? [input.query, input.q, input.search].find((x) => typeof x === "string") as string | undefined : undefined;
-  const words = (asked?.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+  const words = wordsIn(asked?.toLowerCase() ?? "").filter((w) => w.length > 2);
   const long = [...same.keys()].filter((k) => size(lean[k]) > 2_000);
   const largest = Math.max(0, ...[...same.keys()].map((k) => size(lean[k])));
   const room = Math.floor(ROWS_CHARS / Math.max(1, long.length)), names = Math.floor(NAMES_CHARS / Math.max(1, long.length));

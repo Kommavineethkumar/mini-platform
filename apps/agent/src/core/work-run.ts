@@ -58,7 +58,7 @@ export interface WorkHost {
    * One run of the bot on the task, in the task's own chat (core/work.ts `workChat`), held to Ask, memory off. `signal` aborts
    * it when this device no longer holds the task.
    */
-  run(bot: Conversation, prompt: string, trigger: WorkTrigger, signal: AbortSignal): Promise<WorkRunResult>;
+  run(bot: Conversation, prompt: string, trigger: WorkTrigger, signal: AbortSignal, task: WorkTask): Promise<WorkRunResult>;
   now?(): number;
   /** Tests: how often the claim is renewed (default `RENEW_EVERY_MS`). */
   renewEveryMs?: number;
@@ -298,7 +298,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const release = registerLease(trigger, () => !claim.lost);
   let r: WorkRunResult;
   try {
-    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal);
+    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal, now);
   } catch (e) {
     if (claim.lost) return { outcome: "skipped", reason: LOST };
     return fail("not_started", `The run could not start: ${errText(e)}`, running, undefined, () => claim.lost);

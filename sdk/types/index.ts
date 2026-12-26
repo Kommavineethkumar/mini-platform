@@ -81,6 +81,7 @@ import type { CarriedFile, FilesInto } from "./fileDrop";
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
 export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
+export * from "./agentIdeas"; // "What the Agent can do": things worth asking the Agent for, and the apps they need
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -857,6 +858,8 @@ export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
   policy: Record<string, Record<string, unknown>>;
   enforcement: Record<string, "host" | "app" | "portal" | "warn" | "none">;
+  /** Entries that are not understood and so do nothing, by key (today `agent.domains`). An older host leaves it out. */
+  unread?: Record<string, string[]>;
   warnings: { key: string; message: string }[];
 }
 /** What a `question` request stores under `detail` (CONTRACT § 4 "Question details"). */
@@ -1442,6 +1445,9 @@ export type BridgeMessage =
   | { mini: 1; type: "island.hold"; phase: "start" | "held" | "end" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
+  // The Browser, for a site that can't be shown inside Mini: its page in a tab of the browser Mini is shown in, right after a press.
+  | { mini: 1; type: "open.outside"; id: string; url: string }
+  | { mini: 1; type: "open.outside.result"; re: string; ok: boolean }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
   // answers or cancels a `question` request that same app asked (never anything else; Canvas also one the Agent asked, on its Live board), answered with `question.answer.result`.
   | { mini: 1; type: "request.review"; requestId: string }

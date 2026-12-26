@@ -264,15 +264,21 @@ describe("task sheet comments", () => {
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
     const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
-    await act(() => must(buttons()[0]).click());
+    expect(buttons().map(b => b.getAttribute("aria-label"))).toEqual(Array(2).fill(`Reply to ${first.author.name}`));
+    await act(async () => { must(buttons()[0]).click(); await vi.advanceTimersByTimeAsync(20); });
+    expect(document.activeElement).toBe(input);
+    const went = [...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.previousElementSibling === root.querySelector(".cm-list + div, .cm-list ~ div"));
     await act(() => {
       input.value = body;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       must(buttons()[1]).click(); // May happen before the typed value has repainted.
     });
     expect(input.value).toBe(body);
+    expect(went?.textContent).toBe("");
     await act(() => post.click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(went?.textContent).toBe("Reply posted");
   });
 
   const sharedTask: Task = { ...task, projectId: "p1" };
@@ -310,7 +316,7 @@ describe("task sheet comments", () => {
     await mountReply(request)();
     const comments = () => root.querySelector(".comments")?.textContent;
     const draft = "  My unsent message  ";
-    expect(comments()).toContain("No comments yet.");
+    expect(comments()).toContain("No comments yet");
     await act(() => {
       input().value = draft;
       input().dispatchEvent(new Event("input", { bubbles: true }));
@@ -319,12 +325,12 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>((_resolve, reject) => { refuse = reject; });
     await refresh();
     expect(reads(request)).toBe(2);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     await act(async () => { refuse(new Error("The connection timed out.")); await vi.advanceTimersByTimeAsync(0); });
     expect(comments()).toContain("Could not load comments.");
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).not.toContain("Showing the last loaded comments.");
     expect(input().value).toBe(draft);
 
@@ -335,13 +341,13 @@ describe("task sheet comments", () => {
     expect(retry).toBeDefined();
     await act(async () => { retry?.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(reads(request)).toBe(3);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     const teammate = { ...earlier, id: "first", body: "Sam's first comment on this task" };
     await act(async () => { finish({ comments: [teammate] }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(teammate.body);
-    expect(comments()).not.toContain("No comments yet.");
+    expect(comments()).not.toContain("No comments yet");
     expect(comments()).not.toContain("Checking comments…");
     expect(input().value).toBe(draft);
     expect(request.mock.calls.filter(([, path]) => path.endsWith("/comments")))
@@ -355,7 +361,7 @@ describe("task sheet comments", () => {
     const request = vi.fn(async (_method: string, path: string) =>
       path.endsWith("/comments") ? next() : { members: [] });
     await mountReply(request)();
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     let finishEarlier!: (rows: Results) => void;
     let finishCurrent!: (rows: Results) => void;
     next = () => new Promise<Results>(resolve => { finishEarlier = resolve; });
@@ -363,10 +369,10 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>(resolve => { finishCurrent = resolve; });
     await refresh();
     await act(async () => { finishEarlier({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect.soft(root.textContent).not.toContain("No comments yet.");
+    expect.soft(root.textContent).not.toContain("No comments yet");
     expect.soft(root.textContent).toContain("Checking comments…");
     await act(async () => { finishCurrent({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     expect(root.textContent).not.toContain("Checking comments…");
     expect(reads(request)).toBe(3);
     expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
@@ -535,6 +541,27 @@ describe("task sheet comments", () => {
     await act(() => button("Close")?.click());
     expect(button("Keep editing")).toBeDefined();
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it("keeps a comment and notes that were being written when their writer may only read from then on", async () => {
+    const api = boardApi({ request: (async () => ({ comments: [], members: [] })) as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
+    const as = (write: boolean) => act(async () => {
+      render(<TaskSheet task={task} data={{ ...data(), can: { write, delete: false, columns: false } }} meId="p" api={api} today="2026-12-03" agents={[]}
+        onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const field = (label: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`), post = () => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]');
+    const write = (el: HTMLInputElement | HTMLTextAreaElement | null, words: string) => act(() => { const box = must(el); box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await as(true);
+    await write(field("Write a comment"), "The date moved to Friday");
+    await write(root.querySelector<HTMLTextAreaElement>("#ts-notes"), "Call the printer first");
+    await as(false);
+    expect(field("Write a comment")?.value).toBe("The date moved to Friday"); expect(post()?.disabled).toBe(true);
+    expect(root.textContent).toContain("You can only read this board now, so your comment can’t be posted. Copy your words if you still need them.");
+    expect(root.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(task.notes);
+    expect(field("Your notes, not saved")?.value).toBe("Call the printer first");
+    await as(true);
+    expect(root.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe("Call the printer first"); expect(field("Your notes, not saved")).toBeNull(); expect(post()?.disabled).toBe(false);
   });
 
   it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
@@ -840,7 +867,7 @@ describe("task sheet comments", () => {
     });
     await burst();
     expect(root.textContent).toContain(original.body);
-    expect(root.textContent).not.toContain("No comments yet.");
+    expect(root.textContent).not.toContain("No comments yet");
     const retry = must([...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments"));
     await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(original.body);
@@ -960,6 +987,8 @@ describe("board mentions", () => {
     expect(onOpen).not.toHaveBeenCalled();
     const open = rows.find(row => row.textContent?.includes(task.body))?.querySelector("button");
     expect(open?.textContent).toBe("Open task");
+    // Several of these stand in one list: each says which mention it is about.
+    expect(document.getElementById(open?.getAttribute("aria-describedby") ?? "")?.textContent).toContain(task.body);
     await act(() => open?.click());
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(task.taskId, expect.any(Function));
     expect(sdk.mini.portal.request.mock.calls).toEqual([["acct", "GET", "orgs/org_1/notifications"]]);

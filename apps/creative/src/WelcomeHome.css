@@ -47,9 +47,9 @@
 /* Also a row's `.session-open` (the list's keys look for it), whose plain look would win by its place in the bundle: these two name both. */
 .creative-app .live-tile-open.session-open {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); width: 100%; height: 100%; min-height: 8.5rem;
-  padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-inline-start-width: var(--bw-heavy, 4px); border-radius: var(--r-lg);
+  padding: var(--sp-3) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-2xl));
   background: linear-gradient(160deg, var(--k-wash), var(--raised) 75%); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--card-lift);
   transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 /* The tile breathes its kind's colour while the session is on: a slow ring, never a flash. */

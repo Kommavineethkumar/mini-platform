@@ -1,6 +1,6 @@
 /* Team rules (frame/RulesDialog.tsx): the rules and what they did, as the same card, and the form. */
 .rules-wait, .rules-box { display: flex; flex-direction: column; gap: var(--sp-3); }
-.rules-box > .mini-seg { align-self: flex-start; }
+.rules-tabs { display: flex; }
 .rules-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .rules-one { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); overflow-wrap: anywhere; }
 .rules-one h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.45; }

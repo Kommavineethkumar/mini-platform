@@ -146,7 +146,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
           <div class="bs-row"><Button size="sm" icon="refresh" busy={checking} onClick={() => void load(true)}>Retry</Button></div>
         </div>
         : !list ? <div class="muted bs-note">Loading…</div>
-        : !list.length ? <EmptyPanel size="compact" icon={null} title="No earlier versions yet." body="Each save adds one, and you can go back to any of the last ten." />
+        : !list.length ? <EmptyPanel size="compact" icon={null} title="No earlier versions yet" body="Each save adds one, and you can go back to any of the last ten." />
         : (
           <ol class="bs-history">
             {list.map((v, i) => {

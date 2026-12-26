@@ -81,6 +81,8 @@ export interface Draft {
   notes?: string[];
   /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
   noTeamRules?: true;
+  /** The app style it is made in (core/vibe/styles.ts), until there is an app: its page says it from then on. */
+  style?: string;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */

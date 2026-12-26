@@ -81,6 +81,8 @@ export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: 
   changed?: Record<string, string[]>;
   /** It was taken back: under the same key it now holds what the take-back replaced. */
   undone?: true;
+  /** It was made again after it was taken back. */
+  redone?: true;
   /** What the take-back brought back and was not there before it: making the change again takes these out. */
   gone?: string[] }
 export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[]; removed: Removed[] }
@@ -169,7 +171,7 @@ const readTodo = (v: unknown): Todo[] => each(v, (o, id) => {
 export function readContents(v: unknown): Contents {
   const o = isObj(v) ? v : {};
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((r) =>
-    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo), ...(isObj(r.changed) ? { changed: Object.fromEntries(Object.entries(r.changed).flatMap(([id, f]) => (Array.isArray(f) ? [[id, f.filter((k): k is string => typeof k === "string")]] : []))) } : {}), ...(r.undone === true ? { undone: true as const } : {}), ...(Array.isArray(r.gone) ? { gone: r.gone.filter((x): x is string => typeof x === "string") } : {}) }] : []));
+    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo), ...(isObj(r.changed) ? { changed: Object.fromEntries(Object.entries(r.changed).flatMap(([id, f]) => (Array.isArray(f) ? [[id, f.filter((k): k is string => typeof k === "string")]] : []))) } : {}), ...(r.undone === true ? { undone: true as const } : {}), ...(r.redone === true ? { redone: true as const } : {}), ...(Array.isArray(r.gone) ? { gone: r.gone.filter((x): x is string => typeof x === "string") } : {}) }] : []));
   return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), bring: readBring(o.bring), dates: readDates(o.dates), todo: readTodo(o.todo), removed };
 }
 export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], bring: [], dates: [], todo: [], removed: [] });
@@ -421,9 +423,15 @@ export function turnBack(c: Contents, key: string, again: boolean, today: string
   const r = c.removed.find((x) => x.key === key);
   if (!r || !!r.undone !== again) throw problem(again ? "That change can no longer be made again." : "It can no longer be brought back.", "not_found");
   const out = new Set(r.gone), ids = LISTS.flatMap((l) => r[l].map((x) => x.id)), here = new Set(LISTS.flatMap((l) => c[l].map((x) => x.id)));
+  // The newest change is first. One after this one that wrote the same field stays, and so does a thing that was taken out since.
+  const later = c.removed.slice(0, c.removed.indexOf(r)).filter((x) => !x.undone && !(again && x.redone));
+  for (const [id, fields] of Object.entries(r.changed ?? {})) {
+    if (!here.has(id)) throw problem("That was taken out since, so nothing was changed.", "conflict");
+    if (later.some((x) => x.changed?.[id]?.some((f) => fields.includes(f)))) throw problem("That was changed again since, so it was left as it is.", "conflict");
+  }
   const [now] = setAside(c, [...ids, ...out], key, today).removed, next = putBack(c, key), gone = ids.filter((id) => !here.has(id));
   const left = <T extends { id: string }>(all: T[]) => all.filter((x) => !out.has(x.id));
-  const turned: Removed = { ...(now as Removed), ...(again ? {} : { undone: true }), ...(gone.length ? { gone } : {}) };
+  const turned: Removed = { ...(now as Removed), ...(again ? { redone: true } : { undone: true }), ...(gone.length ? { gone } : {}) };
   return noteChanged({ v: 1, plan: left(next.plan), bookings: left(next.bookings), packing: left(next.packing), bring: left(next.bring), dates: left(next.dates), todo: left(next.todo), removed: [turned, ...next.removed] }, key);
 }
 /** The same contents, or a sentence when there is more than a trip holds. */

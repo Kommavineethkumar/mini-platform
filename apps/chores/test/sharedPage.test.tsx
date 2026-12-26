@@ -152,6 +152,14 @@ describe("whose chores", () => {
     await press("Undo");
     expect(ids()).toEqual([]);
   });
+  it("does not say that everyone sees a chore that was added offline", async () => {
+    await mount();
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    await press("Add shared chore");
+    await type("What needs doing", "Water the plants");
+    await press("Add chore");
+    expect(document.body.textContent).toContain("It is sent once you are back online.");
+  });
   it("starts the shared list from ideas in one go, and takes them all back", async () => {
     await put("asha", factsId("bins1"), { ...bins(), name: "Wash the car" });
     await mount();

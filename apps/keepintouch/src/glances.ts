@@ -29,10 +29,10 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
   if (!coming.length && !hello.length) {
     return { kind: "empty", title: "Keep in touch", empty: { text: total ? `No birthdays or dates in the next ${COMING_DAYS} days.` : "Nobody here yet. Open Keep in touch to add someone." }, glance };
   }
-  const more = Math.max(0, coming.length - DATES_SHOWN) + Math.max(0, hello.length - HELLO_SHOWN);
+  const more = coming.length > DATES_SHOWN || hello.length > HELLO_SHOWN;
   const open = (id: string) => ({ app: APP, view: "main", params: { person: id } });
   return {
-    kind: "list", title: "Keep in touch", unit: "coming up", glance,
+    kind: "list", title: "Keep in touch", value: coming.length + hello.length, subtitle: "coming up", glance,
     items: [
       ...coming.slice(0, DATES_SHOWN).map((c, i) => ({ id: `date-${i}-${c.id}`, title: c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`, subtitle: comingLine(c, today), icon: "cal", private: true, open: open(c.id) })),
       ...hello.slice(0, HELLO_SHOWN).map((r) => ({
@@ -45,7 +45,7 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
         ],
       })),
     ],
-    ...(more ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
+    ...(more ? { footer: { text: "All people", open: { app: APP, view: "main" } } } : {}),
   };
 }
 

@@ -256,3 +256,14 @@ fn a_save_on_a_full_disk_is_an_error_and_what_was_there_stays() {
     assert_eq!(s.kv_get(NS, "n2").unwrap(), None);
     assert_eq!(s.setting_get(VAULT_MARK).unwrap(), None, "the vault follows only what was written");
 }
+
+/// The desktop tells the person by the reason what is wrong and what to do (`mini-desktop/src/start_message.rs`).
+#[test]
+fn a_file_that_is_no_database_is_refused_with_its_reason_and_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    std::fs::write(&path, vec![7u8; 8192]).unwrap();
+    let e = Store::open_protected(&path).err().expect("refused");
+    assert_eq!(e.detail.unwrap()["reason"], "database_damaged");
+    assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 8192]);
+}

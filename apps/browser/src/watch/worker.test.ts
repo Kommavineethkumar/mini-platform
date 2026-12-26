@@ -523,6 +523,13 @@ describe("a price and the stock of a shop", () => {
 describe("trying a price before it is watched", () => {
   const ask = (h: Host, input: object, over: object = {}) => watchActions["browser.watch.try.v1"]({ url: URL_, ask: "when the price drops", ...input }, { ...h.ctx({ kind: "app", appId: "dev.mini.notes" }), ...over });
   const two = { body: html("<h1>Copper Kettle</h1><p>With lid ₹1,299</p><p>Without lid ₹999</p><button>Add to cart</button>", "Copper Kettle") };
+  it("reads the price of a page that holds little more than that, and takes no menu for a shop's page", async () => {
+    const small = (body: string) => ask(host({ site: { body: `<!doctype html><html><head><title>Copper Kettle</title></head><body>${body}</body></html>` } }), {});
+    expect(await small("<h1>Copper Kettle</h1><p>₹1,299</p><button>Add to cart</button>")).toMatchObject({ met: false, shop: { price: { n: 1299, u: "INR" }, stock: "in" } });
+    expect(await small("<h1>Copper Kettle</h1><p>₹1,299</p><p>Sold out</p>")).toMatchObject({ shop: { price: { n: 1299 }, stock: "out" } });
+    const data = '<script type="application/ld+json">{"@type":"Product","name":"Copper Kettle","offers":{"price":"1299","priceCurrency":"INR"}}</script>';
+    for (const body of [`${data}<nav>Home Shop Help</nav><div id="root"></div>`, "<nav>Home Shop Help</nav><p>Free delivery over ₹499</p>", "<h1>Copper Kettle</h1><p>₹1,299</p><button>Add to cart</button><p>Loading…</p>"]) expect(await small(body), body).toMatchObject({ problem: { code: "empty" } });
+  });
   it("gives the prices to choose from, and takes the one chosen", async () => {
     const h = host({ site: two }), first = await ask(h, {}) as { problem?: unknown; shop?: { choices: { n: number; pick?: unknown }[] } };
     expect(first).toMatchObject({ met: null, problem: { code: "no_price" }, shop: { why: "several", choices: [{ n: 1299 }, { n: 999 }] } });

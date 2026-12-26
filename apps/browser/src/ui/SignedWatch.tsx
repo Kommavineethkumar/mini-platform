@@ -106,8 +106,15 @@ const sorry = () => { mini.ui.toastError("Couldn’t save that. Try again."); };
 /** Whether a search finds it. Without words it finds all. */
 export const foundIn = (w: SignedWatch, words: readonly string[]): boolean => { const text = bookmarkSearchText(`${w.title} ${w.host} ${w.ask} ${wants(w)}`); return words.every((x) => text.includes(x)); };
 
+/** Where the page is: only one in an awake tab is read. */
+export type SignedTab = "open" | "asleep" | "snoozed" | "closed";
+const tabOf = (w: SignedWatch): SignedTab => {
+  const its = tabs.value.tabs.filter((t) => shows(w, t));
+  return its.some((t) => !t.sleeping && !t.snoozedUntil) ? "open" : its.some((t) => !t.snoozedUntil) ? "asleep" : its.length ? "snoozed" : "closed";
+};
+
 /** How one goes, in a line. None of it is the page's words. */
-export function signedLine(w: SignedWatch, now: number, isOpen: boolean): Line {
+export function signedLine(w: SignedWatch, now: number, tab: SignedTab): Line {
   const read = w.readAt ? `Last read ${since(w.readAt, now)}` : "Not read yet";
   if (w.status === "done") return { tone: "news", text: `${signedNews(w)}. Seen ${since(w.lastAt ?? w.createdAt, now)}` };
   if (w.status === "ended") return { tone: "calm", text: `Its last day was ${dayWords(w.until, now)}` };
@@ -115,8 +122,10 @@ export function signedLine(w: SignedWatch, now: number, isOpen: boolean): Line {
   const no = notSigned({ url: w.url }, { never: ownNeverHosts.value, blocked: (u) => !!blockFor(u) });
   if (no) return { tone: "warn", text: no === "private_site" ? "You told Mini never to keep this site, so it doesn’t read it." : WHY_NOT[no] };
   if (w.out) return { tone: "warn", text: w.out === "signed_out" ? "You’re signed out there. Sign in and open the page, and Mini goes on." : "The site showed another page. Open this one, and Mini goes on." };
-  if (w.news) return { tone: "news", text: `${signedNews(w)}, ${since(w.news.at, now)}` };
-  if (!isOpen) return { tone: "note", text: `${read}. Open it in a tab, and Mini goes on` };
+  // Said beside news too: else nobody would know that Mini stopped looking after it.
+  const off = tab === "open" ? "" : `Not being checked: its tab is ${tab}`;
+  if (w.news) return { tone: "news", text: `${signedNews(w)}, ${since(w.news.at, now)}${off && `. ${off}`}` };
+  if (off) return { tone: "note", text: `${off}. ${read}` };
   return { tone: "calm", text: `Nothing new · ${read.toLowerCase()}` };
 }
 
@@ -140,9 +149,9 @@ export function SignedRows({ onOpen, words }: { onOpen(w: SignedWatch): void; wo
       <h2 class="sec-title">With your sign-in</h2>
       <ul class="hist-rows" aria-label="With your sign-in">
         {list.map((w) => {
-          const name = w.title || w.host, isOpen = tabs.value.tabs.some((t) => shows(w, t) && !t.sleeping && !t.snoozedUntil), line = signedLine(w, now, isOpen), done = w.status === "done" || w.status === "ended";
+          const name = w.title || w.host, tab = tabOf(w), line = signedLine(w, now, tab), done = w.status === "done" || w.status === "ended";
           const act = done ? { label: "Watch again", icon: "refresh" as const, run: () => againSigned(w.id) } : w.status === "paused" ? { label: "Resume", icon: "play" as const, run: () => pauseSigned(w.id, false) }
-            : !isOpen || w.out ? { label: "Open page", icon: "popout" as const, run: () => onOpen(w) } : { label: "Pause", icon: "pause" as const, run: () => pauseSigned(w.id, true) };
+            : tab !== "open" || w.out ? { label: "Open page", icon: "popout" as const, run: () => onOpen(w) } : { label: "Pause", icon: "pause" as const, run: () => pauseSigned(w.id, true) };
           const openMenu = (x: number, y: number, opener: HTMLElement) => setMenu(menu?.id === w.id ? null : { id: w.id, x, y, opener });
           return (
             <li key={w.id} class={`hist-row rl-row wp-row${w.status === "paused" ? " read" : ""}`}>

@@ -10,6 +10,16 @@ describe("rupees", () => {
     ["₹943", 943], ["₹1,299.00", 1299], ["₹ 1,29,999", 129999], ["Rs. 1,299", 1299], ["Rs 499/-", 499], ["Rs.499", 499], ["INR 12,49,000.50", 1249000.5], ["₹1.5 lakh", 150000], ["₹12.49 Lakh", 1249000], ["₹2 crore", 20000000], ["Rs. 3.2 Cr", 32000000],
     ["INR ₹2,499", 2499], ["1,299₹", 1299],
   ])("%s", (line, want) => expect(n(line, IN)).toEqual([`${want} INR`]));
+  it.each([
+    ["₹85 L", 8500000], ["₹85L", 8500000], ["₹85 L onwards", 8500000], ["₹10.5L/year", 1050000], ["₹90K", 90000], ["₹1.25Cr", 12500000],
+    ["₹1 crore 20 lakh", 12000000], ["₹1 Cr 5 Lac", 10500000], ["₹1 करोड़ 20 लाख", 12000000], ["₹ 5.49 - 8.99 Lakh*", 549000], ["₹5.49 to 8.99 lakh", 549000], ["₹1.2 - 1.8 Cr", 12000000],
+  ])("%s in short or in two parts", (line, want) => expect(n(line, IN)).toEqual([`${want} INR`]));
+  it("reads both ends of a span whose word stands behind the second", () => expect(kinds("₹12.5 - ₹18 Lakh")).toEqual(["from 1250000", "from 1800000"]));
+  it("does not take a size, litres or a count for lakhs", () => {
+    for (const [l, want] of [["₹499 L", 499], ["₹1,299 L XL", 1299], ["₹60 L milk", 60], ["₹5 L cooker", 5], ["₹2,499 5 L cooker", 2499], ["₹999 4K TV", 999], ["₹45 - 2 lakh sold", 45], ["₹85,000 - 1.2 Lakh", 85000], ["₹5 Lakh 50 people", 500000]] as const) expect(n(l, IN), l).toEqual([`${want} INR`]);
+    expect(n("$90K", { currency: "USD" })).toEqual(["90 USD"]);
+  });
+  it("gives no price where the page leaves out what the first number counts", () => expect(n("₹85 - 1.2 Cr", IN)).toEqual([]));
   it("is not a rupee of another country without a word of which", () => {
     expect(n("Rs. 4,500", { site: "shop.example" })).toEqual(["4500 rs shop.example"]);
     expect(n("Rs. 4,500", { currency: "PKR" })).toEqual(["4500 PKR"]);

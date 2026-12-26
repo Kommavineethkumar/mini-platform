@@ -1,6 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { newlyAside } from "../src/aside";
@@ -10,6 +10,7 @@ import worker from "../src/worker";
 import type { UnderWay } from "../src/workout";
 import { mismatch } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: TestHost, restore: () => void;
 const start = (now = new Date(2026, 11, 23, 10), kv: Record<string, unknown> = { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } }): void => {
   host = createTestHost({ manifest, now, kv });
@@ -31,7 +32,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const undo = async (u: { action: string; input: Record<string, unknown> } | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
+const undo = async (u: { action: string; input: Record<string, unknown> } | null | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
 const log = async (text: string): Promise<string> => (await run("workouts.log.v1", { text })).workout.id;
 const recent = async (): Promise<string[]> => (await run("workouts.recent.v1", {})).workouts.map((w) => `${w.date.slice(5)} ${w.title}: ${w.exercises.map((e) => e.text).join("; ")}`);
 const kg = (weight: number, reps: number) => ({ weight, weightUnit: "kg" as const, reps });
@@ -67,6 +68,7 @@ describe("writing down", () => {
   it("refuses what it cannot keep, in a sentence", async () => {
     expect(await refusal("workouts.log.v1", {})).toBe("Give text like “ran 5 km in 28 min”, or exercises with their sets.");
     expect(await refusal("workouts.log.v1", { text: "leg day" })).toContain("Add how much");
+    expect(await refusal("workouts.log.v1", { text: "word ".repeat(200) })).toBe("That is too long for one workout. Write down up to 600 characters.");
     expect(await refusal("workouts.log.v1", { text: 5 })).toBe("text must be text.");
     expect(await refusal("workouts.log.v1", { text: "ran 5 km", date: "2026-12-24" })).toBe("That day is still to come. Only what was done is written down here.");
     expect(await refusal("workouts.log.v1", { text: "ran 5 km", date: "2026-02-30" })).toBe("date must be a real day written like 2026-12-03.");
@@ -337,6 +339,17 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(checkLauncherScreen(busy)).toBeNull();
     expect(JSON.stringify(busy)).toContain("Go on with Legs");
   });
+  it("finds an exercise, a plan and a workout in the command bar, and a press opens it", async () => {
+    await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat" }] });
+    await run("workouts.log.v1", { text: "bench 60 3x8", name: "Push day", date: "2026-12-20", note: "Shoulder felt fine" });
+    const s = await run("workouts.launcher.find.v1", { query: "bench" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    const items = (s as { sections: { title: string; items: LauncherItem[] }[] }).sections.flatMap((x) => x.items);
+    expect(items.map((i) => [i.title, i.subtitle])).toEqual([["Bench press", "Exercise · Last 20 December"], ["Squat", "Exercise · Not done yet"], ["Legs", "Plan · Squat"], ["Push day", "Workout · 20 December"]]);
+    expect(items.map((i) => Object.keys((i.actions?.[0] as { params: object }).params)[0])).toEqual(["exercise", "exercise", "plans", "workout"]);
+    expect(items[3]?.keywords).toEqual(["Shoulder felt fine"]);
+    for (const i of items) for (const a of i.actions ?? []) expect(launcherActionAllowed(manifest, a)).toBe(true);
+  });
   it("shows this week in the widget, or the last time, and judges neither", async () => {
     const widget = async () => { const w = await run("workouts.widget.week.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
     expect((await widget()).empty?.text).toBe("No workouts yet. Write down the first one here.");
@@ -363,6 +376,15 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(host.calls.filter((c) => JSON.stringify(c).includes("2025-"))).toEqual([]);
     expect((await run("workouts.exercise.history.v1", { id: "squat" })).count).toBe(1680);
   });
+});
+
+it("writes the same workout down once when an assistant asks twice, and twice when a person does", async () => {
+  const input = { text: "ran 5 km in 28 min" }, ask = (): Promise<unknown> => worker["workouts.log.v1"](input, host.ctxFor(AGENT)) as Promise<unknown>;
+  expect(await ask()).not.toHaveProperty("already");
+  expect(await ask()).toMatchObject({ message: "That workout is written down already.", already: true, undo: null });
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(1);
+  await run("workouts.log.v1", input);
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(2);
 });
 
 describe("workouts.linked.items.v1", () => {

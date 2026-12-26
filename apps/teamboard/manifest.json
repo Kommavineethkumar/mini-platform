@@ -1786,7 +1786,7 @@
     {
       "id": "due-soon",
       "title": "Due soon",
-      "description": "Tasks due in the next 7 days, overdue first. Tick one to finish it, or add one for today",
+      "description": "Tasks due in the next 7 days, overdue first, with yours on the projects. Tick one to finish it, or add one for today",
       "action": "teamboard.widget.due.v1",
       "sizes": [
         "s",
@@ -1902,7 +1902,7 @@
     {
       "id": "my-open",
       "title": "My open tasks",
-      "description": "Your tasks that are not done, overdue first. Tick one to finish it, or add another",
+      "description": "Your tasks that are not done, here and on the projects, overdue first. Tick one to finish it, or add another",
       "action": "teamboard.widget.mine.v1",
       "sizes": [
         "s",

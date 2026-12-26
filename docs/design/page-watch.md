@@ -62,7 +62,8 @@ The rest of the page is as if it were not there. It is not a change, it is not s
   fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
   A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
   not come there, and the person is told at the first look that Mini can't watch that part.
-* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part. In Watched pages, a row whose part is
+  gone has **Watch the whole page** in its menu, with Undo.
 * A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
 
 The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
@@ -83,7 +84,8 @@ away; any change waits for the daily summary, where the watch goes by the name o
 Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
-and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
+and 10 MB each, 500 MB a day, 15 minutes between checks. (A look for new posts may ask for up to three pages behind the first, within the same
+data: [new-posts.md](new-posts.md#more-than-one-page).) The watcher asks `admit` before each and keeps the ledger. Before each
 check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the computer has no way out to any site, the
 battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
 pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
@@ -182,7 +184,8 @@ calls: the person, the Browser and other apps get the watcher's own answers, an 
 | Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
 | It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
 
-For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. A watch for one moment
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. One that cannot be checked
+now has the reason (`problem`), `since` and what the person can do about it (`fix`), in the same words as the list. A watch for one moment
 (tickets, a price, stock) tells right away unless the person says otherwise; one for any change waits for the summary.
 
 What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch
@@ -242,10 +245,15 @@ other words beside them.
 **A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
 really read, and what happened meanwhile is found at the next good check.
 
-**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. A site that gives no
-answer at all is first asked at the watch's own pace for a day, since that may be the connection. What will not pass is
+**The next try.** What may pass comes again after 20 minutes, then 40, then further apart the longer the page is down: a sixth of that time, never
+closer than the watch's own pace or an hour, whichever is less, and never further apart than three hours. So news is late by a sixth of the
+time a site was down, three hours at most, and a site that stays down is asked eight times a day. A watch that looks once a day or less is
+tried like this through the first day and then once a day. A site that gives no
+answer at all is first asked at the watch's own pace for a day (every hour, for a slower watch), since that may be the connection. On the
+battery the tries are an hour apart at least. A site that says it is asked too often is left alone for longer each time, up to a day. What will not pass is
 looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
-and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
+and never the site. Without a connection it is every 15 minutes, and after
+a day every hour: two dead sites and nothing else to ask look the same. `Retry-After` is kept to.
 
 **The notice.** At the second look for what will not pass; for the rest after four checks' time, at least 3 hours and at most a day. One
 notice names every page that is due one, and there is at most one an hour over all watches. The same trouble is said once more after a week
@@ -403,7 +411,9 @@ From a review of every way Mini opens or passes on a page by itself:
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
   page, which is private, and refuses a `create` with `stayOut`. A page of a watch
-  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included.
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Every reader of that
+  list (the host, the Browser, the watcher and the Portal) reads an entry the same way, `sdk/types/agentSites.ts`; one that is not
+  understood allows nothing, and the Portal, the Browser's card and `GET /api/v1/policy` (`unread`) name it.
 * **Connections of the hidden page** go through a way out of its own that lives as long as the page (`engines/guarded_way.rs`): it looks the
   name up, leaves out private addresses and connects to the address it looked at. So a public name that leads to the person's own network
   reaches nothing, and pictures, scripts and requests of the page are held to it too, and to the sites the organisation blocks. An agent's list

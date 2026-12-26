@@ -4,7 +4,7 @@
 // person made in it goes in the project the window is in, once.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
-import { BOARD_MADE, BOARD_TOLD } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_ASKED, BOARD_MADE, BOARD_TOLD } from "@mini/types/projectBoard";
 import { parseAppMessage, type AppMessage } from "../state/bridgeMsg";
 import { presenting, shieldFromGlance } from "../state/audience";
 import { labProjects } from "../state/labSignals";
@@ -19,12 +19,13 @@ import { protection } from "../state/lock";
 import type { FrameCtx } from "./bridge";
 
 type Sent = { to: string; name: string; args: Record<string, unknown> };
-const h = vi.hoisted(() => ({ frames: [] as unknown[], sent: [] as Sent[], tap: undefined as undefined | ((ctx: unknown, msg: unknown) => void), ready: undefined as undefined | ((ctx: unknown) => void) }));
+const h = vi.hoisted(() => ({ frames: [] as unknown[], sent: [] as Sent[], laid: [] as string[], taps: [] as ((ctx: unknown, msg: unknown) => void)[], ready: undefined as undefined | ((ctx: unknown) => void) }));
 vi.mock("./bridge", async (o) => ({
   ...(await o<object>()), allFrames: () => h.frames, onFrameReady: (fn: (ctx: unknown) => void) => { h.ready = fn; },
   post: (ctx: { itemId: string }, m: { name: string; args: Record<string, unknown> }) => { h.sent.push({ to: ctx.itemId, name: m.name, args: m.args }); },
-  tapFrameMessages: (fn: (ctx: unknown, msg: unknown) => void) => { h.tap = fn; return () => {}; },
+  tapFrameMessages: (fn: (ctx: unknown, msg: unknown) => void) => { h.taps.push(fn); return () => {}; },
 }));
+vi.mock("./sidebar/projectBoard", async (o) => ({ ...(await o<object>()), openProjectBoard: async (id: string) => void h.laid.push(id) }));
 const { wireProjectBoardFrames } = await import("./projectBoardFrames");
 
 const C = "dev.mini.canvas", B = "dev.mini.browser", E = "dev.mini.editor";
@@ -61,7 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   labProjects.value = false; presenting.value = false; lock(false); shieldFromGlance.value = false; leaveProject();
   for (const id of ["c1", "c2", "c3", "a1", "n1"]) viewForgot(id);
-  projectsState.value = emptyProjects(); sidebarEntries.value = []; contexts.value = null; h.sent = []; vi.unstubAllGlobals();
+  projectsState.value = emptyProjects(); sidebarEntries.value = []; contexts.value = null; h.sent = []; h.laid = []; vi.unstubAllGlobals();
 });
 
 describe("a view of Canvas is told", () => {
@@ -124,8 +125,34 @@ describe("a view of Canvas is told", () => {
   });
 });
 
+describe("a project Canvas asks the window to lay out", () => {
+  const ask = (from: FrameCtx, name?: string) => { h.sent = []; h.laid = []; act(() => { for (const t of h.taps) t(from, { type: BOARD_ASK, ...(name ? { name } : {}) } as AppMessage); }); return { laid: h.laid, said: h.sent }; };
+  const yes = (to: string, ok: boolean) => [{ to, name: BOARD_ASKED, args: { ok } }];
+
+  it("is the one it names, or the one the window is in, and it hears only whether it could", () => {
+    expect(ask(TWO, "trip")).toEqual({ laid: ["pj_aaaaaaaa"], said: yes("c2", true) });
+    expect(ask(TWO, "Nothing like it")).toEqual({ laid: [], said: yes("c2", false) });
+    expect(ask(TWO)).toEqual({ laid: [], said: yes("c2", false) });
+    enterProject("pj_bbbbbbbb");
+    expect(ask(TWO)).toEqual({ laid: ["pj_bbbbbbbb"], said: yes("c2", true) });
+  });
+  it("is none for another app, another workspace's view, with the lab off or while someone else may be looking", () => {
+    expect(ask(NOTES, "Trip")).toEqual({ laid: [], said: [] });
+    expect(ask(AWAY, "Trip")).toEqual({ laid: [], said: [] });
+    presenting.value = true;
+    expect(ask(TWO, "Trip")).toEqual({ laid: [], said: yes("c2", false) });
+    presenting.value = false; labProjects.value = false;
+    expect(ask(TWO, "Trip")).toEqual({ laid: [], said: yes("c2", false) });
+  });
+  it("is read from Canvas's words strictly", () => {
+    const win = {}, read = (m: object) => parseAppMessage({ source: win, origin: "null", data: { mini: 1, type: BOARD_ASK, ...m } } as never, win);
+    expect(read({ name: " Trip ", id: "pj_bbbbbbbb" })).toEqual({ type: BOARD_ASK, name: "Trip" });
+    expect(read({ name: 7 })).toEqual({ type: BOARD_ASK });
+  });
+});
+
 describe("a board the person made in Canvas", () => {
-  const made = (from: FrameCtx, id: string) => act(() => { h.tap?.(from, { type: BOARD_MADE, board: id } as AppMessage); });
+  const made = (from: FrameCtx, id: string) => act(() => { for (const t of h.taps) t(from, { type: BOARD_MADE, board: id } as AppMessage); });
 
   it("reads only as one of the person's own", () => {
     const win = {}, read = (m: object) => parseAppMessage({ source: win, origin: "null", data: { mini: 1, type: BOARD_MADE, ...m } } as never, win);

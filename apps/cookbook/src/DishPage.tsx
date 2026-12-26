@@ -5,6 +5,7 @@ import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
 import { dishText, LIMITS, minutesText } from "./dish";
 import { Dots, More, Top, useEscape, Words } from "./parts";
+import { useCook } from "./unfinished";
 
 /** A web address without what every one begins with. */
 const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -45,11 +46,12 @@ export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list
 export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
 export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
 
-export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: string; name: string; servings?: number; stamp: number; desk: Desk; onBack: () => void }) {
+export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; desk: Desk; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
+  const cook = useCook(id, desk.today);
   useEscape(onBack);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
   return (
     <>
       <Top title={dish.name} back={{ label: "All dishes", go: onBack }}>
-        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => desk.cook(id, valid)}>Cook</Button>}
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => desk.cook(id, valid)}>{cook}</Button>}
         <Button onClick={() => desk.planDish({ id, name: dish.name, serves: dish.servings })}>Plan</Button>
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
@@ -83,7 +85,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>
-      <About dish={dish} copy={copy} />
+      <About dish={dish} first={when} copy={copy} />
       <div class="dish">
         <section class="dish-needs" aria-labelledby="needs">
           <h2 id="needs">Ingredients</h2>

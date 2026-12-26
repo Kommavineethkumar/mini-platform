@@ -1,6 +1,7 @@
 // Sorting and remembered choices for the table view. Pure.
 import { assigneeKind, assigneeName, bare, valueWords } from "./core";
 import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
+import type { TimelineGroup } from "./plan";
 
 export type ViewMode = "board" | "table" | "timeline";
 export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline"];
@@ -9,7 +10,9 @@ export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexO
 export type SortDir = "asc" | "desc";
 /** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
 export interface Sort { key: string; dir: SortDir }
-export interface ViewPrefs { view: ViewMode; sort: Sort | null }
+export interface ViewPrefs { view: ViewMode; sort: Sort | null; /** The field the board's cards are grouped by, and how the timeline is, while the person chose one. */ group?: string; timeline?: TimelineGroup }
+
+const TIMELINE_GROUPS: readonly TimelineGroup[] = ["milestone", "status"];
 
 export const DEFAULT_PREFS: ViewPrefs = { view: "board", sort: null };
 /** The view and sort are remembered per board: the workspace's own, or one project's. */
@@ -18,10 +21,12 @@ export const prefsKey = (ctx: Pick<Ctx, "project">): string => `teamboard.view.$
 /** Whatever was stored, read forgivingly: anything unexpected falls back to the board. */
 export function parsePrefs(raw: unknown): ViewPrefs {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS };
-  const o = raw as { view?: unknown; sort?: unknown };
+  const o = raw as { view?: unknown; sort?: unknown; group?: unknown; timeline?: unknown };
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
-  return { view: o.view === "table" || o.view === "timeline" ? o.view : "board", sort };
+  return { view: o.view === "table" || o.view === "timeline" ? o.view : "board", sort,
+    ...(typeof o.group === "string" && o.group && o.group.length <= 200 ? { group: o.group } : {}),
+    ...(TIMELINE_GROUPS.includes(o.timeline as TimelineGroup) ? { timeline: o.timeline as TimelineGroup } : {}) };
 }
 
 /** Click on a column header: ascending, then descending, then back to the board's own order. */

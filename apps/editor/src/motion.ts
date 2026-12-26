@@ -1,6 +1,7 @@
 // The Editor's own motion, on the kit's blocks (docs/design/design-system/motion.md). Nothing here moves the text under the caret,
 // waits for anything or runs while someone types: a press on a folder, on a file or on another view of it is answered, and that is all.
-import { SETTLE_SM, afterUnfold, arrive, beforeUnfold, personActed, settle, type Unfold } from "@mini/kit";
+import { SETTLE_SM, afterUnfold, arrive, beforeUnfold, motionLevel, personActed, settle, useExit, type Unfold } from "@mini/kit";
+import { toMs } from "@mini/kit/src/ms";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -61,4 +62,25 @@ export function useSwapped(ref: RefObject<HTMLElement | null>, key: string, part
 /** A view or a panel that a press opened settles as it comes. One that opens by itself (a run that failed) is simply there. */
 export function useOpened(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => { if (ref.current && personActed()) settle(ref.current, SETTLE_SM); }, []);
+}
+
+/** The tick beside "Saved" pops when the person saved (`saves` counts how often), also when nothing had changed: the answer to Ctrl+S. A save by itself moves nothing. */
+export function useSavedTick(app: RefObject<HTMLElement | null>, saves: number): void {
+  useLayoutEffect(() => {
+    const tick = saves ? app.current?.querySelector<HTMLElement>(".status .sb.saved svg") : null, level = motionLevel();
+    if (!tick || typeof tick.animate !== "function" || level === "off") return;
+    const cs = getComputedStyle(tick), ms = toMs(cs.getPropertyValue("--dur-slow"), 240);
+    tick.animate(level === "reduced" ? [{ opacity: 0.2 }, { opacity: 1 }] : [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
+      { duration: ms, easing: level === "reduced" ? "linear" : cs.getPropertyValue("--ease-pop").trim() || "cubic-bezier(.3,1.2,.5,1)" });
+  }, [saves]);
+}
+
+/** Drawn inside a bar that lies over the text: when the bar goes, it leaves a fading picture. */
+export function Leaves({ bar }: { bar: RefObject<HTMLElement | null> }): null { useExit(bar); return null; }
+
+/** Something the size of a pane that stands `x` px further along than a moment ago slides to its new place. Only the place: what is in it keeps its size. Reduced motion leaves it there. */
+export function slideFrom(el: HTMLElement, x: number): void {
+  if (typeof el.animate !== "function" || motionLevel() !== "full" || document.visibilityState === "hidden") return;
+  const cs = getComputedStyle(el);
+  el.animate([{ transform: `translateX(${x}px)` }, { transform: "none" }], { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" });
 }

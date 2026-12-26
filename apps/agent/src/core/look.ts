@@ -10,7 +10,7 @@ export const LOOK_STEPS = ["open", "folded"] as const;
 export const LOOK_DICTATION = ["off", "on"] as const;
 /** The two side columns a person may drag wider or narrower, in px, each with the setting that remembers it. */
 export const LOOK_COLUMNS = {
-  list: { key: "lookListWidth", min: 180, max: 420, default: 232 },
+  list: { key: "lookListWidth", min: 180, max: 420, default: 256 },
   inspector: { key: "lookInspectorWidth", min: 260, max: 560, default: 320 },
 } as const;
 export type LookColumn = keyof typeof LOOK_COLUMNS;

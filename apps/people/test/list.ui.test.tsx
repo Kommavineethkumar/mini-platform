@@ -147,3 +147,19 @@ it("starts with a plain empty page, and says when the contacts cannot be opened"
   lay.mockRestore();
   expect(rows()).toEqual(["Zoe Park"]);
 });
+
+it("goes back to where the list was when a search is cleared, or to the person opened from it", async () => {
+  await mount(App, Array.from({ length: 300 }, (_, i) => person(`Person ${String(i).padStart(3, "0")}`)));
+  const list = () => root.querySelector<HTMLElement>(".pp-list") as HTMLElement;
+  const scroll = async (top: number) => { list().scrollTop = top; list().dispatchEvent(new Event("scroll")); await flush(); };
+  await scroll(6000);
+  await type("Search people", "person 01");
+  expect(list().scrollTop).toBe(0);
+  await key("Escape", {}, field("Search people"));
+  expect(list().scrollTop).toBe(6000);
+  await type("Search people", "person 299");
+  await key("Enter");
+  await key("Escape", {}, field("Search people"));
+  expect(list().scrollTop).toBeGreaterThan(12_000);
+  expect(rows()).toContain("Person 299");
+});

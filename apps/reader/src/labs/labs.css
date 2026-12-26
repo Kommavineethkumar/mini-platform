@@ -93,7 +93,7 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .term-back { position: absolute; z-index: 13; top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; /* style-ok: under the toolbar where the find bar goes, as going to a definition puts Find away */ }
 .term-back .tool { color: var(--ink); }
 .term-back .tool:hover { background: var(--hover); }
-@media (min-width: 761px) { .reader:has(.side) > .term-back { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); } }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) > .term-back { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); } }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .term-card { animation: term-card-in var(--dur-fast) var(--ease) both; }
 }
@@ -106,14 +106,14 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 
 /* Keep a page beside: a page of the PDF held at the right, or under the pages in a narrow pane. Its share of the window is
    `--beside-share`, set on the reader by BesidePanel; the stage and the toolbar make room for it as for any panel. */
-.reader:has(.side.labs.beside) { --pad-r: clamp(240px, var(--beside-share, 44%), calc(100% - 380px - var(--pad-l, 0px))); }
+.reader:has(.side.labs.beside:not(:where([data-exit]))) { --pad-r: clamp(240px, var(--beside-share, 44%), calc(100% - 380px - var(--pad-l, 0px))); }
 .side.labs.beside { width: var(--pad-r); }
 @media (min-width: 761px) {
   /* This pane can be wide, so the toolbar, the find bar and the menus keep to what is left rather than lie over its buttons. */
-  .reader:has(.side.labs.beside) { --left-w: calc(100% - var(--pad-l) - var(--pad-r)); }
-  .reader:has(.side.labs.beside) > .lg:not(.pop):not(.findbar) { width: max(340px, min(var(--left-w) - 20px, 760px)); }
-  .reader:has(.side.labs.beside) > .findbar { width: max(240px, min(var(--left-w) - 20px, 400px)); }
-  .reader:has(.side.labs.beside) > .pop { right: calc(var(--pad-r) + max(10px, (var(--left-w) - 760px) / 2)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) { --left-w: calc(100% - var(--pad-l) - var(--pad-r)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) > .lg:not(.pop):not(.findbar) { width: max(340px, min(var(--left-w) - 20px, 760px)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) > .findbar { width: max(240px, min(var(--left-w) - 20px, 400px)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) > .pop { right: calc(var(--pad-r) + max(10px, (var(--left-w) - 760px) / 2)); }
 }
 .beside-head { justify-content: flex-start; gap: var(--sp-05); }
 .beside-no { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -128,11 +128,11 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .beside-split:is(:hover, :focus-visible, [data-dragging])::after { background: var(--focus-ring); }
 @media (max-width: 760px) {
   /* In the column with the stage rather than over it, so the pages keep their own height and scroll clear of it. */
-  .reader:has(.side.labs.beside) { --pad-b: clamp(150px, var(--beside-share, 44%), calc(100% - 180px)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) { --pad-b: clamp(150px, var(--beside-share, 44%), calc(100% - 180px)); }
   .side.labs.beside { position: relative; order: 1; top: auto; bottom: auto; flex: 0 0 var(--pad-b); width: 100%; border-left: 0; border-top: 1px solid var(--hair); }
   .beside-split { inset: -5px 0 auto; width: auto; height: 9px; cursor: row-resize; }
   .beside-split::after { inset: 3px 0; }
-  .reader:has(.side.labs.beside) .readleft { bottom: calc(var(--sp-3) + var(--pad-b)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) .readleft { bottom: calc(var(--sp-3) + var(--pad-b)); }
 }
 @media (forced-colors: active) { .beside-split::after { background: CanvasText; } .beside-split:is(:hover, :focus-visible, [data-dragging])::after { background: Highlight; } }
 

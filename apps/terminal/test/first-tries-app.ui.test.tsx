@@ -87,6 +87,9 @@ it("steps aside when someone types a line of their own, and never shows to someo
   expect(strip()).not.toBeNull();
   await act(() => fixture.panes.get("one")?.onInput?.("g", "one"));
   expect(strip()).toBeNull();
+  expect(fixture.kv.get("firstTries/v1")).toBe("open"); // a stray key, so far
+  await act(() => fixture.panes.get("one")?.onInput?.("\r", "one"));
+  expect(fixture.kv.get("firstTries/v1")).toBe("done"); // the command was their own: it does not come back the next time
   await close();
   fixture.kv.clear();
   fixture.kv.set("layout/v1", { tabs: [] });

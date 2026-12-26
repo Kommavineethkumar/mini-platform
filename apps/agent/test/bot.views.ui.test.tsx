@@ -407,7 +407,7 @@ describe("Bot · past-chats", () => {
     it("says there are none yet, and how one comes to be", async () => {
       const { c, id } = await setup();
       await profile(c, id);
-      expect(past()?.textContent).toContain("None yet.");
+      expect(past()?.textContent).toContain("None yet");
       expect(past()?.textContent).toContain("Start fresh");
       expect(past()?.querySelector("li")).toBeNull();
     });
@@ -581,7 +581,7 @@ describe("Bot · past-chats", () => {
       await click(button("Delete chat", dialog ?? undefined));
       await settle(80);
       expect(document.querySelector('[role="alertdialog"]')).toBeNull();
-      expect(past()?.textContent).toContain("None yet.");
+      expect(past()?.textContent).toContain("None yet");
       expect(await c.store.listBotPastChats(id)).toEqual([]);
       expect((await c.store.getConversation(id))?.title).toBe("Scout");
     });
@@ -603,7 +603,7 @@ describe("Bot · past-chats", () => {
       await click(button("Retry", past() ?? undefined));
       await settle();
       expect(read).toHaveBeenCalledTimes(3);
-      expect(past()?.textContent).toContain("None yet.");
+      expect(past()?.textContent).toContain("None yet");
     });
 
     it("says so when the list cannot be read, instead of showing none, and reads it again on Retry", async () => {
@@ -614,7 +614,7 @@ describe("Bot · past-chats", () => {
       const read = vi.spyOn(c.store, "listBotPastChats").mockRejectedValueOnce(new Error("storage offline"));
       await profile(c, id);
       expect(past()?.querySelector('[role="alert"]')?.textContent).toContain("Could not load its past chats. storage offline");
-      expect(past()?.textContent).not.toContain("None yet.");
+      expect(past()?.textContent).not.toContain("None yet");
       await click(button("Retry", past() ?? undefined));
       await settle();
       expect(read).toHaveBeenCalledTimes(2);

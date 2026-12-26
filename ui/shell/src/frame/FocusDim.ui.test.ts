@@ -3,6 +3,9 @@
 // pane lit); the band chip says until when and how much is held, wears a soft dot (never a toast) while something waits for you,
 // and ends the block in one press; the toast stack leaves a block's requests out; and the digest lists what waited and what was
 // held, each with one press to open it (a review, an inbox row, the pane that raised a notice). Nothing is answered from it.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
@@ -172,6 +175,11 @@ describe("Focus dims the world, drawn", () => {
     await press(byText("Review", must($('[aria-label="Waited for you"]'))));
     expect(reviewRequestId.value).toBe("a");
     expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it("the digest has no scroll box of its own: the dialog's is the one the keyboard reaches", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "focusDim.css"), "utf8");
+    expect(css.match(/\.fd-digest \{[^}]*\}/)?.[0]).not.toMatch(/overflow|max-height/);
   });
 
   it("the menu ends a running block and reopens the last digest", async () => {

@@ -11,6 +11,9 @@
 .cn-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 /* A folded or open card's heading that has a button in it: the arrow is the button that folds, a press anywhere else on the heading does the same. */
 .sw-fold { flex: none; display: grid; place-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; border-radius: var(--r-sm); }
+.sw-title > svg:last-child, .sw-fold > svg { transition: transform var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .sw-title > svg:last-child, :root[data-motion="reduced"] .sw-fold > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sw-title > svg:last-child, :root:not([data-motion="full"]) .sw-fold > svg { transition: none; } }
 .sw-fold:focus-visible { outline: none; }
 .sw-title:has(> .sw-fold:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sw-title:has(> .sw-fold[aria-expanded="true"]) .sw-subtitle { white-space: normal; overflow-wrap: anywhere; }

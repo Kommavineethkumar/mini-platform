@@ -38,6 +38,13 @@ function allowed(ctx: WorkerCtx, input?: { unattended?: unknown }): Asking {
 
 const isPair = (v: unknown): v is Pair => Array.isArray(v) && v.length === 6 && v.slice(0, 5).every((x) => typeof x === "string" && x) && typeof v[5] === "number";
 const pairsIn = (raw: unknown): Pair[] => { const p = (raw as { pairs?: unknown } | null | undefined)?.pairs; return Array.isArray(p) ? p.filter(isPair) : []; };
+/** The stored links that cannot be read here: they stay behind the others. When none can be, nothing is written over them. */
+function oddPairs(raw: unknown): unknown[] {
+  if (raw === undefined || raw === null) return [];
+  const p = (raw as { pairs?: unknown }).pairs;
+  if (!Array.isArray(p)) throw coded("conflict", "Your links between items could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.");
+  return p.filter((x) => x !== null && !isPair(x));
+}
 const readPairs = async (ctx: WorkerCtx): Promise<Pair[]> => pairsIn((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: KEY }))?.value);
 
 /** Changes the pairs from what is there now, also while another window or an agent does. `null` leaves them. */
@@ -46,7 +53,7 @@ async function change(ctx: WorkerCtx, f: (pairs: Pair[]) => Pair[] | null): Prom
     const seen = (await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: [KEY] }))?.values ?? {}, there = Object.hasOwn(seen, KEY);
     const next = f(pairsIn(seen[KEY]));
     if (!next) return;
-    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [KEY]: there ? { present: true, value: seen[KEY] } : { present: false } }, entries: { [KEY]: { v: 1, pairs: next } }, deleteKeys: [] });
+    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [KEY]: there ? { present: true, value: seen[KEY] } : { present: false } }, entries: { [KEY]: { v: 1, pairs: [...next, ...oddPairs(seen[KEY])] } }, deleteKeys: [] });
     if (swapped) return;
   }
   throw coded("conflict", "The links were being changed somewhere else. Try again.");

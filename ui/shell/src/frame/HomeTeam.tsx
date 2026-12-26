@@ -4,6 +4,7 @@ import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Button, Icon } from "@mini/kit";
 import { api } from "../api/client";
+import { useMoreRows } from "../pages/common/hooks";
 import { AWAY_MS, TEAM_SHOWN, inSight, markSeen, saidOnCards, seenRows, type Look, type Sight, type TeamRow, type Thing } from "../state/homeTeam";
 import { pressedHere, readLook, saveSeen, teamNews, teamPlace } from "../state/homeTeamStore";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -12,6 +13,7 @@ import { activeTeamScope, openDiscussion } from "../state/itemDiscussions";
 import { goToPerson } from "../state/peopleHere";
 import { activityNews, openActivity } from "../state/teamActivity";
 import { focusFrontView } from "./focusReturn";
+import { useHomeRows } from "./homeMoves";
 import { HomeSection } from "./HomeSection";
 import { LayoutPicker } from "./LayoutPicker";
 
@@ -117,16 +119,18 @@ export function WithTeam({ news }: { news: TeamNews }) {
     }
     pressed(row);
   };
-  const more = rows.length - TEAM_SHOWN;
+  const more = rows.length - TEAM_SHOWN, list = useRef<HTMLUListElement>(null);
+  useHomeRows("team", rows.map((r) => r.key));
+  useMoreRows(list, all, TEAM_SHOWN, "[data-flip-key]");
   return (
     <>
       {(rows.length > 0 || changed) && (
         <HomeSection title="With your team" name="team" more={more > 0 && (
           <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>
         )}>
-          <ul class="home-list">
+          <ul ref={list} class="home-list">
             {(all ? rows : rows.slice(0, TEAM_SHOWN)).map((row) => (
-              <li key={row.key}>
+              <li key={row.key} data-flip-key={row.key}>
                 <button type="button" class="home-row" data-state={row.kind === "here" ? "here" : undefined} onClick={(e) => open(row, e.currentTarget)}>
                   <span class="home-row-icon"><TeamIcon row={row} /></span>
                   <span class="home-row-text">

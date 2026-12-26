@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, categoryName, type Row } from "./core";
 import { type Busy, keptClear } from "./day/around";
 import { clockAt, minutesOf, type Work } from "./dayTime";
+import { focusSoon } from "./focusSoon";
 import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planFrom, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
 import "./planDay.css";
 
@@ -83,7 +84,7 @@ export function PlanDayPanel({ want = null, hours, busy: events, backlog, today,
           return <button key={s.day} type="button" class="intent-chip" aria-pressed={on} onClick={() => (on ? drop(s.ideas.map(i => i.key)) : add(s.ideas))}>{s.label}, {count(s.ideas.length, "hour")}</button>;
         })}</div>}
         {!picked && boardTasks}
-        {board.kind === "failed" && <p class="quiet">Your Board tasks could not be read. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
+        {board.kind === "failed" && <p class="quiet">Your Board tasks could not be read. <LinkButton size="inline" onClick={() => { heading.current?.focus(); /* The line goes once the Board is read. */ load(); }}>Try again</LinkButton></p>}
         {open.length > 0 && <Source title="Open backlog" {...source(open)}/>}
         {nothing && board.kind !== "failed" && <p class="quiet">Nothing to pick from yet. Add something on the Backlog page, or give a Board task a date this week.</p>}
       </div>
@@ -116,6 +117,6 @@ function Source({ title, ideas, has, onTick }: { title: string; ideas: Idea[]; h
   return <fieldset ref={rest} class="pd-source">
     <legend>{title}</legend>
     {shown.map(i => <Checkbox key={i.key} checked={has(i)} onChange={on => onTick(i, on)} label={i.title} sub={i.note}/>)}
-    {ideas.length > shown.length && <LinkButton tone="muted" onClick={() => setAll(true)}>Show {ideas.length - shown.length} more</LinkButton>}
+    {ideas.length > shown.length && <LinkButton tone="muted" onClick={() => { setAll(true); /* The button goes: on to the first row it brought. */ focusSoon(() => rest.current?.querySelectorAll("input")[shown.length]); }}>Show {ideas.length - shown.length} more</LinkButton>}
   </fieldset>;
 }

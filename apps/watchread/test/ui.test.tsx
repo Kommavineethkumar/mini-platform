@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,7 +94,7 @@ describe("adding", () => {
     await press("Add title");
     const imdb = "https://www.imdb.com/title/tt1375666/", box = await type(BOX, imdb);
     expect(top()?.textContent).toContain("This link does not say what it goes to."); expect(field("Title").value).toBe(""); expect(field("Notes").value).toBe(imdb);
-    await key(box, "Enter"); expect(top()?.textContent).toContain("Give the title");
+    await key(box, "Enter"); expect(top()?.textContent).toContain("Give the title"); expect(document.activeElement).toBe(field("Title"));
     await type("Title", "Inception"); await key(field("Title"), "Enter");
     expect(top()).toBeNull(); expect(rows("To watch or read")).toEqual(["Inception", "Piranesi", "Heat"]);
     await seed("Emma by Jane Austen"); await act(async () => { render(null, root); }); await mount();
@@ -196,7 +197,9 @@ describe("choosing", () => {
 describe("changing and deleting", () => {
   it("edits, and gives the change back", async () => {
     await seed("Dune book from Ravi"); await mount(); await press("Dune"); await press("More for Dune"); await press("Edit");
-    expect(field("Who told you").value).toBe("Ravi"); await type("Title", ""); await press("Save changes"); expect(top()?.textContent).toContain("Give the title");
+    expect(field("Who told you").value).toBe("Ravi"); await type("Title", ""); await press("Save changes"); expect(top()?.textContent).toContain("Give the title"); expect(document.activeElement).toBe(field("Title"));
+    // Again, and it is brought back again.
+    await press("Save changes"); expect(document.activeElement).toBe(field("Title"));
     await type("Title", "Dune Messiah"); await key(await type("Year", "1969"), "Enter"); expect(line("Dune Messiah")).toBe("Book · 1969 · from Ravi");
     await press("Undo"); expect(line("Dune")).toBe("Book · from Ravi");
   });
@@ -213,16 +216,16 @@ describe("changing and deleting", () => {
 describe("files", () => {
   const file = async (name: string, content: string) => { const el = document.querySelector<HTMLInputElement>('input[type="file"]'); await act(async () => { Object.defineProperty(el, "files", { value: [new File([content], name)], configurable: true }); el?.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(20); };
   it("brings in a list after showing it, says which rows it could not read, and takes it back later", async () => {
-    await seed("Dune book"); await mount(); await press("More"); await press("Bring in a list");
+    await seed("Dune book"); await mount(); await press("More"); await press("Import a list");
     await file("notes.txt", "hello\nworld"); expect(top()?.textContent).toContain("no column named Title or Name"); expect(text()).not.toContain("Add 0");
     await file("goodreads.csv", "Title,Author,Exclusive Shelf,Date Read,My Rating\nDune,Frank Herbert,read,2020/01/01,5\nCirce,Madeline Miller,read,2024/02/11,4\n,Nobody,read,,\nEmma,Jane Austen,to-read,,0");
     expect([...document.querySelectorAll(".wr-sample tbody tr")].map((r) => [...r.children].map((c) => c.textContent))).toEqual([["Circe", "Book", "Finished 11 Feb 2024"], ["Emma", "Book", "To watch or read"]]);
     expect(top()?.textContent).toContain("1 title is already here, so it is not added again."); expect(top()?.textContent).toContain("1 row could not be read"); expect(top()?.textContent).toContain("Row 4");
     await press("Add 2 titles"); expect(rows("To watch or read")).toEqual(["Emma", "Dune"]); expect(text()).toContain("Added 2 titles from goodreads.csv.");
-    await press("More"); await press("Bring in a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
+    await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
   });
   it("copies the list as text", async () => {
-    await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Take your list out");
+    await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Export your list");
     const writeText = vi.fn(async (_t: string) => {}); vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await press("Copy as text"); expect(writeText).toHaveBeenCalledWith("To watch or read\nDune, book, from Ravi"); expect(top()?.textContent).toContain("Copied");
   });
@@ -250,5 +253,72 @@ describe("staying true", () => {
     const names = () => document.activeElement?.closest("li")?.querySelector(".mini-lr-title")?.textContent, first = root.querySelector<HTMLElement>('li [data-col="open"]'); first?.focus();
     await key(first, "ArrowDown"); expect(names()).toBe("Heat"); await key(document.activeElement, "End"); expect(names()).toBe("Emma"); await key(document.activeElement, "Home"); expect(names()).toBe("Dune");
     expect([...root.querySelectorAll<HTMLElement>("li button")].filter((b) => b.tabIndex === 0).map((b) => b.closest("li")?.querySelector(".mini-lr-title")?.textContent)).toEqual(["Dune", "Dune"]);
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a pick opens above the rows and makes room, and goes the same way", async () => {
+    await seed("Dune film\nHeat film\nEmma book"); await mount(); applyMotion("full"); const seen = watchMoves();
+    await press("Pick one for me"); expect(seen.some((s) => s.startsWith("comes") && s.includes("Picked:"))).toBe(true); expect(seen.some((s) => s.startsWith("slides") && s.includes("Heat"))).toBe(true);
+    seen.length = 0; await press("Put the pick away"); expect(seen.some((s) => s.startsWith("slides") && s.includes("Heat"))).toBe(true);
+  });
+  it("the next episode rolls, a finished title asks how it was, and nothing moves with motion off", async () => {
+    wide = true; await seed("The Bear series"); const id = await idOf("The Bear"); await run("watchread.move.v1", { id, to: "underway" }); await mount({ title: id }); applyMotion("full"); const seen = watchMoves(), aside = () => root.querySelector("aside") as HTMLElement;
+    await press("Next episode", aside()); expect(seen).toContain("rolls 2"); expect(seen.some((s) => s.startsWith("comes"))).toBe(false);
+    seen.length = 0; await press("Finished", aside()); expect(seen).toContainEqual(expect.stringMatching(/^comes How was it/)); expect(seen).toContain("goes Next episode"); expect(seen).toContainEqual(expect.stringMatching(/^slides Notes/));
+    seen.length = 0; applyMotion("off"); await press("Next season", aside()); expect(seen).toEqual([]);
+  });
+});
+
+describe("finding it again and passing it on", () => {
+  const search = () => document.querySelector('input[type="search"]') as HTMLInputElement;
+  const eight = "Dune book\nHeat film\nEmma book\nStoner book\nTampopo film\nPerfect Days film\nThe Bear series\nPiranesi book";
+  const idOf = async (name: string) => (await run<{ titles: { id: string; name: string }[] }>("watchread.list.v1", { limit: 100 })).titles.find((t) => t.name === name)?.id ?? "";
+  it("says under a title the words of its notes that a search found, and nothing when the title says it", async () => {
+    await seed(eight); await run("watchread.update.v1", { id: await idOf("Stoner"), notes: "Ana read it twice on the train to Porto and could not stop talking about the ending" });
+    await mount(); await type("Search your titles", "ending");
+    expect(rows("To watch or read")).toEqual(["Stoner"]); expect(line("Stoner")).toBe("“…talking about the ending”");
+    await type("Search your titles", "stoner"); expect(line("Stoner")).toBe("Book");
+  });
+  it("goes from the search into the list and back, and opens the first with Enter", async () => {
+    wide = true; await seed(eight); await mount();
+    await key(search(), "ArrowDown"); expect(document.activeElement?.closest("li")).toBe(root.querySelector("li[data-id]"));
+    await key(document.activeElement as Element, "ArrowUp"); expect(document.activeElement).toBe(search());
+    await type("Search your titles", "emma"); await key(search(), "Enter");
+    expect(root.querySelector(".wr-beside h2")?.textContent).toBe("Emma");
+  });
+  it("shows only what was loved among what is finished", async () => {
+    await seed("Dune book\nHeat film\nEmma book\nStoner book\nTampopo film");
+    for (const [name, verdict] of [["Dune", "loved"], ["Heat", "fine"], ["Emma", "loved"], ["Stoner", ""], ["Tampopo", "notForMe"]] as const) { const id = await idOf(name); await run("watchread.move.v1", { id, to: "finished" }); if (verdict) await run("watchread.update.v1", { id, verdict }); }
+    await mount(); await press("Finished");
+    await type("How it was", "loved");
+    expect(rows("2026").sort()).toEqual(["Dune", "Emma"]);
+  });
+  it("opens the links of the notes, and copies a title as one line without who told of it", async () => {
+    const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } });
+    await seed("Dune, book, by Frank Herbert, 1965, from Ravi"); const id = await idOf("Dune");
+    await run("watchread.update.v1", { id, notes: "See https://www.imdb.com/title/tt1/, and https://example.org/a (nice)." });
+    await mount({ title: id });
+    expect([...document.querySelectorAll(".wr-links a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open imdb.com", "https://www.imdb.com/title/tt1/"], ["Open example.org", "https://example.org/a"]]);
+    await press("More for Dune"); await press("Copy to send to someone");
+    expect(copied).toEqual(["Dune, book, by Frank Herbert, 1965"]); expect(text()).toContain("Copied: Dune, book, by Frank Herbert, 1965");
+    vi.unstubAllGlobals();
   });
 });

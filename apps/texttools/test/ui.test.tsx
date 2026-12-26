@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view on the real worker: a call runs the action on the test host, as Mini would.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,6 +64,8 @@ describe("changing a text", () => {
     await press("Try an example");
     expect(result()).toMatch(/^Shopping for Saturday\n\nmilk/);
     expect(has("Take off Tidy spaces")).toBe(true);
+    // The button is gone, and the keyboard is in the text it filled.
+    expect(nameOf(document.activeElement as Element)).toBe("Your text");
   });
   it("stacks steps, follows the typing, and takes one off again with the focus kept", async () => {
     await open();
@@ -108,6 +111,39 @@ describe("changing a text", () => {
     await press("Keep these lines");
     expect(result()).toBe("red pen\nred cup");
   });
+  it("changes the words of a step in its place, and gives the keyboard back to it", async () => {
+    await open({ text: "red pen\nblue pen\nred cup" });
+    await press("Find and replace"); await write("Find", "red"); await write("Replace with", "green"); await press("Replace all");
+    await pick("Letters", "UPPER CASE");
+    await press("Change Replace “red” with “green”");
+    expect([find<HTMLInputElement>("Find").value, find<HTMLInputElement>("Replace with").value]).toEqual(["red", "green"]);
+    // It looks in the text as the steps before this one left it.
+    expect(page()).toContain("Found in 2 places");
+    await write("Replace with", "pink"); await press("Replace all"); await settle(30);
+    expect(result()).toBe("PINK PEN\nBLUE PEN\nPINK CUP");
+    expect([...document.querySelectorAll(".steps > *")].map((e) => e.textContent)).toEqual(["Replace “red” with “pink”", "UPPER CASE"]);
+    expect(nameOf(document.activeElement as Element)).toBe("Change Replace “red” with “pink”");
+  });
+  it("says how many lines a step took out", async () => {
+    await open({ text: "b\na\nb" });
+    await pick("Lines", "Sort A to Z"); expect(page()).toContain("3 lines"); expect(page()).not.toContain("fewer");
+    await pick("Lines", "Remove repeated lines"); expect(page()).toContain("2 lines, 1 fewer");
+  });
+  it("counts the part that is selected, and the whole again after", async () => {
+    await open({ text: "one two three" });
+    const box = find<HTMLTextAreaElement>("Your text"), pickPart = async (from: number, to: number) => { await act(async () => { box.focus(); box.setSelectionRange(from, to); document.dispatchEvent(new Event("selectionchange")); }); await settle(100); };
+    await pickPart(0, 7); expect(page()).toContain("Selected: 2 words, 7 characters");
+    await pickPart(3, 3); expect(page()).not.toContain("Selected"); expect(page()).toContain("3 words, under a minute to read");
+  });
+  it("shows what the steps changed, and gives back the later text that stood there", async () => {
+    await open({ text: "tea  and milk" });
+    await press("Compare"); await write("After", "something else"); await press("Change");
+    await press("Find and replace"); await write("Find", "milk"); await write("Replace with", "cake"); await press("Replace all");
+    await press("See what changed"); await settle(30);
+    expect(find<HTMLTextAreaElement>("After").value).toBe("tea  and cake"); expect(page()).toContain("1 word added, 1 taken away");
+    expect(document.activeElement?.textContent).toBe("Compare");
+    await press("Undo"); expect(find<HTMLTextAreaElement>("After").value).toBe("something else");
+  });
   it("says when a step changes nothing", async () => {
     await open({ text: "fine" });
     await pick("Tidy", "Tidy spaces");
@@ -129,6 +165,9 @@ it("compares two texts with a sign and a word for each change", async () => {
   expect(page()).toContain("1 word added, 1 taken away");
   expect(document.querySelector("ins")?.textContent).toBe("+added: cake");
   expect(document.querySelector("del")?.textContent).toBe("−taken away: milk");
+  await press("Swap the texts");
+  expect([find<HTMLTextAreaElement>("Before").value, find<HTMLTextAreaElement>("After").value]).toEqual(["tea and cake", "tea and milk"]);
+  expect(document.querySelector("ins")?.textContent).toBe("+added: milk");
 });
 
 describe("keeping the text", () => {
@@ -168,4 +207,39 @@ it("clears both texts and brings them back", async () => {
   expect(find<HTMLTextAreaElement>("Your text").value).toBe("");
   await press("Undo");
   expect(find<HTMLTextAreaElement>("Your text").value).toBe("one");
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a step comes and goes, the boxes make room, and the other view settles", async () => {
+    await open({ text: "b\na\nb" }); applyMotion("full"); const seen = watchMoves();
+    await pick("Letters", "UPPER CASE"); expect(seen).toContain("comes UPPER CASE"); expect(seen).toContainEqual(expect.stringMatching(/^slides Your text/));
+    await pick("Lines", "Remove repeated lines"); seen.length = 0; await press("Take off UPPER CASE");
+    expect(seen).toContain("goes UPPER CASE"); expect(seen.some((s) => s.startsWith("goes Remove"))).toBe(false);
+    seen.length = 0; await press("Compare"); expect(seen).toContainEqual(expect.stringMatching(/^comes What changed/));
+    seen.length = 0; typedLast(); await write("Before", "one"); expect(seen).toEqual([]);
+    applyMotion("off"); await press("Change"); await press("Take off Remove repeated lines"); expect(seen).toEqual([]);
+  });
+});
+
+it("keeps the menu beside Change and Compare when larger text puts them under the title", async () => {
+  await open();
+  const both = find("More").parentElement;
+  expect(both?.className).toBe("head-do"); expect(both?.contains(find("Compare"))).toBe(true);
 });

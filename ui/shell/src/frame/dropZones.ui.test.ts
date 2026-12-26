@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { Panes } from "./Panes";
+import { Panes, moveWords } from "./Panes";
 import { columns, columnSlots, dockOf, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, dragging, focusedId, layout, winW } from "../state/store";
 
@@ -76,6 +76,32 @@ it("lights the hovered zone", () => {
   expect(root.querySelector('[data-drop="insert:3"] .zone.ins')!.classList.contains("hot")).toBe(true);
   expect(root.querySelector('[data-drop="swap:2"]')!.classList.contains("hot")).toBe(false);
   ptr(head("a1"), "pointercancel", 300);
+});
+
+it("says beside the pointer what letting go would do, and names the pane it changes places with", () => {
+  const said = () => root.querySelector(".move-words")?.textContent;
+  const hd = dragTo("a1", null);
+  expect(said()).toBeUndefined();
+  for (const [key, words] of [["swap:2", "Swap with C"], ["insert:2", "Move in between"], ["insert:3", "Move to the right"], ["dock", "Dock at the bottom"]]) {
+    under = root.querySelector(`[data-drop="${key}"]`);
+    ptr(hd, "pointermove", 320);
+    expect(said(), key).toBe(words);
+  }
+  ptr(hd, "pointercancel", 320);
+  expect(said()).toBeUndefined();
+});
+
+it("the words follow what a drop would do: an empty place, a dock that is taken, a view that cannot go there", () => {
+  const l = (items: ViewItem[], mode: 1 | 2 | 3 = 2): ShellLayout => ({ mode, items });
+  const a = item("a"), b = item("b"), dock = item("c", "dock");
+  expect(moveWords(l([a]), a, "swap:1", 3)).toBe("Move here");
+  expect(moveWords(l([a, b, dock]), a, "dock", 3)).toBe("Swap with C");
+  expect(moveWords(l([a, b]), b, "insert:0", 3)).toBe("Move to the left");
+  expect(moveWords(l([a, b]), a, "tear", 3)).toBeNull();
+  // From the dock with every column taken, an edge changes places with the nearest one.
+  expect(moveWords(l([a, b, dock]), dock, "insert:2", 2)).toBe("Swap with B");
+  apps.value = [app("a"), { id: "b", enabled: true, manifest: { name: "B", views: [{ id: "main", title: "B", slots: ["pane"] }] } } as never, app("c")];
+  expect(moveWords(l([a, b, dock]), dock, "swap:1", 3)).toBe("B can’t go in the dock");
 });
 
 it("inserts between columns, shifting the others", () => {

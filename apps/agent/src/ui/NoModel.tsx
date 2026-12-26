@@ -60,8 +60,10 @@ export function HeldMessage({ c, onDrop }: { c: Controller; onDrop: () => void }
     <div class="ag-held" role="status">
       <Icon name="clock" size={14} />
       <span>Waiting for a model. This goes as soon as one is connected.</span>
-      <Button size="sm" kind="ghost" onClick={() => connectModel(c)}>Connect a model</Button>
-      <Button size="sm" kind="ghost" onClick={onDrop}>Don't send</Button>
+      <div class="ag-held-acts">
+        <Button size="sm" kind="ghost" onClick={() => connectModel(c)}>Connect a model</Button>
+        <Button size="sm" kind="ghost" onClick={onDrop}>Don't send</Button>
+      </div>
     </div>
   );
 }

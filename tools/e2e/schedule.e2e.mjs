@@ -23,7 +23,7 @@ try {
   /** Fill the open dialog. Only the fields given are touched. */
   async function fill({ title, kind, date, starts, ends, people, link, notes }) {
     if (title !== undefined) await dialog.getByLabel("Title").fill(title);
-    if (kind) await dialog.getByRole("tab", { name: kind }).click();
+    if (kind) await dialog.getByRole("radiogroup", { name: "Kind" }).getByRole("radio", { name: kind }).click();
     if (date) await dialog.getByLabel("Date").fill(date);
     if (starts) await dialog.getByLabel("Starts").fill(starts);
     if (ends) await dialog.getByLabel("Ends").fill(ends);

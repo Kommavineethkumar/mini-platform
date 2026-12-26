@@ -139,7 +139,107 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -207,7 +307,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -281,7 +477,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -312,7 +604,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -339,7 +727,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -369,7 +853,87 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "intention": {
+                  "type": "string",
+                  "description": "What the hour is for"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "workMode": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "planned or completed"
+                },
+                "actualActivity": {
+                  "type": "string",
+                  "description": "Once it is done: what was done"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "focus": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "interruptions": {
+                  "type": "integer"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "followUp": {
+                  "type": "string"
+                },
+                "tickedOff": {
+                  "type": "boolean",
+                  "description": "Done with one tick, with no ratings"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "hours"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -429,7 +993,70 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -453,7 +1080,50 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "backlog": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "open or completed"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "backlog"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -480,7 +1150,66 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -515,7 +1244,41 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "task": {
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "statusMessage": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "task"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -539,7 +1302,43 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "statusMessage": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tasks"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -583,7 +1382,41 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "task": {
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "statusMessage": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "task"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -611,7 +1444,107 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Finished hours in the seven days"
+          },
+          "categoryCounts": {
+            "type": "object",
+            "properties": {
+              "Learning": {
+                "type": "integer"
+              },
+              "Artifact Creation": {
+                "type": "integer"
+              },
+              "Opportunity Development": {
+                "type": "integer"
+              },
+              "Automation & Leverage": {
+                "type": "integer"
+              },
+              "Work & Domain Depth": {
+                "type": "integer"
+              },
+              "Reflection & Optimization": {
+                "type": "integer"
+              }
+            }
+          },
+          "averageValue": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1 to 5, or null when none was rated"
+          },
+          "outputCount": {
+            "type": "integer",
+            "description": "Hours that came to something written down"
+          },
+          "interruptions": {
+            "type": "integer"
+          },
+          "modes": {
+            "type": "object",
+            "properties": {
+              "human": {
+                "type": "integer"
+              },
+              "agent": {
+                "type": "integer"
+              },
+              "oversight": {
+                "type": "integer"
+              }
+            }
+          },
+          "timeBands": {
+            "type": "object",
+            "properties": {
+              "morning": {
+                "type": "integer"
+              },
+              "afternoon": {
+                "type": "integer"
+              },
+              "evening": {
+                "type": "integer"
+              }
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "hours": {
+                  "type": "integer"
+                },
+                "leverage": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "date",
+                "hours"
+              ]
+            }
+          },
+          "recommendation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "days",
+          "recommendation"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -679,7 +1612,38 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "exportedAt": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "backlog": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "hours",
+          "backlog",
+          "tasks"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -714,7 +1678,70 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "imported": {
+            "type": "object",
+            "description": "How many were added",
+            "properties": {
+              "hours": {
+                "type": "integer"
+              },
+              "backlog": {
+                "type": "integer"
+              },
+              "tasks": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hours",
+              "backlog",
+              "tasks"
+            ]
+          },
+          "skipped": {
+            "type": "object",
+            "description": "How many were there already",
+            "properties": {
+              "hours": {
+                "type": "integer"
+              },
+              "backlog": {
+                "type": "integer"
+              },
+              "tasks": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hours",
+              "backlog",
+              "tasks"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "imported",
+          "skipped"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -734,7 +1761,17 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -761,7 +1798,27 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "restored": {
+            "type": "boolean"
+          },
+          "removed": {
+            "type": "integer"
+          },
+          "kept": {
+            "type": "integer",
+            "description": "Changed since, so they stay"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restored",
+          "removed",
+          "kept",
+          "message"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -792,7 +1849,33 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "False when it was gone already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -827,7 +1910,108 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "False when it was there already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour",
+          "restored"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -858,7 +2042,33 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "False when it was gone already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -893,7 +2103,71 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "False when it was there already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item",
+          "restored"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -962,7 +2236,66 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",

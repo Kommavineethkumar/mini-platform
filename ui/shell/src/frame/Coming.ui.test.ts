@@ -8,6 +8,7 @@ import { comingId, comingValue, mailKey } from "../state/coming";
 import { comingSheet, inviteCame, openComing, resetComingForTests } from "../state/comingStore";
 import { helpSheet, resetFirstDayForTests } from "../state/firstDayStore";
 import { resetNewHereForTests } from "../state/newHereStore";
+import * as store from "../state/store";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
 import { ComingCard } from "./ComingCard";
@@ -146,6 +147,28 @@ describe("getting it ready", () => {
     expect(card()).toBeNull();
     await act(async () => { must(toasts.value.find((t) => t.text === "Ready for Priya. They find it on Home here")).onAction?.(); }); await flush(20);
     expect([portal.rooms.starters, toasts.value.some((t) => t.text === "It is as it was"), !!card()]).toEqual([{}, true, true]);
+  });
+  it("offers the invite for somebody who has none yet, with their address, to whoever may invite", async () => {
+    const opened = vi.spyOn(store, "openView").mockReturnValue(null as never);
+    const ready = async (name: string, mail: string) => {
+      await act(async () => { openComing(); }); await flush(20);
+      const who = must(dialog()).querySelector("select");
+      if (who) await fill(field("Who is coming"), "-");
+      await fill(field("Their name"), name); await fill(field("The email address"), mail); await fill(field("A few words"), "Hi");
+      await click(button("Keep it ready")); await flush(20);
+      return must(toasts.value.find((t) => t.text.startsWith(`Ready for ${name}.`)));
+    };
+    apps.value = [...apps.value, { id: "dev.mini.portal", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.portal", name: "Portal", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+    await show();
+    const drew = await ready("Drew", " Drew@A.test ");
+    expect([drew.text, drew.action, drew.second?.label]).toEqual(["Ready for Drew. They find it on Home once they join", "Undo", "Invite them…"]);
+    must(drew.second).run();
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ appId: "dev.mini.portal", params: { section: "members", workspace: "ws", invite: expect.stringMatching(/^\d{13}$/), mail: "drew@a.test" } }));
+    // Invited already, and for somebody who may not invite: only Undo.
+    expect((await ready("Priya", "priya@a.test")).second).toBeUndefined();
+    contexts.value = tree("admin", "member"); await flush();
+    expect((await ready("Sam", "sam@a.test")).second).toBeUndefined();
+    opened.mockRestore();
   });
   it("takes any address, says which one is wrong, and turns to somebody who is here already", async () => {
     contexts.value = tree("admin", "member");

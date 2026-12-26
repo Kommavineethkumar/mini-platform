@@ -93,9 +93,11 @@ const ROWS: Record<string, Row> = {
     see: [["files.list.v1", {}], ["files.list.v1", { path: "F" }]],
   },
   Flashcards: {
-    steps: [["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "c", back: "d" }] }]],
+    steps: [
+      ["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Bio", cards: [{ front: "c", back: "d" }] }], ["flashcards.cards.update.v1", { deck: "Bio", card: "1-1", back: "e" }],
+      ["flashcards.cards.delete.v1", { deck: "Bio", cards: ["1-1"] }], ["flashcards.deck.rename.v1", { deck: "Bio", name: "Biology" }], ["flashcards.deck.delete.v1", { deck: "Biology" }],
+    ],
     see: [["flashcards.cards.search.v1", { query: "" }]],
-    ends: ["flashcards.cards.delete.v1", "flashcards.cards.restore.v1"],
   },
 };
 

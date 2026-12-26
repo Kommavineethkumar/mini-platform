@@ -34,6 +34,13 @@
       "version": "1.0.0"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Count down to a day",
+      "view": "main"
+    }
+  ],
   "actions": [
     {
       "id": "countdowns.list.v1",
@@ -207,6 +214,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "countdown": {
             "type": "object",
             "properties": {
@@ -294,7 +305,10 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -378,6 +392,10 @@
               "orange"
             ],
             "description": "The colour of its number. Empty for none"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [

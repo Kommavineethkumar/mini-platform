@@ -49,7 +49,7 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   const session = Object.create(LiveSession.prototype) as LiveSession & Record<string, unknown>;
   Object.assign(session, {
     term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
-    search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} },
+    search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} }, latest: { dispose() {} },
     o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
     track() {}, id: "", ended: false, exitCode: null, at: null,
   });

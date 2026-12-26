@@ -1,7 +1,9 @@
 /* Arrange and saved layouts (frame/LayoutPicker.tsx), and the layout glyph the sidebar's pinned layouts share. A Night
    Shift popover over the kit's menu. Its surface is the kit's regular material (legible over live pages, opaque
    when transparency is reduced); only the hairlines use the --ns-* tokens. */
-.mini-menu:has(.lp) { padding: var(--sp-2); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border: 1px solid var(--ns-glass-border, var(--hair)); }
+.mini-menu:has(.lp) { padding: var(--sp-2); border: 1px solid transparent; }
+/* While it takes another size its ground is drawn by an empty copy (kit menuSize.ts), so the menu itself draws none. */
+.mini-menu:has(.lp):not([data-ground-lent]) { background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border-color: var(--ns-glass-border, var(--hair)); }
 .lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: var(--lh); }

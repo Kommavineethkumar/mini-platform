@@ -65,3 +65,16 @@ it.each(DIALOGS)("%s: %s keeps the keyboard when it did not work", async (_name,
   await settle();
   expect(document.activeElement).toBe(button(name));
 });
+
+it("lets the keyboard scroll words and an address longer than their box, and stops at neither when they fit", async () => {
+  await act(async () => { render(h(TeamPassageDialog, {}), root); });
+  const parts = () => [".tp-quote", ".tp-url"].map((q) => document.querySelector<HTMLElement>(q)?.getAttribute("tabindex"));
+  expect(parts()).toEqual([null, null]);
+  render(null, root);
+  const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+  await act(async () => { render(h(TeamPassageDialog, {}), root); });
+  await settle();
+  tall.mockRestore();
+  expect(parts()).toEqual(["0", "0"]);
+  expect(document.querySelector(".tp-url")?.getAttribute("aria-label")).toBe("Address");
+});

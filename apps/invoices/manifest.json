@@ -42,6 +42,13 @@
    "version": "1.0.0"
   }
  ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Make an invoice",
+   "view": "main"
+  }
+ ],
  "actions": [
   {
    "id": "invoices.create.v1",
@@ -169,6 +176,7 @@
    "output": {
     "type": "object",
     "properties": {
+     "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
      "invoice": {
       "type": "object",
       "properties": {
@@ -441,7 +449,7 @@
       "description": "One more sentence, like what happens to its number"
      },
      "undo": {
-      "type": "object",
+      "type": ["object", "null"],
       "properties": {
        "action": {
         "type": "string"
@@ -3146,13 +3154,14 @@
    "input": {
     "type": "object",
     "properties": {
+     "change": {
+      "type": "string",
+      "description": "Which change, from its answer."
+     },
      "token": {
       "type": "string"
      }
-    },
-    "required": [
-     "token"
-    ]
+    }
    },
    "output": {
     "type": "object",

@@ -77,7 +77,7 @@ describe("a long More menu", () => {
     await mount();
     expect(names()).toEqual(["Find in this note", "Copy with formatting", "Send to…", "Write a follow-up…", RUN, "Also on…", "Open Board", "More…", "Delete note"]);
     await press(row("More…"));
-    expect(names()).toEqual(["Find in this note", "Copy with formatting", "Send to…", "Write a follow-up…", RUN, "Also on…", "Open Board", "Change kind…", "Copy as Markdown", "Agents can only read", "Copy a link to this note", "Export as Markdown", "Export as web page", "Export as Word document", "Export as slides", "Export all notes", "Import notes…", "Delete note"]);
+    expect(names()).toEqual(["Find in this note", "Copy with formatting", "Send to…", "Write a follow-up…", RUN, "Also on…", "Open Board", "Change kind…", "Copy as Markdown", "Agents can only read", "Copy a link to this note", "Export as Markdown", "Export as web page", "Export as Word document", "Export as slides", "Export all notes", "Import notes…", "Keyboard shortcuts", "Delete note"]);
     expect(document.activeElement).toBe(row("Change kind…"));
     // Opened again, it is short again.
     await press(host.querySelector('[aria-label="More"]'));
@@ -87,6 +87,6 @@ describe("a long More menu", () => {
   it("of a new note with nothing in it yet offers no row that needs words", async () => {
     await act(async () => { render(<EditorMore {...props} current={undefined} draft="" onFollowUp={undefined} onRunRecipe={undefined} />, host); });
     await press(host.querySelector('[aria-label="More"]'));
-    expect(names()).toEqual(["Find in this note", "Export all notes", "Import notes…", "Open Board"]);
+    expect(names()).toEqual(["Find in this note", "Export all notes", "Import notes…", "Open Board", "Keyboard shortcuts"]);
   });
 });

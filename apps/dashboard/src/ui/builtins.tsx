@@ -8,6 +8,7 @@ import type { RequestsResult, AppSummary } from "../client";
 import type { Recent } from "../core/recent";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
+import { VISIT_KEY, askWhatChanged, visited } from "../core/sinceWords";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
@@ -90,14 +91,40 @@ function Today({ state }: { state: WState }) {
   );
 }
 
+const PORTAL_APP = "dev.mini.portal";
 const loadDay = () => import("./DayLine");
-const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
-/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
-const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
+const suggestions = (past: number | undefined, now: number) => ["What needs my attention today?", askWhatChanged(past, now), "Plan my day from my notes and tasks"];
+/** For a new Mini with nothing in it yet (the first one opens the Agent's own list, so it is answered at once and costs nothing): each works from an empty start, with the question itself as all there is to go on. */
+const WHAT_CAN = "What can you do for me?";
+const FIRST_SUGGESTIONS = [WHAT_CAN, "Help me plan my week", "Help me write a first draft"];
+
+const VISIT_MS = 10 * 60_000;
+/** When this person last had the Dashboard on screen before today. While it is on screen, that is written down now and then. */
+function useLastVisit(preview: boolean | undefined): number | undefined {
+  const store = useStore(), now = store.minute.value, ws = store.workspace(), away = store.hiddenSince.value !== null;
+  const [read, setRead] = useState<{ ws: string; past?: number }>({ ws: "" });
+  useEffect(() => {
+    if (preview || away) return;
+    let on = true;
+    void store.kv.get(VISIT_KEY, ws).then((kept) => {
+      if (!on) return;
+      const v = visited(kept, store.minute.peek());
+      setRead({ ws, past: v.past });
+      return store.kv.set(VISIT_KEY, v, ws);
+    }).catch(() => { /* it says "since yesterday" */ });
+    return () => { on = false; };
+  }, [store, ws, preview, away, Math.floor(now / VISIT_MS), new Date(now).getDate()]);
+  return read.ws === ws ? read.past : undefined;
+}
+
+/** The Agent, at the list of what it can do (@mini/types agentIdeas.ts). */
+function showIdeas(store: ReturnType<typeof useStore>): void {
+  try { store.host.openView({ app: "dev.mini.agent", view: "main", params: { ideas: true } }); } catch { store.say("Couldn't open the Agent."); }
+}
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
-  const c = clock(store.minute.value);
+  const c = clock(store.minute.value), past = useLastVisit(preview);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
   const flags = store.setup.value;
   // The day in one line needs Schedule, and the room of a greeting across the grid.
@@ -119,7 +146,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
           <>
             <Lately preview={preview} other={
               <div class="chips" role="group" aria-label="Suggestions">
-                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+                {(fresh ? FIRST_SUGGESTIONS : suggestions(past, store.minute.value)).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => (s === WHAT_CAN ? showIdeas(store) : ask(s))}>{s}</Chip>)}
               </div>
             } />
             <span class="c-spacer" />
@@ -177,13 +204,16 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   useEffect(() => {
     if (preview || !count) return;
     const key = (e: KeyboardEvent) => {
+      // While editing the keys are the layout's: Enter on a tile or on a widget in the catalog must not open a request as well.
+      if (e.defaultPrevented || store.editing.peek()) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
       const index = Math.min(selected, count - 1);
       // The keys act on a row that the focus may not be on, so the row they moved to is said as well as drawn.
-      const go = (to: number) => { e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
+      // Past the last row and before the first the arrows are the page's again, so it scrolls.
+      const go = (to: number) => { if (to === index && e.key.startsWith("Arrow")) return; e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
       if (e.key === "j" || e.key === "ArrowDown") go(Math.min(index + 1, count - 1));
       else if (e.key === "k" || e.key === "ArrowUp") go(Math.max(index - 1, 0));
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
@@ -223,7 +253,10 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     <p class="sr" role="status">{said}</p>
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
+    {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton>
+      {/* What teammates handed over or asked is not a request: Portal has it, and "nothing to decide" must not read as nothing waiting. */}
+      {!preview && store.orgWorkspace() && store.decls.value.some((d) => d.appId === PORTAL_APP) && <LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: PORTAL_APP })}>From your team</LinkButton>}
+    </div>}
   </div>;
 }
 
@@ -293,7 +326,7 @@ function Links({ inst }: { inst: Instance }) {
   const scroller = useScrollCue<HTMLDivElement>([links.length]);
   const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
   if (!links.length) {
-    return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
+    return <EmptyPanel size="compact" fill icon="link" title="No links yet" body="Add links to the apps and sites you use most."
       actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
   }
   return (
@@ -333,7 +366,7 @@ function Summary({ state }: { state: WState }) {
         <div><Stat n={tasks(d.tasks?.due)} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
-          <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
+          <Button size="sm" onClick={() => store.open({ app: PORTAL_APP })}>Open Portal</Button>
         </div>
       </>}
     </div>

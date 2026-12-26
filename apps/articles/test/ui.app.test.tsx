@@ -161,7 +161,7 @@ it("shows a site's own page: every post, the offline switch, rename and unfollow
 it("welcomes a first visit with one next step", async () => {
   await start({ width: 1000, change: (s) => { s.sites = []; s.posts = []; s.saved = []; } });
   expect(document.querySelector("main h1")?.textContent).toBe("A quiet place to read");
-  expect(all("main button").map((b) => b.textContent)).toEqual(["Add your first site", "Bring sites from another reader"]);
+  expect(all("main button").map((b) => b.textContent)).toEqual(["Add a site or a page", "Bring sites from another reader"]);
   expect(all("main button.primary")).toHaveLength(1);
 });
 

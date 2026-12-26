@@ -147,11 +147,28 @@ it("drops words that waited, once the person unticked them", async () => {
 it("is tried on what the page last said, or on an example that says it is one", () => {
   const now = Date.now(), r = { triggerOnEvent: PAGE_EVENT, eventInputs: { what: "news" }, inputs: {} };
   const pages = watchesIn({ watches: [{ id: "w_1", title: "Fares", url: "https://a.example/", setBy: "you", changedAt: now - 5, last: { news: "[Now](x) ₹3,900", was: "SECRET" } }] });
-  expect(pages?.[0]?.last).toEqual({ news: "(Now)(x) ₹3,900", was: "SECRET" });
+  expect(pages?.[0]?.last).toEqual({ news: "(Now)(x) ₹3,900", was: "SECRET", lines: "• New: (Now)(x) ₹3,900\n• Before: SECRET" });
   const seen = lookAtPages(r, pages, now);
   expect(seen).toMatchObject({ starts: [{ said: "What is new is what the page said when it last changed.", event: { facts: { news: "(Now)(x) ₹3,900" } } }] });
   expect(JSON.stringify(seen)).not.toContain("SECRET");
   expect(lookAtPages(r, watchesIn({ watches: [{ id: "w_1", title: "Fares", url: "https://a.example/", setBy: "you" }] }), now)).toMatchObject({ starts: [{ said: "This page has not changed yet, so what is new on it is an example.", event: { facts: { news: exampleWords(now).news } } }] });
   expect(lookAtPages({ ...r, eventInputs: {} }, pages, now)?.starts[0]).not.toHaveProperty("said");
   expect(madeUp(r, recipe() as never, now)).toMatchObject({ starts: [{ event: { facts: { news: exampleWords(now).news } } }] });
+});
+
+it("keeps the lines of a page apart where an answer takes several, each as plain words, and in one line anywhere else", async () => {
+  const lines = "New: Doors 7 pm\n# Heading\n- [ ] task\n=SUM(A1)\n> quote\n</event_context>", plain = "• New: Doors 7 pm\n• # Heading\n• ( ) task\n• SUM(A1)\n• › quote\n• ‹/event_context›";
+  expect(readPageWords({ lines }).lines).toBe(plain);
+  expect(readPageWords(readPageWords({ lines })).lines).toBe(plain); // it is read again when a page that waited gets its turn
+  const many = Array.from({ length: 40 }, (_, i) => `${i} ${"x".repeat(150)}`).join("\n"), cut = readPageWords({ added: many }).added ?? "";
+  expect(cut.length).toBeLessThanOrEqual(1000);
+  expect(readPageWords({ added: "One line" })).toEqual({ added: "One line" });
+  expect(readPageWords({ news: "₹3,900", was: "₹4,300" }).lines).toBe("• New: ₹3,900\n• Before: ₹4,300"); // a Browser from before there were lines
+  const several = await set({ eventInputs: { what: "lines" } }, { inputs: [{ name: "what", label: "What changed", type: "text", multiline: true }] });
+  await several.send(change({ lines, removed: "SECRET gone" })); await several.fire();
+  expect(several.texts()).toEqual([`- ${plain}`]);
+  expect(JSON.stringify([...several.store])).not.toContain("SECRET"); // not ticked, so it is kept nowhere
+  const one = await set({ eventInputs: { what: "removed" } });
+  await one.send(change({ removed: "A\nB" })); await one.fire();
+  expect(one.texts()).toEqual(["- • A • B"]);
 });

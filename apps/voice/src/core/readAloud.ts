@@ -291,6 +291,15 @@ export function nameFor(r: ToRead, doc: Pick<Readable, "sentences">): string {
   return first.length > 80 ? `${first.slice(0, 79).replace(/\s+\S*$/, "")}…` : first;
 }
 
+/** "About 6 minutes" for a text that is not opened yet, or "" for one so short that nobody asks. */
+export function lengthSaid(text: string, rate: number): string {
+  const min = Math.ceil(minutesLeft([{ say: text.trim() } as Sentence], 0, rate));
+  return min <= 1 ? "" : `About ${min} minutes`;
+}
+/** Pasted words that are only a web address: there is nothing in them to read, and the page is not fetched for it. */
+export const isOnlyAddress = (text: string): boolean => !/\s/.test(text.trim()) && webUrl(text) !== undefined;
+export const ONLY_ADDRESS = "That is only an address, so there is nothing to read. Open the page in Browser and choose Read this page aloud, or paste its words here.";
+
 /** About how long the rest takes, in minutes, at `rate`. */
 export function minutesLeft(list: readonly Sentence[], at: number, rate: number): number {
   let chars = 0;

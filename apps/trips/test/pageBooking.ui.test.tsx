@@ -133,8 +133,10 @@ describe("one booking", () => {
     await run("trips.booking.add.v1", { trip: other, type: "flight", title: "To Frankfurt", from: "2027-05-14", fromTime: "22:40", code: "hx7k2p" });
     await mount(); await hand([OUT]);
     expect(said()).toContain("It is in a trip already"); expect(said()).toContain("Visit"); expect(said()).toContain("To Frankfurt");
-    await press("Open the trip");
+    await press("Open the booking"); await settle(40);
     expect(dialog()).toBeNull(); expect(root.querySelector("h1")?.textContent).toBe("Visit");
+    // The booking itself has the keyboard, among the others of that trip.
+    expect(document.activeElement?.closest("li")?.textContent).toContain("To Frankfurt");
     expect(await bookings(other)).toHaveLength(1);
     await hand([OUT]); await press("Add it again");
     expect(picked()).toContain("Visit");
@@ -218,6 +220,22 @@ describe("several bookings", () => {
     expect(text()).toContain("Added to Tuscany: 2 bookings");
     await press("Undo");
     expect((await bookings(id)).map((b) => b.title)).toEqual(["Flight AI 121"]);
+  });
+  it("that are all there already add nothing, and the first one opens, also twice", async () => {
+    const id = await tuscany();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14" });
+    for (const [b, day, fromTime] of [[ON, "2027-05-15", "07:05"], [OUT, "2027-05-14", "22:40"]] as const) await run("trips.booking.add.v1", { trip: id, type: "flight", title: b.title, from: day, fromTime });
+    await mount();
+    for (let i = 0; i < 2; i++) {
+      await hand([OUT, ON]);
+      expect(said()).toContain("They are in Trips already."); expect(said()).not.toContain("Add 0");
+      await press("Open the first one"); await settle(40);
+      expect(dialog()).toBeNull();
+      expect(document.activeElement?.closest("li")?.textContent).toContain("Chennai to Frankfurt");
+    }
+    expect(await bookings(id)).toHaveLength(3);
+    await hand([OUT, ON]); await tick(ON.title);
+    expect(said()).toContain("Add 1 booking");
   });
   it("a second press after one failed adds only the rest", async () => {
     await mount(); await hand([OUT, ON]);

@@ -19,6 +19,8 @@ const unlistedActionErrors = new WeakSet<Error>();
 export function isUnlistedAction(error: unknown): boolean {
   return error instanceof Error && unlistedActionErrors.has(error);
 }
+/** Whether a read of the Board failed because this Mini has no Board. */
+export const noBoardHere = (error: unknown): boolean => isUnlistedAction(error) || /^No installed app provides teamboard\./.test((error as { message?: string } | null)?.message ?? "");
 /**
  * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
  * host logs as an error), so the installed actions are asked first (kept for a few seconds) and a missing one is refused up front
@@ -115,7 +117,9 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
   }
   return value;
 }
-/** `most`: ask a project for up to this many (the portal sends 50 by itself, and never more than 200). */
+/** How many of a project's check-ins the portal sends by itself, and the most it ever sends. */
+export const FEED_FIRST = 50, FEED_MOST = 200;
+/** `most`: ask a project for up to this many. */
 export async function updates(client: Client, c: Context, most?: number): Promise<Update[]> {
   if (!personal(c) && c.project) {
     const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates${most ? `?limit=${most}` : ""}`);

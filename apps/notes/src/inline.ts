@@ -16,7 +16,7 @@ const INLINE = [
   "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 15: a footnote's mark (facts/footnotes.ts)
 ].join("|");
 /** Used with `matchAll`, which works on a copy: its place in a text is never kept. */
-export const INLINE_RE = new RegExp(INLINE, "g");
+export const INLINE_RE = new RegExp(INLINE, "gu");
 
 const TAIL = /[.,;:!?'"]$/;
 /** A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened. */

@@ -9,8 +9,10 @@
 // something else at each look (a "related stories" block, a rotating quote) moves by itself: from then on it is left out.
 import { latestAhead } from "@mini/types/snoozeRepeat";
 import { diffParagraphs, looksSignedIn, meaningfulChanges, noiseKey, onNeverList, wordCount } from "./lookAgain";
-import { snoozeLabel } from "./snooze";
+import { snoozeLabel, WHEN_CHANGED } from "./snooze";
 import type { Tab } from "./types";
+
+export { WHEN_CHANGED };
 
 /** On a tab while it waits for its page to change. */
 export interface SnoozeChange {
@@ -94,6 +96,28 @@ function changesOf(hunks: readonly Hunk[]): Pick<SnoozeBack, "changes" | "more">
     return e.map((x) => (x.kind === "changed" ? { kind: "now", text: cut(x.text), was: cut(x.before) } : { kind: x.kind === "added" ? "new" : "gone", text: cut(x.text) }));
   });
   return { ...(all.length ? { changes: all.slice(0, CHANGES_KEPT) } : {}), ...(all.length > CHANGES_KEPT ? { more: all.length - CHANGES_KEPT } : {}) };
+}
+
+const wordsOf = (s: string): string[] => s.toLowerCase().split(/[\s·]+/).map((w) => w.replace(/^[\p{P}\p{Z}]+|[\p{P}\p{Z}]+$/gu, "")).filter(Boolean);
+/** A line that was cut may end in the middle of a word. */
+const wholeWords = (s: string): string[] => { const all = wordsOf(s); return s.endsWith("…") ? all.slice(0, -1) : all; };
+/** The lines of a change that are kept to be told of are few: with this many there may have been more. */
+const LINES_FULL = 6;
+/**
+ * Whether what a watch of the same page found is what `changes` say: every word that came with them came there, and every line that went
+ * went there. By words, since one part of a page is not cut into the same lines as the whole of it.
+ */
+export function saidIn(changes: readonly BackChange[] | undefined, found: { added?: readonly string[]; gone?: readonly string[]; quote?: string }): boolean {
+  if (!changes?.length) return false;
+  const came = new Set([...(found.added ?? []), found.quote ?? ""].flatMap(wordsOf)), went = new Set((found.gone ?? []).flatMap(wordsOf));
+  if (!came.size && !went.size) return false;
+  const is = changes.map((c) => {
+    const text = wholeWords(c.text), was = wholeWords(c.was ?? "");
+    if (c.kind === "gone") return text.every((w) => went.has(w));
+    const fresh = text.filter((w) => !was.includes(w));
+    return fresh.length ? fresh.every((w) => came.has(w)) : was.filter((w) => !text.includes(w)).every((w) => went.has(w));
+  });
+  return (found.added?.length ?? 0) >= LINES_FULL || (found.gone?.length ?? 0) >= LINES_FULL ? is.some(Boolean) : is.every(Boolean);
 }
 
 /** Two places meet: they share a line, or one of them is a gap between lines that the other touches. */
@@ -220,8 +244,6 @@ function mayLook(url: string): boolean {
 /** Whether the choice is offered for a tab. The person's own "Never keep this site" and pages behind a sign-in show at the first look. */
 export const mayWait = (t: Pick<Tab, "url" | "private" | "agent" | "peek">): boolean => !t.private && !t.agent && !t.peek && mayLook(t.url);
 
-/** "When it changes": how the choice and a tab that waits are named, everywhere. */
-export const WHEN_CHANGED = "When it changes";
 /** Short, where a time would stand: "When it changes", or the time of a tab that waits for one. */
 export const snoozeSaid = (s: Pick<Tab, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
   s.snoozeChange ? WHEN_CHANGED : s.snoozedUntil ? snoozeLabel(s.snoozedUntil, now) : "";

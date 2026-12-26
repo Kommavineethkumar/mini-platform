@@ -3,7 +3,7 @@ import { reachText } from "../../state/mcpConsentWords";
 
 export { toolTitle } from "../../state/mcpConsentWords";
 
-export type McpStatus = "disabled" | "needs_consent" | "idle" | "starting" | "running" | "error";
+export type McpStatus = "disabled" | "needs_consent" | "needs_sign_in" | "idle" | "starting" | "running" | "error";
 export type McpEffect = "none" | "local" | "external" | "destructive";
 
 export interface McpTool {
@@ -27,12 +27,18 @@ export interface McpServer {
   sandbox?: boolean; opens?: { change: string[] };
   /** How many tools wait for the person. */
   waiting?: number;
+  /** Signed in on its own page (to `host`, with this access; `wants`: a tool wanted more, `more` names it where the service did), or it needs that. */
+  signIn?: { state: "in"; host: string; scopes: string[]; at: number; more: string[]; wants: boolean } | { state: "needed"; ended: boolean } | null;
 }
+/** A sign-in that is ready to open: the page, whose it is, and what is asked for there (`new`: not given before). */
+export interface McpSignIn { id: string; page: string; host: string; server: string; scopes: string[]; new: string[]; endsAt: number }
+export interface McpSignInStep { state: "waiting" | "checking" | "done" | "failed"; message?: string; reason?: string | null }
 export interface McpServersResponse { path: string; servers: McpServer[]; /** Whether this computer can keep a program to its own folder. */ canLimit?: boolean }
 
 export const STATUS_META: Record<McpStatus, { text: string; pill: "ok" | "warn" | "danger" | "neutral" | "progress" }> = {
   disabled: { text: "Off", pill: "neutral" },
   needs_consent: { text: "Needs your OK", pill: "warn" },
+  needs_sign_in: { text: "Needs sign-in", pill: "warn" },
   idle: { text: "Ready", pill: "neutral" },
   starting: { text: "Starting", pill: "progress" },
   running: { text: "Running", pill: "ok" },
@@ -59,10 +65,12 @@ export function toolsLine(s: Pick<McpServer, "tools" | "waiting">): string {
 }
 
 /** The primary button for a server, by state. */
-export function primaryAction(s: McpServer): { label: string; action: "start" | "enable" | "stop" } | undefined {
+export function primaryAction(s: McpServer): { label: string; action: "start" | "enable" | "stop" | "sign-in" } | undefined {
   if (!s.enabled) return { label: "Turn on", action: "enable" };
+  if (s.consented && s.signIn?.state === "in" && s.signIn.wants) return { label: "Give more access", action: "sign-in" };
   if (s.status === "running" || s.status === "starting") return { label: "Stop", action: "stop" };
   if (s.status === "needs_consent") return { label: "Allow and start", action: "start" };
+  if (s.status === "needs_sign_in") return { label: "Sign in", action: "sign-in" };
   return { label: s.status === "error" ? "Try again" : "Start", action: "start" };
 }
 

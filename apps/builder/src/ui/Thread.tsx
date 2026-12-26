@@ -33,8 +33,10 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
-  /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
+  /** What the app would read from other apps (core/app/crossApp.ts `usesLine`), while the engine waits for Allow or Not now. */
   uses?: string;
+  /** Some of it is from a website (core/app/webData.ts): Mini asks about that itself when the app first reads it. */
+  usesWeb?: boolean;
   /** The same requests in full (hosts, folders, the app's reason), when the engine gave them: the words name the exact site. */
   asks?: readonly CapDraft[];
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
@@ -102,6 +104,8 @@ export interface ThreadProps {
   notes?: ThreadNotes;
   /** The rules that the team has for all its apps (core/teamRules.ts), in a line. Absent: there are none. */
   rules?: { line: string; on: boolean; onOpen: () => void };
+  /** Which style the app is in, and a way to another (Styles.tsx). */
+  style?: ComponentChildren;
   /**
    * Words to put in the box, for the person to read, edit and send (Feedback comes home's Change this). A new `key` fills it
    * again; nothing is sent until they send it.
@@ -109,8 +113,8 @@ export interface ThreadProps {
   fill?: { ask: string; key: number };
   /** The box has taken the words of this key. */
   onFilled?: (key: number) => void;
-  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. */
-  words?: { get: () => string; set: (text: string) => void };
+  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. `kept`: those from before Mini closed. */
+  words?: { get: () => string; set: (text: string) => void; kept?: string };
   /** What the app was made from, with the way back (ui/origins.tsx): the first line of the chat. Absent: it was made from words alone. */
   origin?: ComponentChildren;
   /** Shown above the chat (Versions in pictures, Labs). */
@@ -469,11 +473,12 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
-  const [text, setText] = useState(() => words?.get() ?? "");
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
+  const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
   useEffect(() => { wordsRef.current?.set(text); }, [text]);
+  useEffect(() => { if (words?.kept && !text) setText(words.kept); }, [words?.kept]);
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   // Nothing more can be asked for until the change that runs is done, or one of those in line has started.
   const waits = running !== undefined && (!lineUp || lineFull);
@@ -695,7 +700,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
-                <p>This lets the app {running.uses}. It can only read, never change anything there.</p>
+                <p>{running.uses}{running.usesWeb ? " Mini asks you once more when the app first opens." : ""}</p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>
@@ -776,6 +781,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </div>
         </div>
       )}
+      {style}
       {rules && (
         <button type="button" class={`bd-notes-line${rules.on ? " has-notes" : ""}`} onClick={rules.onOpen} title="See your team's rules for apps">
           <Icon name="users" size={12} /><span class="ell">{rules.line}</span>

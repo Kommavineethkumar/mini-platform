@@ -117,6 +117,18 @@ describe("AGT-08 · the run page", () => {
     for (const has of [".run-count", ".trace", ".rh-record"]) expect(tech.querySelector(has)).not.toBeNull();
   });
 
+  it("the button for the earlier lines goes with its press, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await open(c, run({ endedAt: 60_001, segments: [], steps: Array.from({ length: 50 }, (_, i) => i % 2
+      ? step({ id: `s${i}`, action: "notes.write.v1", title: `Write ${i}`, risk: "write_local", startedAt: i, endedAt: i + 1 })
+      : step({ id: `s${i}`, action: "notes.read.v1", title: `Read ${i}`, risk: "read", startedAt: i, endedAt: i + 1 })) }));
+    const told = byLabel("What it did"), more = must([...told.querySelectorAll("button")].find((b) => /^Show \d+ earlier$/.test(b.textContent ?? "")));
+    more.focus(); await act(() => more.click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(told.querySelector("button.rh-row"));
+  });
+
   it("shows what goes into the file before it is saved, without secrets, and takes out the words you name", async () => {
     const { c } = await setup();
     const files: string[] = [];
@@ -231,6 +243,30 @@ describe("Inspector Run details availability", () => {
     await draw({ ...selected, runs: { ...selected.runs, [exact.id]: exact } });
     expect(panel().textContent).toContain("Current saved details");
     expect(panel().textContent).not.toMatch(/aren’t available|Older saved details/);
+  });
+
+  it("keeps the keyboard beside a pin that was taken out, and a goal's Evidence opens with a press", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // no layout here: everything shows
+    const { c: real } = await setup();
+    const show = () => act(() => render(<Inspector c={real} s={real.state} />, root));
+    const conv = { ...conversation, pinnedContext: [], goal: { id: "g", objective: "Ship", status: "active", successCriteria: [{ id: "a", text: "Tests pass", met: true, evidence: "All 12 passed" }], usage: { tokens: 0, ms: 0, continuations: 0 }, limits: { maxContinuations: 3 } } } as unknown as Conversation;
+    await real.store.saveConversation(conv, { raw: true });
+    real.set({ convs: await real.store.listConversations() });
+    await act(async () => { await real.open(conv.id); });
+    for (const content of ["one", "two"]) await act(async () => { await real.pinContext({ kind: "text", label: content, content }); });
+    await act(() => { real.toggleInspector(true, "context"); });
+    await show();
+    byLabel("Unpin one").focus();
+    await act(async () => { byLabel("Unpin one").click(); });
+    await settle();
+    await show();
+    await settle();
+    expect(document.activeElement).toBe(byLabel("Unpin two"));
+    await act(() => { real.toggleInspector(true, "plan"); });
+    await show();
+    const evidence = q("details.ag-fold > summary");
+    expect([evidence.textContent, evidence.parentElement?.textContent]).toEqual(["Evidence", "EvidenceAll 12 passed"]);
+    drawn.mockRestore();
   });
 
   it("keeps the genuinely empty Run tab even if an unrelated session has a run", async () => {

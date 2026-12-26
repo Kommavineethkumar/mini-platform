@@ -239,9 +239,10 @@ watchdog() { # step pid, limit in seconds, flag file
   tree="$pid $(descendants "$pid" | tr '\n' ' ')"
   # shellcheck disable=SC2086 # $tree is one pid per word
   signal_step TERM "$pid" $tree
+  local grace="${GATE_KILL_GRACE:-3}"
   i=0
   # shellcheck disable=SC2086
-  while [ "$i" -lt 3 ] && any_alive $tree; do
+  while [ "$i" -lt "$grace" ] && any_alive $tree; do
     sleep 1; i=$((i + 1))
   done
   # shellcheck disable=SC2086

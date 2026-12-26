@@ -54,6 +54,20 @@ describe("send to your desktop", () => {
     expect(root.querySelector("textarea")?.value).toBe("Book a table");
   });
 
+  it("a dropped file that the window is not given says where files go, and a dropped link still lands", () => {
+    const drop = (root: HTMLElement, uri: string) => {
+      const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { files: [], types: ["text/uri-list", "text/html"], getData: (k: string) => (k === "text/uri-list" ? uri : "") } });
+      act(() => { root.querySelector("textarea")?.dispatchEvent(e); });
+      return e.defaultPrevented;
+    };
+    const { root } = mount();
+    expect(drop(root, "https://harbour.example/")).toBe(false);
+    expect(root.querySelector('[role="status"]')?.textContent ?? "").not.toContain("dropped");
+    expect(drop(root, "")).toBe(true);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("A file can't be dropped here. Open the Agent, press Add, then Attach files.");
+    expect(root.querySelector("textarea")?.value).toBe("");
+  });
+
   it("shows the Send to picker in plain words once a terminal is running", () => {
     const { root } = mount({ sessions: [TERMINAL] });
     const select = root.querySelector<HTMLSelectElement>('select[aria-label="Send to"]');

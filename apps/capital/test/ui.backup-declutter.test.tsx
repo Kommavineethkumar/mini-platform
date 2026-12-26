@@ -45,11 +45,11 @@ describe("Capital History & backup, decluttered", () => {
 
   it("says what to do when there are no hours, and draws no empty output line", async () => {
     await act(() => render(view([]), host));
-    expect(host.textContent).toContain("No hours yet. Once you plan and close hours");
+    expect(host.textContent).toContain("No hours yet Once you plan and close hours");
     await act(() => { [...host.querySelectorAll("button")].find(b => b.textContent === "Go to Today")?.click(); });
     expect(onToday).toHaveBeenCalledOnce();
     await act(() => render(view([hour]), host));
-    expect(host.textContent).not.toContain("No hours yet.");
+    expect(host.textContent).not.toContain("No hours yet");
     expect(host.querySelector("article p")).toBeNull();
     await act(() => render(view([{ ...hour, output: "A plan" }]), host));
     expect(host.querySelector("article p")?.textContent).toBe("A plan");
