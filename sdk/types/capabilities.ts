@@ -12,6 +12,27 @@ export const CAPABILITY_IDS = [
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
 
+/** Second parts under which a country's names are registered (`co.uk`), and endings of one country only. As in host_range.rs. */
+const SECOND = new Set(["ac", "co", "com", "edu", "go", "gob", "gouv", "gov", "ltd", "mil", "ne", "net", "nom", "or", "org", "plc", "sch"]);
+const EXACT = new Set(["me.uk", "nhs.uk", "id.au", "asn.au", "firm.in", "gen.in", "ind.in", "my.id", "web.id"]);
+
+/**
+ * What one entry of `net.fetch` `hosts` reaches when that is more than one site: "any website", "any website ending in .com".
+ * Undefined for a named host and for one site's subdomains. The host's `mini_contract::host_range`; both run
+ * sdk/js/contract/host-range.cases.json.
+ */
+export function wideHost(entry: string): string | undefined {
+  const host = entry.trim().toLowerCase().replace(/:\d+$/, "");
+  if (host === "*" || host === "*.*") return "any website";
+  if (!host.startsWith("*.")) return undefined;
+  const end = host.slice(2).replace(/\.+$/, "");
+  const parts = end.split(".");
+  const [first = "", country = ""] = parts;
+  const registry = parts.length === 1 ? first !== "" && !["internal", "local", "localhost"].includes(first)
+    : parts.length === 2 && ((country.length === 2 && SECOND.has(first)) || EXACT.has(end));
+  return registry ? `any website ending in .${end}` : undefined;
+}
+
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const join = (xs: string[], max = 3) => (xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} and ${xs.length - max} more`);
 
@@ -119,8 +140,10 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this computer", sensitive: true };
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
-      const wide = hosts.some((h) => h === "*" || h === "*.*");
-      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide || !hosts.length };
+      // The wide ones come first, so none of them is folded into "and 2 more".
+      const wide = [...new Set(hosts.flatMap((h) => wideHost(h) ?? []))];
+      const named = wide.includes("any website") ? "any website" : join([...wide, ...hosts.filter((h) => !wideHost(h))], Math.max(3, wide.length));
+      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${named}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide.length > 0 || !hosts.length };
     }
     // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
     case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };

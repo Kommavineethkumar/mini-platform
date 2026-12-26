@@ -1,6 +1,6 @@
 # Kit parts
 
-Twelve composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
+Thirteen composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
 (`parts/<name>.css`) and a test (`parts/<name>.test.tsx`). All of them except Disclosure (not in the gallery yet) are
 shown, with their main variants and states, in the kit gallery (`ui/shell/lab/kit/main.tsx`, sections `parts-*`).
 
@@ -171,3 +171,16 @@ Trips and the other home and money apps use it, so that they read as one family.
 Where the app knows the kind of a thing, it holds one table of glyph and tone for its kinds. Where it only has a name the person typed,
 `pictureOf(name, other)` finds a picture from everyday words, and `toneOf(name)` gives a name a colour that stays with it. A new picture is
 one line in `tools/icons/home-glyphs.json`, then `node tools/icons/generate.mjs`; a new word goes in `homePictures.ts`.
+
+## SideHead
+
+**Purpose.** The small heading over a group of rows in an app's side list: "Pinned", "Today", a project's name.
+
+**Props.** `title`, `icon`, `count`, `tone` (`attention`), `open` + `onToggle(open)` (makes it a button that folds the
+group), `mark` (a named mark that something inside a folded group is new), `attrs` (`data-*`, such as `useListMotion`'s key).
+
+**Variants.** Plain words, or a fold with a chevron that shows on hover, on focus and while folded. The count shows while
+folded, and always with `tone="attention"`. It stands beside its rows, not around them, so the rows stay in one container.
+
+**When to use.** Hand-written `list-head`, `sec` or `cap` headings in a side list. `Disclosure` is for a form's or a
+settings page's "More options". The Agent's list is the example ([agent-side-list](../agent-side-list.md)).
