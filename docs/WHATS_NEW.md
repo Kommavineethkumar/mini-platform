@@ -644,6 +644,8 @@ New app. Add it from the Library.
 - **Where you sleep:** See which nights have a place to stay, and add one for the nights that do not.
 - **Things at the same time:** A booking that overlaps with something else on the day says so.
 - **Call from a booking:** Press the phone number on a booking to call it.
+- **A journal for each day:** Once a trip begins, write a few words about a day, name its best moment and add photos. Add many at once, and each goes to the day it was taken.
+- **The trip as a page to keep:** Open one page with a cover, the best moments, where you slept and every day with its photos. Save it as one file that opens in any browser. Your journal stays on your computer, also when the trip is shared.
 
 ### Chores
 
