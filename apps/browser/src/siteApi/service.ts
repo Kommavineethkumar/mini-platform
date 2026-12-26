@@ -24,7 +24,7 @@ export function apiWords(p: ApiProblem, api: SiteApi, says?: string): string {
     case "slow": return `${site} took too long.`;
     case "offline": return "This computer is offline.";
     case "no_window": return "Mini has no window here to open the site in. It works in the Mini app on a computer.";
-    case "blocked": return `Mini does not call ${site}: your organization blocks it, or it is a mail, bank or sign-in site, or one on your own list of sites Mini never keeps.`;
+    case "blocked": return `Mini does not call ${site}: your organisation blocks it, or it is a mail, bank or sign-in site, or one on your own list of sites Mini never keeps.`;
     case "too_large": return `What ${site} answered is too large for Mini to pass on.`;
     default: return "Something went wrong.";
   }

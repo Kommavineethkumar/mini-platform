@@ -55,7 +55,7 @@ export async function startApi(tab: OpenTab): Promise<void> {
     if (over) return;
     const now = tabs.peek().tabs.find((t) => t.id === tabId);
     if (!now) { closeListening(); return; }
-    const no = !isWebUrl(now.url) ? "" : never === null ? "Mini couldn’t read your list of sites it never keeps. Try again." : onNeverList(now.url, never) ? "Mini makes no API of mail, bank and sign-in sites, or of sites on your own list of sites it never keeps." : blockedByOrg(now.url) ? "Your organization blocks this site." : undefined;
+    const no = !isWebUrl(now.url) ? "" : never === null ? "Mini couldn’t read your list of sites it never keeps. Try again." : onNeverList(now.url, never) ? "Mini makes no API of mail, bank and sign-in sites, or of sites on your own list of sites it never keeps." : blockedByOrg(now.url) ? "Your organisation blocks this site." : undefined;
     // Such a page is not listened to at all.
     const heard = no === undefined && (await ear.listen().catch(() => false));
     if (over) return;
