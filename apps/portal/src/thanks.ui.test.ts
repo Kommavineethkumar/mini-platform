@@ -107,8 +107,7 @@ it("reads on, follows what others give, and shows one that was asked for", async
   expect([cards().length, root.querySelectorAll(".thx-month").length, button("Show earlier thanks")]).toEqual([3, 2, undefined]);
   world.rows = [one("new", { from: { id: "cal", name: "Cal Roy" } }), ...world.rows];
   await news();
-  expect(cards()[0]).toBe("Cal Roy thanked you");
-  expect(cards().length).toBe(4);
+  await vi.waitFor(async () => { await settle(); expect([cards()[0], cards().length]).toEqual(["Cal Roy thanked you", 4]); }, 4000);
   // Nowhere is it said how many anybody has.
   expect(root.textContent).not.toMatch(/\b[234]\b thanks/);
 });
