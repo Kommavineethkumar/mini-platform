@@ -113,7 +113,7 @@
     {
       "id": "sysmon.record.v1",
       "title": "Note how much Mini uses",
-      "description": "Only System Monitor itself runs this, every five minutes while recording is on, to keep its record of how Mini runs and to go by the person's limits. To look back use sysmon.history.v1, for limits sysmon.limits.v1.",
+      "description": "System Monitor runs this by itself every five minutes while recording is on, to keep its record of how Mini runs and to go by the person's limits. To look back use sysmon.history.v1, for limits sysmon.limits.v1.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "recorded": { "type": "boolean" }, "nothingToDo": { "type": "boolean" } }, "required": ["recorded"] },
       "sideEffect": "local",

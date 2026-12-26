@@ -78,7 +78,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
 
   const session = to === null ? undefined : choices.find((c) => c.session === to);
   const seen = to === null ? undefined : peeks.get(to);
-  const intoKind = seen?.kind ?? session?.kind ?? kind, into = LANES[session ? intoKind : kind];
+  const intoKind = seen?.kind ?? session?.kind ?? kind, into = session ? seen?.lanes?.(intoKind) ?? LANES[intoKind] : LANES[kind];
   const lane = into.find((l) => l.id === (to === null ? undefined : lanes[to])) ?? into[0];
   // A picture is one card: it shows as it will on the board, and its words can be put better first.
   const [only] = arrival.cards, picture = arrival.cards.length === 1 ? only?.media : undefined;

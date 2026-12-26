@@ -42,6 +42,8 @@ export const REPLAY_STEP_MS = 420;
 
 /** Lanes whose new cards are decisions, with how a decision there is said. */
 const DECISION_LANES: Readonly<Record<string, string>> = { decided: "Decided", actions: "New action", done: "Done" };
+/** The names those lanes start with (model.ts LANES), which the words above say well. */
+const OWN_NAMES: ReadonlySet<string> = new Set(["Decided", "Actions", "Done"]);
 
 export type Mode = "late" | "away";
 
@@ -214,7 +216,8 @@ export function storyOf(input: StoryInput): Story | null {
   const decided = newCards.filter((c) => DECISION_LANES[c.lane]).sort((a, b) => b.at - a.at);
   const first = decided[0];
   if (first) {
-    const word = DECISION_LANES[first.lane] ?? "Decided";
+    // A lane people gave another name is called by it.
+    const lane = board.lanes.find((l) => l.lane.id === first.lane)?.lane, word = lane && !OWN_NAMES.has(lane.title) ? lane.title : DECISION_LANES[first.lane] ?? "Decided";
     const text = onBoard.get(first.id)?.text ?? "";
     const more = decided.length > 1 ? `, and ${count(decided.length - 1, "more", "more")}` : "";
     beats.push({ icon: "check", at: first.at, weight: 6, text: `${word}: ${quote(text)}${more}.` });

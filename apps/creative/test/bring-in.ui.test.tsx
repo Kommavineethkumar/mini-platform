@@ -122,6 +122,18 @@ describe("opening it", () => {
 });
 
 describe("picking and adding", () => {
+  it("adds them to a lane people made themselves", async () => {
+    await open([card("a"), { id: "lane:own-risks01", value: { t: "lane", title: "Risks", color: "", pos: 9000, gone: "", by: BEN, at: 1 } }]);
+    root.querySelector<HTMLTextAreaElement>('[data-lane="own-risks01"] .lane-add textarea')?.focus();
+    await act(async () => { (document.activeElement as HTMLElement).blur(); });
+    await bring();
+    await pick("Fix login");
+    await act(async () => { primary()?.click(); });
+    await settle();
+    expect(laneCards("own-risks01").map((c) => c.querySelector(".card-text")?.textContent)).toEqual(["Fix login"]);
+    expect(notice()).toContain("Risks");
+  });
+
   it("keeps picks over tabs and searches, adds them as one step from where each came, and Undo takes them off", async () => {
     await open([card("a", { text: "Mine" })]);
     root.querySelector<HTMLTextAreaElement>('[data-lane="notes"] .lane-add textarea')?.focus();
