@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The icon of a message pops a beat after the message rose (motion.css).
+  ".mini-toast:not(.needs) > .ti > svg{animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards;}",
+  ':root[data-motion="reduced"] .mini-toast > .ti > svg{animation-name: mini-fade;animation-delay: 0s;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-toast > .ti > svg{animation-name: mini-fade;animation-delay: 0s;}}',
   // Forms and waiting (controls.css, motion.css): growing text boxes, what is left of a limit, a file dropped on "Choose file", errors that arrive.
   'textarea.inp:where([data-grows]){field-sizing: content;min-height: calc(var(--rows, 4) * 1lh + 2 * var(--sp-2));max-height: max(calc(var(--rows, 4) * 1lh + 2 * var(--sp-2)), min(16lh, calc(50 * var(--dvh))));}',
   '.mini-left{position: absolute;top: 0;inset-inline-end: 0;font-size: var(--fs-sm);color: var(--muted);}',
