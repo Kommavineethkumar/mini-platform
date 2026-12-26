@@ -51,7 +51,7 @@ export function Plot({ f, c, sheet, id, name, high, onPart }: { f: Figures; c: C
     // With one series every arrow goes along the steps; dots are gone through in the order of the table.
     const along = many ? a : a || b, to = now ? { i: Math.max(0, Math.min(n - 1, now.i + along)), s: many ? Math.max(0, Math.min(last, Math.max(now.s, 0) + b)) : 0 } : { i: along < 0 || along === Infinity ? n - 1 : 0, s: 0 };
     setOver(null); setHeld(to); setTold(say(to));
-    const p = d.h > high ? d.spot(to).y : -1;
+    const p = d.h > high && !d.whole ? d.spot(to).y : -1;
     if (p >= 0 && box.current) { const el = box.current; if (p < el.scrollTop + 30) el.scrollTop = Math.max(0, p - 40); else if (p > el.scrollTop + high - 40) el.scrollTop = p - high + 60; }
   };
   const spot = sound && sound.i >= 0 ? d.spot(sound) : null, left = spot ? Math.max(4, Math.min(w - TIP - 4, spot.x > w / 2 ? spot.x - TIP - 14 : spot.x + 14)) : 0, as = c.kind === "line" ? "line" as const : "fill" as const;
@@ -60,12 +60,12 @@ export function Plot({ f, c, sheet, id, name, high, onPart }: { f: Figures; c: C
     <div class="ch-plot">
       {/* biome-ignore lint/a11y/useSemanticElements: a picture whose parts are gone through with the arrow keys, not a set of form fields */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the one stop from which the arrow keys go through the parts */}
-      <div ref={box} class="ch-box" role="group" tabIndex={0} aria-label={`${name}. Arrow keys go from figure to figure, Enter shows the rows of one.`} style={{ height: `${Math.min(d.h, high)}px` }} data-tall={d.h > high ? "" : undefined}
+      <div ref={box} class="ch-box" role="group" tabIndex={0} aria-label={`${name}. Arrow keys go from figure to figure, Enter shows the rows of one.`} style={{ height: `${d.whole ? d.h : Math.min(d.h, high)}px` }} data-tall={d.h > high && !d.whole ? "" : undefined}
         onKeyDown={keys} onBlur={() => setHeld(null)} onPointerMove={(e) => { const a = where(e); setOver(a && a.i >= 0 ? a : null); }} onPointerLeave={() => setOver(null)}
         onClick={(e) => { const a = where(e); if (a) onPart(a); }}>
         <svg class="ch-svg" data-kind={c.kind} width={d.w} height={d.h} viewBox={`0 0 ${d.w} ${d.h}`} aria-hidden="true"><Textures id={id} />{d.body}</svg>
       </div>
-      {tip && <div class="ch-tip" aria-hidden="true" style={{ left: `${left}px`, top: `${Math.max(0, Math.min(high - 40, spot.y - (box.current?.scrollTop ?? 0) - 16))}px` }}>
+      {tip && <div class="ch-tip" aria-hidden="true" style={{ left: `${left}px`, top: `${Math.max(0, Math.min((d.whole ? d.h : high) - 40, spot.y - (box.current?.scrollTop ?? 0) - 16))}px` }}>
         {dot && c.dots ? <><p class="ch-tip-h">{f.series.length > 1 ? f.series[dot.s].label : `Row ${(dot.row + 1).toLocaleString("en-US")}`}</p>
           {[c.dots.x, c.dots.y].map((k) => <p key={k} class="ch-tip-l"><span class="ch-tip-n">{sheet.columns[k].name}</span><b>{sheet.text(dot.row, k)}</b></p>)}</>
           : step && <><p class="ch-tip-h">{step.label}</p>

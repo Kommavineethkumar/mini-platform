@@ -10,11 +10,18 @@ import { apart, areaPath, around, barPath, dates, fitted, linePath, ringPath, ty
 
 export interface At { i: number; s: number }
 export interface Room { w: number; h: number; /** The size of small letters. */ em: number; id: string }
-export interface Drawing { body: ComponentChildren; w: number; h: number; spot(at: At): Spot; near(x: number, y: number): At | null; /** Arrow keys go down the steps and not along them. */ down?: boolean }
+export interface Drawing { body: ComponentChildren; w: number; h: number; spot(at: At): Spot; near(x: number, y: number): At | null; /** Arrow keys go down the steps and not along them. */ down?: boolean; /** All of it stands there at once, whatever height was chosen. */ whole?: boolean }
 
 const tone = (slot: number, rest?: boolean): string => (rest ? "ch-rest" : slot < 0 ? "ch-one" : `ch-s${slot}`);
 const fillOf = (id: string, slot: number): string | undefined => (slot > 0 ? `url(#${id}-t${slot})` : undefined);
-const short = (f: Figures, c: Cell): string => (c.value === null ? "" : shortNumber(c.value, f.look));
+/** A figure beside its part: without the digits nobody reads there. All of it is in the box beside the part and in the table. */
+function short(f: Figures, c: Cell): string {
+  const v = c.value, n = Math.abs(v ?? 0), money = !!f.look?.prefix.trim() && f.look.decimals > 0;
+  if (v === null) return "";
+  if (n >= 100 && n < 1e4) return shortNumber(Math.round(v), f.look);
+  const said = shortNumber(v, f.look);
+  return money && n < 100 ? said.replace(/\.(\d)$/, ".$10") : said;
+}
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
 /** The textures: quiet lines or dots of the ground over the colour, the first series without. */
@@ -50,13 +57,14 @@ function upAxis(f: Figures, scale: Scale, r: Room, top: number, bottom: number, 
 /** The names under the steps: the ones that fit, each year once. */
 function along(f: Figures, x: (i: number) => number, band: number, width: number, y: number, size: number, over: At | null): VNode {
   if (f.time) return <g>{axisMarks(f.steps.map((s) => s.label), (width * 11) / size).map((m) => <g key={m.at}><text x={x(m.at)} y={y} class="ch-t mid">{m.name}</text>{m.year && <text x={x(m.at)} y={y + size * 1.3} class="ch-t mid strong">{m.year}</text>}</g>)}</g>;
-  const every = Math.max(1, Math.ceil(44 / band));
+  // Names in full at some of the steps say more than the first letters of each.
+  const room = Math.min(Math.max(...f.steps.map((s) => widthOf(s.label, size))) + 10, 92), every = band >= Math.min(room, 44) ? 1 : Math.ceil(room / band);
   return <g>{f.steps.map((s, i) => (i % every ? null : <text key={i} x={x(i)} y={y} class={`ch-t mid${over?.i === i ? " on" : ""}`}>{fitted(s.label, band * every - 6, size)}</text>))}</g>;
 }
 const twoLines = (f: Figures): boolean => f.time && f.steps.some((s) => /\S\s+\d{4}$/.test(s.label));
 
 function upright(f: Figures, c: Chart, r: Room, over: At | null): Drawing {
-  const { em } = r, n = f.steps.length, on = stacked(c), k = on ? 1 : f.series.length, top = em * 1.8, bottom = r.h - em * (twoLines(f) ? 3.1 : 1.9), right = 4, ax = upAxis(f, scaleOf(valuesOf(f, c), steps(r.h)), r, top, bottom, right), wide = r.w - ax.left - right, band = wide / n;
+  const { em } = r, n = f.steps.length, k1 = f.series.length < 2, on = stacked(c), k = on ? 1 : f.series.length, top = em * 1.8, bottom = r.h - em * (twoLines(f) ? 3.1 : 1.9), right = 4, ax = upAxis(f, scaleOf(valuesOf(f, c), steps(r.h)), r, top, bottom, right), wide = r.w - ax.left - right, band = wide / n;
   const x = (i: number) => ax.left + (i + 0.5) * band, gap = k > 1 ? 2 : 0, bar = clamp((band * (k > 1 ? 0.8 : 0.66) - gap * (k - 1)) / k, 1, k > 1 ? 24 : 36), group = bar * k + gap * (k - 1), y0 = ax.y(0);
   const sums = f.steps.map((s) => (on || k === 1 ? short(f, s) : "")), roomy = n <= 24 && Math.max(...sums.map((t) => widthOf(t, em))) <= band - 4, most = f.steps.reduce((a, s, i) => ((s.value ?? -Infinity) > (f.steps[a].value ?? -Infinity) ? i : a), 0);
   const tops: Spot[][] = f.steps.map(() => []);
@@ -73,7 +81,7 @@ function upright(f: Figures, c: Chart, r: Room, over: At | null): Drawing {
         const a = ax.y(Math.max(from, to)), b = ax.y(Math.min(from, to)), cut = on && from !== 0 ? 2 : 0, high = Math.max(b - a - cut, v ? 1 : 0);
         tops[i][j] = { x: left + bar / 2, y: v >= 0 ? a : b };
         const tip = !on || last[v >= 0 ? 0 : 1] === j;
-        return <path key={j} d={barPath(left, v >= 0 ? a : b - high, bar, high, tip ? (v >= 0 ? "up" : "down") : "none")} class={`ch-fill ${tone(se.slot, se.rest || s.rest)}`} style={!s.rest && !se.rest && fillOf(r.id, se.slot) ? { fill: fillOf(r.id, se.slot) } : undefined} data-at={`${i}:${j}`} data-dim={over && over.i === i && over.s >= 0 && over.s !== j && f.series.length > 1 ? "" : undefined} />;
+        return <path key={j} d={barPath(left, v >= 0 ? a : b - high, bar, high, tip ? (v >= 0 ? "up" : "down") : "none")} class={`ch-fill ${tone(se.slot, se.rest || (k1 && s.rest))}`} style={!(k1 && s.rest) && !se.rest && fillOf(r.id, se.slot) ? { fill: fillOf(r.id, se.slot) } : undefined} data-at={`${i}:${j}`} data-dim={over && over.i === i && over.s >= 0 && over.s !== j && f.series.length > 1 ? "" : undefined} />;
       })}
       {sums[i] && (roomy || (i === most && over?.i !== i)) && <text x={clamp(x(i), ax.left + widthOf(sums[i], em) / 2, r.w - widthOf(sums[i], em) / 2)} y={(s.value ?? 0) < 0 && !on ? ax.y(s.value ?? 0) + em * 1.2 : ax.y(on ? up : s.value ?? 0) - em * 0.45} class="ch-t mid value">{sums[i]}</text>}
     </g>;
@@ -83,7 +91,7 @@ function upright(f: Figures, c: Chart, r: Room, over: At | null): Drawing {
 }
 
 function lying(f: Figures, c: Chart, r: Room, over: At | null): Drawing {
-  const { em } = r, n = f.steps.length, on = stacked(c), k = on ? 1 : f.series.length, thin = k > 1 ? Math.max(em * 1.15, 11) : 0, row = clamp(r.h / n, k > 1 ? k * (thin + 2) + 10 : em * 2.2, k > 1 ? 400 : 44), h = Math.max(row * n, 1), bar = k > 1 ? Math.min((row - 10) / k - 2, 20) : clamp(row * 0.6, 8, 24), group = bar * k + 2 * (k - 1);
+  const { em } = r, n = f.steps.length, k1 = f.series.length < 2, on = stacked(c), k = on ? 1 : f.series.length, thin = k > 1 ? Math.max(em * 1.15, 11) : 0, row = clamp(r.h / n, k > 1 ? k * (thin + 2) + 10 : em * 2.2, k > 1 ? 400 : 44), h = Math.max(row * n, 1), bar = k > 1 ? Math.min((row - 10) / k - 2, 20) : clamp(row * 0.6, 8, 24), group = bar * k + 2 * (k - 1);
   const names = Math.min(Math.max(...f.steps.map((s) => widthOf(s.label, em * 1.09)), 0) + 12, Math.max(r.w * 0.36, 90)), sums = f.steps.map((s) => (on || k === 1 ? [s.value === null ? s.shown : s.shown.length > 14 ? short(f, s) : s.shown] : s.cells.map((q) => short(f, q)))), said = Math.max(...sums.flat().map((t) => widthOf(t, em)), 0) + 10;
   const all = valuesOf(f, c), low = Math.min(0, ...all), high = Math.max(0, ...all), span = high - low || 1, below = low < 0 ? said : 0, from = names + below, wide = Math.max(r.w - from - said - 2, 20), x = (v: number) => from + ((v - low) / span) * wide, x0 = x(0), tips: Spot[][] = f.steps.map(() => []);
   const body = f.steps.map((s, i) => {
@@ -99,7 +107,7 @@ function lying(f: Figures, c: Chart, r: Room, over: At | null): Drawing {
         if (on) { if (v >= 0) up = b0; else dn = b0; }
         const a = x(Math.min(a0, b0)), b = x(Math.max(a0, b0)), cut = on && a0 !== 0 ? 2 : 0, len = Math.max(b - a - cut, v ? 1 : 0), tip = !on || j === (v >= 0 ? last : least);
         tips[i][j] = { x: v >= 0 ? b : a, y: top };
-        return <path key={j} d={barPath(v >= 0 ? b - len : a, top, len, bar, tip ? (v >= 0 ? "right" : "left") : "none")} class={`ch-fill ${tone(se.slot, se.rest || s.rest)}`} style={!s.rest && !se.rest && fillOf(r.id, se.slot) ? { fill: fillOf(r.id, se.slot) } : undefined} data-at={`${i}:${j}`} data-dim={over && over.i === i && over.s >= 0 && over.s !== j && f.series.length > 1 ? "" : undefined} />;
+        return <path key={j} d={barPath(v >= 0 ? b - len : a, top, len, bar, tip ? (v >= 0 ? "right" : "left") : "none")} class={`ch-fill ${tone(se.slot, se.rest || (k1 && s.rest))}`} style={!(k1 && s.rest) && !se.rest && fillOf(r.id, se.slot) ? { fill: fillOf(r.id, se.slot) } : undefined} data-at={`${i}:${j}`} data-dim={over && over.i === i && over.s >= 0 && over.s !== j && f.series.length > 1 ? "" : undefined} />;
       })}
       {on || k === 1 ? <text x={(s.value ?? 0) < 0 && !on ? x(s.value ?? 0) - 6 : x(on ? up : s.value ?? 0) + 6} y={y + row / 2 + em * 0.36} class={`ch-t value${(s.value ?? 0) < 0 && !on ? " end" : ""}`}>{sums[i][0]}</text>
         : s.cells.map((q, j) => <text key={j} x={(q.value ?? 0) < 0 ? x(q.value ?? 0) - 6 : x(q.value ?? 0) + 6} y={y + (row - group) / 2 + j * (bar + 2) + bar / 2 + em * 0.36} class={`ch-t value${(q.value ?? 0) < 0 ? " end" : ""}`}>{sums[i][j]}</text>)}
@@ -155,9 +163,9 @@ function ring(f: Figures, _c: Chart, r: Room, over: At | null): Drawing {
     return part > 0 ? <path key={i} d={ringPath(cx, cy, inner, R, from, to)} class={`ch-fill ch-slice ${s.rest ? "ch-rest" : `ch-s${s.slot ?? 0}`}`} style={!s.rest && fillOf(r.id, s.slot ?? 0) ? { fill: fillOf(r.id, s.slot ?? 0) } : undefined} data-at={`${i}:0`} data-dim={over && over.i !== i ? "" : undefined} /> : null;
   });
   const told = over ? f.steps[over.i] : undefined, big = told ? told.part ?? told.shown : f.all.shown, fits = Math.min(em * 2, (inner * 1.7 * em) / Math.max(widthOf(big, em), 1)), nums = Math.max(...f.steps.map((s) => widthOf(s.shown, em))), parts = widthOf("over 99%", em);
-  const roomy = r.w - x0 - nums - parts - 40 > 60;
+  const roomy = r.w - x0 - nums - parts - 40 > Math.min(110, Math.max(...f.steps.map((s) => widthOf(s.label, em * 1.09))));
   return {
-    w: r.w, h, down: true,
+    w: r.w, h, down: true, whole: true,
     body: <>
       {slices}
       <text x={cx} y={cy + fits * 0.18} class="ch-t mid big" style={{ fontSize: `${fits}px` }}>{big}</text>
@@ -165,7 +173,7 @@ function ring(f: Figures, _c: Chart, r: Room, over: At | null): Drawing {
       {f.steps.map((s, i) => <g key={i} class="ch-step" data-on={over?.i === i ? "" : undefined}>
         <rect x={x0 - 4} y={y0 + i * line} width={r.w - x0 + 4} height={line} rx="4" class="ch-band" data-at={`${i}:0`} />
         <rect x={x0 + 2} y={y0 + i * line + line / 2 - 5} width="10" height="10" rx="2" class={`ch-fill ${s.rest ? "ch-rest" : `ch-s${s.slot ?? 0}`}`} style={!s.rest && fillOf(r.id, s.slot ?? 0) ? { fill: fillOf(r.id, s.slot ?? 0) } : undefined} />
-        <text x={x0 + 20} y={y0 + i * line + line / 2 + em * 0.36} class="ch-t name">{fitted(s.label, r.w - x0 - 24 - parts - (roomy ? nums + 12 : 0), em)}</text>
+        <text x={x0 + 20} y={y0 + i * line + line / 2 + em * 0.36} class="ch-t name">{fitted(s.label, r.w - x0 - 24 - parts - (roomy ? nums + 16 : 0), em * 1.09)}</text>
         {roomy && <text x={r.w - parts - 8} y={y0 + i * line + line / 2 + em * 0.36} class="ch-t end">{s.shown}</text>}
         <text x={r.w - 4} y={y0 + i * line + line / 2 + em * 0.36} class="ch-t end value">{s.part}</text>
       </g>)}
@@ -181,7 +189,7 @@ function cloud(f: Figures, _c: Chart, r: Room, over: At | null): Drawing {
     w: r.w, h: r.h,
     body: <>
       {ax.body}
-      <g>{sx.ticks.map((t, i) => <g key={t}><path d={`M${Math.round(x(t)) + 0.5} ${top}V${bottom}`} class="ch-rule" /><text x={clamp(x(t), ax.left + 8, r.w - widthOf(sx.labels[i] ?? "", em) / 2)} y={bottom + em * 1.45} class="ch-t mid">{sx.labels[i] ?? shortNumber(t, f.look2)}</text></g>)}</g>
+      <g>{sx.ticks.map((t, i) => <g key={t}><path d={`M${Math.round(x(t)) + 0.5} ${top}V${bottom}`} class="ch-rule" /><text x={clamp(x(t), ax.left, r.w - widthOf(sx.labels[i] ?? "", em) / 2)} y={bottom + em * 1.45} class="ch-t mid">{sx.labels[i] ?? shortNumber(t, f.look2)}</text></g>)}</g>
       <g class="ch-cloud" data-many={d.list.length > 120 ? "" : undefined}>{d.list.map((p, i) => <Shape key={i} x={at[i].x} y={at[i].y} r={size} s={p.s} cls={tone(f.series[p.s]?.slot ?? -1, f.series[p.s]?.rest)} />)}</g>
       {over && at[over.i] && <Shape x={at[over.i].x} y={at[over.i].y} r={size + 2.5} s={d.list[over.i].s} cls={tone(f.series[d.list[over.i].s]?.slot ?? -1, f.series[d.list[over.i].s]?.rest)} on />}
     </>,
@@ -193,14 +201,14 @@ function cloud(f: Figures, _c: Chart, r: Room, over: At | null): Drawing {
 /** One figure, how far it is from the period before, and the way there as a small line. */
 function figure(f: Figures, _c: Chart, r: Room, over: At | null): Drawing {
   const { em } = r, now = f.now, told = over ? f.steps[over.i] : undefined, main = told ?? now?.cell ?? f.all, spark = f.steps.length > 2 && r.h >= 120, big = clamp(Math.min(r.h * (spark ? 0.24 : 0.34), (r.w * 0.94 * em) / Math.max(widthOf(main.shown, em), 1)), em * 2, 64), y = spark ? big * 1.05 + em * 1.6 : r.h / 2;
-  const top = y + em * 3.2, bottom = r.h - 6, seen = f.steps.slice(-36), skip = f.steps.length - seen.length, scale = scaleOf(seen.flatMap((s) => (s.value === null ? [] : [s.value]))), x = (i: number) => 5 + (i / Math.max(seen.length - 1, 1)) * (r.w - 10), yy = (v: number) => bottom - share(v, scale) * (bottom - top), pts = seen.map((s, i) => (s.value === null ? null : { x: x(i), y: yy(s.value) })), sign = now?.change && now.way ? (now.way > 0 ? "▲ " : "▼ ") : "";
+  const top = y + em * 2.9 + big * 0.16, bottom = r.h - 6, seen = f.steps.slice(-36), skip = f.steps.length - seen.length, scale = scaleOf(seen.flatMap((s) => (s.value === null ? [] : [s.value]))), x = (i: number) => 5 + (i / Math.max(seen.length - 1, 1)) * (r.w - 10), yy = (v: number) => bottom - share(v, scale) * (bottom - top), pts = seen.map((s, i) => (s.value === null ? null : { x: x(i), y: yy(s.value) })), sign = now?.change && now.way ? (now.way > 0 ? "▲ " : "▼ ") : "";
   return {
     w: r.w, h: r.h,
     body: <>
       <rect x="0" y="0" width={r.w} height={r.h} class="ch-band still" data-at={now || !f.steps.length ? "-1:0" : undefined} />
       {(told || now) && <text x="0" y={y - big * 1.02} class="ch-t">{told?.label ?? now?.label}</text>}
       <text x="0" y={y} class="ch-t hero" style={{ fontSize: `${big}px` }}>{main.shown}</text>
-      {!told && now?.change && <text x="0" y={y + em * 1.9} class="ch-t name"><tspan class="value">{sign}{now.change}</tspan><tspan class="quiet" dx="6">{fitted(`${now.change === "the same" ? "as" : "than"} ${now.before ?? ""}`, r.w - widthOf(sign + now.change, em) - 24, em)}</tspan></text>}
+      {!told && now?.change && <text x="0" y={y + em * 1.6 + big * 0.16} class="ch-t name"><tspan class="value">{sign}{now.change}</tspan><tspan class="quiet" dx="6">{fitted(`${now.change === "the same" ? "as" : "than"} ${now.before ?? ""}`, r.w - widthOf(sign + now.change, em) - 24, em)}</tspan></text>}
       {spark && <g><path d={areaPath(pts.map((p) => p && { x: p.x, top: p.y, low: yy(0) }))} class="ch-area ch-one" /><path d={linePath(pts)} class="ch-line ch-one" />{(() => { const i = over ? over.i - skip : seen.length - 1, p = pts[i]; return p && <circle cx={p.x} cy={p.y} r="4.5" class="ch-dot ch-one" />; })()}</g>}
     </>,
     spot: ({ i }) => { const p = pts[i - skip]; return p ?? { x: 0, y }; },
