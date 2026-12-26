@@ -157,11 +157,11 @@ describe("Installed with many apps", () => {
     expect(navigate).not.toHaveBeenCalled(); // the row's own press, its settings, did not follow
     act(() => { must(button("More for Bills")).click(); });
     const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Uninstall…"]);
-    act(() => { must(items()[1]).click(); });
+    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Add to a collection…", "Uninstall…"]);
+    act(() => { must(items()[2]).click(); });
     expect(navigate).toHaveBeenCalledWith("library", expect.objectContaining({ appId: "dev.test.bills", ask: "uninstall" }));
     act(() => { must(button("More for Timer")).click(); });
-    expect(items().map((i) => i.textContent)).toEqual(["Settings"]);
+    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Add to a collection…"]);
   });
 });
 

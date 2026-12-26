@@ -86,6 +86,7 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
           </div>
         </Disclosure>
         {entry.addedBy && <p class="written-by muted">{`Written here by ${entry.addedBy}. Once you change the amount, the day or the words, it is yours: ${entry.addedBy === "another app" ? "the app" : entry.addedBy} leaves it alone.`}</p>}
+        {entry.partOf !== undefined && <p class="written-by muted">{`Part of ${money.say(minorOf(entry.partOf, money))}, which you split over categories.`}</p>}
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

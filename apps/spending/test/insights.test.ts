@@ -102,6 +102,8 @@ describe("a year of days", () => {
     const go = (key: string, day: string) => dayStep(key, day, "2026-01-01", TODAY);
     expect([go("ArrowDown", "2026-02-28"), go("ArrowLeft", "2026-03-05"), go("PageUp", "2026-03-31"), go("PageDown", "2026-01-31")]).toEqual(["2026-03-01", "2026-02-26", "2026-02-28", "2026-02-28"]);
     expect([go("ArrowRight", "2026-12-18"), go("ArrowUp", "2026-01-01"), go("Home", "2026-05-05"), go("End", "2026-05-05"), go("a", "2026-05-05")]).toEqual(["2026-12-18", "2026-01-01", "2026-01-01", TODAY, null]);
+    // Read from the right, the week before is on the right.
+    expect([dayStep("ArrowRight", "2026-05-12", "2026-01-01", TODAY, true), dayStep("ArrowLeft", "2026-05-12", "2026-01-01", TODAY, true)]).toEqual(["2026-05-05", "2026-05-19"]);
   });
   it("shades in fifths of the days with spending, and in fewer where the amounts are alike", () => {
     const b = shadeBounds([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 0, -5], (v) => v);
