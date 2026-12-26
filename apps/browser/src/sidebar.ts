@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, isEntryPlace, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -227,6 +227,27 @@ const liveEntries = (now: number): SidebarEntry[] => {
   });
 };
 
+/** Above this many new or changed rows, a publish that also takes rows out sends the full list. */
+const MANY_ROWS = 60;
+const publishAll = async (entries: SidebarEntry[]) => {
+  await sidebarCap("set", { entries });
+  publishStats.sets++;
+};
+/** New, changed and moved rows, and the ones that went, in one step: no window draws the list between the two. */
+const publishChange = async (d: Pick<ReturnType<typeof diffEntries>, "upsert" | "remove">, all: SidebarEntry[]) => {
+  const entries = d.upsert, started = generation;
+  let answer: { removed?: number } | undefined;
+  try { answer = await sidebarCap<{ removed?: number }>("upsert", d.remove.length ? { entries, remove: d.remove } : { entries }); } catch (e) {
+    // The host may lack a row that only moved (another view of the Browser took it out), or be full because it is from before
+    // `remove` here: the full list settles both.
+    if (generation !== started || (!d.remove.length && !entries.some(isEntryPlace))) throw e;
+    return publishAll(all);
+  }
+  publishStats.upserts++;
+  // A host from before `remove` here keeps the rows, and does not say that it took any out.
+  if (generation === started && d.remove.length && answer?.removed === undefined) await sidebarCap("remove", { ids: d.remove });
+};
+
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
 export async function publishNow(): Promise<void> {
   if (inflight) { again = true; return; }
@@ -244,14 +265,11 @@ export async function publishNow(): Promise<void> {
       if (generation !== started) return;
       const next = currentEntries();
       const d = diffEntries(sent ?? new Map(), next);
-      // Closing a tab can shift every following index. Publish the new order and removal together.
-      if (sent === null || (d.remove.length && d.upsert.length)) {
-        await sidebarCap("set", { entries: next });
-        publishStats.sets++;
-      } else if (d.upsert.length) {
-        await sidebarCap("upsert", { entries: d.upsert });
-        publishStats.upserts++;
-      } else if (d.remove.length) {
+      // Rows that only moved go as their new place. When many are new and others went, one full list is less than both.
+      const many = d.remove.length > 0 && d.upsert.filter((e) => !isEntryPlace(e)).length > MANY_ROWS;
+      if (sent === null || many) await publishAll(next);
+      else if (d.upsert.length) await publishChange(d, next);
+      else if (d.remove.length) {
         await sidebarCap("remove", { ids: d.remove });
         publishStats.removes++;
       }

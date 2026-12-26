@@ -543,20 +543,28 @@ function soon() {
   }, 0);
 }
 
-/** Apply an inline `sidebar.changed` delta (`op: "upsert" | "remove" | "set"`) directly in O(delta) without an HTTP refetch. */
+/** Apply an inline `sidebar.changed` delta (`op: "upsert" | "change" | "remove" | "set"`) directly in O(delta) without an HTTP refetch. */
 function applySidebarDelta(ev: MiniEvent): boolean {
   if (!hasSnapshot || rowsWorkspace !== activeWorkspaceId.peek() || reading || pending) return false;
   const appId = typeof ev.appId === "string" ? ev.appId : "";
   const op = typeof ev.op === "string" ? ev.op : "";
-  if (!appId || (op !== "upsert" && op !== "remove" && op !== "set")) return false;
+  if (!appId || (op !== "upsert" && op !== "change" && op !== "remove" && op !== "set")) return false;
   const cur = sidebarEntries.peek();
   let next: SbEntry[];
   const clearedClosing: string[] = [];
+  /** The app took out a row this window had already hidden. */
+  const settleClose = (k: string) => {
+    const c = closing.get(k);
+    if (c) { clearTimeout(c.timeout); closing.delete(k); clearedClosing.push(k); }
+  };
 
-  if (op === "upsert") {
+  if (op === "upsert" || op === "change") {
     const incoming = Array.isArray(ev.entries) ? (ev.entries as SbEntry[]) : null;
     if (!incoming) return false;
-    next = cur.slice();
+    // `change` also says which rows went (`ids`) and which only moved (`places`, id -> new `order`), all in one drawing.
+    const places = (op === "change" ? ev.places : undefined) as Record<string, number> | undefined;
+    const gone = new Set(op === "change" && Array.isArray(ev.ids) ? ev.ids as string[] : []);
+    next = gone.size ? cur.filter((e) => e.appId !== appId || !gone.has(e.id)) : cur.slice();
     const index = new Map<string, number>();
     let lastAppIdx = -1;
     for (let i = 0; i < next.length; i++) {
@@ -566,6 +574,13 @@ function applySidebarDelta(ev: MiniEvent): boolean {
         lastAppIdx = i;
       }
     }
+    for (const [id, order] of Object.entries(places ?? {})) {
+      const i = index.get(id), was = i === undefined ? undefined : next[i];
+      // This window missed the row: read the list.
+      if (i === undefined || !was) return false;
+      next[i] = { ...was, order };
+    }
+    for (const id of gone) settleClose(keyOf({ appId, id }));
     const appended: SbEntry[] = [];
     for (const entry of incoming) {
       const existing = index.get(entry.id);
@@ -595,9 +610,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
     next = [];
     for (const e of cur) {
       if (e.appId === appId && drop.has(e.id)) {
-        const k = keyOf(e);
-        const c = closing.get(k);
-        if (c) { clearTimeout(c.timeout); closing.delete(k); clearedClosing.push(k); }
+        settleClose(keyOf(e));
         continue;
       }
       next.push(e);

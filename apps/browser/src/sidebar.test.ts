@@ -22,7 +22,11 @@ vi.mock("./mini", () => ({
     handle: (a: string, f: any) => handlers.set(a, f), on: (_name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
-    cap: vi.fn(async (cap: string, op: string, args: unknown) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
+    cap: vi.fn(async (cap: string, op: string, args: { remove?: unknown[] }) => {
+      if (capFail && cap === "shell.sidebar") throw capFail;
+      caps.push({ cap, op, args });
+      return cap === "shell.sidebar" && op === "upsert" && args.remove ? { removed: args.remove.length } : {};
+    }),
   },
 }));
 
@@ -86,8 +90,9 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await S.dispatch({ type: "update", id: "a", patch: { title: "Renamed" } }, { type: "close", id: "b" });
     await B.publishNow();
     const rest = sidebarCalls().slice(1);
-    expect(rest.map((c) => c.op)).toEqual(["set"]);
+    expect(rest.map((c) => c.op)).toEqual(["upsert"]);
     expect(rest[0].args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
+    expect(rest[0].args.remove).toEqual(["b"]);
   });
 
   it("closes a middle tab in one frame, preserving the order of surviving tabs", async () => {
@@ -99,9 +104,69 @@ describe("publishing tabs as shell.sidebar entries", () => {
       await S.dispatch({ type: "close", id: "b" });
       await vi.advanceTimersByTimeAsync(16);
       const changes = sidebarCalls().slice(1);
-      expect(changes.map(c => c.op)).toEqual(["set"]);
-      expect(changes[0]?.args.entries.map((e: { id: string; order: number }) => [e.id, e.order])).toEqual([["a", 0], ["c", 1]]);
+      // The tab under it only moved up, so its row goes as its new place and nothing else.
+      expect(changes).toMatchObject([{ op: "upsert", args: { entries: [{ id: "c", order: 1 }], remove: ["b"] } }]);
+      expect(changes[0]?.args.entries).toEqual([{ id: "c", order: 1 }]);
     } finally { stop(); vi.useRealTimers(); }
+  });
+
+  it("a tab opened, closed or moved among hundreds sends that tab's row and places, not the list again", async () => {
+    const now = Date.now();
+    await S.dispatch({ type: "openMany", items: Array.from({ length: 300 }, (_, i) => ({ id: `t${i}`, url: `https://s${i}.example/`, title: `Page ${i}`, sleeping: true, now: now - i })), activateLast: true } as never);
+    await B.publishNow();
+    /** The host's copy, as it is after each call. */
+    const host = new Map<string, any>();
+    const take = () => {
+      const calls = sidebarCalls();
+      for (const { op, args } of calls) {
+        if (op === "set") host.clear();
+        for (const e of args.entries ?? []) host.set(e.id, e.kind ? e : { ...host.get(e.id), ...e });
+        for (const id of args.remove ?? args.ids ?? []) host.delete(id);
+      }
+      caps.length = 0;
+      return calls;
+    };
+    take();
+    const steps: (() => Promise<unknown>)[] = [
+      () => S.dispatch({ type: "close", id: "t3" }),
+      () => open("beside", { after: "t5" }),
+      () => cmd("sidebar.move", { id: "t290", order: 2 }),
+      () => S.dispatch({ type: "pin", id: "t250", pinned: true }),
+    ];
+    for (const step of steps) {
+      await step();
+      await B.publishNow();
+      const calls = take();
+      expect(calls.map((c) => c.op)).toEqual(["upsert"]);
+      expect(calls[0]?.args.entries.filter((e: any) => e.kind).length).toBeLessThanOrEqual(3);
+      expect(JSON.stringify(calls[0]?.args).length).toBeLessThan(20_000);
+      const next = B.currentEntries();
+      expect(next.map((e) => ({ ...host.get(e.id) }))).toEqual(JSON.parse(JSON.stringify(next)));
+      expect(host.size).toBe(next.length);
+    }
+  });
+
+  it("a host that lacks a row that only moved gets the full list at once", async () => {
+    const { mini } = await import("./mini");
+    await open("a"); await open("b"); await open("c");
+    await B.publishNow();
+    caps.length = 0;
+    await S.dispatch({ type: "close", id: "a" });
+    vi.mocked(mini.cap).mockImplementationOnce(async () => { throw new Error("kind must be one of tab"); });
+    await B.publishNow();
+    expect(sidebarCalls()).toMatchObject([{ op: "set" }]);
+    expect(sidebarCalls()[0]?.args.entries.map((e: any) => e.id)).toEqual(["b", "c"]);
+  });
+
+  it("a host from before `remove` in an upsert is told of the closed tab on its own", async () => {
+    const { mini } = await import("./mini");
+    await open("a"); await open("b"); await open("c");
+    await B.publishNow();
+    caps.length = 0;
+    await S.dispatch({ type: "close", id: "a" });
+    vi.mocked(mini.cap).mockImplementationOnce(async (cap: string, op: string, args: any) => { caps.push({ cap, op, args }); return { count: 3 } as never; });
+    await B.publishNow();
+    expect(sidebarCalls()).toMatchObject([{ op: "upsert" }, { op: "remove", args: { ids: ["a"] } }]);
   });
 
   it("carries loading, audible, the real favicon and the thumbnail", async () => {

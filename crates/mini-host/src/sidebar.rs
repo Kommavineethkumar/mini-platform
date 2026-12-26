@@ -550,6 +550,18 @@ fn entries_arg(args: &Value) -> MiniResult<Vec<Value>> {
 /// Max delta payload size sent inline on `sidebar.changed` so small updates skip `GET /api/v1/sidebar` completely.
 const MAX_DELTA_BYTES: usize = 64 * 1024;
 
+/// A patch that gives a row its place in the list and nothing else: `{id, order}`. An app with hundreds of rows sends one for every
+/// row under a row that came or went, so it is applied without reading the row again, and told to the shell without the row.
+fn place_only(patch: &Value) -> Option<(&str, f64)> {
+    let o = patch.as_object().filter(|o| o.len() == 2)?;
+    Some((o.get("id")?.as_str()?, o.get("order")?.as_f64().filter(|n| n.is_finite())?))
+}
+
+/// What a row's `order` takes in its stored JSON.
+fn order_bytes(order: Option<&Value>) -> usize {
+    order.map_or(0, |v| v.to_string().len() + r#","order":"#.len())
+}
+
 fn enrich_for_shell(app: &InstalledApp, entry: &Value) -> Value {
     let mut e = entry.clone();
     e["appId"] = json!(app.id);
@@ -585,6 +597,28 @@ impl SidebarBucket {
             total_bytes += sz;
         }
         Self { entries, index, entry_bytes, total_bytes, updated_at, dirty: false, flush_scheduled: false }
+    }
+
+    /// Take out the rows named in `ids`; answers those it held.
+    fn drop_rows(&mut self, ids: &std::collections::HashSet<&str>) -> Vec<String> {
+        let mut removed: Vec<String> = Vec::new();
+        let mut kept = Vec::with_capacity(self.entries.len());
+        let mut kept_bytes = Vec::with_capacity(self.entry_bytes.len());
+        for (e, sz) in self.entries.drain(..).zip(self.entry_bytes.drain(..)) {
+            if let Some(i) = e["id"].as_str().filter(|i| ids.contains(i)) {
+                removed.push(i.to_string());
+                self.total_bytes = self.total_bytes.saturating_sub(sz);
+            } else {
+                kept.push(e);
+                kept_bytes.push(sz);
+            }
+        }
+        self.entries = kept;
+        self.entry_bytes = kept_bytes;
+        if !removed.is_empty() {
+            self.index = self.entries.iter().enumerate().filter_map(|(i, e)| Some((e["id"].as_str()?.to_string(), i))).collect();
+        }
+        removed
     }
 
     fn approx_row_bytes(&self) -> usize {
@@ -761,7 +795,16 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
         "upsert" => {
             let incoming = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
             if incoming.len() > MAX_ENTRIES { return Err(bad("Too many sidebar entries.")); }
-            let (count, changed_entries) = {
+            // Rows that only move are set apart, unless the call names a row twice: then the last patch decides, in turn.
+            let names: std::collections::HashSet<&str> = incoming.iter().filter_map(|p| p.get("id").and_then(Value::as_str)).collect();
+            let once = names.len() == incoming.len();
+            // Rows that go in the same step, so that no window draws the list between the two. A row that is also given stays.
+            let dropping = match args.get("remove") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(ids)) => Some(ids.iter().filter_map(Value::as_str).filter(|i| !names.contains(i)).collect::<std::collections::HashSet<&str>>()),
+                Some(_) => return Err(bad("remove must be a list of ids")),
+            };
+            let (count, changed_entries, places, removed) = {
                 let mut cache = state.caches.sidebar.lock().unwrap();
                 let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
                 // Normalize & validate all patches before mutating the cached bucket so failures remain atomic.
@@ -769,7 +812,20 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                 let mut staged_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::with_capacity(incoming.len());
                 let mut delta_count = 0usize;
                 let mut delta_bytes: isize = 0;
+                let mut moves: Vec<(usize, Value, usize)> = Vec::new();
+                let mut places = Map::new();
                 for patch in incoming {
+                    if let Some((id, order)) = place_only(patch).filter(|_| once) {
+                        if let Some(&bi) = bucket.index.get(id) {
+                            let order = json!(order);
+                            let old = order_bytes(bucket.entries[bi].get("order"));
+                            let new_sz = bucket.entry_bytes[bi] + order_bytes(Some(&order)) - old;
+                            delta_bytes += new_sz as isize - bucket.entry_bytes[bi] as isize;
+                            places.insert(id.to_string(), order.clone());
+                            moves.push((bi, order, new_sz));
+                            continue;
+                        }
+                    }
                     let id = id_str(patch.get("id"), "id")?;
                     let prev_in_stage = staged_idx.get(&id).copied();
                     let prev_in_bucket = bucket.index.get(&id).copied();
@@ -809,7 +865,9 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                         staged_idx.insert(id, si);
                     }
                 }
-                let next_len = bucket.entries.len() + delta_count;
+                let going: Vec<usize> = dropping.iter().flatten().filter_map(|i| bucket.index.get(*i).copied()).collect();
+                delta_bytes -= going.iter().map(|&bi| bucket.entry_bytes[bi] as isize).sum::<isize>();
+                let next_len = bucket.entries.len() + delta_count - going.len();
                 if next_len > MAX_ENTRIES {
                     return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
                 }
@@ -824,10 +882,21 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                             None => check.push(e.clone()),
                         }
                     }
+                    for (bi, order, _) in &moves {
+                        check[*bi]["order"] = order.clone();
+                    }
+                    for &bi in &going {
+                        check[bi] = Value::Null;
+                    }
+                    check.retain(|e| !e.is_null());
                     let row = json!({ "entries": check, "updatedAt": now_ms() });
                     if serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_TOTAL_BYTES {
                         return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
                     }
+                }
+                for (bi, order, new_sz) in moves {
+                    bucket.entries[bi]["order"] = order;
+                    bucket.entry_bytes[bi] = new_sz;
                 }
                 let mut changed_entries = Vec::with_capacity(staged.len());
                 for (id, prev_bi, e, new_sz) in staged {
@@ -845,14 +914,26 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                         }
                     }
                 }
-                bucket.total_bytes = next_total_bytes;
+                bucket.total_bytes = next_total_bytes + going.iter().map(|&bi| bucket.entry_bytes[bi]).sum::<usize>();
+                let removed = dropping.as_ref().filter(|_| !going.is_empty()).map(|ids| bucket.drop_rows(ids)).unwrap_or_default();
                 bucket.updated_at = now_ms();
                 bucket.dirty = true;
-                (bucket.entries.len(), changed_entries)
+                (bucket.entries.len(), changed_entries, places, removed)
             };
             schedule_flush(state, app_id, ws);
-            emit_changed(state, app_id, ws, Some(json!({ "op": "upsert", "entries": changed_entries })));
-            Ok(json!({ "count": count }))
+            // A shell that does not know `change` reads the list again, as for any change it cannot apply.
+            let delta = if places.is_empty() && removed.is_empty() {
+                json!({ "op": "upsert", "entries": changed_entries })
+            } else {
+                json!({ "op": "change", "entries": changed_entries, "places": places, "ids": removed })
+            };
+            emit_changed(state, app_id, ws, Some(delta));
+            let mut answer = json!({ "count": count });
+            // Said only when asked for: a host from before `remove` says nothing, so the app knows to send it on its own.
+            if dropping.is_some() {
+                answer["removed"] = json!(removed.len());
+            }
+            Ok(answer)
         }
         "remove" => {
             let ids = args.get("ids").and_then(Value::as_array).ok_or_else(|| bad("ids must be a list"))?;
@@ -860,29 +941,8 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
             let (count, removed) = {
                 let mut cache = state.caches.sidebar.lock().unwrap();
                 let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
-                let mut removed: Vec<String> = Vec::new();
-                let mut new_entries = Vec::with_capacity(bucket.entries.len());
-                let mut new_bytes = Vec::with_capacity(bucket.entry_bytes.len());
-                let mut new_total = 0usize;
-                for (e, sz) in bucket.entries.drain(..).zip(bucket.entry_bytes.drain(..)) {
-                    if let Some(i) = e["id"].as_str().filter(|i| id_set.contains(i)) {
-                        removed.push(i.to_string());
-                    } else {
-                        new_total += sz;
-                        new_entries.push(e);
-                        new_bytes.push(sz);
-                    }
-                }
-                bucket.entries = new_entries;
-                bucket.entry_bytes = new_bytes;
-                bucket.total_bytes = new_total;
+                let removed = bucket.drop_rows(&id_set);
                 if !removed.is_empty() {
-                    bucket.index.clear();
-                    for (idx, e) in bucket.entries.iter().enumerate() {
-                        if let Some(id) = e["id"].as_str() {
-                            bucket.index.insert(id.to_string(), idx);
-                        }
-                    }
                     bucket.updated_at = now_ms();
                     bucket.dirty = true;
                 }
@@ -1266,5 +1326,46 @@ mod kin_tests {
         let ev_rm = rx.try_recv().unwrap();
         assert_eq!(ev_rm.payload["op"], "remove");
         assert_eq!(ev_rm.payload["ids"], json!(["t_0"]));
+
+        // Every row under it moves up: hundreds of places fit in the event, and each row keeps all else it had.
+        let title = |list: &[Value], id: &str| list.iter().find(|e| e["id"] == id).unwrap()["title"].clone();
+        let before = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0;
+        let mut patches: Vec<Value> = (1..500).map(|i| json!({ "id": format!("t_{i}"), "order": i - 1 })).collect();
+        patches.remove(0);
+        patches.push(json!({ "id": "t_new", "kind": "tab", "title": "New", "order": 498 }));
+        patches.push(json!({ "id": "t_new2", "kind": "tab", "title": "New", "order": 499 }));
+        let t0 = std::time::Instant::now();
+        let answer = handle(&state, "dev.mini.browser", &ctx, "upsert", &json!({ "entries": patches, "remove": ["t_1", "t_2", "never"] })).unwrap();
+        println!("{{\"bench\":\"rust.sidebar_place_499\",\"ms\":{:.3}}}", t0.elapsed().as_secs_f64() * 1000.0);
+        let ev = rx.try_recv().unwrap();
+        // The list was one short of full: the two new rows fit because one goes. A row both given and taken out stays.
+        assert_eq!(answer, json!({ "count": 500, "removed": 1 }));
+        assert_eq!(ev.payload["op"], "change");
+        assert_eq!(ev.payload["ids"], json!(["t_1"]));
+        assert_eq!(ev.payload["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(ev.payload["places"].as_object().unwrap().len(), 498);
+        assert_eq!(ev.payload["places"]["t_499"], 498.0);
+        let after = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0;
+        assert_eq!(after.len(), 500);
+        assert_eq!(after.iter().find(|e| e["id"] == "t_499").unwrap()["order"], 498.0);
+        assert_eq!(title(&after, "t_7"), title(&before, "t_7"));
+        {
+            // The sizes kept for the 4 MB limit are still those of the rows.
+            let cache = state.caches.sidebar.lock().unwrap();
+            let bucket = &cache[&("dev.mini.browser".to_string(), ctx.workspace.clone())];
+            let sizes: Vec<usize> = bucket.entries.iter().map(|e| serde_json::to_vec(e).unwrap().len()).collect();
+            assert_eq!(bucket.entry_bytes, sizes);
+            assert_eq!(bucket.total_bytes, sizes.iter().sum::<usize>());
+        }
+
+        // A place for a row the host does not hold is refused, and changes nothing.
+        let lost = json!({ "entries": [{ "id": "t_3", "order": 40 }, { "id": "gone", "order": 3 }] });
+        assert!(handle(&state, "dev.mini.browser", &ctx, "upsert", &lost).is_err());
+        assert_eq!(load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0, after);
+        // Named twice, the last word on a row stands.
+        let twice = json!({ "entries": [{ "id": "t_3", "order": 40 }, { "id": "t_3", "kind": "tab", "title": "Again", "order": 41 }] });
+        handle(&state, "dev.mini.browser", &ctx, "upsert", &twice).unwrap();
+        let row = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0.into_iter().find(|e| e["id"] == "t_3").unwrap();
+        assert_eq!((row["title"].clone(), row["order"].clone()), (json!("Again"), json!(41.0)));
     }
 }
