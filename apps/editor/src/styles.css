@@ -179,6 +179,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   max-width: calc(var(--sp-12) * 4);
 }
+/* A tab on its way: the row stays as it is, a line says where the tab goes, and the tab itself steps back. */
+.ed .tabs { position: relative; }
+.ed .tabs[data-dragging] { user-select: none; -webkit-user-select: none; }
+.ed .tab[data-lifted] { opacity: .5; }
+.ed .tab-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; list-style: none; z-index: 1; }
+@media (forced-colors: active) { .ed .tab-line { background: Highlight; } }
 .ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
 .ed .tab[data-on="true"] {
   background: var(--ground);

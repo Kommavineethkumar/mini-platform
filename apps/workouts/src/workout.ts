@@ -2,7 +2,7 @@
 // is left out, never guessed. Pure.
 import { isDay } from "./days";
 import type { Exercise } from "./exercises";
-import { counted, isBlank, isWhole, keepSet, type Kind, type KeptSet, readKept, type SetVals, setsText, type Units } from "./sets";
+import { counted, isBlank, isWhole, keepSet, type Kind, type KeptSet, readKept, type SetVals, setsText, type Units, weightOf } from "./sets";
 
 export const TITLE_MAX = 80, NOTE_MAX = 1000;
 /** The most a month, a workout, an exercise in it and the list of plans hold: far above any real use, so one key stays small. */
@@ -105,10 +105,21 @@ const FIRST_ROWS: Record<Kind, number> = { weight: 3, reps: 3, time: 1, distance
 /** The empty sets an exercise begins with: as many as planned, or as last time, or a few. */
 export const firstSets = (kind: Kind, target?: Target, last?: Last): OpenSet[] => Array.from({ length: target?.sets ?? last?.sets.length ?? FIRST_ROWS[kind] }, () => ({ v: {} }));
 
+/** Last time's set `i` at today's weight: the sets that had one weight last time have one weight today too, so a new weight is typed once. */
+function atTodaysWeight(sets: readonly OpenSet[], i: number, last: Last | undefined): SetVals | undefined {
+  const then = last?.sets[i];
+  if (!then || then.weight === undefined) return undefined;
+  for (let n = i - 1; n >= 0; n--) {
+    const was = last?.sets[n], now = sets[n]?.v;
+    if (!was || weightOf(was) !== weightOf(then)) return undefined;
+    if (now && isWhole("weight", now)) return now.weight === undefined || weightOf(now) === weightOf(was) ? undefined : { ...then, weight: now.weight, ...(now.weightUnit ? { weightUnit: now.weightUnit } : {}) };
+  }
+  return undefined;
+}
 /** What one press writes down for set `i`: what stood there before, else the same set last time, else the set before it, else the plan. */
 export function offered(kind: Kind, item: Pick<OpenItem, "sets" | "target">, i: number, last?: Last): SetVals | null {
   const before = item.sets[i - 1]?.v;
-  return [item.sets[i]?.was, last?.sets[i], before, last?.sets[last.sets.length - 1], item.target?.each].find((s) => s && isWhole(kind, s)) ?? null;
+  return [item.sets[i]?.was, kind === "weight" ? atTodaysWeight(item.sets, i, last) : undefined, last?.sets[i], before, last?.sets[last.sets.length - 1], item.target?.each].find((s) => s && isWhole(kind, s)) ?? null;
 }
 /** The set with what is missing in it taken from what is offered. A number that was typed stays. */
 export function filled(kind: Kind, v: SetVals, from: SetVals | null): SetVals {
@@ -133,6 +144,12 @@ export function doneItems(items: readonly OpenItem[], kindOf: (ex: string) => Ki
     if (sets.length) out.push({ ex: i.ex, sets });
   }
   return { items: out, begun };
+}
+
+/** The sets written down and all there are: "4 of 11 sets". */
+export function progress(items: readonly OpenItem[], kindOf: (ex: string) => Kind | undefined): string {
+  const sets = items.flatMap((i) => { const kind = kindOf(i.ex); return kind ? i.sets.map((s) => isWhole(kind, s.v)) : []; }), done = sets.filter(Boolean).length;
+  return done ? `${done} of ${counted(sets.length, "set")}` : "";
 }
 
 export const nameIn = (exercises: readonly Exercise[], id: string): string => exercises.find((e) => e.id === id)?.name ?? "Exercise";

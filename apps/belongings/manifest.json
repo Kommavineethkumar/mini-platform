@@ -1686,6 +1686,13 @@
               "type": "string"
             }
           },
+          "people": {
+            "type": "array",
+            "description": "Who something was lent to, whoever borrowed last first",
+            "items": {
+              "type": "string"
+            }
+          },
           "deleted": {
             "type": "integer",
             "description": "How many deleted things and photos can still be brought back"
@@ -1699,6 +1706,7 @@
           "counts",
           "things",
           "places",
+          "people",
           "deleted"
         ]
       },

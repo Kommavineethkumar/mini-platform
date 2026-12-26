@@ -1,7 +1,7 @@
 // The menu of a tab, or of a file or folder in the list, on a right-click or the keyboard's menu key (Shift+F10): where else to
 // go with it. Keep beside is in it while its switch is on (Labs, `labsTwoFiles`).
 import { useCallback, useState } from "preact/hooks";
-import { formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { formatShortcut, isApplePlatform, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { Neighbours } from "../handOff";
 import { CopyPathRow, GoRows } from "../PathRows";
 import { nearWords } from "../neartests/useNearTests";
@@ -51,7 +51,7 @@ export function FileMenu({ at, two, to, draft, onDraw, onOpen, onRename, onNew, 
       {!draft && <><GoRows path={path} folder={folder} to={to} run={run} /><CopyPathRow path={path} folder={folder} run={run} /></>}
       {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem>
         {onCloseOthers && <MenuItem icon="layers" onClick={run(() => onCloseOthers(path))}>Close others</MenuItem>}</>}
-      {!tab && onTrash && <><MenuSep /><MenuItem icon="trash" onClick={run(() => onTrash(path))}>Move to Trash</MenuItem></>}
+      {!tab && onTrash && <><MenuSep /><MenuItem icon="trash" shortcut={isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete"} onClick={run(() => onTrash(path))}>Move to Trash</MenuItem></>}
     </Popover>
   );
 }

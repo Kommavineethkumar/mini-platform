@@ -15,7 +15,8 @@ import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
 import { createOwnNote } from "./ownNote";
-import { swapText } from "./placeView";
+import { keepInView, swapText } from "./placeView";
+import { forgetPlaces } from "./ui/whereYouWere";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { placeToWrite } from "./meeting/model";
@@ -151,6 +152,7 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 export function App() {
+  useState(forgetPlaces);
   const [notes, setNotes] = useState<NoteView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [ctx, setCtx] = useState(mini.context);
@@ -1675,12 +1677,20 @@ export function App() {
   const whereKept = team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Your notes stay on this device, and your agent can read them.";
   // Between two letters the list is being read again: until then it is as empty as it was.
   if (shown) noneShown.current = !shown.length;
+  /** From the note's row into its text: where the caret was left, or the end of a note not written in since it was opened. */
+  const toNote = () => {
+    const ta = taRef.current, to = ta ?? previewRef.current;
+    if (!to || !showList || !showEditor) return false;
+    to.focus({ preventScroll: !ta });
+    if (ta && ta.selectionStart === 0 && ta.selectionEnd === 0) { ta.setSelectionRange(ta.value.length, ta.value.length); keepInView(ta, ta.value.length); }
+    return true;
+  };
   const list: NoteListProps = {
     firstNote: <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} />,
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, showDeleted: notePast.showDeleted, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
+    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, toNote, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown, noneShown.current), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 
