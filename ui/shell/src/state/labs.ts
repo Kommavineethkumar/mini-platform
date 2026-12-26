@@ -258,6 +258,7 @@ export type LabId =
   | "filechanges"
   | "filedrag"
   | "filefinder"
+  | "filecollections"
   | "fileflags"
   | "filelines"
   | "filemake"
