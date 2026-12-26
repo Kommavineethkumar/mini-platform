@@ -471,6 +471,7 @@ b, strong { font-weight: var(--fw-semibold); }
 
 /* Labs: Drop files to paste paths (drop.ts). While a file or text is dragged over a pane, a dashed frame says what a drop does.
    Pointer events pass through, so the pane keeps getting the drag events that keep it up. */
+.term .drop-cue { animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 .term .drop-cue {
   position: absolute;
   inset: var(--sp-4);
@@ -505,11 +506,12 @@ b, strong { font-weight: var(--fw-semibold); }
 
 /* Chat view: the pane's agent session as a conversation. Warm paper surface, one centred column, a rounded composer. */
 .term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
-.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
+.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); cursor: pointer; transition: color var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
 .term .viewswitch button:hover { color: var(--ink); }
 .term .viewswitch button[aria-pressed="true"] { background: var(--pill); color: var(--ink); box-shadow: var(--pill-shadow); }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .term .chatview { position: absolute; z-index: 3; /* style-ok: over the terminal screen it covers, level with the split divider and the find bar (3), under the history list (4) */ display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/var(--lh-loose) var(--sans, system-ui, sans-serif); }
+.term .chatview { --exit: on; }
 .term .chatview .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-4) var(--sp-3); }
 .term .chatview .chat-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-col { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -524,7 +526,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .chatview .chat-tool summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-tool .chat-toolrow > svg { flex: none; }
 /* Only a step with something to show has the arrow, and it turns when open. */
-.term .chatview .chat-tool .chat-toolopen { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--muted); }
+.term .chatview .chat-tool .chat-toolopen { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--muted); transition: transform var(--dur-layout) var(--ease); }
+:root[data-motion="reduced"] .term .chat-toolopen { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .chat-toolopen { transition: none; } }
 .term .chatview .chat-tool[open] .chat-toolopen { transform: rotate(90deg); }
 .term .chatview .chat-tool summary::-webkit-details-marker { display: none; }
 .term .chatview .chat-tool .chat-toolname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -595,6 +599,15 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+/* The way down to the newest, in the chat and over a terminal that is scrolled back (latest.ts): a soft rise in, a fade where it stood. */
+.term .latest-pill { position: absolute; left: 50%; bottom: var(--sp-25); transform: translateX(-50%); z-index: 9; /* style-ok: with the pill beside a selection, above the co-pilot layer (8) */ display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); white-space: nowrap; cursor: pointer; }
+.term .latest-pill:hover { background: linear-gradient(var(--fill2), var(--fill2)), var(--sheet); }
+.term .latest-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.term :is(.latest-pill, .chat-latest) { animation: latest-in var(--dur-enter) var(--ease); --exit: on; --exit-y: calc(var(--motion-shift) / 2); }
+@keyframes latest-in { from { opacity: 0; transform: translate(-50%, var(--motion-shift)); } }
+:root[data-motion="reduced"] .term :is(.latest-pill, .chat-latest) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term :is(.latest-pill, .chat-latest) { animation-name: mini-fade; } }
+@media (forced-colors: active) { .term .latest-pill { border: 1px solid CanvasText; } }
 @media (forced-colors: active) { .term .chatview :is(.chat-tool, .chat-field, .chat-latest) { border: 1px solid CanvasText; } }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */

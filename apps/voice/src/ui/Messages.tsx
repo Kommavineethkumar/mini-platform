@@ -7,6 +7,7 @@ import { Button, Icon, IconButton, LinkButton, MenuItem, Popover, Spinner, ago, 
 import type { VoiceCall } from "@mini/sdk/voice-session";
 import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
 import { COPY_FAILED, copyWords, replayMessage, wordsToSend } from "../core/liveBits";
+import { useNews } from "./motion";
 import { sendTo } from "./sendTo";
 
 /** The kept messages, read again whenever they change. */
@@ -46,6 +47,8 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const keys = rows.map((m) => m.id);
   if (gone) keys.splice(wasAt, 0, "deleted");
   useListMotion(listEl, keys);
+  // An answer, or that a message went out, comes by itself: it fades in under the message, and the page stays where it is.
+  useNews(listEl, rows.map((m) => ({ key: m.id, at: m.at, says: `${m.state} ${m.reply ? "answered" : ""} ${unheard(m) ? "new" : ""}` })), ".msg-reply, .msg-state, .msg-dot");
   // Asked for by its id: all of them show, and that one comes into view with the keyboard on it. Once per ask.
   const shown = useRef<object | null>(null);
   useEffect(() => {
