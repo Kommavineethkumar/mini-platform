@@ -3067,9 +3067,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
   },
   {
+    id: "notelook",
+    name: "An icon and a cover for a note",
+    sentence: "Give a note an emoji and a cover: a colour, a gradient, a pattern or one of its own pictures. They show on top of the note, in the list and on cards. The words of the note stay as they are.",
+    where: "Open note: More, \"Icon and cover…\"; also in the menu of a note in the list",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteLook" },
+  },
+  {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, and group them by day, month, tag or kind. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },
@@ -3149,6 +3156,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds \"What takes up space\" to the More menu in Files: the folder on screen by size, its biggest files, and files kept more than once, each to open or move to Trash.",
     where: "Files, More: \"What takes up space\"",
     switch: { kind: "app", app: FILES_APP, key: "labsSpace" },
+  },
+  {
+    id: "quicklook",
+    name: "Quick look and details",
+    sentence: "Press Space on a file to see it large over the list, and the arrow keys for the next one. Pictures zoom, documents scroll, sound and video play. A details panel gives a file's size, date and more, what a folder holds in all, and the totals of picked files.",
+    where: "Files: Space on a file, or the eye and the panel beside an open file's name",
+    switch: { kind: "app", app: FILES_APP, key: "labsLook" },
   },
   {
     id: "comparefiles",
