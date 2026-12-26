@@ -115,6 +115,7 @@
       "shell.views": {},
       "storage.kv": {},
       "vault": {},
+      "web.api": {},
       "web.data": {}
     }
   },
@@ -141,6 +142,7 @@
       },
       "shell.views": {},
       "storage.kv": {},
+      "web.api": {},
       "web.data": {}
     }
   },
