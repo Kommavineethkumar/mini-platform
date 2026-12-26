@@ -245,6 +245,8 @@ type HostAsk =
   | { op: "list" }
   /** What an app means: a source of the person's, or one the app carries with it. */
   | { op: "find"; appId: string; source: unknown }
+  /** The same as an app can carry it to another person's Mini. */
+  | { op: "recipe"; appId: string; source: unknown }
   | ({ op: "read"; appId: string; source: unknown } & Wants);
 
 /** The source an app means. One it carries is known by what is in it, so that the same app in another place finds the same one. */
@@ -265,10 +267,11 @@ export const hostCall = {
     const a = ctx.actor;
     if (ctx.task || a?.kind !== "app" || a.appId !== BROWSER) throw fail("forbidden", "Mini runs this by itself.");
     if (ask?.op === "list") return { sources: (await readSources(ctx)).filter((s) => s.owner.kind !== "app").map(forHost) };
-    if (ask?.op === "find" || ask?.op === "read") {
+    if (ask?.op === "find" || ask?.op === "recipe" || ask?.op === "read") {
       if (typeof ask.appId !== "string" || !ask.appId) throw invalid("appId is missing.");
       const { s, kept } = await meant(ctx, ask.appId, ask.source);
       if (ask.op === "find") return { source: forHost(s) };
+      if (ask.op === "recipe") return { recipe: recipeOf(s) };
       // Kept once the person said yes to it, which the host asked before it reads.
       if (!kept) await changeSources(ctx, (all) => (all.some((x) => x.id === s.id) || all.length >= DATA_LIMITS.sources ? null : { sources: [...all, s], result: true }));
       return serve(ctx, s, { input: ask.input, fresh: ask.fresh === true, ...(typeof ask.maxAge === "number" ? { maxAge: ask.maxAge } : {}) });

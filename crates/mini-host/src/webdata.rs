@@ -171,7 +171,12 @@ async fn browser(state: &S, ctx: &Context, ask: Value, within: Duration) -> Mini
         manifest.entry.worker = Some(SMALL_WORKER.into());
     }
     let call = worker.run(target, HOST_CALL.into(), ask, Actor::App { app_id: BROWSER.into() }, ctx.clone(), None, crate::env::host_env(state));
-    tokio::time::timeout(within + Duration::from_secs(5), call).await.map_err(|_| MiniError::new(ErrorCode::Timeout, "The website took too long."))?
+    let said = tokio::time::timeout(within + Duration::from_secs(5), call).await.map_err(|_| MiniError::new(ErrorCode::Timeout, "The website took too long."))?;
+    // What the Browser meant to say, and not where in its code it said so: the caller is another app.
+    said.map_err(|e| {
+        let own = e.detail.as_ref().map(|d| d["detail"].clone()).filter(Value::is_object);
+        MiniError { detail: own, ..e }
+    })
 }
 
 /// Which source an app means by what it gave: the id of one of the person's, or one the app carries with it.
@@ -337,6 +342,15 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
                 }
             }
             (*read(state, &r, &wants, false).await?).clone()
+        }
+        // The data's own description, for an app that is to work on another person's Mini too. No rows are in it.
+        "describe" => {
+            let source = args.get("source").unwrap_or(&Value::Null);
+            let f = find(state, &call.context, &app.id, source).await?;
+            if !(apps::is_first_party(app) && !call.actor.is_agentic()) {
+                allowed(state, &call, app, &f).await?;
+            }
+            browser(state, &call.context, json!({ "op": "recipe", "appId": app.id, "source": source }), FIND_TIMEOUT).await?
         }
         "watch" => watch(state, app, &call).await?,
         "unwatch" => {

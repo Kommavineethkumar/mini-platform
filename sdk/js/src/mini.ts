@@ -2,6 +2,7 @@ import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilitie
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { nameShiftTab } from "@mini/types/shiftTab";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
+import { makeWebData } from "./webData";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
 import { makeCondense } from "./condense";
 import { EventsSocket, MultiplexedEvents, type EventBus, type WSCtor } from "./events";
@@ -1404,6 +1405,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */
     db: makeDb({ ...callerBase }),
     net: makeNet({ ...callerBase }),
+    /** Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. */
+    webData: makeWebData({ ...callerBase }, (type, cb) => on(type, cb)),
     model: makeModel({ ...callerBase }),
     /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
     condense: makeCondense({ ...callerBase }),
