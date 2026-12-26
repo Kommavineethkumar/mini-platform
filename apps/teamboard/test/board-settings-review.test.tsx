@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BoardSettings } from "../src/BoardSettings";
@@ -31,8 +31,11 @@ const expectControl = () => {
   if (!input) throw new Error("Missing exact review option");
   return input;
 };
-function mount(d: BoardData, put = vi.fn<BoardApi["putConfig"]>(async () => ({}))) {
-  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), putConfig: put };
+/** What each save says it was made from, beside `put`, which is given the place and the values. */
+let bases: (Record<string, unknown> | undefined)[] = [];
+beforeEach(() => { bases = []; });
+function mount(d: BoardData, put = vi.fn<(...a: [Parameters<BoardApi["putConfig"]>[0], Record<string, unknown>]) => Promise<unknown>>(async () => ({}))) {
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), putConfig: (t: Parameters<BoardApi["putConfig"]>[0], values: Record<string, unknown>, base?: Record<string, unknown>) => { bases.push(base); return put(t, values); } } as BoardApi;
   const props = { api, today: "2026-12-03", onClose: vi.fn(), onSaved: vi.fn() };
   render(<BoardSettings {...props} data={d} />, root);
   return { put, close: props.onClose, saved: props.onSaved, update: (next: BoardData) => render(<BoardSettings {...props} data={next} />, root) };
@@ -462,6 +465,71 @@ it("does not overwrite newer shared columns that changed while the local draft w
   expect(put).not.toHaveBeenCalled();
   expect(rename.value).toBe("My review label");
   expect(root.textContent).toContain("Columns changed since you opened settings.");
+});
+
+const label = (from: string, to: string) => act(() => {
+  const input = must([...root.querySelectorAll<HTMLInputElement>(".bs-in")].find(i => i.value === from), from);
+  input.value = to;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const refusal = (conflicts: Record<string, unknown>) => {
+  const field = Object.keys(conflicts)[0] ?? "";
+  return Object.assign(new Error("A teammate changed these settings"), { code: "conflict", detail: { reason: "field_conflict", field, current: conflicts[field], conflicts } });
+};
+const theirs = [{ id: "review", name: "Review" }, { id: "legal", name: "Legal" }, { id: "done", name: "Done" }];
+
+it("says what the columns were when the draft was started, and nothing of a level it cannot see", async () => {
+  const levels = { project: true, workspace: true, org: false };
+  const at = (sources: Record<string, string>) => ({ ...data({ ...board, reviewWorkflow: undefined, sources }), can: { write: true, delete: true, columns: true, levels } });
+  mount(at({ columns: "workspace", fields: "workspace" }));
+  await label("Done", "Shipped");
+  await submit();
+  expect(bases).toEqual([{ columns: board.columns }]);
+  await act(() => render(null, root));
+  // The project has its own columns. Those of the workspace are not on the screen, so nothing is claimed about them.
+  mount(at({ columns: "project", fields: "workspace" }));
+  await label("Done", "Shipped");
+  await submit();
+  expect(bases[1]).toEqual({});
+});
+
+it("keeps the draft when the portal has a teammate's newer columns, shows them, and saves over them only once they were seen", async () => {
+  const put = vi.fn(async (_t: unknown, _v: Record<string, unknown>): Promise<unknown> => ({})).mockRejectedValueOnce(refusal({ columns: theirs }));
+  const { close, update } = mount(data(board), put);
+  await label("Done", "Shipped");
+  await submit();
+  expect(close).not.toHaveBeenCalled();
+  expect([...root.querySelectorAll<HTMLInputElement>(".bs-in")].map(i => i.value)).toEqual(["Review", "Shipped"]);
+  const alert = must(root.querySelector('.bs-problems[role="alert"]'), "the note");
+  expect(alert.textContent).toContain("Columns changed since you opened settings. Now: Review, Legal, Done");
+  expect(alert.textContent).toContain("Save again");
+  // The board reads them a moment later: that is the change already shown, not another one.
+  await act(() => update(data({ ...board, columns: theirs })));
+  await submit();
+  expect(bases).toEqual([{ columns: board.columns }, { columns: theirs }]);
+  expect(put.mock.calls[1]?.[1].columns).toEqual([{ id: "review", name: "Review" }, { id: "done", name: "Shipped" }]);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("saves again after a refusal even while the board still shows the older columns", async () => {
+  const put = vi.fn(async (_t: unknown, _v: Record<string, unknown>): Promise<unknown> => ({})).mockRejectedValueOnce(refusal({ columns: theirs }));
+  const { close } = mount(data(board), put);
+  await label("Done", "Shipped");
+  await submit();
+  await submit();
+  expect(bases[1]).toEqual({ columns: theirs });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("lets a person save over newer columns that the board showed, once they were told", async () => {
+  const { put, update } = mount(data(board));
+  await label("Done", "Shipped");
+  await act(() => update(data({ ...board, columns: theirs })));
+  await submit();
+  expect(put).not.toHaveBeenCalled();
+  await submit();
+  expect(put).toHaveBeenCalledOnce();
+  expect(bases).toEqual([{ columns: theirs }]);
 });
 
 it("does not reinstate the old reviewer when saving an unrelated column label", async () => {

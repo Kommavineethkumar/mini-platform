@@ -329,7 +329,7 @@ describe("Bot Studio v2: Playground", () => {
     const dry = [...p.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("Dry run (read-only, no writes)"))!;
     expect(dry.checked).toBe(true);
     expect(btn("Run test")!.disabled).toBe(true);
-    expect(btn("Stop")!.disabled).toBe(true);
+    expect(btn("Stop")).toBeUndefined(); // nothing to stop until a test runs
     await type(field<HTMLTextAreaElement>("Test prompt"), "Check the build");
     await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), "{ nope");
     expect(p.querySelector('[role="alert"]')!.textContent).toContain("not valid JSON");
