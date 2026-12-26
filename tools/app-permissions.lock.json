@@ -109,7 +109,8 @@
       "shell.sidebar": {},
       "shell.views": {},
       "storage.kv": {},
-      "vault": {}
+      "vault": {},
+      "web.data": {}
     }
   },
   "dev.mini.engine.chromium": {
@@ -134,7 +135,8 @@
         "create": "New app"
       },
       "shell.views": {},
-      "storage.kv": {}
+      "storage.kv": {},
+      "web.data": {}
     }
   },
   "dev.mini.canvas": {
@@ -191,7 +193,9 @@
       "actions.invoke": {
         "actions": [
           "notes.create.v1",
-          "platform.timer.start.v1"
+          "platform.timer.start.v1",
+          "platform.timer.change.v1",
+          "platform.reminder.remove.v1"
         ]
       },
       "notify": {},
@@ -658,7 +662,9 @@
     "permissions": {
       "host.metrics": {
         "manage": true
-      }
+      },
+      "schedule": {},
+      "storage.kv": {}
     }
   },
   "dev.mini.tables": {

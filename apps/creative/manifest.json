@@ -301,6 +301,13 @@
       "default": false
     },
     {
+      "key": "labsFind",
+      "type": "boolean",
+      "title": "Labs: Find on the board",
+      "description": "Mod+F, or More › Find on the board, finds cards in a session by their words, who wrote them, their label or their lane. The cards that match come forward with the words lit, each lane counts its matches, and Enter walks through them; a name shows that person, and whoever runs a live session can put the match on screen for everyone. Cards that come to match while you look land lit. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Quick Add in Creative",
@@ -382,6 +389,13 @@
       "type": "boolean",
       "title": "Labs: Build an app together",
       "description": "In a build session, one person's Builder builds one app for the whole session while everyone watches. That person presses Build on my Builder; one person at a time steers, sending the most-voted To build card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone sees the planned steps, what Builder is changing and a sketch of the screen as it grows. Press Finish to see who made it together. Builder's own Build together switch has to be on too. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsVoice",
+      "type": "boolean",
+      "title": "Labs: Hear live sessions calmly",
+      "description": "For people who use a screen reader or the keyboard: what other people do in a live session (new cards, cards moved or taken off, votes once they are shown, reactions) is told in short, calm lines through one voice that never talks over itself. A burst becomes one line (\"Asha and Ben added 3 cards to Ideas\"), news waits while you type and is said when you pause, and time running out always comes first. Alt+Shift+H, or More › Recently said, lists everything said lately, with a way to the card each line is about, and lets you choose how much of other people's news to hear; the choice is kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

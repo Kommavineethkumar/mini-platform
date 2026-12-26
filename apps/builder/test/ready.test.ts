@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Ready-made apps (docs/design/builder-ready.md): each spec writes a whole app in the format a model writes, that passes every check a
 // written app has to pass, comes out of the sanitiser as it went in, and gives Mini a package with its widget, tables and reminders.
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import { sanitize } from "../src/core/app/sanitize";
 import { surfacesOf } from "../src/core/app/surfaces";
 import { WORK_STARTERS } from "../src/core/examples";
 import { composeApp, partsOf, planOf } from "../src/core/ready/compose";
+import type { ReadyPage } from "../src/core/ready/made";
 import { makeReady, READY, READY_CARDS, readyAsk, readyFrom } from "../src/core/ready";
 import { SPECS } from "../src/core/ready/specs";
 import { ideasFor } from "../src/core/ideas";
@@ -21,7 +23,8 @@ const script = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>
 
 describe("the list of ready-made apps", () => {
   it("names the same apps as the specs, and every picture on Start has one", () => {
-    expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(ALL.map((s) => [s.id, s.name, s.icon]).sort());
+    const made = [...ALL, ...Object.values(import.meta.glob<{ default: ReadyPage }>("../src/core/ready/pages/*.ts", { eager: true })).map((m) => m.default)];
+    expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(made.map((s) => [s.id, s.name, s.icon]).sort());
     expect(Object.keys(READY_CARDS).sort()).toEqual(WORK_STARTERS.map((s) => s.picture).sort());
     for (const s of WORK_STARTERS) expect(READY.find((r) => r.id === READY_CARDS[s.picture])?.name).toBe(s.label);
   });
@@ -49,6 +52,9 @@ describe("the list of ready-made apps", () => {
   });
   it("says so in plain words when an app is not there", async () => {
     await expect(makeReady("nothing")).rejects.toThrow("not here any more");
+  });
+  it("writes every one of them out, with its plan", async () => {
+    for (const r of READY) expect((await makeReady(r.id)).header.name, r.id).toBe(r.name);
   });
 });
 

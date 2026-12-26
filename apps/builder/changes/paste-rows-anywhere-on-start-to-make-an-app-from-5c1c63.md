@@ -1,0 +1,1 @@
+patch: Paste rows anywhere on Start to make an app from them; it asks for the name first, Start no longer jumps when there is no model, and the chat beside your app stays open or closed as you left it

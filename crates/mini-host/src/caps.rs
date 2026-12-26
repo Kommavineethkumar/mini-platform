@@ -1,6 +1,6 @@
 //! Capability calls: declared + granted check, agent rules, routing to providers, built-ins
 //! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`, `skills.write`,
-//! `shell.launcher`).
+//! `shell.launcher`, `web.data`).
 
 use crate::dispatch::{self, Verdict};
 use crate::state::S;
@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -168,7 +168,7 @@ async fn call_as(
     // under an explicit allow rule or an "always allow" the person gave on an earlier request of the same kind; a deny rule
     // blocks it. Who started the action changes nothing: this code is only ever reached by an app's (the person's own pages
     // use `/vault/items`), and a person who presses a button in an app has not said that it may read their saved logins.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete");
+    let per_use_vault = cap == "vault" && (matches!(op, "fill" | "saveLogin") || VAULT_MANAGES.contains(&op));
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -286,6 +286,7 @@ async fn call_as(
     if cap == "storage.kv" && op == "compareExchangeMany" {
         crate::packet_presence::append_fact(state, &app, &mut call)?;
     }
+    let entry = (cap == "notify" && op == "activity").then(|| call.args.get("id").and_then(Value::as_str).unwrap_or_default().to_string());
     let result = match cap {
         "shell.views" if op == "readPacketCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Browser),
         "shell.views" if op == "readAgentCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Agent),
@@ -304,6 +305,7 @@ async fn call_as(
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
+        crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -320,6 +322,14 @@ async fn call_as(
                 format!("The {other} capability is not available in this host."),
             )),
         },
+    };
+    // An update of an entry that is not up does nothing, which only the host can tell the app (CONTRACT § 3.11).
+    let result = match (result, entry) {
+        (Ok(CapOutput::Json(mut out)), Some(id)) => {
+            out["up"] = json!(state.live_entries.is_up(&app.id, &id));
+            Ok(CapOutput::Json(out))
+        }
+        (r, _) => r,
     };
     if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
         crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
@@ -409,6 +419,9 @@ fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniR
 /// The package id of the Vault app that comes with Mini.
 const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 
+/// What the Vault app does with the person's items on its own page. Any other app is asked for each use of one of these.
+const VAULT_MANAGES: [&str; 11] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier"];
+
 /// Is this the genuine first-party Vault app managing its own vault items (CONTRACT § 3)? Only then is the per-use
 /// credential question skipped. All of these must hold:
 /// - the actor is the app itself (`Actor::App` with this app's id), never the Agent, an external agent or a person's proxy;
@@ -416,7 +429,7 @@ const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 ///   hash is one baked into this binary ([`crate::apps::is_bundled_package`]), so a developer-linked folder, a sideloaded
 ///   file or any other package that names itself `dev.mini.vault` is still asked;
 /// - the app declares `vault` in its manifest;
-/// - the op is Vault's own management of items: `list`, `create`, `delete`, `totpCode`. `fill` (a secret handed to a
+/// - the op is Vault's own management of items ([`VAULT_MANAGES`]). `fill` (a secret handed to a
 ///   web page) and `use` are not management and keep the question.
 ///
 /// The vault being locked is not decided here; the provider still refuses.
@@ -426,7 +439,7 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
         && crate::apps::is_first_party(app)
         && crate::apps::is_bundled_package(&app.sha256)
         && app.manifest.declares("vault").is_some()
-        && matches!(op, "list" | "create" | "delete" | "totpCode")
+        && VAULT_MANAGES.contains(&op)
 }
 
 /// The one kind of vault use an "always allow" from a card is a yes to. A card no longer gives one (a saved login is high risk, so a
@@ -658,7 +671,14 @@ async fn ask_for_capability(
             }
         }
         ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
-        ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
+        ("vault", "health") => format!("{who} wants to see which of your saved passwords are weak or used more than once"),
+        ("vault", "delete") => if args.get("forever").and_then(Value::as_bool) == Some(true) { format!("{who} wants to permanently delete a saved item from your vault") } else { format!("{who} wants to delete a saved item from your vault") },
+        ("vault", "deleted") => format!("{who} wants to see the names of items you deleted from your vault"),
+        ("vault", "restore") => format!("{who} wants to bring a deleted item back to your vault"),
+        ("vault", "purge") => format!("{who} wants to take deleted items away from your vault for good"),
+        ("vault", "earlier") => format!("{who} wants to see when the password of a saved login was changed"),
+        ("vault", "putBack") => format!("{who} wants to put an earlier password back on a saved login"),
+        ("vault", "forgetEarlier") => format!("{who} wants to forget the earlier passwords of a saved login"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
     };
@@ -1665,7 +1685,7 @@ mod tests {
     #[test]
     fn vault_exemption_is_only_for_the_bundled_vault_managing_items() {
         let vault = bundled_vault();
-        for op in ["list", "create", "delete", "totpCode"] {
+        for op in VAULT_MANAGES {
             assert!(vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
         }
         // Not management of items: a secret handed to a web page, and `use`.
@@ -1700,7 +1720,7 @@ mod tests {
     async fn bundled_vault_calls_raise_no_approval_request() {
         let (_d, h) = host();
         let vault = bundled_vault();
-        for op in ["list", "create", "delete", "totpCode"] {
+        for op in VAULT_MANAGES {
             let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, op, &json!({}), &here())).await;
             assert!(matches!(done, Ok(Ok(()))), "{op}: {done:?}");
         }

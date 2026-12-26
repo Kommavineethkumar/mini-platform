@@ -43,6 +43,7 @@ await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an a
 | `context` | `Context` | The active context. |
 | `theme` | `Theme` | `light` or `dark`. |
 | `material?` | `"liquid"` | `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. |
+| `appKeys?` | `AppKeyMove[]` | The keys of this app the person moved in Settings; absent with none, and from older shells. |
 | `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
 | `desktop?` | `boolean` | True inside a native Mini desktop window; false when the shell runs in an external browser. |
 | `collab?` | `CollabScope` | Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. |
@@ -98,6 +99,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
 | `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
 | `mini.db: Db` | `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. |
+| `mini.webData: WebData` | Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
@@ -285,8 +287,15 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
+| `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
-| `mini.vault.delete(id: string): Promise<{ ok: boolean; id: string; }>` |  |
+| `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
+| `mini.vault.deleted(): Promise<{ locked: boolean; keepDays: number; items: DeletedVaultItem[]; }>` | What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). |
+| `mini.vault.restore(id: string): Promise<VaultItemMeta>` | Bring a deleted item back as it was. |
+| `mini.vault.purge(what: { id: string; } \| { all: true; }): Promise<{ ok: boolean; removed: number; }>` | Take one deleted item away for good, or all of them. |
+| `mini.vault.earlier(id: string): Promise<{ earlier: { since?: number; until: number; }[]; }>` | When a login's earlier passwords were used, the last one first. Never the passwords. |
+| `mini.vault.putBack(id: string, until: number): Promise<VaultItemMeta>` | Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. |
+| `mini.vault.forgetEarlier(id: string, which: { until: number; } \| { all: true; }): Promise<VaultItemMeta>` | Forget one earlier password, or all of them. |
 | `mini.vault.totpCode(id: string): Promise<TotpCodeResult>` |  |
 | `mini.vault.generatePassword(opts?: GeneratePasswordOptions): Promise<{ password: string; }>` |  |
 | `mini.vault.checkPassword(password: string): Promise<PasswordStrengthResult>` |  |
@@ -458,6 +467,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
 | `mini.ui.rect(): Promise<FrameRect>` | The iframe's rectangle in window coordinates. |
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
+| `mini.ui.openOutside(url: string): Promise<boolean>` | Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when the shell did not open it, an older shell among them. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
 | `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. No thing's words are here: read them with its app's own read action. |
@@ -523,11 +533,13 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
+| `iconMotion?` | `string` | The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
 | `group?` | `{ id: string; title: string; color?: string; }` | Arc folder / Stacks pile. |
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
 | `from?` | `KinLink[]` | Where this entry came from (Kin): at most 3 links, newest first, the opener first when there is one. Ids only. Never published for a private row. Additive: a shell without Kin ignores it. See `checkEntryKin`. |
 | `pinned?` | `boolean` | Show among favourites. |
+| `archived?` | `boolean` | The app put it away for good, as an archived session (added 2026-12-26, additive): the sidebar and the home page leave the row out, and Mini's search still finds it. The open row shows whatever this says. Never put on a row that needs the person. |
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
@@ -699,7 +711,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"` · `"net.listen"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"`
 <!-- sdk:end -->
 
 ## The Vite preset

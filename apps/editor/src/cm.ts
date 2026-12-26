@@ -26,6 +26,7 @@ import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
 import { valuesSlot } from "./seevalue/slot";
 import { writingSlot } from "./writing/slot";
+import { waySlot } from "./wayfinding/slot";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -226,6 +227,7 @@ const roomForCards = (view: EditorView) => { const { clientWidth, clientHeight }
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
+    waySlot.of([]), // first, so a bookmark stands before the line's number
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), findBar, searchPhrases, matchCount, cb.onFindAll ? lookInAllFiles.of((text) => cb.onFindAll?.(text)) : [],

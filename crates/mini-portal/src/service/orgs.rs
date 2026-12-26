@@ -214,10 +214,12 @@ pub struct MembersQuery {
     status: Option<String>,
     limit: Option<usize>,
     cursor: Option<String>,
+    /// `profile`: `q` also looks at titles and at what people can help with, for whoever may read those.
+    within: Option<String>,
 }
 
 pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuery) -> MiniResult<Value> {
-    let MembersQuery { q, role, status, limit, cursor } = query;
+    let MembersQuery { q, role, status, limit, cursor, within } = query;
     let (limit, cursor) = (*limit, cursor.as_deref());
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -232,6 +234,10 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     let q = q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     // A guest sees who is here, not how to reach them or how the company is organised (titles and reporting lines).
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
+    let finder = match &q {
+        Some(q) if full && within.as_deref() == Some("profile") => Some(super::profiles::Finder::new(tx, &org.id, q)?),
+        _ => None,
+    };
     let now = now_ms();
     // `status=removed` lists only people who can still be restored, each with when that ends.
     let removed_only = status == Some(MemberStatus::Removed);
@@ -247,9 +253,11 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
         }) && role.map(|r| m.role == r).unwrap_or(true)
-            && q.as_ref()
-                .map(|q| u.name.to_lowercase().contains(q) || (full && u.email.contains(q.as_str())))
-                .unwrap_or(true)
+            && match (&finder, &q) {
+                (Some(f), _) => f.find(m, u).is_some(),
+                (None, Some(q)) => u.name.to_lowercase().contains(q) || (full && u.email.contains(q.as_str())),
+                (None, None) => true,
+            }
     };
     // The unpaged form is kept for old clients. Paged requests scan bounded
     // batches in stable ID order; applying filters before selecting the next
@@ -278,6 +286,9 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     let members: Vec<Value> = selected.into_iter()
         .map(|(m, u)| {
             let mut v = member_seen(&m, &u, user, full);
+            if let Some(found) = finder.as_ref().and_then(|f| f.find(&m, &u)).flatten() {
+                v["found"] = found.to_json();
+            }
             if let Some((until, days)) = removed_only.then(|| restore_window(&m, now)).flatten() {
                 v["removedAt"] = json!(m.offboard_at);
                 v["restoreUntil"] = json!(until);
@@ -1219,6 +1230,7 @@ pub fn create_workspace(
         &user.id,
         WsRole::Admin.as_str(),
     )?;
+    super::profiles::bring_hours(tx, &w.id, &user.id)?;
     audit(
         tx,
         Some(&org.id),
@@ -1254,6 +1266,9 @@ pub struct WorkspacePatch {
     pub description: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub lead_user_id: Option<Option<String>>,
+    /// What the sender saw in the fields it changes ([`super::still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 pub const WS_DESCRIPTION_MAX: usize = 2000;
@@ -1264,7 +1279,7 @@ pub use super::projects::{
 };
 use super::projects::list_projects_inner;
 
-pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, p: WorkspacePatch) -> MiniResult<Value> {
+pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, mut p: WorkspacePatch) -> MiniResult<Value> {
     let mut w = find_ws(tx, id)?;
     perm::require(
         tx,
@@ -1272,6 +1287,12 @@ pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, p: WorkspacePatch
         Perm::ManageWorkspace,
         &Target::Workspace(w.id.clone()),
     )?;
+    let description = super::merge_text(p.base.as_ref(), "description", &mut p.description, &w.description);
+    super::still_as_shown(p.base.as_ref(), "this workspace", [
+        ("name", p.name.as_ref().map(|v| json!(v.trim())), json!(w.name)),
+        ("description", description, json!(w.description)),
+        ("leadUserId", p.lead_user_id.as_ref().map(|v| json!(v)), json!(w.lead_user_id)),
+    ])?;
     if let Some(n) = p.name {
         w.name = clean_name(&n, "Workspace name")?;
     }
@@ -1502,6 +1523,11 @@ pub fn put_scope_members(
     for m in &input.members {
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
     }
+    if scope == MemberScope::Workspace {
+        for m in &input.members {
+            super::profiles::bring_hours(tx, id, &m.user_id)?;
+        }
+    }
     // Check missing recipients only after the replacement is complete, so a
     // teammate retained on the list does not temporarily lose coverage.
     for member in &left {
@@ -1526,6 +1552,9 @@ pub fn add_scope_member(
     super::still_their_role(input.from.as_ref().map(|r| r.as_deref()), current.as_deref())?;
     if current.as_deref() != Some(input.role.as_str()) {
         tx.set_scope_member(scope, id, &input.user_id, &input.role)?;
+        if scope == MemberScope::Workspace {
+            super::profiles::bring_hours(tx, id, &input.user_id)?;
+        }
         s.audit(tx, user, json!({"userId": input.user_id, "role": input.role, "from": current}))?;
     }
     s.done(tx, user, &[], &[input.user_id.as_str()])

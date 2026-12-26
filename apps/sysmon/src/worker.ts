@@ -6,8 +6,9 @@ import { checkMini, type CheckInput, type CheckResult } from "./core/check";
 import { groupsWidget, summaryWidget } from "./core/widgets";
 import { appName, bytes } from "./core/format";
 import { groupName } from "./core/model";
+import { lookBack, recordLook, type TimelineActions } from "./timeline/actions";
 
-export type Actions = {
+export type Actions = TimelineActions & {
   "sysmon.snapshot.v1": { input: Record<string, never>; output: { cpuPercent: number; memoryBytes: number; diskBytes: number; processes: number; uptimeMs: number; groups: { name: string; cpuPercent: number; memoryBytes: number; processes: number }[]; health: MetricsSnapshot["health"]; note: string } };
   "sysmon.report.v1": { input: Record<string, never>; output: { report: string } };
   "sysmon.check.v1": { input: CheckInput | undefined; output: CheckResult };
@@ -38,6 +39,9 @@ export default defineWorker<Actions>({
   async "sysmon.check.v1"(input, ctx) {
     return checkMini(await ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", { wait: true }), input ?? {});
   },
+
+  "sysmon.record.v1": (_input, ctx) => recordLook(ctx),
+  "sysmon.history.v1": (input, ctx) => lookBack(input, ctx),
 
   async "sysmon.cache.open.v1"(_input, ctx) {
     await ctx.cap("host.metrics", "reveal", { category: "caches" });

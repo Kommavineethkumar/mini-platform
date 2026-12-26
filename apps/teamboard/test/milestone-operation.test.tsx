@@ -30,7 +30,7 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
     const sheet = root.querySelector(".mini-sheet") as Element;
     if (first === "save") {
       await act(() => { button(sheet, "Save").click(); button(sheet, "Save").click(); button(sheet, "Delete").click(); });
-      expect(save).toHaveBeenCalledExactlyOnceWith("one", expect.objectContaining({ title: "Draft title" }));
+      expect(save).toHaveBeenCalledExactlyOnceWith("one", expect.objectContaining({ title: "Draft title" }), expect.anything());
       expect(root.querySelector('[aria-label="Delete this milestone?"]')).toBeNull();
     } else {
       await act(() => button(sheet, "Delete").click());
@@ -67,7 +67,7 @@ it.each(["missing", "different", "exact"] as const)("checks the milestone edit r
     await act(() => { title.value = edited.title; title.dispatchEvent(new Event("input", { bubbles: true })); });
     const save = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save"));
     await act(async () => { save.click(); save.click(); });
-    expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", { title: edited.title });
+    expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", { title: edited.title, base: { title: "Old title" } });
     if (outcome === "exact") expect(changed).toHaveBeenCalledTimes(1);
     else {
       await vi.waitFor(() => expect(root.textContent).toContain("Check the milestone before saving again."));
@@ -106,7 +106,7 @@ it("saves the current milestone fields together even before repaint", async () =
       button("Clear")?.click();
       button("Save")?.click(); button("Save")?.click();
     });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Last title", description: "Last notes", dueDate: null, status: "closed" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Last title", description: "Last notes", dueDate: null, status: "closed" }, expect.anything());
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture refused the save"));
     expect(title.value).toBe("Last title");
   } finally {
@@ -140,7 +140,7 @@ it("waits for composed milestone text and saves only the finished draft", async 
       notes.dispatchEvent(new Event("compositionend", { bubbles:true }));
     });
     await act(async () => { button()?.click(); button()?.click(); });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description:"完成した説明" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description:"完成した説明" }, expect.anything());
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -164,7 +164,7 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
     await show();
     const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button");
     await act(async () => { submit.click(); });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" }, expect.anything());
     expect(saved).toMatchObject({ title: "My title", description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" });
     expect(changed).toHaveBeenCalledOnce();
   } finally {
@@ -209,7 +209,7 @@ it.each([
     const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
     await act(() => submit.click());
     expect(save).toHaveBeenCalledExactlyOnceWith("one", local === "title" ?
-      { title: "Release for the support team" } : { status: "closed" });
+      { title: "Release for the support team" } : { status: "closed" }, expect.anything());
     expect(latest.description).toBe("Teammate's changed checklist");
     expect(changed).toHaveBeenCalledOnce();
   } finally {
@@ -263,7 +263,7 @@ it.each([
       expect(changed).not.toHaveBeenCalled();
     } else {
       await act(() => { const button = submit(); button.click(); button.click(); });
-      expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Coordinate release review" });
+      expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Coordinate release review" }, expect.anything());
       expect(latest.dueDate).toBe(due);
       expect(changed).toHaveBeenCalledOnce();
     }
@@ -308,12 +308,35 @@ it("keeps the milestone draft when a teammate already changed the same field", a
     expect(notes.value).toBe("My new notes");
     expect(save).not.toHaveBeenCalled();
     await act(() => { edit(title, "Original title"); submit(); });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description: "My new notes" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description: "My new notes" }, expect.anything());
     expect(latest.title).toBe("Teammate's second title");
   } finally {
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+it("shows a teammate's newer title that the board had not read, and saves over it once it was seen", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Beta", description: "Old plan", dueDate: null, status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => ({ ...milestone, ...patch }))
+    .mockRejectedValueOnce(Object.assign(new Error("A teammate changed this milestone"), { code: "conflict", detail: { reason: "field_conflict", field: "title", current: "Beta 2", conflicts: { title: "Beta 2" } } }));
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const changed = vi.fn();
+  const submit = () => act(async () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")).click());
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+      onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => { title.value = "Launch"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    await submit();
+    expect(title.value).toBe("Launch");
+    expect(root.textContent).toContain("Save again to use it instead");
+    expect(must(root.querySelector('[aria-label="Compare title"]')).textContent).toContain("Beta 2");
+    await submit();
+    expect(save.mock.calls).toEqual([["one", { title: "Launch" }, { title: "Beta" }], ["one", { title: "Launch" }, { title: "Beta 2" }]]);
+    expect(changed).toHaveBeenCalledOnce();
+  } finally { await act(() => render(null, root)); root.remove(); }
 });
 
 it("compares only conflicting fields, with a cleared target date, and does not expose old comparison controls after access changes", async () => {
@@ -395,7 +418,7 @@ it.each([
     const submit = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save"));
     await act(async () => submit.click());
     if (mode === "typed") {
-      expect(save).toHaveBeenCalledExactlyOnceWith(original.id, { [field]: local });
+      expect(save).toHaveBeenCalledExactlyOnceWith(original.id, { [field]: local }, expect.anything());
     } else {
       expect(save).not.toHaveBeenCalled();
       expect(root.querySelector(`[aria-label="Compare ${field}"]`)?.textContent).toContain(published[field]);
@@ -456,7 +479,7 @@ it("does not save a milestone from a retained control after Back", async () => {
     await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
     await act(() => edit("Fresh draft"));
     await act(() => button("Save").click());
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Fresh draft" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Fresh draft" }, expect.anything());
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -481,7 +504,7 @@ it.each(["during discard", "after reopening"] as const)("does not let an earlier
     await show([first, second]);
     await act(() => edit("Submitted earlier"));
     await act(() => button("Save").click());
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" }, expect.anything());
 
     await show([second]);
     expect(input()?.value).toBe("Submitted earlier");
@@ -496,7 +519,7 @@ it.each(["during discard", "after reopening"] as const)("does not let an earlier
     expect(changed).not.toHaveBeenCalled();
 
     await act(async () => button("Save").click());
-    expect(save).toHaveBeenLastCalledWith("two", { title: "New unsent title" });
+    expect(save).toHaveBeenLastCalledWith("two", { title: "New unsent title" }, expect.anything());
     expect(changed).toHaveBeenCalledTimes(1);
   } finally {
     resolve(first);
@@ -582,7 +605,7 @@ it("keeps a milestone open while saving even if its linked task is clicked befor
     const link = must(root.querySelector<HTMLButtonElement>(".ms-task"));
     const saveButton = must([...root.querySelectorAll("button")].find(b => b.textContent === "Save"));
     await act(() => { saveButton.click(); link.click(); });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Revised release" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Revised release" }, expect.anything());
     expect(opened).not.toHaveBeenCalled();
     expect(link.disabled).toBe(true);
     await act(async () => { refuse(new Error("Save refused")); await held.catch(() => {}); });
@@ -621,7 +644,7 @@ it("does not accept unsavable edits while a milestone save is in flight", async 
     const status = must(root.querySelector<HTMLSelectElement>("#ms-status"));
     await act(() => { title.value = "Submitted draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { button("Save").click(); button("Clear").click(); });
-    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted draft" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted draft" }, expect.anything());
     expect(title.readOnly).toBe(true);
     expect(notes.readOnly).toBe(true);
     expect(status.disabled).toBe(true);
@@ -633,7 +656,7 @@ it("does not accept unsavable edits while a milestone save is in flight", async 
     expect(status.disabled).toBe(false);
     expect(button("Clear").disabled).toBe(false);
     await act(async () => { button("Save").click(); });
-    expect(save.mock.calls).toEqual([["one", { title: "Submitted draft" }], ["one", { title: "Submitted draft" }]]);
+    expect(save.mock.calls).toEqual([["one", { title: "Submitted draft" }, { title: "Release" }], ["one", { title: "Submitted draft" }, { title: "Release" }]]);
     expect(changed).toHaveBeenCalledTimes(1);
   } finally {
     reject(new Error("Fixture released"));
@@ -713,6 +736,7 @@ it.each(["stale title", "stale description", "old due date", "missing due date",
       await act(async () => { save.click(); save.click(); });
       await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
       expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", {
+        base: { title: "Original release", description: "Old plan", dueDate: "2040-04-05", status: "open" },
         title: patched.title, description: rawNotes, dueDate: null, status: "closed",
       });
       if (outcome === "exact") {

@@ -3,7 +3,7 @@
 // a palette command's `shortcut`), named by the registry's titles. Rows the registry has no command for (the palette's own
 // keys, Esc, the Ctrl+Alt pane keys, "type it in the palette") stay as the sheet's hand-written table lists them. The Find
 // field matches a row by its words or by its keys ("split", "⌘\", "ctrl shift ]"). No DOM here: frame/Overlays.tsx draws it.
-import { DEFAULT_KEYS, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type Os } from "./shortcutsModel";
+import { DEFAULT_KEYS, appEntries, bindingOf, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type Os, type Overrides } from "./shortcutsModel";
 
 /** A hand-written row's keys: a chord (`sc`, written the shell's way), separate key caps, or words. */
 export type Keys = { sc: string } | string[] | string;
@@ -96,6 +96,15 @@ export function buildSheet(input: SheetInput): SheetGroup[] {
   for (const [g, [name, keys]] of leftover) add(g, { name, chords: [], keys, words: [] });
   const rank = (g: string) => { const i = SHEET_ORDER.indexOf(g); return i < 0 ? SHEET_ORDER.length : i; };
   return [...groups].sort(([a], [b]) => rank(a) - rank(b) || (rank(a) === SHEET_ORDER.length ? a.localeCompare(b) : 0));
+}
+
+/** The keys of the app in front, as the person has them now: the sheet's first group. None for an app that has no keys of its own. */
+export function appSheetGroup(app: { id: string; name: string } | undefined, overrides: Overrides, os: Os): SheetGroup[] {
+  const rows = appEntries(app ? [app] : []).map((e): SheetRow => {
+    const chord = bindingOf(e.fixed ? {} : overrides, e.cmd, "key", { os, hyper: false });
+    return { name: e.title, cmd: e.cmd, chords: chord ? [chord] : [], ...(chord ? {} : { noKey: true }), words: [e.keywords.join(" ")] };
+  });
+  return app && rows.length ? [[`In ${app.name}`, rows]] : [];
 }
 
 /** Key text with spaces and plus signs gone, lower case: "Ctrl + Shift + ]" and "ctrl shift ]" both read "ctrlshift]". */

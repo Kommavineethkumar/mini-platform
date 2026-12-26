@@ -28,3 +28,19 @@ it("offers My day where Schedule and Board are, and builds nothing on the press"
   expect(complete).not.toHaveBeenCalled();
   expect(readApp).not.toHaveBeenCalled();
 });
+
+it("offers website data the person saved, by its name and site, and does not wait for a Mini that has none", async () => {
+  const host = (list: () => Promise<unknown>): Host => ({
+    store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, settings: () => ({}),
+    model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) }, webData: { list, describe: async () => ({}) },
+  });
+  const saved = [{ id: "d_ab12cd34ef56", name: "Exchange rates", site: "rates.example", fields: [{ id: "rate", name: "Rate", kind: "number" }], inputs: [] }];
+  await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(async () => saved) }), root); });
+  await vi.waitFor(() => expect(root.querySelector(".bd-start-card-name")?.textContent).toBe("Exchange rates"));
+  expect(root.querySelector(".bd-start-card-gives")?.textContent).toBe("Uses rates.example");
+  expect(root.querySelectorAll(".bd-start-card")).toHaveLength(6);
+  render(null, root);
+  await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(async () => { throw new Error("Unknown capability web.data."); }) }), root); });
+  await vi.waitFor(() => expect(root.querySelectorAll(".bd-start-card")).toHaveLength(6));
+  expect(root.textContent).not.toContain("Exchange rates");
+});
