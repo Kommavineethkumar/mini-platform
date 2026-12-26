@@ -29,6 +29,8 @@ export interface KeyActs {
   setComposeFor(id: ShapeId | null): void;
   quickAdd(dir: Dir): void;
   duplicateSelection(): void;
+  /** Mod+Alt+K makes a part of the selection (parts.ts). */
+  makePart?(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
@@ -185,6 +187,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
       if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      if (mod && e.altKey && !e.shiftKey && (e.code ? e.code === "KeyK" : k === "k")) { e.preventDefault(); if (writes && selRef.current.length) a.makePart?.(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }

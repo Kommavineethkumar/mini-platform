@@ -5,6 +5,7 @@ import { OPPOSITE, freeEnd, homeOf } from "./connector";
 import { between } from "./fractional";
 import { unlocked } from "./layerFlags";
 import { withoutMadeIn } from "./madeIn";
+import { marked } from "./parts";
 import {
   CONNECTOR_STROKE, attached, connectorsOf, edgePos, frameMatrix, isBox, isConnector, isPlaceholderBox, sameEnd, shifted, topLevel, withContents,
   type Connector, type DocOp, type End, type ParentId, type Rect, type Shape, type ShapeId, type Side, type World,
@@ -116,7 +117,7 @@ export function duplicateOps(w: World, ids: readonly ShapeId[], newId: () => Sha
   const top = topLevel(tree, ids.filter((id) => doc.has(id)));
   const order = copiedIds(w, ids);
   const copy = new Map<ShapeId, ShapeId>(order.map((id) => [id, newId()]));
-  const next = fronts(w), ops: DocOp[] = [];
+  const next = fronts(w), ops: DocOp[] = [], kept = new Set(order);
   for (const id of order) {
     const s = doc.get(id), made = copy.get(id);
     if (!s || !made) continue;
@@ -124,7 +125,7 @@ export function duplicateOps(w: World, ids: readonly ShapeId[], newId: () => Sha
     // What a copied frame holds comes along in the frame's own space; anything else moves by the offset, in its parent's.
     const by = held ? { x: 0, y: 0 } : applyLinear(invert(frameMatrix(w, parent)), { x: dx, y: dy });
     // A copy is not what an app was made from: it does not carry the made mark (madeIn.ts).
-    const at = shifted(unlocked(withoutMadeIn(s)), { x: Math.round(by.x), y: Math.round(by.y) });
+    const at = shifted(marked(w, id, unlocked(withoutMadeIn(s)), kept), { x: Math.round(by.x), y: Math.round(by.y) });
     const home = held ? { id: held, pos: s.parent.pos } : { id: parent, pos: next(parent) };
     const end = (e: End): End => (attached(e) ? { ...e, shape: copy.get(e.shape) ?? e.shape } : e);
     const shape: Shape = isConnector(at) ? { ...at, parent: home, from: end(at.from), to: end(at.to) } : { ...at, parent: home };

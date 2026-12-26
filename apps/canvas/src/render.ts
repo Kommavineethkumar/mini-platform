@@ -1,5 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
+import { partOf } from "./parts";
 import { CAPTION_H, CAPTION_SIZE, drawPicture, PICTURE_KIND, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { codeOf, drawCode } from "./codemap/look";
@@ -662,7 +663,14 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   // While a frame is being named, the field stands where its name is drawn.
   // Rows of web pages (Labs) are read by their names from as far away as the board goes, where the row is wide enough for one.
   if (s.kind === "frame" && (zoom >= FRAME_NAME_ZOOM || (pagesNow !== null && s.w * zoom >= 160)) && !editing) {
-    g.fillStyle = pal.muted;
+    // A part (parts.ts) has its name in the accent, with a diamond before it: whole for the original, in outline for a copy.
+    const part = partOf(s), named = part ? pal.accent : pal.muted;
+    if (part && s.text !== " ") {
+      const r = 4 / zoom, cx = exact.x - 8 / zoom, cy = exact.y - (FRAME_LABEL.gap + FRAME_LABEL.size / 2) / zoom;
+      g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath();
+      if (part.copy) { g.lineWidth = 1.2 / zoom; g.strokeStyle = named; g.stroke(); } else { g.fillStyle = named; g.fill(); }
+    }
+    g.fillStyle = named;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
     // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
@@ -672,7 +680,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     const listed = said ? checkedWidth(s.w * zoom, saidWide, counted) : 0, after = counted + listed;
     const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : listed ? s.w - after / zoom : Math.max(s.w, 48 / zoom);
     const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
-    if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
+    if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = named; }
     g.fillText(name, exact.x, foot);
     const end = exact.x + cachedTextWidth(g, name);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
