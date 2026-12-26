@@ -567,7 +567,7 @@ describe("settling up", () => {
     await run("payment.add", { from: "Ben", to: "Ana", amount: 25 });
     await open();
     await press(/^Ana gets back/);
-    expect(lines(".explain tr")).toEqual(["Dinner18 December · Paid ₹100, share ₹25+₹75", "Ben paid Ana20 December · Payment−₹25", "Ana gets back ₹50+₹50"]);
+    expect(lines(".explain tr")).toEqual(["Dinner18 December · Paid ₹100, share ₹25+₹75now +₹75", "Ben paid Ana20 December · Payment−₹25now +₹50", "Ana gets back ₹50+₹50"]);
     await press("Done");
     expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^Ana gets back/);
   });

@@ -1,0 +1,45 @@
+/* The insights of a group (InsightsPage.tsx). One column; from 700 px time and kinds stand beside people and balances. */
+.insights { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
+.ins-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 200px)); gap: var(--sp-3); }
+.ins-top { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
+.ins-label { font-size: var(--fs-sm); }
+.ins-total { color: var(--ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
+.ins-cols { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--sp-6); }
+.ins-col { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-6); min-width: 0; }
+@container page (min-width: 700px) { .ins-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A figure: its name and amount on one line, its bar and what stands behind it under them. */
+.fig { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--sp-3); row-gap: var(--sp-05); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-row-r, var(--r-lg)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.fig:not([aria-disabled]):hover { background: var(--c-row-hov-c, var(--hover)); }
+.fig:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.fig > svg { align-self: center; color: var(--faint); }
+.fig-name { min-width: 0; overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.fig-name.wraps { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+.fig .num { font-variant-numeric: tabular-nums; }
+.fig-note { font-size: var(--fs-sm); white-space: nowrap; }
+.fig-says { grid-column: 1 / -1; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fig-bar { display: block; align-self: center; min-width: 0; height: 8px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.fig-bar > span { display: block; box-sizing: border-box; width: calc(100% * var(--part)); min-width: 3px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease); }
+.fig-bar > [data-none] { display: none; }
+/* Not over yet: striped. Somebody's share, beside what they paid: an outline. Both also say so in words. */
+.fig-bar > [data-running] { background: repeating-linear-gradient(135deg, var(--accent) 0 4px, transparent 4px 7px); }
+.fig-bar > [data-hollow] { border: 2px solid var(--accent); background: transparent; }
+.fig-pair { grid-column: 1 / -1; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) minmax(5.5em, auto); align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.fig-pair > .num { text-align: end; }
+.behind { display: grid; justify-items: start; gap: var(--sp-1); padding: 0 0 var(--sp-2) var(--sp-2); }
+.behind > .card-list { width: 100%; min-width: 0; }
+
+/* The way in from the group's page: its word goes where there is no room for it. */
+@container page (max-width: 519.98px) { .to-insights > span { display: none; } }
+
+/* Each line of a balance opens its cost. */
+.explain-line { display: block; box-sizing: border-box; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.explain-line > span { display: block; overflow-wrap: anywhere; }
+.explain-line:hover > .explain-what { text-decoration: underline; }
+.explain-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+
+@media (forced-colors: active) {
+  .figs { border: 1px solid CanvasText; }
+  .fig-bar { border: 1px solid CanvasText; }
+  .fig-bar > span { background: CanvasText; forced-color-adjust: none; }
+}
