@@ -24,7 +24,7 @@ export const dayOfTime = (t: number): string => { const at = new Date(t); return
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** Whether the month comes first where the person is, as the apps' own dates have it (`monthFirst` of @mini/sdk/days). Not where nothing is chosen. */
-function monthFirst(): boolean {
+export function monthFirst(): boolean {
   const home = (globalThis as { miniHome?: { dates: string } }).miniHome;
   return !!home && dateOrder(home.dates) === "mdy";
 }

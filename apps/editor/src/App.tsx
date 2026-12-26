@@ -145,6 +145,7 @@ import { useGuides } from "./guides/useGuides";
 import { useWriting } from "./writing/useWriting";
 import { isPicture, isSvg } from "./pictures/model";
 import { usePictures } from "./pictures/usePictures";
+import { READING_KEY, useCodeLook } from "./codelook/useCodeLook";
 import { COLOUR_KEY, useColours } from "./colours/useColours";
 import { useIndent } from "./indent/useIndent";
 import { useSayEdit } from "./sayedit/useSayEdit";
@@ -164,6 +165,7 @@ import { BOOKMARK_KEY, BOOKMARKS_KEY, useWayfinding } from "./wayfinding/useWayf
 import { lightLines, useCodeNotes } from "./codenotes/useCodeNotes";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
+const LazyLookSheet = lazyModule(() => import("./codelook/LookSheet").then((m) => m.LookSheet));
 const LazyFilePicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.FilePicture));
 const LazySvgPicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.SvgPicture));
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -3028,9 +3030,11 @@ export function App() {
       closeTab(from);
     }, () => { /* the Editor says why it did not open */ });
   };
+  /** How code looks, and focus reading (./codelook): one part of the text, and nothing beside it. */
+  const codeLook = useCodeLook({ root: rootRef, view, front: showEditor ? tab.path : null, files: showTree, showFiles: setShowTree });
   const pictures = usePictures(bodyRef, isPic || isDrawing ? tab.path : null, nextPicture);
-  const drawn = showEditor && isDrawing && pictures.wide && pictures.beside && !two.second;
-  const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
+  const drawn = showEditor && isDrawing && pictures.wide && pictures.beside && !two.second && !codeLook.reading;
+  const both = showEditor && isMd && beside.offered && beside.chosen && !two.second && !codeLook.reading; // two sides at most: the kept file, or the page
   const tabRow = useTabRow(tabs.map((t) => t.path), active, closeTab);
   const tabMoves = useTabMoves({
     strip: tabStrip, list: () => tabsRef.current, front: () => activeRef.current, go: (path) => activate(path),
@@ -3316,7 +3320,7 @@ export function App() {
     if (blocked && document.hasFocus() && (!at || at === document.body || at.closest("[inert]"))) rootRef.current?.querySelector<HTMLElement>(".ed-blocker button")?.focus();
   }, [blocked]);
   return (
-    <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}${run.on ? " runs" : ""}`}>
+    <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}${run.on ? " runs" : ""}${codeLook.reading && showEditor ? " reading" : ""}`}>
       {blocked && <div class="center ed-blocker">{noWorkspace ?
         <Empty icon="folder" title="No workspace folder yet" sub="Editor opens the files in your workspace's folder, and there isn't one yet."
           action={<Button kind="primary" icon="folder" onClick={() => askForFolder(mini)}>Set up a folder</Button>} /> :
@@ -3490,6 +3494,7 @@ export function App() {
           )}
 
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
+          {showEditor && codeLook.reading && <div class="reading-pill" role="status"><span>Focus reading</span><Button size="sm" kind="ghost" onClick={() => codeLook.read(false)}>Leave <Kbd>{formatShortcut(READING_KEY)}</Kbd></Button></div>}
           {showEditor && colours.picker}
           {way.open && <LazyBookmarks way={way} front={active} held={folderGone} nameOf={(p) => desks.tab(p)?.name ?? basename(p)} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
@@ -3558,6 +3563,7 @@ export function App() {
         rows={diffBase === "checkpoint" ? cpShown : diffRows} ready={diffBase === "saved" || (diffBase === "commit" ? commitHere : !!cp && ("rows" in cp || "none" in cp))} none={diffBase === "checkpoint" && !!cp && "none" in cp} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
+      {codeLook.open && <LazyLookSheet desk={codeLook} onClose={() => { codeLook.setOpen(false); view.current?.focus(); }} />}
       {keysOpen && <LazyShortcuts tabLeaves={showEditor && view.current ? !!loadedEditorCore()?.tabLeaves(view.current) : undefined} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask the Agent" onClose={() => setAskMenu(null)}>
@@ -3632,6 +3638,8 @@ export function App() {
           </>}
           <Rare n={15}>{setup.offered && <MenuItem icon="columns" onClick={() => { setMoreMenu(null); setup.show(); }}>Compare how projects are set up</MenuItem>}</Rare>
           <Rare n={4}>{writing.row(() => setMoreMenu(null))}</Rare>
+          <Rare n={17}>{showEditor && <MenuItem icon="book" check={codeLook.reading} shortcut={formatShortcut(READING_KEY)} onClick={() => { setMoreMenu(null); codeLook.read(!codeLook.reading); }}>Focus reading</MenuItem>}</Rare>
+          <Rare n={18}><MenuItem icon="sliders" onClick={() => { setMoreMenu(null); codeLook.setOpen(true); }}>How code looks…</MenuItem></Rare>
           <Rare n={19}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE

@@ -20,6 +20,9 @@
 @media (max-width: 559px) { .view-on-name { display: none; } .view-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (forced-colors: active) { .view-tile[aria-checked="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; } }
 
+/* A view with nothing to show yet: in a low window its buttons are scrolled to, not cut off. */
+.table-area > .mini-empty-panel[data-fill] { justify-content: safe center; overflow-y: auto; }
+
 /* ---- saved views (SavedMenu.tsx) ---- */
 .view-dot { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); }
 .view-on[data-saved] { color: var(--ink); font-weight: var(--fw-medium); }

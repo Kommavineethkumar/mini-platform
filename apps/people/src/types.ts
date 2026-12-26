@@ -7,7 +7,7 @@ import type { FilePicture } from "./core/photo";
 export const PEOPLE_APP = "dev.mini.people";
 
 /** Limits, so one odd file cannot fill the store. A longer value is cut on import (and counted), refused on save. */
-export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30, linked: 20, links: 10_000 } as const;
+export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30, linked: 20, links: 10_000, groups: 50, groupName: 60, groupRules: 20 } as const;
 
 /** One phone, email, link or address, with the person's word for it ("work", "home"), if there is one. */
 export interface Detail { value: string; label?: string }
@@ -59,6 +59,14 @@ export interface Related { name: string; word?: string }
  * The id is made of who it is between, so two people have one link at most.
  */
 export interface Link { id: string; of: string; to?: string; name?: string; word?: string; updatedAt: number }
+
+// ---------------------------------------------------------------- saved groups (core/groups.ts)
+/** One thing that is true of everyone in a group. `place` is looked for in their addresses; `birthday` is one in the month it is now. */
+export type Rule = { kind: "tag" | "company" | "place"; value: string } | { kind: "starred" | "birthday" | "nophone" | "noemail" };
+/** A group as it is made: `any` when one rule is enough, else all of them have to fit. Who is in it is never kept. */
+export interface GroupDraft { name: string; rules: Rule[]; any?: true }
+/** `id` is "g_" and 16 characters of a-z0-9. */
+export interface SavedGroup extends GroupDraft { id: string; createdAt: number; updatedAt: number }
 
 // ---------------------------------------------------------------- reading files (core/vcard.ts, core/csv.ts)
 export interface FileRead {
@@ -197,6 +205,12 @@ export interface PeopleActions {
   "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
+  /** The person's saved groups: their names and rules, and never who is in them. One that cannot be read is left out. */
+  "people.groups.v1": { input: Record<string, never> | undefined; output: { groups: SavedGroup[] } };
+  /** Adds a group (no `id`), or writes it in place of the one with that `id`, which also brings back one that was deleted. */
+  "people.groups.save.v1": { input: { group: GroupDraft & { id?: string; createdAt?: number } }; output: { group: SavedGroup } };
+  /** Deletes a saved group. Nobody's card changes. */
+  "people.groups.remove.v1": { input: { id: string }; output: { ok: true } };
   /** For Mini's Agent, when the person asks (access.ts). `unattended` is the Agent's to fill in: only its false is a yes. */
   "people.lookup.v1": { input: { name: string; fields?: LookupField[]; unattended?: boolean }; output: Lookup };
   /** Whether the Agent may look people up. On until the person turns it off. */
