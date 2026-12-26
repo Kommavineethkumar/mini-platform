@@ -82,6 +82,7 @@ import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
 import { CalendarImport, TAKE_BACK } from "./CalendarImport";
 import { ExportDialog } from "./ExportDialog";
+import { PrintDialog } from "./PrintDialog";
 import { isPast } from "./calendarPlan";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
@@ -458,6 +459,8 @@ export function App() {
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
   const [copyingWeek, setCopyingWeek] = useState(false);
+  /** "Print or save a picture" (PrintDialog.tsx) is open. */
+  const [printing, setPrinting] = useState(false);
   /** Their own days away are open, at the list or at one of them. */
   const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away; days?: Pick<Away, "from" | "to"> } | null>(null);
   /** What the team keeps free of meetings is open. */
@@ -589,7 +592,7 @@ export function App() {
       setOpen(null);
       setMoving(null);
       setSharing(false);
-      setCopyingWeek(false);
+      setPrinting(false); setCopyingWeek(false);
       setTeamAwayOpen(null);
       setMeetsOpen(null);
       setKeptOpen(false);
@@ -911,6 +914,8 @@ export function App() {
   const projectHas = project.has;
   const drawn = useMemo(() => (only ? occurrences.filter(projectHas) : occurrences), [occurrences, only, projectHas]);
   const shown = useMemo(() => (q ? drawn.filter((o) => matches(o.value, q)) : drawn), [drawn, q]);
+  /** The same choice for days that are not on screen: what is printed. */
+  const printKeep = useMemo(() => (q || only ? (o: Occurrence) => (!only || projectHas(o)) && (!q || matches(o.value, q)) : undefined), [q, only, projectHas]);
   // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
   const searchDay = startOfDay(now);
   const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(only ? stored.filter((s) => projectHas({ eventId: s.id, private: s.private })) : stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay, only, projectHas]);
@@ -1450,6 +1455,7 @@ export function App() {
     else if (s === "date") setDating(true);
     else if (s === "undo") undoLast.current?.();
     else if (s === "new") { if (canCreate) newEvent(); }
+    else if (s === "print") { if (canExport) setPrinting(true); }
     else if (s === "day") {
       // The day the keyboard is on, where it is on one.
       const on = dayFromKey(document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day ?? "");
@@ -3162,6 +3168,7 @@ export function App() {
           {(canExport || importTo !== null || canCreate || copiesWeek) && <>
             <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
+            {canExport && <MenuItem icon="print" shortcut="P" onClick={() => moreRow(() => setPrinting(true))}>Print or save a picture…</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
             {copiesWeek && <MenuItem icon="copy" onClick={() => moreRow(() => setCopyingWeek(true))}>Copy a week’s plan…</MenuItem>}
@@ -3491,6 +3498,8 @@ export function App() {
       )}
       <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
+      {printing && <PrintDialog view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
+        keep={printKeep} filtered={q ? `Only events that match “${query.trim()}”` : only ? "Only this project’s events" : undefined} place={scope.label.project ?? scope.label.workspace} now={now} hour12={hour12} weekStart={weekStart} onClose={() => setPrinting(false)} />}
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}

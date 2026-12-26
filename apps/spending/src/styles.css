@@ -14,7 +14,14 @@ body { overflow: hidden; }
 
 /* ---------------------------------------------------------------- the entry line */
 /* It stays in reach while a long month scrolls under it. */
-.entry { position: sticky; top: calc(-1 * var(--sp-2)); z-index: var(--z-sticky, 1); padding-block: var(--sp-2); background: var(--ground); }
+.entry { position: sticky; top: calc(-1 * var(--sp-2)); z-index: var(--z-sticky, 1); padding-block: var(--sp-2); }
+/* What scrolls under it is covered by the page's own colour, laid where the page has it (homeApp.css): plain ground cut a box out of the
+   tint, a black one in the dark. */
+.entry { background: radial-gradient(110% 320px at 50% -110px, color-mix(in oklab, var(--home-tone) var(--home-wash, 0%), transparent), transparent 80%) no-repeat fixed, var(--ground); }
+/* The page's own space over the bar: words that scroll past showed in it, cut in half. */
+.entry::before { content: ""; position: absolute; inset-inline: 0; bottom: 100%; height: var(--sp-3); background: inherit; }
+:root[data-contrast="more"] .entry { background: var(--ground); }
+@media (prefers-contrast: more), (forced-colors: active) { .entry { background: var(--ground); } }
 .entry-line { display: flex; gap: var(--sp-2); }
 .entry-inp { flex: 1; min-width: 0; min-height: var(--hit-lg); height: auto; font-size: max(var(--field-fs), var(--fs-lead)); text-overflow: ellipsis; }
 /* It lies over the month while the person types, so nothing under it moves. */
@@ -53,6 +60,8 @@ body { overflow: hidden; }
 .bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }
 .bar > .track > span { min-width: 2px; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
 :is(.limit, .bar)[data-over] > .track > span { background: var(--warn); }
+/* A kind can have that amber as its own colour, so what is over is said in it too. */
+.limit[data-over] .side-line, .bar[data-over] .bar-limit { color: var(--warn-ink); }
 .bar-limit { grid-column: 1 / -1; margin-top: var(--sp-05); font-size: var(--fs-sm); }
 .bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .bar[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
