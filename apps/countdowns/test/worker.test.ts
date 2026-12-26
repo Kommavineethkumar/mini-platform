@@ -108,3 +108,18 @@ describe("countdowns.linked.items.v1", () => {
   });
   it("refuses another app", async () => { await expect(ask({ query: "exam" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
+
+it("starts a count again, keeps the time before, and takes it back only while nothing changed", async () => {
+  const { countdown } = await run("countdowns.add.v1", { text: "Haircut 1 October 2026" }), again = await run("countdowns.restart.v1", { name: "haircut", on: "2026-12-01", note: "Too long" });
+  expect(again.countdown).toMatchObject({ date: "2026-12-01", days: -23, runs: [{ from: "2026-10-01", to: "2026-12-01", note: "Too long" }] });
+  await undo(again.undo); expect((await run("countdowns.list.v1", {})).countdowns[0]).toEqual(countdown);
+  const second = await run("countdowns.restart.v1", { id: countdown.id }); await run("countdowns.restart.v1", { id: countdown.id }).catch((e: Error) => expect(e.message).toContain("already"));
+  await run("countdowns.update.v1", { id: countdown.id, date: "2026-12-20" }); await expect(undo(second.undo)).rejects.toThrow("changed again since");
+  await run("countdowns.add.v1", { text: "Exam 14 March" }); await expect(run("countdowns.restart.v1", { name: "exam" })).rejects.toThrow("does not count up");
+});
+it("gives an undo that Mini can offer also with as many times as are kept", async () => {
+  const { countdown } = await run("countdowns.add.v1", { text: "Haircut 1 October 2026" });
+  const runs = Array.from({ length: 30 }, (_, i) => ({ from: `${1980 + i}-01-01`, to: `${1980 + i}-02-01`, note: "अ".repeat(60) }));
+  await run("countdowns.update.v1", { id: countdown.id, runs }); const r = await run("countdowns.restart.v1", { id: countdown.id });
+  expect(new TextEncoder().encode(JSON.stringify(r.undo.input)).length).toBeLessThan(8192);
+});
