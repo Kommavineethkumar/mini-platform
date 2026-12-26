@@ -57,14 +57,12 @@ export function PhotoView({ trip, name, photos, start, cover, book, desk, onClos
   return (
     <Dialog title={dayTitle(photo.day)} sub={photos.length > 1 ? `Photo ${index + 1} of ${photos.length}` : undefined} width={900} class="tr-view-dialog" onClose={close}
       footer={<><IconButton icon="more" label="More for this photo" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} /><span class="tr-foot-start" /><Button kind="primary" onClick={close}>Done</Button></>}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys do what the two buttons do */}
       <div class="tr-view" onKeyDown={keys}>
         <span class="sr-only" role="status">{said}</span>
         <figure class="tr-view-pic">
           {url ? <img key={photo.id} src={url} alt={photo.caption ?? `Photo ${index + 1}`} /> : <span aria-hidden="true" />}
           {photos.length > 1 && <><IconButton icon="left" label="Photo before" onClick={() => go(-1)} /><IconButton icon="right" label="Next photo" onClick={() => go(1)} /></>}
         </figure>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: leaving the field keeps its words */}
         <div onFocusOut={keep}><Field ariaLabel="Words under this photo" placeholder="Say something about this photo" value={words} onInput={(v) => setWords(v.slice(0, CAPTION_MAX))} onEnter={close} /></div>
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More for this photo" onClose={() => setMenu(null)}>
