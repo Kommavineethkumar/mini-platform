@@ -2,6 +2,7 @@
 // the place it is drawn in (App.tsx) and what is kept of it (look.ts) all follow from the entry. The order in the switcher is `place`.
 import type { ComponentType, VNode } from "preact";
 import type { Desk, OpenFile, SheetView } from "../desk";
+import { calendarSketch, CalendarView } from "./calendar";
 import type { Choices } from "./look";
 
 export interface ViewProps {
@@ -16,6 +17,8 @@ export interface ViewProps {
   canType: boolean;
   /** Shows a row in the table. */
   onRow: (row: number, col?: number) => void;
+  /** Opens a row by itself, to read and change all of it. */
+  onOpen: (row: number) => void;
 }
 export interface ViewKind {
   /** Small letters only. It is kept with files, so it never changes. */
@@ -34,6 +37,7 @@ export interface ViewKind {
 
 const EVERY: ViewKind[] = [
   // sorted:begin
+  { id: "calendar", name: "Calendar", says: "Rows on their days", icon: "cal", place: 2, sketch: calendarSketch, View: CalendarView },
   // sorted:end
 ];
 export const VIEWS: readonly ViewKind[] = EVERY.sort((a, b) => a.place - b.place);
