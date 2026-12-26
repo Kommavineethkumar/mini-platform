@@ -32,6 +32,8 @@ export interface MoreScope {
   from?: string;
   /** Labs, Copy to another workspace: the lab is on and the person has another one. */
   carry?: boolean;
+  /** The app is kept, so it can be kept as a starter for new ones (ui/useStarters.tsx). */
+  starter?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -43,7 +45,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry" | "starter";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -60,6 +62,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       scope.carry === true && { label: "Copy to another workspace…", to: "carry", icon: "layers" },
+      scope.starter === true && { label: "Keep as a starter…", to: "starter", icon: "grid" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
       { label: "Export the project", to: "ship", icon: "download", dev: true },

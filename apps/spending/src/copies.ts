@@ -8,13 +8,14 @@ import { type Book, CATEGORIES_MAX, type Category, type Entry, NAME_MAX, readBoo
 import { isMonth, monthTitle } from "./days";
 import { entriesWord, markOf } from "./importPlan";
 import { type Cash, decimalsOf } from "./money";
+import { type Planned, scalePlanned } from "./plans";
 import { change, type Draft, eachMonth, read, refuse } from "./store";
 
 /** `back`: how many things in it can come back now. `says`: the same in words, with what cannot be read. */
 export interface CopyOut { id: string; what: string; at: number; back: number; says: string }
 
 /** What can be read in a copy, in the book's own decimals, and how many things in it cannot. `limits`: for a category by its id, "" for the whole month. */
-interface Inside { entries: Entry[]; categories: Category[]; limits: Map<string, number>; left: number }
+interface Inside { entries: Entry[]; categories: Category[]; limits: Map<string, Planned>; left: number }
 const size = (c: Inside): number => c.entries.length + c.categories.length + c.limits.size;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -34,15 +35,15 @@ function readCopy(from: string, value: unknown, book: Book): Inside {
   if (month) { const entries = entriesIn(value, month, book.cash); return { ...none, entries, left: many - entries.length }; }
   if (from !== "book") return none;
   const was = readBook(value, book.cash.code), stored = new Set((Array.isArray(all) ? all : []).map((c) => (isObj(c) ? c.id : undefined)));
-  const kept = was.categories.filter((c) => stored.has(c.id)), limits = new Map<string, number>();
+  const kept = was.categories.filter((c) => stored.has(c.id)), limits = new Map<string, Planned>();
   // A limit is an amount, so it only means the same in the same currency.
-  const limit = (id: string, minor: number | null | undefined): void => {
-    const here = (minor ?? 0) * 10 ** (book.cash.scale - was.cash.scale);
-    if (minor && isCurrency(value.currency) && was.cash.code === book.cash.code && Number.isInteger(here)) limits.set(id, here);
+  const limit = (id: string, { limit: amount, carry, past }: Planned): void => {
+    const here = scalePlanned({ limit: amount, ...(carry ? { carry } : {}), ...(past ? { past } : {}) }, 10 ** (book.cash.scale - was.cash.scale));
+    if (amount && here && isCurrency(value.currency) && was.cash.code === book.cash.code) limits.set(id, here);
   };
-  limit("", was.limit);
-  for (const c of kept) limit(c.id, c.limit);
-  return { ...none, categories: kept.map(({ limit: _amount, ...c }) => c), limits, left: many - kept.length };
+  limit("", was);
+  for (const c of kept) limit(c.id, c);
+  return { ...none, categories: kept.map(({ limit: _amount, carry: _carry, past: _past, ...c }) => c), limits, left: many - kept.length };
 }
 
 /** What is here already. The app that wrote an entry, or the bank file it came from, may have brought it again under another id. */
@@ -64,10 +65,10 @@ function fresh(c: Inside, here: Here, book: Book): Inside {
   return { ...c, entries: c.entries.filter((e) => !has(e)), categories: c.categories.filter((x) => !book.categories.some((k) => k.id === x.id)), limits: new Map([...c.limits].filter(([id]) => !limitOf(id))) };
 }
 
-const whatOf = (from: string): string => { const m = monthIn(from); return m ? `Entries in ${monthTitle(m)}` : from === "book" ? "Your categories and limits" : "Something from Spending"; };
+const whatOf = (from: string): string => { const m = monthIn(from); return m ? `Entries in ${monthTitle(m)}` : from === "book" ? "Your categories and budgets" : "Something from Spending"; };
 function howMany(c: Inside): string {
   const { size: limits } = c.limits, categories = c.categories.length;
-  return [c.entries.length ? entriesWord(c.entries.length) : "", categories ? `${categories} ${categories === 1 ? "category" : "categories"}` : "", limits ? `${limits} ${limits === 1 ? "limit" : "limits"}` : ""].filter(Boolean).join(" and ");
+  return [c.entries.length ? entriesWord(c.entries.length) : "", categories ? `${categories} ${categories === 1 ? "category" : "categories"}` : "", limits ? `${limits} ${limits === 1 ? "budget" : "budgets"}` : ""].filter(Boolean).join(" and ");
 }
 function says(all: Inside, back: Inside): string {
   if (!size(all)) return "This version of Mini cannot read it. A later one may.";
@@ -95,13 +96,19 @@ export async function listCopies(ctx: WorkerCtx): Promise<CopyOut[]> {
   }).sort((a, b) => b.at - a.at);
 }
 
+/** A budget that comes back, with what it was in earlier months where nothing here says that. */
+function over(here: Planned, back: Planned | undefined): { limit?: number; carry?: string; past?: Planned["past"] } {
+  if (!back?.limit) return {};
+  return { limit: back.limit, ...(here.past ? {} : { ...(back.carry ? { carry: back.carry } : {}), ...(back.past ? { past: back.past } : {}) }) };
+}
+
 function addTo(book: Book, back: Inside): Book {
   if (book.categories.length + back.categories.length > CATEGORIES_MAX) throw refuse(`There can be up to ${CATEGORIES_MAX} categories, and these would be more.`, "conflict");
   const earlier = " (earlier)", made: Category[] = [];
   // One made since may have the name: two with one name could not be told apart.
   for (const c of back.categories) made.push([...book.categories, ...made].some((k) => sameName(k.name, c.name)) ? { ...c, name: c.name.slice(0, NAME_MAX - earlier.length) + earlier } : c);
-  const categories = withNew(book.categories, made).map((c) => { const limit = back.limits.get(c.id); return limit ? { ...c, limit } : c; });
-  return { ...book, limit: back.limits.get("") ?? book.limit, categories };
+  const categories = withNew(book.categories, made).map((c) => ({ ...c, ...over(c, back.limits.get(c.id)) }));
+  return { ...book, ...over(book, back.limits.get("")), categories };
 }
 
 /** Adds what is not here yet, all of it or, when it cannot be saved, nothing. */

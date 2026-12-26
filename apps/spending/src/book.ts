@@ -1,8 +1,9 @@
-// What the app keeps, read back safely: an entry, a month of entries, and the book's own settings (currency, limits,
+// What the app keeps, read back safely: an entry, a month of entries, and the book's own settings (currency, budgets,
 // categories). Stored values may be old, damaged or edited by hand, so everything passes through here on its way in. Pure.
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
 import { type Cash, decimalsOf } from "./money";
+import { type Planned, planIn, readPlanned, scalePlanned } from "./plans";
 
 export interface Entry {
   id: string;
@@ -28,13 +29,17 @@ export interface Entry {
   by?: { app: string; key: string; mark: string };
 }
 
-export interface Category { id: string; name: string; hidden?: true; limit?: number }
+/** `limit` is its budget now; `carry` and `past` are in plans.ts. */
+export interface Category extends Planned { id: string; name: string; hidden?: true; limit?: number }
 
 export interface Book {
   cash: Cash;
   /** False until a currency was kept, by the person or by a first guess. */
   decided: boolean;
+  /** The budget for the whole month now. */
   limit: number | null;
+  /** What it was before (plans.ts). */
+  past?: Planned["past"];
   categories: Category[];
 }
 
@@ -54,6 +59,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
+const pastOf = (v: Record<string, unknown>): Pick<Book, "past"> => { const { past } = readPlanned(v, null); return past ? { past } : {}; };
+
 export function readBook(stored: unknown, guess: string): Book {
   const v = isObj(stored) ? stored : {};
   const code = isCurrency(v.currency) ? v.currency : guess;
@@ -63,25 +70,31 @@ export function readBook(stored: unknown, guess: string): Book {
   const kept = list(v.categories).flatMap((c): Category[] => {
     if (!isObj(c) || typeof c.id !== "string" || !c.id || seen.has(c.id) || typeof c.name !== "string" || !c.name.trim()) return [];
     seen.add(c.id);
-    return [{ id: c.id, name: c.name, ...(c.hidden === true && c.id !== OTHER ? { hidden: true as const } : {}), ...(isCount(c.limit) ? { limit: c.limit } : {}) }];
+    return [{ id: c.id, name: c.name, ...(c.hidden === true && c.id !== OTHER ? { hidden: true as const } : {}), ...(isCount(c.limit) ? { limit: c.limit } : {}), ...readPlanned(c, isCount(c.limit) ? c.limit : null) }];
   });
   // A built-in one that is missing (a newer version added it, or the value was damaged) comes back.
   const categories = [...kept, ...BUILT_IN.filter((c) => !seen.has(c.id))];
-  return { cash: { code, scale }, decided: isCurrency(v.currency), limit: isCount(v.limit) ? v.limit : null, categories };
+  return { cash: { code, scale }, decided: isCurrency(v.currency), limit: isCount(v.limit) ? v.limit : null, ...pastOf(v), categories };
 }
 
 export const writeBook = (b: Book): Record<string, unknown> => ({
-  v: 1, currency: b.cash.code, scale: b.cash.scale, ...(b.limit === null ? {} : { limit: b.limit }), categories: b.categories,
+  v: 1, currency: b.cash.code, scale: b.cash.scale, ...(b.limit === null ? {} : { limit: b.limit }), ...(b.past ? { past: b.past } : {}), categories: b.categories,
 });
+
+/** The book with the budgets that held in a month. */
+export function bookIn(b: Book, month: string): Book {
+  return {
+    ...b, limit: planIn(b, month).limit,
+    categories: b.categories.map(({ limit: _now, carry: _carry, ...c }) => { const { limit, carry } = planIn(b.categories.find((x) => x.id === c.id) ?? {}, month); return { ...c, ...(limit === null ? {} : { limit }), ...(carry ? { carry } : {}) }; }),
+  };
+}
 
 /** The book in another currency. The numbers stay as written: decimals are added when the new one has more, never taken away. */
 export function withCurrency(b: Book, code: string): Book {
   const scale = b.decided ? Math.max(currencyOf(code).digits, b.cash.scale) : currencyOf(code).digits;
   const grow = 10 ** Math.max(0, scale - b.cash.scale);
-  return {
-    cash: { code, scale }, decided: true, limit: b.limit === null ? null : b.limit * grow,
-    categories: b.categories.map((c) => (c.limit ? { ...c, limit: c.limit * grow } : c)),
-  };
+  const { limit, past } = scalePlanned({ limit: b.limit, past: b.past }, grow) ?? b;
+  return { cash: { code, scale }, decided: true, limit, ...(past ? { past } : {}), categories: b.categories.map((c) => scalePlanned(c, grow) ?? c) };
 }
 
 /** The entries of one month as kept, newest day first, in the book's scale. What is not an entry of this month is left out. */

@@ -314,7 +314,10 @@ describe("keyboard on cards", () => {
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
     expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels, X selects, number keys pick the lane");
+    // Not until the press is over: its place closes, and what is being pressed must stay under the pointer.
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(line()).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new Event("pointerup", { bubbles: true })); await new Promise((r) => setTimeout(r, 5)); });
     expect(line()).toBeNull();
   });
 });

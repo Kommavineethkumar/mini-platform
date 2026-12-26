@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { dayOf } from "./days";
 import { ENTRIES_MAX } from "./group";
+import { isPeriod, type Period } from "./insights";
 import { costs, type GroupFull, type Lists, messageOf } from "./shared";
 import { tripAsked } from "./trip";
 import { useTeam } from "./useTeam";
@@ -14,6 +15,9 @@ const DAY_CHECK_MS = 20_000;
 
 /** The group a widget, the launcher or a link asks for. */
 export const groupAsked = (params: unknown): string | null => { const g = (params as { group?: unknown } | null | undefined)?.group; return typeof g === "string" && g ? g : null; };
+
+/** The period of the insights that a link or the Agent opens a group with (`insights`: true, or a period by its name), or null for the group itself. */
+export const insightsAsked = (params: unknown): Period | null => { const v = (params as { insights?: unknown } | null | undefined)?.insights; return groupAsked(params) === null ? null : isPeriod(v) ? v : v === true ? "all" : null; };
 
 /** `tell` says something nobody pressed for. `gone` hears that the shared group on screen is not shared with the person any more. */
 export function useCosts(tell: (text: string) => void, gone: (group: GroupFull) => void) {

@@ -75,6 +75,7 @@ import { QuestionsLine } from "./QuestionsLine";
 import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
+import { checkinOf } from "./DecideButton";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";
 import { useRound } from "./useRound";
@@ -556,9 +557,13 @@ export function App() {
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
   // A chosen release is one of the team's shared items (sharedRelease.ts): only the checklist everyone in a project has.
+  /** A check-in the team discusses or decided something about, asked for from there: the calendar goes to its day. */
+  const [sought, setSought] = useState<{ ctx: Context; id: string; at: number } | null>(null);
   useShownRelease(mode === "gates" && sharedSigns && sharedProject && milestonesLoaded && wantedRelease.current === null && chosen ? { key: releaseKey(chosen.id), title: chosen.title } : null, shared => {
-    const id = releaseOf(shared), now = activeContext.current;
+    const id = releaseOf(shared), now = activeContext.current, day = checkinOf(shared);
     setNotice("");
+    if (day && !personal(now) && now.project) { setError(null); round.stepAside(); setSought({ ctx: now, ...day }); setMode("calendar"); return; }
+    if (day) { setError("That check-in belongs to a team’s project. Open that project, then open it again."); return; }
     if (!id || personal(now) || !now.project) { setError(id ? "That release checklist belongs to a team’s project. Open that project, then open it again." : "That is not something Check-ins can open."); return; }
     setError(null);
     wantedRelease.current = id;
@@ -917,7 +922,7 @@ export function App() {
           setNewMilestone(text);
           composeMilestone(false);
         }} /><Button kind={primary ? "primary" : undefined} disabled={busy || unfinishedMilestone || !milestonesLoaded || !newMilestone.trim()} onClick={() => addMilestone(primary)}>Add milestone</Button></div>;
-  const goTo = (value: Mode) => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setGoalAt(null); setMode(value); };
+  const goTo = (value: Mode) => { wantedRelease.current = null; setSought(null); setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setGoalAt(null); setMode(value); };
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={goTo} items={MODES.filter(m => m.value !== "check" || mode === "check")} />
@@ -928,7 +933,8 @@ export function App() {
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
       plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
-      talk={u => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
+      sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
+      talk={(u, past) => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
       : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
       : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}

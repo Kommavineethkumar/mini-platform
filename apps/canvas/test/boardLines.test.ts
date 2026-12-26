@@ -6,12 +6,12 @@ import { guideParts, nameWithin, shaftOf } from "../src/render";
 describe("an arrow's line", () => {
   it("stops inside the arrowhead, and runs to the end without one", () => {
     const line = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 40 }];
-    expect(shaftOf(line, false, true)).toEqual([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 33 }]);
-    expect(shaftOf(line, true, false)[0]).toEqual({ x: 7, y: 0 });
-    expect(shaftOf(line, false, false)).toEqual(line);
+    expect(shaftOf(line, 0, 7)).toEqual([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 33 }]);
+    expect(shaftOf(line, 7, 0)[0]).toEqual({ x: 7, y: 0 });
+    expect(shaftOf(line, 0, 0)).toEqual(line);
   });
   it("never runs backwards on a line shorter than its head", () => {
-    expect(shaftOf([{ x: 0, y: 0 }, { x: 4, y: 0 }], false, true)).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+    expect(shaftOf([{ x: 0, y: 0 }, { x: 4, y: 0 }], 0, 7)).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
   });
 });
 

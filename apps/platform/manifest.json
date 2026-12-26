@@ -1335,7 +1335,7 @@
     {
       "id": "platform.launcher.update.v1",
       "title": "Change the command bar",
-      "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one thing: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). Or it does steps (2 to 8 of those, in order; only the last may be ask), for \"start my day\" and the like: it stops at the first step that fails. {input} in a prompt or an address becomes what the person types beside the command; steps share that one text. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
+      "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one thing: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). Or it does steps (2 to 8 of those, in order; only the last may be ask), for \"start my day\" and the like: it stops at the first step that fails. A command can ask the person up to 3 things when it runs (asks); {key} in any text of the command becomes that answer, so one command makes a different event, note or to-do each time. {today}, {tomorrow} and {time} fill themselves in. In steps, {step1.id} is what the first step's action answered under id, so a later step can use what an earlier one made. {input}, in a prompt or an address, is the older way: whatever the person types beside the command. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
       "input": {
         "type": "object",
         "properties": {
@@ -1427,6 +1427,57 @@
                       },
                       "description": "More words that find it."
                     },
+                    "asks": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "description": "What the command asks the person each time it runs. Use an answer as {key} in a prompt, an address or any text of an action's input. {key.words} writes a day or a time out in words. Leave out what every run has the same.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "title"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9]{0,19}$",
+                            "description": "The name used in {key}, such as title. Not input, today, tomorrow, time, or step with a number."
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "description": "The box's label, in the person's words: What, With whom."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "day",
+                              "time",
+                              "number"
+                            ],
+                            "description": "What it is, when not plain text. A day is handed on as YYYY-MM-DD and a time as HH:MM, however the person types them."
+                          },
+                          "options": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            },
+                            "description": "Choices to pick from, in place of kind."
+                          },
+                          "optional": {
+                            "type": "boolean",
+                            "description": "True when it can be left empty; what uses it alone is then left out."
+                          }
+                        }
+                      }
+                    },
                     "do": {
                       "type": "string",
                       "enum": [
@@ -1451,7 +1502,7 @@
                     },
                     "input": {
                       "type": "object",
-                      "description": "run: the action's input."
+                      "description": "run: the action's input. A text in it may hold {key}, {today}, {tomorrow}, {time} or {step1.id}."
                     },
                     "app": {
                       "type": "string",

@@ -97,7 +97,7 @@ it("lays every setup and its work out on one board, and opens that one again whe
   expect(shapes.map((s) => s.text)).toEqual(expect.arrayContaining(["Performance", "Faster start", "Without a setup", "Loose end", "Setups with no work yet", "Research"]));
   expect(shapes.flatMap((s) => thingOf(s, false)?.kind ?? []).sort()).toEqual(["setup", "setup", "work", "work"]);
   // What this device keeps beside it names nothing.
-  expect(JSON.stringify([...kv.store].filter(([k]) => k.includes("workboard")))).not.toMatch(/Faster|Loose|c1/);
+  expect(JSON.stringify([...kv.store].filter(([k]) => k.includes("workboard")))).not.toMatch(/Faster|Loose|\bc1\b/);
   await ask();
   expect(boards()).toHaveLength(1);
 });

@@ -14,6 +14,8 @@ import { AddDialog, FirstTitle } from "./AddTitles";
 import { bringIn, explain, watchread } from "./api";
 import { localDay, yearOf } from "./days";
 import { DeletedDialog, EditDialog, ExportDialog } from "./dialogs";
+import { GoalDialog } from "./GoalDialog";
+import { goalNow, type YearGoals } from "./goals";
 import { ImportDialog } from "./ImportDialog";
 import type { Given } from "./listFile";
 import { atText, compareRows, foundInNotes, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, tellText, usedOf, VERDICT_WORD, yearsOf } from "./rows";
@@ -23,6 +25,8 @@ import { finishedGroups, openGroups, TitleList } from "./TitleList";
 import { TitlePage } from "./TitlePage";
 import { useTitles } from "./useTitles";
 import type { Changed, Dates, Details, Undo } from "./worker";
+import { reviewYears, yearReview, yearText } from "./year";
+import { YearPage } from "./YearPage";
 
 const TITLE = "Watch and read";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
@@ -35,10 +39,12 @@ const CHOOSE_FROM = 5;
 /** As much of a search as stands on the button that adds it. */
 const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "export" | "deleted" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row } | { kind: "remind"; row: Row };
-type Tab = "open" | "finished";
+type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row } | { kind: "remind"; row: Row };
+type Tab = "open" | "finished" | "year";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
+/** The widget of the goals opens the year. */
+const tabOf = (params: unknown): Tab | null => ((params as { tab?: unknown } | null | undefined)?.tab === "year" ? "year" : null);
 const focusRow = (id: string | undefined) => requestAnimationFrame(() => (id && document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`) || document.querySelector<HTMLElement>("[data-page-scroll] .btn.primary"))?.focus());
 const focusFirst = () => requestAnimationFrame(() => document.querySelector<HTMLElement>(".wr-box textarea")?.focus());
 
@@ -71,13 +77,13 @@ export function App() {
   const { list, error, reload } = useTitles(), wide = useWide();
   const [openId, setOpenId] = useState<string | null>(() => titleOf(mini.view?.params)), [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]), toastId = useRef(0);
-  const [tab, setTab] = useState<Tab>("open"), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState(""), [verdictSaid, setVerdict] = useState<Verdict | "">("");
+  const [tab, setTab] = useState<Tab>(() => tabOf(mini.view?.params) ?? "open"), [yearSaid, setYear] = useState<number>(), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState(""), [verdictSaid, setVerdict] = useState<Verdict | "">("");
   const [picked, setPicked] = useState<{ id: string; of: number; seen: string[] } | null>(null);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false), all = useRef<HTMLElement>(null);
   const close = () => setDialog(null);
 
   const rows = list?.titles ?? [], today = list?.today ?? localDay(Date.now());
-  const finished = tab === "finished", here = useMemo(() => rows.filter((r) => (r.state === "finished") === finished), [rows, finished]);
+  const finished = tab === "finished", looking = tab === "year", goals = list?.goals ?? {}, here = useMemo(() => rows.filter((r) => (r.state === "finished") === finished), [rows, finished]);
   const usual = useMemo(() => ({ people: usedOf(rows, "from"), places: usedOf(rows, "where") }), [rows]);
   // A choice counts only while something here still has it: the last one from Ravi may just have been finished.
   const places = usedOf(here, "where"), people = usedOf(here, "from"), lengths = LENGTHS.filter((l) => here.some((r) => r.length === l));
@@ -88,7 +94,8 @@ export function App() {
   const waiting = shown.filter((r) => r.state === "waiting"), pick = picked && waiting.find((r) => r.id === picked.id);
   const open = rows.find((r) => r.id === openId);
   const years = useMemo(() => yearsOf(shown), [shown]), thisYear = yearsOf(here).find((y) => y.year === yearOf(today));
-  const count = (s: Tab) => rows.filter((r) => (r.state === "finished") === (s === "finished")).length;
+  const year = yearSaid ?? yearOf(today), pastYears = useMemo(() => reviewYears(rows, goals, today), [list]), review = useMemo(() => (looking ? yearReview(rows, year, goals[year], today) : null), [list, looking, year]);
+  const count = (s: "open" | "finished") => rows.filter((r) => (r.state === "finished") === (s === "finished")).length;
 
   const none = !!list && !rows.length;
   useEffect(() => { if (none) focusFirst(); }, [none]);
@@ -99,7 +106,7 @@ export function App() {
     setDialog({ kind: "import", brought: files });
     return undefined;
   });
-  useEffect(() => mini.on("params", (p) => { const id = titleOf(p); if (id) setOpenId(id); }), []);
+  useEffect(() => mini.on("params", (p) => { const id = titleOf(p), to = tabOf(p); if (id) setOpenId(id); if (to) setTab(to); }), []);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, rows.length ? list.summary : undefined); }, [list]);
   useEffect(() => setPicked(null), [key]);
   useKeepFocus(all);
@@ -124,10 +131,16 @@ export function App() {
   }
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); await reload(); } };
+  /** How the goal it counts for goes now, when a title was finished. */
+  const towards = (r: Row): string => {
+    if (r.state !== "finished" || r.stopped || !r.ended) return "";
+    const y = yearOf(r.ended), said = goalNow(goals[y], rows.map((x) => (x.id === r.id ? r : x)), r.kind, y);
+    return said ? `. ${said}` : "";
+  };
   const moved = (row: Row, work: () => Promise<Changed>, words: (r: Row) => string, also?: { label: string; run: () => void }) => attempt(async () => {
     const { title, undo } = await work();
     await reload();
-    say(`${words(title)}: ${row.name}`, undo, also);
+    say(`${words(title)}: ${row.name}${towards(title)}`, undo, also);
   });
 
   const move = (row: Row, to: State, stopped = false) => void moved(row, () => watchread.call("watchread.move.v1", { id: row.id, to, ...(stopped ? { stopped } : {}) }),
@@ -168,6 +181,14 @@ export function App() {
     await reload();
     if (undo) say(`Saved: ${title.name}`, undo);
   }
+  async function setGoals(given: YearGoals) {
+    const { undo } = Object.keys(given).length ? await watchread.call("watchread.goal.set.v1", given) : { undo: null };
+    close();
+    setTab("year"); setYear(undefined);
+    await reload();
+    if (undo) say("Saved your goals", undo);
+  }
+  const copyYear = () => { if (review) void copyText(yearText(review)).then((ok) => (ok ? say(`Copied your ${review.year}`) : failed(new Error("This window cannot copy.")))); };
   async function pickOne(seen: string[]) {
     await attempt(async () => {
       const choice = { query, ...(kind ? { kind } : {}), ...(length ? { length } : {}), where, from };
@@ -209,11 +230,12 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="wr-head">
-              <p class="wr-sum mini-home-figure"><RollingFigures text={finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"} /></p>
+              <p class="wr-sum mini-home-figure"><RollingFigures text={review ? (review.count ? `${review.count} finished in ${review.year}` : `Your ${review.year}`) : finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"} /></p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add title</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
-            {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> }))} />}
+            {(tab !== "open" || count("finished") > 0 || goals[yearOf(today)]) && <Segmented label="Which titles" value={tab} onChange={setTab} items={[...([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value: value as Tab, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> })), { value: "year" as Tab, label: "Your year" }]} />}
+            {review ? <YearPage review={review} years={pastYears} today={today} openId={wide ? openId : null} onYear={setYear} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onGoal={() => setDialog({ kind: "goals" })} onCopy={copyYear} /> : <>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
             {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters" onKeyDown={intoList}>
               {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} onEnter={openFirst} />}
@@ -223,7 +245,7 @@ export function App() {
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "title" : "titles"} found` : ""}</p>
             {shown.length > 0 ? (
-              <TitleList view={key} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
+              <TitleList view={key} searched={narrowed} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
                 groups={finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows))}
                 beside={waiting.length > 1 && !pick && <Button size="sm" icon="wand" onClick={() => void pickOne([])}>Pick one for me</Button>}>
                 {pick && <Picked row={pick} of={picked.of} onStart={() => { setPicked(null); move(pick, "underway"); }} onAnother={() => void pickOne(picked.seen)} onOpen={() => openTitle(pick.id, true)} onClose={() => setPicked(null)} />}
@@ -231,6 +253,7 @@ export function App() {
             ) : narrowed ? <EmptyPanel size="compact" icon="search" announce title="Nothing here fits" body={elsewhere ? `${elsewhere === 1 ? "1 title fits" : `${elsewhere} titles fit`} under “${finished ? "Your list" : STATE_WORD.finished}”.` : undefined}
               action={elsewhere ? { label: elsewhere === 1 ? "Show it" : "Show them", onClick: () => setTab(finished ? "open" : "finished") } : unknown ? { label: `Add “${unknown}”`, onClick: () => setDialog({ kind: "add", text: unknown }), haspopup: "dialog" as const } : { label: "Show everything", onClick: clear }} {...(elsewhere || unknown ? { secondary: { label: "Show everything", onClick: clear } } : {})} />
               : <EmptyPanel size="compact" icon="book" title={finished ? "Nothing finished yet" : "Nothing left to watch or read"} body={finished ? "What you finish is kept here, with the day." : "Add the next thing somebody tells you about."} />}
+            </>}
           </>}
         </div>}
       {wide && page && (
@@ -243,6 +266,7 @@ export function App() {
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import a list</MenuItem>
         <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export your list</MenuItem>
+        {!none && !looking && <MenuItem icon="flag" onClick={() => { setMore(null); setDialog({ kind: "goals" }); }}>{goals[yearOf(today)] ? "Change your goals" : "Set a goal for the year"}</MenuItem>}
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted titles</MenuItem>}
       </Popover>}
       {dialog && (
@@ -253,6 +277,7 @@ export function App() {
         // An import that was taken back takes the older line that offers its Undo along.
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
         : dialog.kind === "export" ? <ExportDialog rows={rows} today={today} onSay={say} onClose={close} />
+        : dialog.kind === "goals" ? <GoalDialog year={yearOf(today)} goals={goals[yearOf(today)] ?? {}} rows={rows} onSave={setGoals} onClose={close} />
         : <DeletedDialog onRestore={async (id) => { await watchread.call("watchread.restore.v1", { ids: [id] }); setToasts([]); await reload(); }} onClose={close} />
       )}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
