@@ -166,7 +166,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
     setReadError("");
     // A mention in a message opens its thread at that message, here in Portal's Messages.
-    if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
+    if (item.kind === "message") s.go("messages", item.why === "unsent" ? { waiting: "1", at: String(Date.now()) } : { conversation: item.conversationId, message: item.messageId });
     else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });
   }
   useEffect(() => {
@@ -199,9 +199,9 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   useLive(["tasks"], refresh);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Both events are only refresh signals. Portal's notification endpoint still decides what is readable.
+    // The events are only refresh signals. Portal's notification endpoint still decides what is readable.
     const off = mini.on?.("portal.event", (event) => {
-      if ((event?.action !== "message.created" && event?.action !== "inbox.assigned_plan.changed") ||
+      if ((event?.action !== "message.created" && event?.action !== "inbox.assigned_plan.changed" && event?.action !== "message.later" && event?.action !== "message.saved") ||
           event.account !== s.account || typeof event.orgId !== "string" || bare(event.orgId) !== org) return;
       timer ??= setTimeout(() => { timer = undefined; refresh(); if (event.action === "message.created" && active.current) void chats.reload(); }, 400);
     });
@@ -269,7 +269,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={pill.tone}>{pill.label}</Pill>
         <div class="pt-need-body">
-          <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
+          <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? item.why === "unsent" ? "a conversation" : "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}

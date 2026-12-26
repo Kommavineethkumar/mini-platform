@@ -24,6 +24,8 @@ export const STEPS_MAX = 50;
 export const CHANGES_MAX = 60;
 /** Changes of yours this close together are one step: a card moved with the cards stacked under it. */
 export const STEP_JOIN_MS = 250;
+/** A pause in writing notes longer than this begins another step. */
+export const NOTES_JOIN_MS = 20_000;
 
 /** One entry a step touched. `before` absent: the step made it; `after` absent: the step removed it. */
 export interface Touch { id: string; before?: Item; after?: Item }
@@ -69,10 +71,18 @@ export function cancels(step: Step, touches: readonly Touch[]): boolean {
   return step.touches.every((t) => touches.some((u) => u.id === t.id && same(u.after, t.before) && same(u.before, t.after)));
 }
 
+/** Whether a change belongs to the step before it: made with it, or more of the same writing in a card's notes, which are stored as they are typed. */
+export function joins(last: Step | undefined, touches: readonly Touch[], at: number): last is Step {
+  if (!last) return false;
+  if (at - last.at <= STEP_JOIN_MS) return true;
+  const [now, more] = touches, [was, others] = last.touches, v = now?.after;
+  return at - last.at <= NOTES_JOIN_MS && !more && !others && now?.id === was?.id && v?.t === "detail" && v.part === "notes";
+}
+
 /** Folds `touches` into the latest step when they came close enough together, and the latest step is not done yet. */
 export function joinStep(steps: readonly Step[], touches: readonly Touch[], at: number): Step[] {
   const last = steps[steps.length - 1];
-  if (last && at - last.at <= STEP_JOIN_MS) {
+  if (joins(last, touches, at)) {
     const merged = [...last.touches];
     for (const t of touches) {
       const i = merged.findIndex((m) => m.id === t.id);
@@ -152,7 +162,7 @@ export function cardOf(t: Touch): string | null {
   const v = t.after ?? t.before;
   if (!v) return null;
   if (v.t === "card") return t.id;
-  if (v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname") return v.card;
+  if (v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "detail") return v.card;
   return null;
 }
 
@@ -191,6 +201,13 @@ export function sayStep(step: Step, laneTitle: (lane: string) => string, textOf:
   if (v.t === "stackname") return { what: main.after ? "named the stack" : "took the stack's name off", card: short, id, kind: "stack" };
   if (v.t === "vote") return { what: main.after ? "voted for" : "took back a vote for", card: short, id, kind: "vote" };
   if (v.t === "react") return { what: main.after ? "reacted to" : "took back a reaction on", card: short, id, kind: "vote" };
+  if (v.t === "detail") {
+    const { before: b, after: a } = main;
+    if (v.part === "notes") return { what: "wrote in the notes of", card: short, id, kind: "edit" };
+    if (v.part === "cover") return { what: v.cover ? "changed the cover of" : "took the cover off", card: short, id, kind: "edit" };
+    const ticked = b?.t === "detail" && a?.t === "detail" && b.part === "step" && a.part === "step" && b.done !== a.done;
+    return { what: !b ? "added a step to" : !a ? "removed a step from" : ticked ? (v.done ? "ticked a step on" : "unticked a step on") : "changed a step on", card: short, id, kind: "edit" };
+  }
   return { what: "changed the board", card: short, id, kind: "other" };
 }
 const cardText = (step: Step, id: string): string | undefined => {
@@ -229,7 +246,7 @@ export const SHELF_CHARS = 30_000;
 
 const isRec = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const KEYS = new Set(["t", "card", "items", "by", "at"]);
-const HANGS = new Set(["vote", "react", "stack", "stackname"]);
+const HANGS = new Set(["vote", "react", "stack", "stackname", "detail"]);
 
 /** Why a value cannot be kept on the shelf; null when it can. Strict: a card first, then only what hangs on that card. */
 export function shelfProblem(x: unknown): string | null {

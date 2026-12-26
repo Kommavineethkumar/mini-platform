@@ -7,13 +7,14 @@ import { GoalChart } from "./GoalChart";
 import { target } from "./goalGlyphs";
 import { aimWords, amount, bareAmount, endWords, isOver, isQuiet, leftWords, measureWords, movedWords, periodWords, reachedBy, startOf, sureOf, talkedWords, timeGone, type Goal, type Said } from "./goals";
 import { SurePill, Track } from "./GoalSays";
+import type { There } from "./otherGoals";
 import type { Goals } from "./useGoals";
 
 const MENU_WIDTH = 230, SAID_FIRST = 12;
 const capital = (s: string): string => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 export interface GoalActs { say(): void; edit(): void; finish(): void; reopen(): void; remove(): void; unsay(entry: string): void }
-export function GoalPage({ g, goals, now, acts, status, onBack, onOpenCheckin, onOpenGoal }: { g: Goal; goals: Goals; now: number; acts: GoalActs; /** What was just done, with its Undo. */ status: ComponentChildren; onBack(): void; onOpenCheckin(id: string): void; onOpenGoal(id: string): void }) {
+export function GoalPage({ g, goals, there, now, acts, status, onBack, onOpenCheckin, onOpenGoal }: { g: Goal; goals: Goals; /** How it stands on Home or the Dashboard, when it is linked. */ there: There | null; now: number; acts: GoalActs; /** What was just done, with its Undo. */ status: ComponentChildren; onBack(): void; onOpenCheckin(id: string): void; onOpenGoal(id: string): void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [all, setAll] = useState(false), title = useRef<HTMLHeadingElement>(null), more = useRef<HTMLSpanElement>(null), list = useRef<HTMLOListElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); title.current?.closest("main")?.scrollIntoView?.({ block: "start" }); }, [g.id]);
   const said = [...g.said].reverse(), shown = all ? said : said.slice(0, SAID_FIRST), today = dayString(now), way = goals.inWay(g), m = g.measure, open = !g.end;
@@ -42,6 +43,7 @@ export function GoalPage({ g, goals, now, acts, status, onBack, onOpenCheckin, o
       {m.type !== "done" && <Track measure={m} value={g.now} gone={open ? timeGone(g, now) : undefined} />}
       {m.type !== "done" && <p class="goal-ends muted lab-small"><span>{bareAmount(m, startOf(m))}</span>{open && g.from <= today && g.to >= today && <span class="goal-key"><i aria-hidden="true" />How much of the time is gone</span>}<span>{amount(m, m.target)}</span></p>}
       {g.done && <p class="goal-done"><span class="muted lab-small">Done looks like</span><span dir="auto">{g.done}</span></p>}
+      {there && <p class="goal-there"><Icon name="link" size={14} /><span><span dir="auto">{there.words}</span> <span class="muted">{there.sub}</span></span></p>}
       <GoalChart g={g} now={now} />
       <p class={`lab-small goal-talked${isQuiet(g, now) ? " goal-quiet" : " muted"}`}>{isQuiet(g, now) && <Icon name="clock" size={13} />}{talkedWords(g, now)}</p>
       {goals.canWrite && open && g.from <= today && <div class="actions">{reachedBy(m, g.now) || isOver(g, today) ? <><Button kind="primary" onClick={acts.finish}>Finish or carry on</Button><Button onClick={acts.say}>Say where it is</Button></> : <Button kind="primary" onClick={acts.say}>Say where it is</Button>}</div>}

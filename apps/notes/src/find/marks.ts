@@ -103,9 +103,15 @@ export class BoxMarks {
     this.sheet.append(...this.boxes);
   }
 
-  show(m: Match): void {
+  /** Where the first line of `m` stands in all of the text, from its top; null while the box is not drawn. */
+  place(m: Match): { top: number; bottom: number } | null {
     const r = this.rangeOf(m)?.getClientRects?.()[0], from = this.sheet.getBoundingClientRect();
-    if (r) bringIn(this.ta, r.top - from.top - this.ta.scrollTop, r.bottom - from.top - this.ta.scrollTop);
+    return r ? { top: r.top - from.top, bottom: r.bottom - from.top } : null;
+  }
+
+  show(m: Match): void {
+    const at = this.place(m);
+    if (at) bringIn(this.ta, at.top - this.ta.scrollTop, at.bottom - this.ta.scrollTop);
   }
 
   leave(): void {
