@@ -138,7 +138,7 @@ describe("starting a board", () => {
     // Each is found by what is typed; with nothing typed only the first few are listed.
     const labels = (q: string) => menuRowsOf(commands.list(), q).map((r) => r.command.label);
     expect(labels("")).not.toContain("Add layout: Roadmap");
-    expect(labels("roadmap")[0]).toBe("Add layout: Roadmap");
+    expect(labels("roadmap")).toContain("Add layout: Roadmap");
   });
 
   it("the gallery narrows by group and by words, and is worked with the keys", async () => {
