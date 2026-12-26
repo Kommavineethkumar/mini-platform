@@ -9,6 +9,10 @@ export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (ch) => E
 export const HIDDEN_MARK = "[hidden]";
 
 /** Draws maths as HTML text, or answers undefined when it is not maths it knows. */
+import { CHART_FENCE, readChart } from "../pieces/chart";
+
+/** Draws the text of a chart as the page wants it; undefined when it cannot, and its numbers then stand as a table. */
+export type DrawChart = (code: string) => string | undefined;
 export type DrawMath = (source: string, block: boolean) => string | undefined;
 
 const SAFE_URL = /^(?:https?:\/\/|mailto:)/i;
@@ -33,7 +37,7 @@ const INLINE = [
 ].join("|");
 
 type Notes = ReadonlyMap<string, { n: number; text: string }>;
-interface How { math?: DrawMath | undefined; notes: Notes; /** Inside a link: no other link there. */ linked?: boolean; depth: number }
+interface How { math?: DrawMath | undefined; chart?: DrawChart | undefined; notes: Notes; /** Inside a link: no other link there. */ linked?: boolean; depth: number }
 
 const plain = (s: string): string => escapeHtml(s).replaceAll(HIDDEN_MARK, '<span class="hid">hidden</span>');
 
@@ -152,6 +156,15 @@ function blocks(lines: readonly string[], how: How): string[] {
         if (close && close[0] === mark[0] && close.length >= mark.length) { i++; break; }
         code.push(lines[i] ?? "");
       }
+      if (lang.toLowerCase() === CHART_FENCE) {
+        const drawn = how.chart?.(code.join("\n"));
+        if (drawn !== undefined) { out.push(drawn); continue; }
+        const { title, rows, chart } = readChart(code.join("\n"), true), cell = (tag: string, words: string, k: number) => `<${tag}${k ? ' style="text-align:right"' : ""}>${plain(words)}</${tag}>`;
+        if (rows) {
+          out.push(...(title ? [`<p><strong>${plain(title)}</strong></p>`] : []), `<div class="table"><table><thead><tr>${rows.head.map((h, k) => cell("th", h, k)).join("")}</tr></thead><tbody>${rows.rows.map((r) => `<tr>${rows.head.map((_, k) => cell("td", r[k] ?? "", k)).join("")}</tr>`).join("")}</tbody></table></div>`, ...(chart?.note ? [`<p>${plain(chart.note)}</p>`] : []));
+          continue;
+        }
+      }
       out.push(`<pre${/^[\w+#.-]{1,20}$/.test(lang) ? ` data-lang="${escapeHtml(lang)}"` : ""}><code>${plain(code.join("\n"))}</code></pre>`);
       continue;
     }
@@ -204,8 +217,8 @@ function notesOf(text: string): Notes {
   return out;
 }
 
-export function wordsHtml(markdown: string, math?: DrawMath): string {
-  const text = markdown.replace(/\r\n?/g, "\n"), how: How = { math, notes: notesOf(text), depth: 0 };
+export function wordsHtml(markdown: string, math?: DrawMath, chart?: DrawChart): string {
+  const text = markdown.replace(/\r\n?/g, "\n"), how: How = { math, chart, notes: notesOf(text), depth: 0 };
   const out = blocks(text.split("\n"), how);
   if (how.notes.size) out.push(`<ol class="notes">${[...how.notes.values()].map((n) => `<li>${inline(n.text, how)}</li>`).join("")}</ol>`);
   return out.join("\n");
@@ -234,11 +247,13 @@ export function typedHtml(text: string): string {
 /** Markdown as plain words: no marks, a link with its address, a table's cells with tabs between them. */
 export function plainWords(md: string): string {
   const out: string[] = [];
-  let fence = "";
+  let fence = "", chart = false;
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   for (const [i, line] of lines.entries()) {
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && (!fence || line.trim().startsWith(fence))) { fence = fence ? "" : mark; continue; }
+    if (mark && (!fence || line.trim().startsWith(fence))) { chart = !fence && new RegExp(`^\\s*[\`~]+\\s*${CHART_FENCE}\\s*$`, "i").test(line); fence = fence ? "" : mark; continue; }
+    // A chart as its title and its numbers: how it was to be drawn says nothing here.
+    if (fence && chart) { const named = /^\s*(title|type|unit|source|note):\s*(.*)$/i.exec(line); if (named) { if (/^(?:title|note)$/i.test(named[1] ?? "")) out.push(named[2] ?? ""); else if (/^source$/i.test(named[1] ?? "")) out.push(line.trim()); } else if (!TABLE_RULE.test(line)) out.push(line.includes("|") ? cellsOf(line).join("\t") : line); continue; }
     if (fence) { out.push(line); continue; }
     if (TABLE_RULE.test(line) && line.includes("-") && line.includes("|") && i > 0) continue;
     const row = line.includes("|") && (tableAt(lines, i) || /^\s*\|.*\|\s*$/.test(line));

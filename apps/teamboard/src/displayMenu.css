@@ -11,6 +11,7 @@
 .dm-key li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .dm-key i { flex: none; width: 10px; height: 10px; border-radius: var(--r-xs); }
 .dm-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
-@media (max-width: 480px) { .dm-on { display: none; } }
+/* On a phone its sign alone says it, so that More stays in the line. */
+@media (max-width: 480px) { .dm-on, .dm-word { display: none; } }
 @media (forced-colors: active) { .dm-key i { forced-color-adjust: none; outline: 1px solid CanvasText; } }
 .dm-parts { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: var(--sp-15) var(--sp-2); }

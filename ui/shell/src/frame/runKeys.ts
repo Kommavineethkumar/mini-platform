@@ -16,8 +16,8 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
-import { activeBindings, isReopenKey, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { BARS_PICKER, CALM_VIEW, LAST_APP, NEXT_APP, NEXT_SPACE, PREV_APP, PREV_SPACE, REOPEN_PANE, SAY_COMMAND_KEY, SIDEBAR_GO, SWITCH_APPS, TOAST_GO, TRAIL_BACK, TRAIL_FORWARD, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, spaceGoCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { activeBindings, isReopenKey, recordingChord, runBinding, shortcutOs, shortcutPrefs, tapKeyRun } from "../state/shortcuts";
+import { BARS_PICKER, CALM_VIEW, LAST_APP, NEXT_APP, NEXT_SPACE, PREV_APP, PREV_SPACE, REOPEN_PANE, SAY_COMMAND_KEY, SIDEBAR_GO, SWITCH_APPS, TOAST_GO, TRAIL_BACK, TRAIL_FORWARD, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, isAppKey, platformKeys, runChordOf, spaceGoCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { SPACE_JUMPS } from "../state/spacesModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
@@ -25,7 +25,6 @@ import { postDesktop } from "../state/occlusion";
 import { desktopWindowId } from "../state/popWindows";
 import { isRuntimeWindow, paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
-import { runCommandSoon } from "./commandsLoader";
 import { pageKeyed } from "./pageBack";
 
 /** The names a native web page gives the default keys of Back to the last app and Go to the sidebar. App frames are told them as chords (CHORD_COMMANDS). */
@@ -74,6 +73,13 @@ const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, BARS_PI
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
+ * May this command's key travel from an app frame? The ones above on any key, and every key the person gave by hand: to one of their own
+ * commands or any other row of the bar, to an app, or to a command they moved. A key they chose works wherever they type, or it is no
+ * shortcut; the app still has first claim to it (its runtime forwards only what the app left alone).
+ */
+const travels = (cmd: string): boolean => RUN_COMMANDS.has(cmd) || (!isAppKey(cmd) && (/^(row|open):/.test(cmd) || shortcutPrefs.value.overrides[cmd]?.key != null));
+
+/**
  * The chords the person has moved a run command to, that a frame may take (`runChordOf`), in a fixed order: each is the key of
  * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`), save
  * for the ones that always go as one (CHORD_COMMANDS).
@@ -83,7 +89,7 @@ const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   const defaults = platformKeys(shortcutOs);
   const out: (RunChord & { cmd: string })[] = [];
   for (const b of list) {
-    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd)) continue;
+    if (b.slot !== "key" || !travels(b.cmd)) continue;
     if (!CHORD_COMMANDS.includes(b.cmd) && b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
     const d = dispatchFor(b.chord, list, shortcutOs);
     const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
@@ -147,7 +153,7 @@ function commandOfName(key: string): string | null {
   if (key === "F11") return "toggleFullScreen";
   const chord = canonical(key, shortcutOs);
   const d = chord ? dispatchFor(chord, activeBindings.peek(), shortcutOs) : null;
-  return d?.kind === "run" && RUN_COMMANDS.has(d.cmd) ? d.cmd : null;
+  return d?.kind === "run" && travels(d.cmd) ? d.cmd : null;
 }
 
 /** A forwarded run key: run its command, as the shell's own handler does for the same press. False when it waits or is not ours to run. */
@@ -159,8 +165,10 @@ export function runRunKey(key: string): boolean {
   } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key || c.key === canonical(key, shortcutOs))) return false;
   const cmd = commandOfName(key);
   if (!cmd) return false;
+  // A row can do real work, so a frame's word is not enough: the person has to have just pressed something.
+  if (cmd.startsWith("row:") && navigator.userActivation?.isActive === false) return false;
   markActed();
-  runCommandSoon(cmd);
+  runBinding(cmd);
   tapKeyRun(cmd);
   return true;
 }

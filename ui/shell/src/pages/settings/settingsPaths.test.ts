@@ -44,7 +44,7 @@ describe("places in Settings, as messages name them", () => {
   it("knows a stale place from a right one", () => {
     expect(strayPath('say("Turn it on in Settings › Labs.")')).toBe('"Settings › Labs" is Settings › Advanced › Labs');
     expect(strayPath('say("Add one in Settings, under Models.")')).toContain("Settings › Agent › Models");
-    expect(strayPath('say("Allow it in Settings › Apps.")')).toContain("there is no");
+    expect(strayPath('say("Allow it in Settings › Gadgets.")')).toContain("there is no");
     expect(strayPath('say("Turn it on in Settings › Advanced › Labs.")')).toBeUndefined();
     expect(strayPath('say("Allow it in System Settings › Sound.")')).toBeUndefined();
     expect(strayPath("// Settings › Labs")).toBeUndefined();

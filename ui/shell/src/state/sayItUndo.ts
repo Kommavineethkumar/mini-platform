@@ -61,6 +61,7 @@ export function reverseOfInvoke(title: string, info: (ActionLook & { appId: stri
   if (!info) return `Mini could not look up “${title}”, so it can't tell how to take it back`;
   const own = catalog.filter((a) => a.appId === undefined || a.appId === info.appId);
   const r = reverseOfAction(actionStepOf(info, input), output, own);
+  if (typeof r === "string") return r.replace("a step Tab never runs", "a step Mini never runs by itself");
   return typeof r === "string" || r.kind === "action" ? r : `Mini can't tell how to take back “${title}”`;
 }
 

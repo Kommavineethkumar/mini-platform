@@ -21,8 +21,9 @@ vi.mock("./host", async (orig) => {
     throw { code: "not_found", status: 404, message: "none" };
   } } } };
 });
+const patched = vi.fn(async (_o: string, _u: string, _b: unknown) => ({}));
 const members = vi.fn(async (_o: string, _f: unknown) => world.members);
-vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), members, people: async () => [{ userId: "ben", name: "Ben", teams: [] }, { userId: "me", name: "Mia", teams: [] }], orgTasks: async () => [] }));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), members, patchMember: patched, people: async () => [{ userId: "ben", name: "Ben", teams: [] }, { userId: "me", name: "Mia", teams: [] }], orgTasks: async () => [] }));
 vi.mock("./timeAwayApi", async (orig) => ({ ...(await orig<object>()), readAway: async () => (await import("./timeAway")).parseRead({ away: world.away }) }));
 vi.mock("./useStatuses", () => ({ useStatuses: () => ({ said: new Map(), now: Date.now() }) }));
 vi.mock("./session", () => ({ useLive: () => {}, useSession: () => ({
@@ -73,6 +74,47 @@ it("keeps what was written when it changed somewhere else, and saves over the ne
   await press("Save profile");
   await vi.waitFor(() => expect(world.puts).toHaveLength(2));
   expect(world.puts[1]).toMatchObject({ about: "Mine", languages: ["Czech"], from: 9 });
+});
+
+it("changes the title with the rest, and only when it was written in", async () => {
+  const closed = vi.fn();
+  await act(async () => { render(<EditProfile title="Clerk" onClose={closed} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("Your title"));
+  expect(box("Your title").value).toBe("Clerk");
+  await type(box("About you"), "Mine");
+  await press("Save profile");
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  expect(patched).not.toHaveBeenCalled();
+  await type(box("Your title"), "x".repeat(81));
+  expect(document.body.textContent).toContain("A title is at most 80 characters.");
+  await press("Save profile");
+  expect(patched).not.toHaveBeenCalled();
+  await type(box("Your title"), " Head clerk ");
+  await press("Save profile");
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(2));
+  expect(patched.mock.calls).toEqual([["org1", "me", { title: "Head clerk" }]]);
+});
+
+it("saves nothing when the title is refused, and does not send a kept title again when the rest is", async () => {
+  await act(async () => { render(<EditProfile title="" onClose={() => {}} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("Your title"));
+  await type(box("Your title"), "Clerk");
+  patched.mockRejectedValueOnce({ code: "forbidden", status: 403, message: "You cannot change this now." });
+  await press("Save profile");
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("You cannot change this now."));
+  expect(world.puts).toEqual([]);
+  world.conflict = true;
+  await press("Save profile");
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("changed somewhere else"));
+  await press("Save profile");
+  await vi.waitFor(() => expect(world.puts).toHaveLength(2));
+  expect(patched).toHaveBeenCalledTimes(2);
+});
+
+it("does not ask for a title it was not told", async () => {
+  await act(async () => { render(<EditProfile onClose={() => {}} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("About you"));
+  expect(() => box("Your title")).toThrow();
 });
 
 it("asks for hours that make sense, and leaves them out where there is no workspace to keep them in", async () => {

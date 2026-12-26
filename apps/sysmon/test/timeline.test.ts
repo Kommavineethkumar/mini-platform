@@ -180,6 +180,8 @@ describe("recording while the page is closed", () => {
     lost.h.refuse = true;
     await expect(lost.tick()).rejects.toMatchObject({ code: "capability_not_granted" });
     expect(lost.h.schedules).toEqual([]);
+    // A press of the person's own, in Remote or the command bar, is one more look.
+    await expect(recordLook({ actor: { kind: "user" }, settings: {}, cap: off.h.cap, log: () => {} } as never, off.h.now)).resolves.toHaveProperty("recorded");
     await expect(recordLook({ actor: { kind: "agent", appId: "dev.mini.sysmon" }, settings: {}, cap: lost.h.cap } as never)).rejects.toMatchObject({ code: "forbidden" });
   });
   it("leaves out what Mini used while recording was off, and forgets everything when it is cleared", async () => {

@@ -38,7 +38,9 @@ import { NIBS, useInkChoices } from "./ink/choices";
 import { ERASER_R, inkHands, type HandsHost, type InkHands } from "./ink/hands";
 import { inkCursor } from "./ink/InkTray";
 import { inkColour } from "./ink/paint";
-import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
+import type { GalleryView } from "./LayoutGallery";
+import { useRecentLayouts } from "./recentLayouts";
+import { FIRST_STARTERS, STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { useStartWith } from "./startWith";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
@@ -114,6 +116,7 @@ import { dotsLeft, dotsOn, newVote, resultWords, runningVote, togglePick, votabl
 import { VotePill } from "./VotePill";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
+import { useLaser } from "./useLaser";
 import { centredOn, edgeLab } from "./edgeMarks";
 import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
 import { rollLab, rollOf, type RollRow } from "./rollcall";
@@ -552,7 +555,10 @@ export function App() {
   const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const laserLabRef = useRef(laserLabOn);
   laserLabRef.current = laserLabOn;
-  const [laserOn, setLaserOn] = useState(false);
+  const laserHoldRef = useRef<(on: boolean) => void>(() => {});
+  const laser = useLaser((on) => laserHoldRef.current(on)), laserOn = laser.on;
+  const laserSet = useRef(laser.set);
+  laserSet.current = laser.set;
   const laserRef = useRef(false);
   laserRef.current = laserOn && laserLabOn;
   const laserHandle = useRef<LaserHandle | null>(null);
@@ -828,7 +834,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
-  useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) laserSet.current(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setCheerOn(cheerLab(s))), []);
@@ -1038,13 +1044,16 @@ export function App() {
     const { w, h } = DEFAULT_SIZE[kind];
     create(kind, { x: at.x - w / 2, y: at.y - h / 2, w, h });
   };
+  const recentLayouts = useRecentLayouts(kv);
   /** A starter layout (starters.ts) in the middle of the view, or beside what is there already: one commit, so one undo step; then selected and brought into view. */
   const startLayout = (id: StarterId): readonly ShapeId[] => {
     if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return [];
     const { doc, tree } = store.current;
     const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
     const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
-    return landLayout(placed);
+    const top = landLayout(placed);
+    if (top.length) recentLayouts.used(id);
+    return top;
   };
   const landLayout = (placed: { ops: DocOp[]; top: ShapeId[]; bounds: Rect }): readonly ShapeId[] => {
     if (!commit(placed.ops)) return [];
@@ -1060,18 +1069,18 @@ export function App() {
     const note = startLayout(id).find((x) => { const s = store.current.doc.get(x); return s?.kind === "sticky" && !s.text; });
     if (note) { setSelection([note]); dispatch({ type: "edit", id: note }); }
   };
-  const [layoutPicker, setLayoutPicker] = useState(false);
+  const [layoutPicker, setLayoutPicker] = useState<GalleryView | null>(null);
   // The layouts kept in this workspace or project (teamLayouts.ts): read once somebody could want one, placed as the ones above are.
   const [savingLayout, setSavingLayout] = useState(false);
   const layoutParts = useLayoutParts({
-    store: useTeamLayouts({ collab, wanted: layoutPicker || savingLayout || (!!room && !readOnly && rs.status === "live" && rs.entries.length === 0), tell }),
+    store: useTeamLayouts({ collab, wanted: !!layoutPicker || savingLayout || (!!room && !readOnly && rs.status === "live" && rs.entries.length === 0), tell }),
     picked: () => ({ doc: store.current.doc, ids: selRef.current }), canEdit: !readOnly,
     place: (l) => {
       if (readOnly || mode.current.kind !== "idle" || !fits(l.drawing.doc.size)) return;
       const placed = placeLayout(store.current, l.drawing, viewMiddle(), nextId);
       if (placed) landLayout(placed);
     },
-    openPicker: () => setLayoutPicker(true), onAsking: setSavingLayout, tell, done: tell, explain,
+    openPicker: () => setLayoutPicker("own"), onAsking: setSavingLayout, tell, done: tell, explain,
   });
   // "Start from a layout…" and one command per layout, in the command menu as long as the board can be changed.
   const layoutAct = useRef<(id: StarterId) => void>(startLayout);
@@ -1079,8 +1088,8 @@ export function App() {
   useEffect(() => {
     const can = (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx);
     const undo = [
-      commands.register({ id: "layout.pick", label: "Start from a layout…", keywords: ["template", "starter", ...STARTERS.map((s) => s.label.toLowerCase())], enabled: can, run: () => setLayoutPicker(true) }),
-      ...STARTERS.map((s) => commands.register({ id: `layout.add:${s.id}`, label: `Add layout: ${s.label}`, keywords: ["template", "starter", ...s.keywords], enabled: can, run: () => layoutAct.current(s.id) })),
+      commands.register({ id: "layout.pick", label: "Start from a layout…", keywords: ["template", "templates", "starter", "gallery"], enabled: can, run: () => setLayoutPicker("all") }),
+      ...STARTERS.map((s) => commands.register({ id: `layout.add:${s.id}`, label: `Add layout: ${s.label}`, keywords: ["starter", ...s.keywords], searched: !FIRST_STARTERS.includes(s.id), enabled: can, run: () => layoutAct.current(s.id) })),
     ];
     return () => { for (const u of undo) u(); };
   }, []);
@@ -1152,11 +1161,11 @@ export function App() {
     toastDone("Look copied. Select other shapes and press Paste look.");
     return true;
   };
-  /** Laser (Labs): K turns it on or off, Escape (`"off"`) only off; false when the key is not the laser's. */
-  const laserKey = (what?: "off"): boolean => {
+  /** Laser (Labs): K (useLaser.ts), Escape (`"off"`), and the command menu's `"turn"`; false when the key is not the laser's. */
+  const laserKey = (what?: "off" | "again" | "turn"): boolean => {
     if (!laserLabRef.current) return false;
-    if (what === "off") { if (!laserRef.current) return false; setLaserOn(false); return true; }
-    setLaserOn(!laserRef.current);
+    if (what === "off") { if (!laserRef.current) return false; laser.set(false); return true; }
+    if (what === "turn") laser.set(!laserRef.current); else laser.press(what === "again");
     return true;
   };
   const spotToggle = () => {
@@ -1205,7 +1214,7 @@ export function App() {
       commands.register({ id: "hop.in", label: "Put selection in the frame under it", keywords: ["frame", "into frame", "group", "move into", "reparent", "hop"], enabled: (ctx) => hopOnRef.current && needsEditable(ctx) && !ctx.presenting && (hopTarget(store.current, selRef.current)?.to ?? "root") !== "root", run: () => { const t = hopTarget(store.current, selRef.current); if (t) hopAct.current(selRef.current, t.to); } }),
       commands.register({ id: "hop.out", label: "Take selection out of its frame", keywords: ["frame", "out of frame", "ungroup", "move out", "reparent", "hop"], enabled: (ctx) => hopOnRef.current && needsEditable(ctx) && !ctx.presenting && !!outOf(store.current, selRef.current), run: () => { const o = outOf(store.current, selRef.current); if (o) hopAct.current(selRef.current, o.to); } }),
       // Laser (Labs): one entry that turns it on and off.
-      commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
+      commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current("turn") }),
       commands.register({ id: "look.paste", label: "Paste look", shortcut: "Mod+Alt+V", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
     return () => { for (const u of undo) u(); };
@@ -1596,7 +1605,7 @@ export function App() {
       .then(result => { if (result !== "confirmed") keep(); }, keep)
       .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
   };
-  const { dispatch, finishText, rename, keepRemovedText, sendInk, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, rename, keepRemovedText, sendInk, laserHold, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create: (kind, rect) => { create(kind, clickedOn(store.current, kind, rect)); }, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     inTable, sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
@@ -2002,6 +2011,7 @@ export function App() {
     const more = running ? dotsOn(running, marks?.find((m) => m.id === to.id)) : "";
     sayEdit(walkedWords(layerRowName(s, (id) => layout.doc.get(id)), layerWhere(to.id, layout), { holds, more }, to.at, order.length, was.at(-1) === to.id));
   };
+  laserHoldRef.current = laserHold;
   inkHost.current = {
     layout: () => store.current, zoom: () => vpRef.current.zoom, choices: () => inkNow.current, commit: (ops) => commit(ops), nextId, fits,
     pending: (id) => !!roomRef.current?.get(id)?.pending, live: sendInk, invalidate, say: (text) => sayEdit(text),
@@ -3625,7 +3635,7 @@ export function App() {
         };
       })() : null}
       ink={{ choices: inkChoices, change: changeInk, cursor: inkPointer }}
-      laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
+      laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, held: laser.held, stop: () => laser.set(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       focusNote={focusOn && focused ? <FocusPill name={hopName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
@@ -3672,7 +3682,7 @@ export function App() {
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel, copyLook: () => void borrowKey("copy"), pasteLook: () => copiedLook.current ? () => void borrowKey("paste") : undefined }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, hasComments, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown: pressBoard, onPointerMove, onPointerUp: releaseBoard, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, hasComments, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown: pressBoard, onPointerMove, onPointerUp: releaseBoard, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, recentLayouts: recentLayouts.recent, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
     {writing.node}

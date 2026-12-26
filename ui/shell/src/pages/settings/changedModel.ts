@@ -34,8 +34,8 @@ import { BROWSER_APP } from "./engineLogic";
 import { STRIP_CHOICES, TAB_DEFAULTS, tabValues, type TabKey } from "./tabsModel";
 import { VOICE_APP_ID, mergeVoiceSettings, readVoicePrefs, type VoicePrefs } from "./voiceModel";
 
-type Value = string | number | boolean;
-interface Known {
+export type Value = string | number | boolean;
+export interface Known {
   id: string; section: string; row: string; title: string;
   /** Null while it is not known, or where this computer has no such row. */
   value: () => Value | null;
@@ -215,6 +215,11 @@ export function settingsNow(facts: AppFacts): ReadonlyMap<string, SettingNow> {
   }));
 }
 
+/** Every setting known here, and the keys somebody changed, for the history of changes (settingsHistory.ts). */
+export function knownSettings(facts: AppFacts): readonly Known[] { void backgroundNow.value; return all(facts); }
+/** One of them by its id: a key that is back to its own is no longer in the list, and still has a name and a setter. */
+export const knownSetting = (id: string, facts: AppFacts): Known | undefined => (id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id));
+
 /** A setting as a settings file keeps it: what it is now, and how to say, check and set another value for it. */
 export interface SettingToKeep { id: string; section: string; title: string; value: Value; text: (v: Value) => string; takes: (v: Value) => boolean; set: (v: Value) => Promise<boolean> }
 const COUNT_MOST = 100_000;
@@ -233,7 +238,7 @@ export const keyOf = (id: string): string | undefined => (id.startsWith(KEY) ? i
 
 /** Sets one setting to `v` by its own setter. False: it was not kept. */
 export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
-  const known = id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id);
+  const known = knownSetting(id, facts);
   return !!known && (await known.set(v)) !== false;
 }
 

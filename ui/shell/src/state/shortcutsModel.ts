@@ -616,7 +616,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "togglePalette", title: "Open the bar", sub: "Search every action, app and setting", keywords: ["palette", "command", "bar", "search"] },
   { name: "openLauncher", title: "All apps", sub: "Every installed app", keywords: ["apps", "launcher"] },
   { name: "openSettings", title: "Open Settings", sub: "Every setting, with search", keywords: ["settings", "preferences"] },
-  { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The sheet of keys", keywords: ["keys", "shortcuts", "help"] },
+  { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The map of every key that works where you are", keywords: ["keys", "shortcuts", "help", "map", "cheat sheet"] },
   { name: "toggleSidebar", title: "Show or hide the sidebar", keywords: ["sidebar", "hide", "show"] },
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },
