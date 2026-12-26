@@ -23,11 +23,12 @@ function Unsaved({ parked }: { parked: Parked }) {
 }
 
 /** One line to put aside without leaving the block. It shows how many wait, never which. */
-export function ParkField({ parked }: { parked: Parked }) {
+export function ParkField({ parked, take = 0 }: { parked: Parked; /** Another number brings the keyboard here. */ take?: number }) {
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [said, setSaid] = useState(0);
   const alive = useRef(true);
+  useLayoutEffect(() => { if (take) input.current?.focus(); }, [take]);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
     if (!said) return;

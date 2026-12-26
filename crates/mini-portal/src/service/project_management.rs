@@ -32,6 +32,9 @@ pub struct MilestonePatch {
     #[serde(default, deserialize_with = "double_option")]
     pub due_date: Option<Option<String>>,
     pub status: Option<String>,
+    /// What the sender saw in the fields it changes ([`super::still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,6 +233,12 @@ pub fn patch_milestone(
         .ok_or_else(|| MiniError::not_found("Milestone not found."))?;
     let target = milestone_target(&milestone);
     perm::require(tx, user, milestone_manager_perm(&milestone), &target)?;
+    super::still_as_shown(patch.base.as_ref(), "this milestone", [
+        ("title", patch.title.as_ref().map(|v| json!(v.trim())), json!(milestone.title)),
+        ("description", patch.description.as_ref().map(|v| json!(v.trim())), json!(milestone.description)),
+        ("dueDate", patch.due_date.as_ref().map(|v| json!(v)), json!(milestone.due_date)),
+        ("status", patch.status.as_ref().map(|v| json!(v)), json!(milestone.status)),
+    ])?;
     if let Some(title) = patch.title {
         milestone.title = clean_name(&title, "Milestone title")?;
     }
@@ -300,6 +309,7 @@ pub fn list_project_updates(
     user: &User,
     project_id: &str,
     limit: Option<i64>,
+    before: Option<(i64, &str)>,
 ) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(
@@ -309,8 +319,12 @@ pub fn list_project_updates(
         &Target::Project(project.id.clone()),
     )?;
     let limit = limit.unwrap_or(50).clamp(1, 200);
+    let found = match before {
+        Some((at, id)) => tx.project_updates_before(&project.id, at, id, limit)?,
+        None => tx.project_updates(&project.id, limit)?,
+    };
     let mut updates = Vec::new();
-    for update in tx.project_updates(&project.id, limit)? {
+    for update in found {
         updates.push(update_json(tx, &update)?);
     }
     Ok(json!({"updates": updates}))

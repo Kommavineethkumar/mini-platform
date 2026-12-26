@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell, arrive, reducedMotion } from "@mini/kit";
+import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Segmented, Select, Sheet, Spinner, TextArea, inShell, arrive, reducedMotion } from "@mini/kit";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
@@ -49,6 +49,10 @@ import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
 import type { Mark } from "../marks";
 import { useMarks } from "../useMarks";
 import { usePins } from "../usePins";
+import { pollWords, type PollInput } from "../polls";
+import { usePolls } from "../usePolls";
+import { PollCard } from "./Poll";
+import { AskPoll } from "./AskPoll";
 import { isGone, keptMessages, useKept, type KeptMessages } from "../keptMessages";
 import { lookAgain, notReached } from "../reach";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
@@ -1091,6 +1095,12 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
   // Brief lines (Labs) carry no marks of their own.
   const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: live && !brief });
+  const polls = usePolls({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: live });
+  /** The poll a message asks, in place of its words. */
+  const pollOf = (m: ChatMessage): ComponentChildren => {
+    const state = polls.of(m), words = state === "none" ? null : pollWords(m.body) ?? (typeof state === "object" ? { question: state.poll.question, options: [] } : null);
+    return words && state !== "none" ? <PollCard state={state} words={words} names={names} me={me} people={polls.people} offline={!live || !!s.offline} onPress={polls.press} onClose={polls.close} onRetry={polls.retry} /> : undefined;
+  };
   const pins = usePins({ account: s.account, org: bare(s.org.id), conversation: id, ready: live && !brief });
   const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
 
@@ -1243,8 +1253,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   // A brief reads words, so a task or project in a message is said in them there; its card stands under the message.
   const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items).map(m => {
     const { text, items: cards } = splitItems(m.body);
+    // Its options and votes stand in the card under it.
+    const asks = polls.of(m) === "none" ? null : pollWords(m.body);
+    if (asks) return { ...m, body: `Poll: ${asks.question}` };
     return cards.length ? { ...m, body: text || itemsWords(cards) } : asRead(m);
-  }), [items, later.held]);
+  }), [items, later.held, polls.of]);
   const carried = useMemo(() => new Map(items.flatMap(m => (m.pending ? [] : [[m.id, splitItems(m.body).items] as const]))), [items]);
   // A shared item or project sent to a teammate: its Open button, and "Got it" for whoever it was sent to.
   const asSent = useMemo(() => new Map(brief ? items.map(m => [rowKey(m), m] as const) : []), [brief, items]);
@@ -1291,14 +1304,14 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const takeBack = (m: Message) => change(api.takeBackMessage(s.account, bare(s.org.id), id, m.id));
   const changeOf = (m: ChatMessage): Change | undefined => {
     if (!canChange || !writes || !isOwn(m, me)) return undefined;
-    const correct = canCorrect(m);
+    const poll = polls.of(m) !== "none", correct = canCorrect(m) && !poll;
     return { correct,
-      onPress: () => { if (correct) setChanging({ id: m.id }); else void askTakeBack().then((yes) => { if (yes) void takeBack(m); }); },
+      onPress: () => { if (correct) setChanging({ id: m.id }); else void askTakeBack(poll).then((yes) => { if (yes) void takeBack(m); }); },
       ...(correct && changing?.id === m.id ? { editor: <MessageEditor key={m.id} m={m} names={names} people={people} begun={changing.draft} onDraft={(draft) => book.begun.set(id, { id: m.id, draft })} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
         onTakeBack={() => takeBack(m)} onClose={(back) => closeChange(m, back)} /> } : {}) };
   };
   const correctLast = (from: HTMLElement) => {
-    const m = canChange && writes ? lastToCorrect(items, me) : undefined;
+    const m = canChange && writes ? lastToCorrect(items.filter((x) => polls.of(x) === "none"), me) : undefined;
     if (m) setChanging({ id: m.id, from });
     return !!m;
   };
@@ -1337,6 +1350,14 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       if (handle.current === h) toast(explain(e), "error");
       return "failed";
     }
+  };
+
+  const [asking, setAsking] = useState(false);
+  const askPoll = async (input: PollInput, clientId: string) => {
+    const h = handle.current, m = await polls.ask?.(input, clientId);
+    if (!m || handle.current !== h) return;
+    stick.current = true;
+    setItems((l) => upsert(l, m));
   };
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
@@ -1415,13 +1436,13 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         {status === "ready" && fromKept?.none && latest < (summary?.head ?? 1) && <p class="msg-note">The messages of this conversation are not kept on this computer. They can be read when the connection is back.</p>}
         {status === "ready" && !items.length && !fromKept?.none && <p class="msg-note">No messages yet. {writes ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={writes} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
-          extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items" onKeyDown={moveBetweenAdds}>
+          extra={m => <>{pollOf(asSent.get(rowKey(m)) ?? m)}{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items" onKeyDown={moveBetweenAdds}>
           {items.map((m, i) => {
             const line = over?.get(i);
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} came={placed.current} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               goesOn={!line && kind !== "mail" && goesOn(items[i - 1], m)} highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
-              marks={m.pending ? [] : marksOn(m.id)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
+              marks={m.pending ? [] : marksOn(m.id)} poll={pollOf(m)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(writes && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} /></Fragment>;
           })}
@@ -1438,11 +1459,12 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && writes && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (writes
-        ? <Composer key={`${receiptTarget}/${id}`} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
+        ? <Composer key={`${receiptTarget}/${id}`} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief} {...(polls.ask ? { onPoll: () => setAsking(true) } : {})}
           replying={replying} answering={replying && <Answering m={replying} names={names} me={me} onStop={() => setReplying(null)} />} onStopReply={() => setReplying(null)}
           onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} book={book} conversation={id} writeIn={writeIn} takenUp={takenUp.current} onTakeUp={takeUp} onCorrectLast={correctLast}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}{member ? "You can read this conversation, but not write in it." : "You are not a member, so you cannot write here."}</p>)}
+      {asking && polls.ask && conv && <AskPoll canBePrivate={polls.canBePrivate} place={kind === "channel" && !about ? `# ${title}` : kind === "dm" ? "this conversation" : title || "this conversation"} onClose={() => setAsking(false)} onAsk={(input, clientId) => askPoll(input, clientId)} />}
       {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words) => {
         const name = await api.renameChannel(s.account, bare(conv.org), conv.id, words);
         setConv((c) => (c?.id === id ? { ...c, title: name } : c));
@@ -1472,9 +1494,9 @@ const JUST_SENT_MS = 10_000;
 /** What its writer can do about a message. */
 interface Change { /** Its words can be changed. */ correct: boolean; onPress: () => void; /** Its words in a box, while they are being changed. */ editor?: ComponentChildren }
 
-function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false, highlight, onDm, sent, add, addStop, answers, marks, change, onMark, onReply, onShowOriginal }: {
+function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false, highlight, onDm, sent, add, addStop, answers, marks, poll, change, onMark, onReply, onShowOriginal }: {
   m: ChatMessage; /** The conversation was on screen already when this was first drawn. */ came: boolean; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; /** The one above is by the same person, a moment before: its name stands for both. */ goesOn?: boolean; highlight: boolean;
-  onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; /** The poll it asks, in place of its words. */ poll?: ComponentChildren; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log. One that comes in by itself does not move: it fades in where it stands.
   const item = useRef<HTMLLIElement>(null), young = Math.abs(Date.now() - m.at) < JUST_SENT_MS;
@@ -1522,7 +1544,7 @@ function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false,
       </div>
       {answers}
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      {change?.editor ?? ((text || !cards.length) && <MessageText text={cards.length ? text : asRead(m).body} whole={highlight} names={names} me={me} onDm={onDm} />)}
+      {change?.editor ?? poll ?? ((text || !cards.length) && <MessageText text={cards.length ? text : asRead(m).body} whole={highlight} names={names} me={me} onDm={onDm} />)}
       <MessageCards items={cards} />
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
@@ -1552,8 +1574,9 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, book, conversation, writeIn, takenUp, onTakeUp, replying, answering, onStopReply, onCorrectLast }: {
+function Composer({ kind, subject: thread, people, canAdd, onPoll, onSend, receiptScope, brief, book, conversation, writeIn, takenUp, onTakeUp, replying, answering, onStopReply, onCorrectLast }: {
   brief: boolean;
+  /** Opens the form that asks a poll. Absent where none can be asked. */ onPoll?: () => void;
   /** Where unsent words are kept, and the message they answered, which the thread finds again. */
   book: UnsentBook; conversation: string; /** Names this conversation when the person just started it, so the keyboard is in its box. */ writeIn: { current: string | null }; takenUp: Message | null; onTakeUp: (to: { id: string }) => void;
   /** The message the next one answers, its line over the box, and Escape taking it off. */
@@ -1756,7 +1779,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           </span>
           {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
             onClick={() => { setWithSubject(true); requestAnimationFrame(() => input.current?.closest("form")?.querySelector<HTMLInputElement>(".msg-subject-input")?.focus()); }}>Subject</Button>}
-          {canAdd && <IconButton icon="plus" label={itemsFull(items) ? `A message holds ${MAX_ITEMS} tasks or projects` : "Add a task or project"} haspopup="dialog" disabled={itemsFull(items)} onClick={() => setAdding(true)} />}
+          {canAdd && onPoll ? <AddMenu full={itemsFull(items)} onItem={() => setAdding(true)} onPoll={onPoll} /> : canAdd && <IconButton icon="plus" label={itemsFull(items) ? `A message holds ${MAX_ITEMS} tasks or projects` : "Add a task or project"} haspopup="dialog" disabled={itemsFull(items)} onClick={() => setAdding(true)} />}
           <Button type="submit" kind="primary" icon="send" disabled={(!draft.trim() && !items.length) || busyFor !== null || unfinished}>Send</Button>
         </div>
       </div>
@@ -1769,6 +1792,20 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
     }} />}
     </>
   );
+}
+
+const ADD_WIDTH = 210;
+/** What a message can carry or be besides words. */
+function AddMenu({ full, onItem, onPoll }: { /** It holds as many items as it can. */ full: boolean; onItem: () => void; onPoll: () => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const run = (what: () => void) => { setAt(null); what(); };
+  return <>
+    <IconButton icon="plus" label="Add to the message" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - ADD_WIDTH, y: r.top - 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} up width={ADD_WIDTH} label="Add to the message" onClose={() => setAt(null)}>
+      <MenuItem icon="kanban" disabled={full} {...(full ? { sub: `${MAX_ITEMS} at most` } : {})} onClick={() => run(onItem)}>Task or project</MenuItem>
+      <MenuItem icon="chart" onClick={() => run(onPoll)}>Poll</MenuItem>
+    </Popover>}
+  </>;
 }
 
 // ---------------------------------------------------------------- recipients

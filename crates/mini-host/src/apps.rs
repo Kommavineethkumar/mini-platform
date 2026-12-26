@@ -854,6 +854,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "device.microphone" => "Use your microphone while you talk to it".into(),
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
+        "web.data" => "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere".into(),
         "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
         other => other.into(),
     }

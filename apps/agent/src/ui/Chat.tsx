@@ -122,6 +122,7 @@ const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyExportChat = lazyModule(() => import("./takeout/ExportChat").then((m) => m.ExportChatDialog));
 const LazyImportChats = lazyModule(() => import("./ImportChats").then((m) => m.ImportChatsDialog));
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
 const LazyBranchCompare = lazyModule(() => import("./BranchCompare").then((m) => m.BranchCompare));
@@ -835,6 +836,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "share", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
+    ...(page === "chat" && conv?.items.length ? [{ icon: "download", label: "Export this chat…", extra: !!team.door || !listOpen, onPick: () => c.set({ exportChat: { id: conv.id } }) }] : []),
     ...(team.door && !listOpen ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }] : []),
     ...(inProject ? [playbooks] : []),
     ...(!listOpen ? [{ icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") }] : []),
@@ -1042,6 +1044,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => { setPage("chat"); setMade((n) => n + 1); }} />}
+      {s.exportChat && <LazyExportChat key={`${s.exportChat.id} ${s.exportChat.item ?? ""}`} c={c} ask={s.exportChat} onClose={() => c.set({ exportChat: undefined })} />}
       {s.importChats && <LazyImportChats c={c} brought={s.broughtChats} onClose={() => c.set({ importChats: false, broughtChats: undefined })} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}

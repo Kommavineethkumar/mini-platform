@@ -1,5 +1,6 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { REMOTE_APP_ID } from "./protocol";
+import { PAGES_KEY, pagesAnswer, readPages } from "./pages/model";
 import {
   PINS_KEY, PREFS_KEY, SUMMARY_KEY, isObj, normalizePins, normalizePref, normalizeSummary, pinsOver, shortcutsWidget, statusLine, togglePin,
   type StatusLine,
@@ -7,6 +8,7 @@ import {
 
 type Actions = {
   "remote.pin.v1": { input: { appId: string; actionId: string; pinned?: boolean }; output: { pinnedActions: string[] } };
+  "remote.pages.list.v1": { input: Record<string, never>; output: ReturnType<typeof pagesAnswer> };
   "remote.status.v1": { input: Record<string, never>; output: StatusLine };
   "remote.widget.status.v1": { input: Record<string, never>; output: ReturnType<typeof shortcutsWidget> };
 };
@@ -30,6 +32,12 @@ export default defineWorker<Actions>({
     const pins = togglePin(normalizePins(raw), i.appId, i.actionId, i.pinned ?? true);
     await ctx.cap("storage.kv", "set", { key: PINS_KEY, value: pinsOver(raw, pins) });
     return { pinnedActions: pins[i.appId] ?? [] };
+  },
+
+  // A paired phone reads the pages with this, as the person. An agent or another app is not told what is filled in: it may be private.
+  async "remote.pages.list.v1"(_input, ctx) {
+    const raw = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: PAGES_KEY }))?.value;
+    return pagesAnswer(readPages(raw), ctx.actor?.kind === "user");
   },
 
   async "remote.status.v1"(_input, ctx) {

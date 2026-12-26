@@ -3,12 +3,14 @@
 // (insert/ListKeys.tsx, App.tsx, format/FormatBar.tsx).
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
+import { CALM_KEY } from "../calm/key";
+import { PRESENT_KEY } from "../present/key";
 import { useLabSwitch } from "../labSwitch";
 import { BACK_KEY } from "./useLinkTrail";
 import { DELETE_KEY } from "./useRowMenu";
 
-type Row = readonly [does: string, keys: readonly string[], words?: string, lab?: "find" | "format" | "print"];
-const LABS = { find: "Find and replace in a note", format: "Format the words you choose", print: "Print a note" } as const;
+type Row = readonly [does: string, keys: readonly string[], words?: string, lab?: "find" | "format" | "print" | "cards"];
+const LABS = { find: "Find and replace in a note", format: "Format the words you choose", print: "Print a note", cards: "See your notes as cards" } as const;
 const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   ["In a note", [
     ["Tick a to-do, or make one of the line", ["Mod+Enter"], "checkbox done check checklist task"],
@@ -20,6 +22,8 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Go on without the list", ["Shift+Enter"], "new line break"],
     ["Leave the text", ["Escape", "Tab"], "exit focus next button"],
     ["Undo, and redo", ["Mod+Z", "Mod+Shift+Z"], "take back"],
+    ["Write with only the text on screen", [CALM_KEY], "writing mode focus typewriter goal calm distraction"],
+    ["Present the note as slides", [PRESENT_KEY], "slideshow deck presentation talk"],
     ["Bold", ["Mod+B"], "strong", "format"],
     ["Italic", ["Mod+I"], "emphasis", "format"],
     ["Strikethrough", ["Mod+Shift+X"], "cross out", "format"],
@@ -33,6 +37,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Open the first match, from the search", ["Enter"], "result found"],
     ["Go through the list", ["ArrowUp", "ArrowDown"], "next previous note"],
     ["Go from the list into the open note", ["ArrowRight"], "write text editor focus"],
+    ["Move a card on the board to the group beside it", ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"], "tag column kanban", "cards"],
     ["Move the note of a row to Trash", [DELETE_KEY], "delete remove"],
     ["Pin, copy or delete from a row", ["Shift+F10"], "menu right click actions"],
     ["Change between Write and Preview", ["Mod+E"], "read look markdown"],
@@ -41,7 +46,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
 ];
 
 export function KeysDialog({ onClose }: { onClose: () => void }) {
-  const on = { find: useLabSwitch("labsFindInNote"), format: useLabSwitch("labsFormat"), print: useLabSwitch("labsPrint") };
+  const on = { find: useLabSwitch("labsFindInNote"), format: useLabSwitch("labsFormat"), print: useLabSwitch("labsPrint"), cards: useLabSwitch("labsCards") };
   const groups: KeyListGroup[] = GROUPS.map(([name, rows]) => [name, rows.map(([does, keys, words, lab]) => ({
     does, keys: keys.map((k) => formatShortcut(k)), words, ...(lab && !on[lab] ? { off: LABS[lab] } : {}),
   }))]);

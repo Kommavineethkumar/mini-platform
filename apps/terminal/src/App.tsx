@@ -74,7 +74,13 @@ import { terminalAsks, type TerminalAsks } from "./openTerminal";
 import { EndedHere, EndedRun, putBack } from "./endedRun";
 import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
-import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
+import { followPackGround } from "./theme";
+import { isThemeId } from "./themes/registry";
+import { NAMED, yours as yourSample } from "./themes/sample";
+import { useThemes } from "./themes/useThemes";
+import { type Insights, useInsights } from "./insights/useInsights";
+import { pictureOf } from "./atwork/picture";
+import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
 const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
@@ -364,7 +370,9 @@ export function App() {
   const pasteScope = useRef(0);
   const tabsRef = useRef<Tab[]>([]);
   const activeTabRef = useRef<string | null>(null);
-  const schemes = useRef<Record<string, SchemeId>>({});
+  const schemes = useRef<Record<string, string>>({});
+  const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
+  const insightsRef = useRef<Insights | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -532,7 +540,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id, readBack) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id, readBack) => { insightsRef.current?.began(id, readBack ? null : Date.now()); tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id, readBack) => {
       lastRuns.current?.ended(id);
       values.current?.ended(id);
@@ -548,6 +556,7 @@ export function App() {
       if (run) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
+        insightsRef.current?.ended(id, run.readBack ? null : cmdRunsRef.current[id]?.took ?? null);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, watched, atWork.current.titleOf(id) ?? s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
@@ -626,7 +635,7 @@ export function App() {
     return () => { offUndo(); offUpdate(); offPlace(); };
   }, []);
 
-  const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
+  const newLive = useCallback((scheme?: string, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   /** A socket to a host session. `after` is the stream position this view's screen has reached, so the host sends only what followed. */
   const link = (id: string, after?: number | null) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`, after != null ? { after } : undefined));
@@ -1611,7 +1620,7 @@ export function App() {
         activeTabRef.current = desk.load(tabsRef.current, typeof saved.active === "string" ? saved.active : null, saved.fronts);
         places.current = readPlaces(saved.places);
         runs.current = readRuns(saved.runs, settingsRef.current.persistHistory);
-        for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
+        for (const [id, v] of Object.entries(saved.schemes ?? {})) if (isThemeId(v)) schemes.current[id] = v;
         // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
         setTabsState(tabsRef.current);
         setActiveTab(activeTabRef.current);
@@ -1630,7 +1639,7 @@ export function App() {
         typeof a.id === "string" && a.id.length > 0);
       setAgentCatalogue({ listed, checked });
     }).catch(() => { if (!dead) setAgentCatalogue({ listed: null, checked: false }); });
-    const offTheme = mini.on("theme", (t) => live.current.forEach((s) => { s.setTheme(t === "dark"); }));
+    const offTheme = mini.on("theme", (t) => { live.current.forEach((s) => { s.setTheme(t === "dark"); }); themesRef.current?.refresh(); });
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
@@ -1649,6 +1658,7 @@ export function App() {
       settingsRef.current = next;
       servers.current?.look();
       setReading(next.screenReader);
+      themesRef.current?.refresh();
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
@@ -1662,6 +1672,7 @@ export function App() {
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) { void kvDelete(HISTORY_KEY); past.drop(); }
+      insightsRef.current?.refresh(); // it too: gone from storage, or kept from now on
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
       if (!prev.persistHistory && next.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); }
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
@@ -1686,7 +1697,8 @@ export function App() {
     const offCommand = mini.on("pty.command", (e) => {
       const id = String(e.id);
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
-      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); }
+      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); insightsRef.current?.finished(id, e); }
+      else insightsRef.current?.passed(id);
       everywhere.current?.heard(id, e.exitCode);
       atWork.current.finished(id, { command: e.command, exitCode: e.exitCode, cwd: e.cwd });
     });
@@ -1753,6 +1765,7 @@ export function App() {
       s.clear();
       return { cleared: true };
     });
+    const offThemes = mini.handle("terminal.themes.open.v1", async () => { themesRef.current?.open(); return { open: true }; });
     const offOut = mini.handle("terminal.output.v1", async (input: { sessionId?: string; lines?: number } | undefined) => {
       const id = input?.sessionId ?? activeRef.current;
       const s = id ? live.current.get(id) : undefined;
@@ -1818,7 +1831,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -2225,6 +2238,34 @@ export function App() {
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
   // Send to… is there only while a menu is open over something to send.
+  const themes = useThemes({
+    settings: () => settingsRef.current, repaint: () => live.current.forEach((s) => { s.refreshTheme(); }), focus: () => activeLive()?.focus(),
+    // Its own words, in names of colours: a value that looks like a secret is covered here as it is in every other picture.
+    yourLines: () => {
+      const s = activeLive();
+      if (!s) return null;
+      const p = pictureOf(s.term, NAMED), lines = maskedText(p.lines.join("\n")).split("\n");
+      return yourSample({ ...p, lines, inks: lines.map((l, i) => (l === p.lines[i] ? p.inks?.[i] ?? [] : [])) });
+    },
+    save: (file, text) => {
+      if (download(file, text)) { mini.ui.toast(`Saved ${file}`); return; }
+      void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Downloads are blocked here: copied the theme instead") : mini.ui.toastError("Could not save the theme")));
+    },
+  });
+  themesRef.current = themes;
+  const insights = useInsights({
+    settings: () => settingsRef.current, snippets, focus: () => activeLive()?.focus(), saveSnippet: (command) => { snipForm.current++; openSnippets(command); },
+    copy: (command) => copyToClipboard(command).then((ok) => (ok ? mini.ui.toast("Copied the command") : mini.ui.toastError("Could not copy"))),
+    target: () => {
+      const pane = activeRef.current, s = activeLive();
+      if (!pane || !s || endedRef.current.has(pane)) return null;
+      return {
+        name: atWork.current.titleOf(pane) ?? sessionsRef.current.find((x) => x.id === pane)?.title ?? "Terminal", busy: () => { const r = cmdRunsRef.current[pane]; return !!r && r.took === undefined; },
+        put: (command) => { const same = activeRef.current === pane && live.current.get(pane) === s && !endedRef.current.has(pane); if (same) s.insert(command); return same; },
+      };
+    },
+  });
+  insightsRef.current = insights;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2245,6 +2286,7 @@ export function App() {
             </Banner>
           )
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
+        {themes.bar}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
           <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !scriptsLab.open && live.current.get(activeId)?.focus()}>
@@ -2267,7 +2309,7 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
-              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); }} />}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); insights.forget(command); }} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
@@ -2369,7 +2411,7 @@ export function App() {
 
       {keysOpen && <KeysDialog os={OS} settings={settingsRef.current} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
       {profilesOpen && (profilesState === "ready"
-        ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
+        ? <ProfileDialog profiles={profiles} os={OS} dark={mini.theme === "dark"} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
         : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
             footer={<><Button onClick={() => setProfilesOpen(false)}>Close</Button>
               {profilesState === "unavailable" && <Button kind="primary" onClick={() => void retryProfiles()}>Retry profiles</Button>}</>}>
@@ -2383,6 +2425,8 @@ export function App() {
             <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
           </Dialog>)}
 
+      {themes.ui}
+      {insights.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2408,6 +2452,7 @@ export function App() {
             <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+            <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
             {steps.row(() => setMoreMenu(null))}
@@ -2437,6 +2482,7 @@ export function App() {
           {(activeId || broadcastable || inProjects.on || closedName() || endedHere.length > 1) && <MenuSep />}
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
+          <Rare n={17}><MenuItem icon="sunmoon" onClick={() => { setMoreMenu(null); themes.open(); }}>Themes…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
           <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>

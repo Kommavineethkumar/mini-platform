@@ -93,6 +93,29 @@ describe("a spreadsheet on Start", { timeout: 30_000 }, () => {
     await waitFor(() => expect(box.value).toBe(rows));
     expect(screen.queryByText("Make an app from these rows")).toBeNull();
   });
+  it("takes rows pasted beside the box too, from a .csv as well, and leaves other pastes and other fields alone", async () => {
+    const s = start({ model: { access: "none" } as StartScreenProps["model"] });
+    const paste = (at: Element, text: string) => { const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => text } }); act(() => { at.dispatchEvent(e); }); return e.defaultPrevented; };
+    expect(paste(document.body, "just some words")).toBe(false);
+    expect(paste(s.container.querySelector("textarea") as Element, CSV)).toBe(false); // commas in the box may be a sentence
+    expect(paste(document.body, CSV)).toBe(true);
+    await screen.findByText("Make an app from these rows");
+    // The card is open: what is pasted now is for its own fields.
+    expect(paste(document.body, CSV)).toBe(false);
+  });
+  it("asks for the name first when pasted rows have none, and Enter there makes the app", async () => {
+    const s = start();
+    const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "Name\tTeam\nAna\tRed\nBo\tBlue" } });
+    act(() => { document.body.dispatchEvent(e); });
+    await screen.findByText("Make an app from these rows");
+    const name = screen.getByLabelText<HTMLInputElement>("App name");
+    expect(document.activeElement).toBe(name);
+    expect([name.selectionStart, name.selectionEnd]).toEqual([0, name.value.length]);
+    act(() => { name.value = "Teams"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() => expect(s.onUseSheet).toHaveBeenCalledTimes(1));
+    expect(s.onUseSheet.mock.calls[0]?.[0].name).toBe("Teams");
+  });
   it("gives a model the words and the columns, never the rows; with no model only the plain way is there", async () => {
     const s = start({ initial: "Make this into a rota app" });
     s.give(file(CSV));

@@ -1,3 +1,4 @@
+import { appKeysFor } from "./appKeys";
 import { registerInstantPage } from "./instantSidebar";
 import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
@@ -7,6 +8,7 @@ import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage } from "../state/bridgeMsg";
@@ -109,6 +111,14 @@ const enc = encodeURIComponent;
  */
 export const frameSandbox = (app: { firstParty?: boolean }) =>
   `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
+
+/**
+ * What an app's page may ask the browser for. Filling the whole screen hides Mini's own bars, so only an app that came with Mini may:
+ * another one could draw a window that is not Mini's (frameSandbox, above). Escape leaves it whatever the page does.
+ * Keeping the screen on is for Mini's own apps too (Cookbook, while someone cooks): it lasts as long as the page is in sight.
+ */
+export const frameAllow = (app: { firstParty?: boolean }) =>
+  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen; screen-wake-lock"}`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
@@ -666,10 +676,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const team = teamNow();
             teamSent = teamWire(team);
             liveTold = liftsAtRest();
+            const movedKeys = appKeysFor(a.id);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), ...(movedKeys.length ? { appKeys: movedKeys } : {}), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow, off: getMotion() === "off",
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
@@ -840,6 +851,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toast": {
           // Either button's press goes back to the app the same way, `toast.action` with the label pressed.
           const pressed = (action: string) => () => post(reg.ctx, { type: "command", name: "toast.action", args: { action } });
+          const words = msg.copy;
+          if (words) {
+            toast(msg.text, { from: a.manifest.name, icon: "warn", private: true, ttl: 20_000, action: "Copy the words",
+              onAction: () => void copyText(words).then((ok) => { if (ok) toast("Copied.", { icon: "copy" }); else toast("Mini could not copy that.", { icon: "warn" }); }) });
+            break;
+          }
           toast(msg.text, {
             from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined,
             onAction: msg.action ? pressed(msg.action) : undefined,
@@ -1202,7 +1219,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow={frameAllow(app)} referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />
