@@ -2,6 +2,7 @@
 // chips that keep only some rows. A short list is only its rows, so nothing is added where nothing is needed.
 import { Fragment, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRowMotion } from "../common/hooks";
 import { Button, Chip, ChipGroup, Empty, Field, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { countLine, foldRows, FIND_FROM, matchWords, narrow, type ListFilter } from "./longListModel";
@@ -57,6 +58,11 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
   // "Show all": the rest drops in under the first rows, and what is under the list goes down with it. A chip is another list, which settles.
   useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${foldRows(kept).length + 1})`);
   useSettle(list, pick?.id ?? "", SETTLE_SM);
+  // A row that was added or taken away: it comes, or fades, and the others make or close the room. Not for what the find field, a chip or
+  // "Show all" did, which move as above.
+  const how = `${find}\u0001${pick?.id ?? ""}\u0001${all}`, was = useRef(how);
+  useRowMotion(list, shown.map(idOf), { selector: ":scope > *", off: was.current !== how });
+  useLayoutEffect(() => { was.current = how; });
 
   // "Show all" puts the keyboard on the first row it brought, since the button itself moves to the end of the list.
   const goTo = useRef(-1);

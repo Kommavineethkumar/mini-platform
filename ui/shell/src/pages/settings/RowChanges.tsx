@@ -41,6 +41,9 @@ export function RowChanges({ section, toast, children }: { section: string; toas
   const held = useRef(now);
   if (busy === undefined) held.current = now;
   const list = held.current;
+  // What was changed before the page was read is simply marked; what a person changes here shows its mark coming.
+  const before = useRef<ReadonlySet<string>>();
+  if (facts && !before.current) before.current = new Set(list.map((c) => c.id));
   const goTo = useRef<{ row: string; /** The section is being drawn anew: the row may not be there yet. */ anew: boolean }>();
   const put = async (c: ChangedSetting, to: "back" | "value") => {
     setBusy(c.id);
@@ -62,8 +65,10 @@ export function RowChanges({ section, toast, children }: { section: string; toas
     const row = settingEl(to.row);
     if (row) controlOf(row)?.focus({ preventScroll: true });
   });
+  // Put back and changed again: it is new again.
+  useEffect(() => { const ids = new Set(list.map((c) => c.id)); if (before.current) before.current = new Set([...before.current].filter((id) => ids.has(id))); }, [list.length]);
   const key = list.map((c) => `${c.id}=${c.value}`).join("\n");
   // `key` stands for the list, so the rows are drawn again only when it differs
-  const rows = useMemo(() => new Map<string, RowChange>(list.map((c) => [c.row, { dflt: c.dflt, busy: busy !== undefined, back: () => void put(c, "back") }])), [key, busy, facts]);
+  const rows = useMemo(() => new Map<string, RowChange>(list.map((c) => [c.row, { dflt: c.dflt, busy: busy !== undefined, back: () => void put(c, "back"), now: before.current?.has(c.id) === false }])), [key, busy, facts]);
   return <ChangedRows.Provider value={rows}>{children(turn)}</ChangedRows.Provider>;
 }
