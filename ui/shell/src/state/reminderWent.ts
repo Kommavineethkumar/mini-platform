@@ -29,6 +29,13 @@ export function dealtWith(w: Went): void {
   answered = [...answered, had].slice(-WENT_MOST);
   if (had.id) answers.done?.(had.id);
 }
+/** Put off where it waits (the app moved it, and keeps how it was set): it leaves here, and nobody is told that it is done. Its id, when the app's list was read. */
+export function putOffHere(text: string): string | undefined {
+  const had = wentOff.peek().find((x) => x.text === text);
+  if (!had?.id) return undefined;
+  wentOff.value = wentOff.peek().filter((x) => x !== had);
+  return had.id;
+}
 export function waitsAgain(w: Went): void {
   const told = answered.find((x) => alike(x, w));
   answered = answered.filter((x) => !alike(x, w));

@@ -3080,13 +3080,14 @@
           "to": {
             "type": "string",
             "enum": [
+              "soon",
               "hour",
               "evening",
               "morning",
               "week",
               "next"
             ],
-            "description": "hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; week: Monday morning of next week; next: skip this one."
+            "description": "soon: ten minutes from now; hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; week: Monday morning of next week; next: skip this one."
           }
         },
         "required": [

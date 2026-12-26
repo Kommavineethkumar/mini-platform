@@ -15,9 +15,9 @@ import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type 
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { readAbout } from "@mini/types/reminderAbout";
-import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, missedOf, remindedOf } from "./reminderTimersModel";
+import { HOUR_MS, NOTICE_MS, REMINDER_MOVE, REMINDER_SET, againInput, missedOf, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
-import { noteWentOff } from "./reminderWent";
+import { noteWentOff, putOffHere } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateAppSettingsCache, invalidateCoreSettingsCache, isSelfAppSettingsEcho, isSelfCoreSettingsEcho, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -2418,7 +2418,12 @@ export function handleEvent(ev: MiniEvent) {
       const reminded = remindedOf(from, text);
       if (reminded) {
         const about = readAbout((view?.params as { about?: unknown } | undefined)?.about), kept = (view?.params as { keep?: unknown } | undefined)?.keep === true;
-        const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
+        // Put off where it waits, so it stays what it was (kept until done, about something) and is not written down as done. One the
+        // app's list has not named yet, or an app from before it could, is set anew, still kept until done.
+        const again = (wait?: number) => {
+          const id = appById.peek().get(from ?? "")?.manifest.actions?.some((a) => a.id === REMINDER_MOVE && JSON.stringify(a.input ?? "").includes('"soon"')) && !/ timer is up$/.test(reminded) ? putOffHere(reminded) : undefined;
+          (id ? api.invoke({ action: REMINDER_MOVE, input: { id, to: wait === HOUR_MS ? "hour" : "soon" } }) : api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait, kept) })).catch((e) => failToast(e));
+        };
         // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
         const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
         // One that is kept until done is said again by itself, so its first button is the answer: Done. Put away unanswered, it still waits.

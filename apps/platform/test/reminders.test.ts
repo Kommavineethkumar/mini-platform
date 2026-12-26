@@ -272,6 +272,12 @@ describe("through the actions", () => {
     await setReminder(h.ctx, { id: "pills", text: "Take pills", at: "2026-12-24T18:00Z", keep: true });
     vi.setSystemTime(Date.UTC(2026, 11, 24, 18));
     await fireReminder(h.own, { id: "pills" });
+    // "Again in 10 min" on its notice: it comes once more in ten minutes, still kept until done, and is not written down as done.
+    expect((await moveReminder(h.ctx, { id: "pills", to: "soon" })).next.at).toBe(Date.now() + 10 * MIN);
+    expect([h.rows.has("reminder-again-pills"), (await remindersOf(h.ctx))[0]?.keep, await waitingOf(h.ctx), await doneOf(h.ctx)]).toEqual([false, true, [], []]);
+    vi.setSystemTime(Date.now() + 10 * MIN);
+    await fireReminder(h.own, { id: "pills" });
+    expect((await waitingOf(h.ctx))[0]).toMatchObject({ id: "pills", keep: true });
     await moveReminder(h.ctx, { id: "pills", to: "hour" });
     expect([h.rows.has("reminder-again-pills"), (await remindersOf(h.ctx))[0]?.keep]).toEqual([false, true]);
     vi.setSystemTime(Date.now() + HOUR);
@@ -279,7 +285,7 @@ describe("through the actions", () => {
     const done = await doneReminder(h.ctx, { id: "pills" });
     expect([h.rows.has("reminder-again-pills"), await waitingOf(h.ctx)]).toEqual([false, []]);
     expect(await fireReminder(h.own, { id: "pills", again: true })).toEqual({ shown: false });
-    expect(h.told).toHaveLength(2);
+    expect(h.told).toHaveLength(3);
     // It stands with what is done, and leaves when it is brought back.
     expect(await doneOf(h.ctx)).toEqual([{ id: "pills", text: "Take pills", at: Date.now() }]);
     await back(h, done.undo);

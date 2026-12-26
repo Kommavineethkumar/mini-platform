@@ -111,8 +111,8 @@ export function skipping(k: Kept, was: Kept | null, skip: boolean, due: number |
 /** This one time at another moment. */
 export const moved = (k: Kept, shown: number, to: number): Kept => { const { skip: _s, ...rest } = k; return repeating(k) ? { ...rest, at: to, from: k.from ?? shown } : { ...rest, at: to }; };
 
-export type Later = "hour" | "evening" | "morning" | "week";
-export const LATER: readonly Later[] = ["hour", "evening", "morning", "week"];
+export type Later = "soon" | "hour" | "evening" | "morning" | "week";
+export const LATER: readonly Later[] = ["soon", "hour", "evening", "morning", "week"];
 /** What "this evening" and "tomorrow morning" mean, in minutes of the day. */
 export interface LaterTimes { evening: number; morning: number }
 export const USUAL: Readonly<LaterTimes> = { evening: 18 * 60, morning: 9 * 60 };
@@ -123,6 +123,7 @@ export function laterTimes(settings: Record<string, unknown> | undefined): Later
   return { evening: evening >= noon ? evening : USUAL.evening, morning: morning >= 0 && morning < noon ? morning : USUAL.morning };
 }
 export const laterAt = (to: Later, now: number, here: InZone, times: LaterTimes = USUAL): number => {
+  if (to === "soon") return now + 10 * MIN;
   if (to === "hour") return now + HOUR;
   if (to === "evening") return nextOnDays(now, times.evening, here);
   // Next week starts on its Monday morning; on a Monday that is the one a week on.

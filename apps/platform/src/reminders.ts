@@ -230,7 +230,7 @@ export async function moveReminder(ctx: WorkerCtx, input: { id: string; to: stri
     if (!done || !undo || !next) throw coded("invalid_input", "Only a reminder that repeats has a next time.");
     return { next, undo };
   }
-  if (!LATER.includes(input.to as Later)) throw coded("invalid_input", "to is hour, evening, morning, week or next.");
+  if (!LATER.includes(input.to as Later)) throw coded("invalid_input", "to is soon, hour, evening, morning, week or next.");
   const id = idOf(input.id), now = Date.now(), to = laterAt(input.to as Later, now, zoneHere(), laterTimes(ctx.settings));
   const came = (await cameOf(ctx)).find((c) => c.id === id), k = await keptOf(ctx, id);
   if (came) {
