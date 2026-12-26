@@ -114,7 +114,7 @@ function RuleDialog({ id, initial, others, onClose, onSaved }: { id?: string; in
     if (ok !== undefined) onSaved();
   };
   return (
-    <Dialog title={id ? "Edit rule" : "Add rule"} sub="Rules are checked before every action." width={500} onClose={onClose}
+    <Dialog title={id ? "Edit rule" : "Add rule"} sub="Rules are checked before every action." width={500} onClose={onClose} typed={d}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save rule"}</Button></>}>
       <Field label="Action" value={d.actionPattern} onInput={(v) => setD({ ...d, actionPattern: v })} placeholder="terminal.* or cap:vault.fill" mono error={errs.actionPattern} autoFocus
         hint="An action id with * as a wildcard. Capabilities start with cap:." />

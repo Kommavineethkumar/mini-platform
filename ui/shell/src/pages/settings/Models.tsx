@@ -288,7 +288,7 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic", ha
     onSaved(connectedText(f.kind, parseModels(full.models), !anyway));
   };
   return (
-    <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }}
+    <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }} typed={!!f.apiKey.trim()}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
         {unsure && <Button onClick={() => void save(true)} disabled={busy}>Connect anyway</Button>}
         <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy && !joining ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
@@ -591,7 +591,7 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
     }} />}
     {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Turn on"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
-    {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
+    {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} typed={[name, command, args, profilePath]} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>
