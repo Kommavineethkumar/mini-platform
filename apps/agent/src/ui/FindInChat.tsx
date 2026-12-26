@@ -3,6 +3,7 @@ import { glide } from "./motion";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConvItem, Run } from "../core/types";
+import { takeThread } from "./chatPlace";
 import { messageBox } from "./keyFocus";
 import { REVEAL_ITEM } from "./scrollItem";
 
@@ -101,11 +102,12 @@ function countIn(text: string, query: string): number {
 }
 
 /** Brings the words themselves to the middle of the thread, and into the part of a wide code block or table that shows. */
-function showWords(thread: HTMLElement | null, hit: Hit): void {
+function showWords(thread: HTMLElement | null, hit: Hit, /** The chat was just opened for this: there at once, and it stays there. */ landing = false): void {
   const at = hit.range?.getBoundingClientRect?.();
   if (!thread || !at?.height) { hit.el?.scrollIntoView?.({ block: "center", behavior: glide() }); return; }
   const view = thread.getBoundingClientRect();
-  thread.scrollTo?.({ top: thread.scrollTop + at.top - view.top - (view.height - at.height) / 2, behavior: glide() });
+  const top = thread.scrollTop + at.top - view.top - (view.height - at.height) / 2;
+  if (landing) takeThread(thread, top); else thread.scrollTo?.({ top, behavior: glide() });
   const wide = hit.range?.startContainer.parentElement?.closest<HTMLElement>(".md-pre, .md-table-wrap");
   if (!wide) return;
   const box = wide.getBoundingClientRect();
@@ -158,13 +160,14 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
   const [shown, setShown] = useState(0);
   /** Counts the results of another search that were opened here, so that one with the same words is gone to as well. */
   const [landed, setLanded] = useState(0);
+  const landing = useRef(false);
   useEffect(() => { if (shown) { input.current?.focus(); input.current?.select(); } }, [shown]);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
   useEffect(() => {
     const show = (e?: Event) => {
       const at = (e as CustomEvent<FindAt | undefined> | undefined)?.detail;
-      if (at?.query) { asked.current = { id: at.item, n: 0 }; setQuery(at.query); setWho("all"); setLanded((n) => n + 1); }
+      if (at?.query) { asked.current = { id: at.item, n: 0 }; setQuery(at.query); setWho("all"); landing.current = true; setLanded((n) => n + 1); }
       setOpen(true);
       setShown((n) => n + 1);
     };
@@ -210,12 +213,18 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
     const cur = hits[at];
     const shown = new Set(hits.flatMap((h) => h.el ?? []));
     for (const el of shown) el.setAttribute("data-find-hit", el === cur?.el ? "current" : "");
-    if (cur?.el) showWords(target(), cur);
+    // What was opened for these words is mounted now. Its rows settle in a moment, so the words are gone to once more.
+    let again: ReturnType<typeof setTimeout> | undefined;
+    if (cur?.el && landing.current) {
+      landing.current = false;
+      showWords(target(), cur, true);
+      again = setTimeout(() => showWords(target(), cur, true), 160);
+    } else if (cur?.el) showWords(target(), cur);
     else if (cur) {
       asked.current = cur;
       document.dispatchEvent(new CustomEvent(REVEAL_ITEM, { detail: cur.id, cancelable: true }));
     }
-    return () => { for (const el of shown) el.removeAttribute("data-find-hit"); };
+    return () => { clearTimeout(again); for (const el of shown) el.removeAttribute("data-find-hit"); };
   }, [hits, at]);
 
   // Paint the matched words where the browser can (CSS Custom Highlight API); elsewhere the outline on the current item is enough.

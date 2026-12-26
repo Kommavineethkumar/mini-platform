@@ -709,6 +709,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               {leftOut && <Button size="sm" onClick={searchAll}>{leftOut.action}</Button>}
             </div>
           ) : (<>
+            {c.saidSearch && <button type="button" class="ag-every-match" onClick={() => { c.saidSearch.show(query); onPicked?.(); }}><Icon name="search" size={14} />See every message</button>}
             {search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
                 <span class="hit-top">
@@ -718,7 +719,6 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 {h.excerpt && <span class="s">{foundWords(h.excerpt, query)}</span>}
               </button>
             ))}
-            {c.saidSearch && <button type="button" class="ag-every-match" onClick={() => { c.saidSearch.show(query); onPicked?.(); }}><Icon name="search" size={14} />See every message</button>}
           </>)
         ) : (
           <>
