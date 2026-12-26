@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Earlier runs in a recipe's sheet: what the last runs gave, by hand or by a routine, read from what Recipes already keeps.
+// Run history in a recipe's sheet: what the runs gave, by hand or by a routine, read from what Recipes already keeps.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,30 +54,32 @@ describe("in the sheet", () => {
   });
   const wait = () => new Promise<void>((r) => setTimeout(r, 0));
   const show = async (routines?: RoutineRow[]) => { await act(() => render(<Detail recipe={recipe} routines={routines} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root)); await act(wait); };
-  const fold = () => [...document.querySelectorAll("details")].find((d) => d.textContent?.startsWith("Earlier runs"));
-  const open = () => act(async () => { const d = must(fold()); d.open = true; d.dispatchEvent(new Event("toggle")); await wait(); });
-  const rows = () => [...must(fold()).querySelectorAll<HTMLButtonElement>(".er-open")];
+  const line = () => document.querySelector<HTMLElement>(".rh-line");
+  const fold = () => document.querySelector<HTMLElement>('[aria-label^="Run history of"]');
+  const open = () => act(async () => { must(line()).click(); await wait(); });
+  const rows = () => [...must(fold()).querySelectorAll<HTMLButtonElement>(".rh-open")];
   const press = (b: HTMLElement | undefined) => act(async () => { must(b).click(); await wait(); });
   const button = (t: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 
-  it("a recipe that never ran shows no fold, nor does one whose runs cannot be read", async () => {
+  it("a recipe that never ran shows no line, nor does one whose runs cannot be read", async () => {
     await show();
-    expect(fold()).toBeUndefined();
+    expect(line()).toBeNull();
     vi.mocked(mini.kv.get).mockRejectedValue(new Error("locked"));
     await act(() => render(null, root));
     await show();
-    expect(fold()).toBeUndefined();
+    expect(line()).toBeNull();
     expect(button("Run")).toBeTruthy();
   });
 
   it("opens on the latest answer, copies it, and moves to an older one", async () => {
     kept = [run("new", 5), run("old", 90)];
-    await show([routine([run("night", 60, { via: "schedule" })])]);
-    expect(must(fold()).textContent).not.toContain("Answer new");
+    await show([routine([run("night", 60, { via: "schedule", routineId: "rt" })])]);
+    expect(must(line()).textContent).toContain("3 runs");
+    expect(must(line()).textContent).toContain("Working");
     await open();
     expect(rows().map((b) => b.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
     expect(rows()[1]?.textContent).toContain("Evening digest");
-    await press(button("Copy answer"));
+    await press(button("Copy answer", must(fold())));
     expect(writeText).toHaveBeenCalledWith("Answer new");
     expect(toast).toHaveBeenCalledWith("Answer copied");
     await press(rows()[2]);
@@ -91,13 +93,13 @@ describe("in the sheet", () => {
     kept = [run("s", 1, { text: "Use sk-abcdefghijklmnopqrstuvwx now" }), run("f", 2, { status: "error", text: undefined, steps: [{ action: "notes.list.v1", label: "List notes", status: "error", error: "Notes is closed", ms: 1 }] })];
     await show(); await open();
     expect(must(fold()).textContent).toContain("Use (hidden) now");
-    await press(button("Copy answer"));
+    await press(button("Copy answer", must(fold())));
     expect(writeText).toHaveBeenCalledWith("Use (hidden) now");
     await press(rows()[1]);
-    expect(must(fold()).textContent).toContain("List notes: Notes is closed");
+    expect(must(fold()).textContent).toMatch(/List notes.*Notes is closed/);
   });
 
-  it("the run just made is not listed twice, and its answer can be copied where it shows", async () => {
+  it("the run just made is among them once, and its answer can be copied where it shows", async () => {
     kept = [run("old", 90)];
     vi.spyOn(api, "run").mockImplementation(async () => { const out = run("now", 0) as RunOutput; kept = [out, run("old", 90)]; return out; });
     await show();
@@ -105,7 +107,7 @@ describe("in the sheet", () => {
     await press(button("Copy answer", must(document.querySelector(".rc-result"))));
     expect(writeText).toHaveBeenCalledWith("Answer now");
     await open();
-    expect(rows()).toHaveLength(1);
+    expect(rows()).toHaveLength(2);
   });
 
   it("another workspace's runs replace these, and a late answer from the first is dropped", async () => {
@@ -114,6 +116,6 @@ describe("in the sheet", () => {
     await show();
     await act(async () => { for (const c of context) c(); await wait(); });
     await act(async () => { late([run("first", 1)]); await wait(); });
-    expect(fold()).toBeUndefined();
+    expect(line()).toBeNull();
   });
 });

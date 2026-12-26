@@ -6,6 +6,7 @@ import { appColour, faceOf, faceUrl, type IconChoice, reviveIcon } from "./appIc
 import { usedActions } from "./app/crossApp";
 import type { AppHeader } from "./app/format";
 import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, withApp } from "./app/history";
+import { packDraft } from "./app/pack";
 import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
@@ -248,7 +249,7 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promis
   }
   try {
     await kv.setAll({
-      [projectKey(draft.projectId)]: draft,
+      [projectKey(draft.projectId)]: packDraft(draft),
       ...(draft.carried === carried ? { [CARRIED_KEY]: [...notes.filter((n) => n.project !== draft.projectId), { workspace: from.workspace, app: from.app, project: draft.projectId }].slice(-MAX_CARRIED) } : {}),
       [PROJECTS_KEY]: withRow(list, draft, now),
     });

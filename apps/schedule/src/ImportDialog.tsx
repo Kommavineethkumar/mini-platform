@@ -141,7 +141,7 @@ export function ImportDialog({ files = null, host, existing, held, onlyMe, other
           {plan.changed.length > 0 && <p>{plan.changed.length === 1 ? "1 is" : `${plan.changed.length.toLocaleString()} are`} already in your schedule and {plan.changed.length === 1 ? "differs" : "differ"} from the file. Nothing is overwritten: {plan.changed.length === 1 ? "it stays as it is" : "they stay as they are"} here.</p>}
           {chosen.twice > 0 && <p>{chosen.twice === 1 ? "1 is in more than one of these calendars and comes in once." : `${chosen.twice.toLocaleString()} are in more than one of these calendars and come in once.`}</p>}
           {chosen.shortened > 0 && n > 0 && <p>{chosen.shortened === 1 ? "1 has" : `${chosen.shortened.toLocaleString()} have`} a title or notes longer than Schedule keeps, and will be shortened.</p>}
-          {n > 0 && <p class="muted">Reminders, attachments and guests’ answers do not come along.</p>}
+          {n > 0 && <p class="muted">{plan.add.some((e) => e.remind) ? "Their reminders come along, for you alone, and show while reminders are on in More. Attachments and guests’ answers do not." : "Attachments and guests’ answers do not come along."}</p>}
           {chosen.skipped.length > 0 && <>
             <p>{skippedSaid(chosen.skipped)}</p>
             <Disclosure title="What was skipped" open={listOpen} onToggle={setListOpen}>

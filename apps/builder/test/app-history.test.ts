@@ -4,7 +4,6 @@ import { draftOf } from "../src/core/blueprints";
 import { applyVisual, visualOf } from "../src/core/visual";
 import {
   APP_BUDGET_BYTES,
-  MAX_SNAPSHOTS,
   MAX_TURNS,
   appBytes,
   canRedo,
@@ -94,29 +93,32 @@ describe("app history (§1.11)", () => {
     expect(twice.turns).toBe(app.turns);
   });
 
-  it("drops the redo tail when a new turn follows an undo", async () => {
+  it("takes the redo tail out of the chat when a new turn follows an undo, and sets it aside", async () => {
     const app = await build(3);
     const next = await commit(undo(undo(app)), turn(9));
     expect(next.turns.map((t) => t.ask)).toEqual(["ask 0", "ask 9"]);
     expect(next.turns[1].parent).toBe(await snapshotSha(page(0)));
     expect(next.head).toBe(1);
     expect(canRedo(next)).toBe(false);
-    expect(Object.values(next.snapshots).sort()).toEqual([page(0), page(9)].sort());
+    expect(next.past?.map((t) => [t.ask, t.n])).toEqual([["ask 1", 2], ["ask 2", 3]]);
+    expect(Object.values(next.snapshots).sort()).toEqual([page(0), page(1), page(2), page(9)].sort());
   });
 
-  it("keeps the first and current snapshots and at most 30, and undo skips pruned turns", async () => {
-    const app = await build(40);
-    expect(Object.keys(app.snapshots)).toHaveLength(MAX_SNAPSHOTS);
+  it("keeps the first and current snapshots when they do not all fit, and undo skips pruned turns", async () => {
+    // Nothing in common from one page to the next, so each takes its whole size.
+    const own = (n: number) => page(n) + Array.from({ length: 6000 }, (_, i) => (((i + 1) * (n + 7) * 7919) % 1_000_003).toString(36)).join(" ");
+    const app = await build(40, (n) => turn(n, { html: own(n) }));
+    const kept = app.turns.map((t) => app.snapshots[t.sha] !== undefined);
+    const oldest = kept.indexOf(true, 1);
     expect(app.turns).toHaveLength(40);
-    expect(app.snapshots[app.turns[0].sha]).toBe(page(0));
-    expect(app.snapshots[app.turns[39].sha]).toBe(page(39));
-    expect(app.snapshots[app.turns[1].sha]).toBeUndefined();
-    expect(app.snapshots[app.turns[11].sha]).toBe(page(11));
+    expect(oldest).toBeGreaterThan(1);
+    expect(kept).toEqual(kept.map((_, i) => i === 0 || i >= oldest));
+    expect(appBytes(app)).toBeLessThanOrEqual(APP_BUDGET_BYTES);
     // Undo walks the kept ones, then jumps over the pruned ones to the first.
     let back = app;
-    for (let i = 0; i < 28; i += 1) back = undo(back);
-    expect(back).toMatchObject({ head: 11, html: page(11) });
-    expect(undo(back)).toMatchObject({ head: 0, html: page(0) });
+    for (let i = 39; i > oldest; i -= 1) back = undo(back);
+    expect(back).toMatchObject({ head: oldest, html: own(oldest) });
+    expect(undo(back)).toMatchObject({ head: 0, html: own(0) });
   });
 
   it("never prunes the current snapshot after an undo", async () => {
