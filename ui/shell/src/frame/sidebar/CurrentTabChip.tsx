@@ -58,7 +58,7 @@ export function CurrentTabChip({ list, rail }: { list: RefObject<HTMLElement>; r
     const el = nav ? selectedElement(nav, key) : null;
     if (!nav || !el) return;
     // The keyboard is on the tab at once; the list goes there under the eye when it is near enough to be followed.
-    const near = Math.abs(el.getBoundingClientRect().top - nav.getBoundingClientRect().top) < 3 * nav.clientHeight;
+    const near = Math.abs(el.getBoundingClientRect().top - nav.getBoundingClientRect().top) <= 3 * nav.clientHeight;
     el.scrollIntoView({ block: "center", inline: "nearest", behavior: near && motionLevel() === "full" ? "smooth" : "instant" });
     // The chip goes away as the tab comes into view; keep the keyboard where the person is looking.
     el.focus({ preventScroll: true });
