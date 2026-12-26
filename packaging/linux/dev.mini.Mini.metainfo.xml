@@ -24,7 +24,6 @@
     <p>Teams can run a portal that holds their apps, members and rules. Other AI assistants can use Mini too, and Mini asks you before they do anything risky.</p>
   </description>
   <launchable type="desktop-id">mini.desktop</launchable>
-  <icon type="stock">mini</icon>
   <branding>
     <color type="primary" scheme_preference="light">#ffe3a6</color>
     <color type="primary" scheme_preference="dark">#33245f</color>
