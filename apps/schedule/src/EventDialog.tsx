@@ -5,15 +5,15 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, openLinksLabel } from "@mini/sdk";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
-import { ADD_TO_PROJECT, addName, Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PickContact, Popover, Segmented, Select, TextArea } from "@mini/kit";
+import { ADD_TO_PROJECT, addName, Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, formatShortcut, Icon, IconButton, MenuItem, MenuSep, PickContact, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { WeekdayPick } from "./WeekdayPick";
-import { asWhole, countProblem, dateInput, dayOfInput, endsNextDay, eventOf, everyProblem, lastDayProblem, minuteOfInput, onDate, startMoved, timeInput, untilProblem, weekdaysOf, withWeekday, type Draft, type Visibility } from "./form";
+import { asWhole, countProblem, dateInput, dayOfInput, endAfter, endsNextDay, eventOf, everyProblem, lastDayProblem, minuteOfInput, onDate, startMoved, timeInput, untilProblem, weekdaysOf, withWeekday, type Draft, type Visibility } from "./form";
 import { followsSaid } from "./doing";
 import { extrasSaid, hasExtras, menuOf, opensMore, questionOf, roomFor, rowOf, type ActId, type QuestionId } from "./dialogLayout";
 import { EventKnown, useMeetingActs, useRow, type Act, type Acts, type EventMeeting, type Fold } from "./EventKnown";
 import { NOTES_APP } from "./meetingNotes";
 import { BOARD_APP, CANVAS_APP } from "./about";
-import { shortLength } from "./lengths";
+import { LENGTHS, lengthShort, shortLength } from "./lengths";
 import { oneOf, shiftDate } from "./oneDate";
 import { daysOf, lastDayOf } from "./wholeDays";
 import { endBefore, fromDate } from "./laterDates";
@@ -319,6 +319,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     if (reviewingDeletion.current) setDeleteReview(false);
     else closeEditor();
   };
+  /** Enter in the title of a new event: what it says about when goes to the fields first (TitleTime.tsx). */
+  const titleEnter = useRef<() => boolean>();
   const settleDiscard = (review: NonNullable<typeof discard>, leave: boolean) => {
     if (!active.current || currentDiscard.current !== review) return;
     currentDiscard.current = undefined;
@@ -585,6 +587,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
+  const saveLabel = mode === "new" ? "Create event" : "Save";
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   // What the fields do not say themselves: the weekday, and how long it is.
   const weekday = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "long" });
@@ -613,6 +616,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
           <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
+          <Button kind="primary" onClick={() => { settleDiscard(discard, false); save(); }}>{saveLabel}</Button>
         </> : readOnly ? <>{more}<span class="grow" /><Button onClick={dismiss}>Close</Button></> : confirming ? (
           <>
             <span class={`confirm${series ? " which" : ""}`} id={askId}>
@@ -630,7 +634,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             {more}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
+            <Button kind="primary" title={`${saveLabel} (${formatShortcut("Mod+Enter")})`} onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : saveLabel}</Button>
           </>
         )
       }
@@ -653,10 +657,12 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
         }}
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
+          // From any field, the notes and the people too, where Enter alone means something else.
+          if (e.metaKey || e.ctrlKey) { e.preventDefault(); if (!e.repeat) save(); return; }
           if (!(e.target instanceof HTMLInputElement)) return;
           if (e.repeat || ENTER_SAVES.has(e.target.name)) {
             e.preventDefault();
-            if (!e.repeat) save();
+            if (!e.repeat && !(e.target.name === "schedule-title" && mode === "new" && titleEnter.current?.())) save();
           }
         }}
         onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -664,7 +670,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
-          {titleReads !== undefined && mode === "new" && !readOnly && <TitleTime draft={draft} known={known.filter((p) => p.id !== host.id)} weekStart={titleReads} hour12={hour12}
+          {titleReads !== undefined && mode === "new" && !readOnly && <TitleTime enter={titleEnter} draft={draft} known={known.filter((p) => p.id !== host.id)} weekStart={titleReads} hour12={hour12}
             onUse={(fields) => { patch(fields); form.current?.querySelector("input")?.focus(); }} />}
           {/* After the title, so the title keeps the first focus. */}
           {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
@@ -698,6 +704,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           <div class="when-lines">
             {(!readOnly || allDay) && <Checkbox label="All day" checked={allDay} disabled={readOnly} onChange={(on) => patch(asWhole(currentDraft.current, on))} />}
             {when && <p class="when-said" aria-live="polite">{when}</p>}
+            {!readOnly && !allDay && value && !clockError && <span class="lengths" role="group" aria-label="How long">{LENGTHS.map((m) =>
+              <button type="button" key={m} aria-pressed={minutes === m} aria-label={shortLength(m * MINUTE)} onClick={() => { ending.settle(); patch({ end: endAfter(currentDraft.current.start, m) ?? currentDraft.current.end }); }}>{lengthShort(m)}</button>)}</span>}
             {when && value && !allDay && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           </div>
           {stillSaid && <p class="when-said">{stillSaid}</p>}

@@ -3,7 +3,7 @@
 // come from the --s1..--s5 slots (validated palette) in a fixed order; "Everything else" is grey. The values are always also
 // available as a table (the card's "Show as table" switch).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { areaPath, linePath, nearestIndex, niceMax, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
+import { areaPath, linePath, nearestIndex, niceMax, places, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
 import { ago, clock, duration } from "../core/format";
 import type { Series } from "../core/model";
 
@@ -41,7 +41,8 @@ const tick = (text: string): string => text.replace(/\.0(?=\D|$)/, "");
 export function LineChart({ times, series, format, floor, axisEnd = niceMax, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
-  const [hover, setHover] = useState<number | null>(null);
+  // The sample being read, by its time: new samples push the lines along, and what a person stopped at stays the one they read.
+  const [read, setRead] = useState<number | null>(null);
   const [w, setW] = useState(560);
   const cacheRect = () => {
     const r = wrap.current?.getBoundingClientRect();
@@ -63,6 +64,9 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   // The left gutter fits the widest value label as drawn (font, text size): a fixed 44px cut "95.4 MB" to "5.4 MB".
   const [left, setLeft] = useState(MIN_LEFT);
   const n = times.length;
+  const found = read === null ? -1 : times.indexOf(read), hover = found < 0 ? null : found;
+  const setHover = (i: number | null) => setRead(i === null ? null : times[i] ?? null);
+  const place = useMemo(() => places(times), [times]);
   const b = useMemo(() => BOX(w, height, left), [w, height, left]);
   const top = useMemo(() => {
     let maxVal = 0;
@@ -74,15 +78,16 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   const grid = useMemo(() => ticks(top, 4), [top]);
   const at = hover ?? (n ? n - 1 : null);
   const x1 = n ? times[n - 1] : 0;
-  // Two points have no middle: without the dedupe the first label was drawn twice, on top of itself.
-  const xTicks = useMemo(() => (n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : []), [n]);
+  // The two ends and the middle of the time between them. A second or two has no middle worth a label.
+  const span = n > 1 ? x1 - (times[0] ?? x1) : 0;
+  const xTicks = n > 1 ? [0, ...(span >= 4000 ? [0.5] : []), 1] : [];
   const area = useMemo(
-    () => (series.length === 1 && series[0] ? areaPath(b, series[0].values.map((v) => v ?? 0), top) : null),
-    [b, series, top],
+    () => (series.length === 1 && series[0] ? areaPath(b, series[0].values.map((v) => v ?? 0), top, place) : null),
+    [b, series, top, place],
   );
   const lines = useMemo(
-    () => series.map((s) => ({ id: s.id, slot: s.slot, d: linePath(b, s.values, top) })),
-    [b, series, top],
+    () => series.map((s) => ({ id: s.id, slot: s.slot, d: linePath(b, s.values, top, place) })),
+    [b, series, top, place],
   );
 
   const move = (clientX: number) => {
@@ -90,7 +95,7 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
     if (!rectRef.current) cacheRect();
     const r = rectRef.current;
     if (!r || r.width <= 0) return;
-    const next = nearestIndex(b, ((clientX - r.left) / r.width) * w, n);
+    const next = nearestIndex(b, ((clientX - r.left) / r.width) * w, n, place);
     if (next !== hover) setHover(next);
   };
   // The sample the arrow keys last stopped at, in words. Set by a key only: the drawing moves on with every new sample,
@@ -121,7 +126,7 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
     if (need !== left) setLeft(need);
   });
   const showTip = hover !== null && at !== null && n > 0;
-  const tipX = at !== null && n > 0 ? xAt(b, at, n) : 0;
+  const tipX = at !== null && n > 0 ? xAt(b, at, n, place) : 0;
 
   return (
     <div class="lc" ref={wrap} onPointerEnter={cacheRect} onPointerLeave={() => { rectRef.current = null; clearHover(); }}>
@@ -136,15 +141,15 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
             <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{tick(format(g))}</text>
           </g>
         ))}
-        {xTicks.map((i, k) => (
-          <text key={i} class="axis" x={xAt(b, i, n)} y={height - 6} text-anchor={k === 0 ? "start" : k === xTicks.length - 1 ? "end" : "middle"}>{k === xTicks.length - 1 ? "now" : `${duration(x1 - (times[i] ?? x1))} ago`}</text>
+        {xTicks.map((p) => (
+          <text key={p} class="axis" x={b.left + p * (w - b.left - b.right)} y={height - 6} text-anchor={p === 0 ? "start" : p === 1 ? "end" : "middle"}>{p === 1 ? "now" : `${duration(Math.round((span * (1 - p)) / 1000) * 1000)} ago`}</text>
         ))}
         {area !== null && series[0] && <path class="area" d={area} fill={seriesColor(series[0].slot)} />}
         {lines.map((l) => <path key={l.id} class="line" d={l.d} stroke={seriesColor(l.slot)} stroke-dasharray={series.length > 1 ? seriesDash(l.slot) : undefined} />)}
         {n > 0 && series.map((s) => {
           const i = at ?? n - 1;
           const v = s.values[i];
-          return v === null || v === undefined ? null : <circle key={s.id} class="dot" cx={xAt(b, i, n)} cy={yAt(b, v, top)} r={4} fill={seriesColor(s.slot)} />;
+          return v === null || v === undefined ? null : <circle key={s.id} class="dot" cx={xAt(b, i, n, place)} cy={yAt(b, v, top)} r={4} fill={seriesColor(s.slot)} />;
         })}
         {showTip && <line class="cross" x1={tipX} x2={tipX} y1={b.top} y2={b.top + innerH(b)} />}
       </svg>

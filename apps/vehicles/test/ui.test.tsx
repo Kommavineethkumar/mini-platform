@@ -77,7 +77,7 @@ describe("with a car", () => {
     expect(text()).toContain("₹104.50 for each litre");
     await press("Add fill-up", top());
     expect(rows()[0]).toBe("30 L · ₹3,12024 Dec · 23,010 km".replace("30 L · ₹3,120", "25 L · ₹2,612.50").replace("23,010 km", "23,460 km18 km/L"));
-    expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/LFuel cost₹5.81 per kmOdometer23,460 km");
+    expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/LFuel cost₹5.81 per kmOdometer23,460 kmSpent in 2026₹5,732.50");
   });
   it("keeps the form open with what is wrong, and what was typed", async () => {
     await mount();
@@ -144,6 +144,81 @@ describe("with a car", () => {
     expect(text()).toContain("What do you drive or ride?");
     await press("Undo");
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("what the page works out by itself", () => {
+  beforeEach(async () => { await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }); });
+  const figure = (name: string) => [...root.querySelectorAll("dl > div")].find((d) => d.querySelector("dt")?.textContent === name)?.textContent?.replace(/\u00a0/g, " ").slice(name.length);
+
+  it("says what this year cost, how much of it was fuel, and how many entries have no cost", async () => {
+    await run("vehicles.fill.v1", { odometer: 900, amount: 30, cost: 9000, day: "2025-12-30" });
+    await mount();
+    expect(figure("Spent in 2026")).toBeUndefined();
+    await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 }); await run("vehicles.fill.v1", { odometer: 1400, amount: 30 }); await run("vehicles.work.v1", { what: "Service", cost: 5400.5 });
+    await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.vehicles", workspace: "local:ws_1", key: "work:x" }); }); await settle(90);
+    expect(figure("Spent in 2026")).toBe("₹8,400.50₹3,000 on fuel, 1 has no cost");
+  });
+
+  it("says while the odometer is typed how far it went, and when the number is lower than last time", async () => {
+    await run("vehicles.fill.v1", { odometer: 23010, amount: 30 });
+    await mount();
+    await press("Add fill-up");
+    await type("Odometer", "2346");
+    expect(top().textContent).toContain("Last time it showed 23,010 km, which is more");
+    await type("Odometer", "23460");
+    expect(top().textContent).toContain("450 km since last time");
+    expect(top().textContent).not.toContain("km/L");
+    await type("Litres", "25");
+    expect(top().textContent).toContain("450 km since last time, 18 km/L");
+    // Without a full tank nothing is known about how far a litre goes.
+    await press("Filled to the top", top()).catch(async () => { await act(async () => { field("Filled to the top").click(); }); });
+    expect(top().textContent).not.toContain("km/L");
+  });
+
+  it("names what is due on the other vehicles, and goes there", async () => {
+    const { id } = await run("vehicles.vehicle.v1", { name: "Activa", kind: "scooter" });
+    await run("vehicles.paper.v1", { vehicle: "Activa", what: "Insurance", until: "2026-12-21" }); await run("vehicles.paper.v1", { vehicle: "Activa", what: "Road tax", until: "2028-01-01" });
+    await mount();
+    await press("Activa: Insurance, 3 days ago");
+    expect(field("Vehicle").value).toBe(id);
+    expect(root.querySelector(".vh-others")).toBeNull();
+  });
+
+  it("asks for the next service once one is written down, on the row that is there, counted from the day it was done", async () => {
+    await run("vehicles.fill.v1", { odometer: 20000, amount: 30 });
+    await run("vehicles.paper.v1", { what: "Next service", until: "2027-02-01", atOdometer: 21000 });
+    await mount();
+    await press("Add work done"); await press("Service", top()); await type("Date", "2026-12-20"); await press("Add work", top());
+    await press("Set the next one");
+    expect(top().textContent).toContain("When is the next one?");
+    await press("In 6 months", top());
+    expect(field("Due on").value).toBe("2027-06-20");
+    await press("10,000 km from now", top());
+    expect(field("Or when the odometer shows").value).toBe("30000");
+    await press("Save changes", top());
+    expect(rows().filter((r) => r.startsWith("Next service"))).toEqual(["Next service178 days left · 20 Jun · 10,000 km left · at 30,000 km"]);
+  });
+
+  it("offers a first one after a service, and nothing after work without a next time", async () => {
+    await mount();
+    await press("Add work done"); await press("Tyres", top()); await press("Add work", top());
+    expect(text()).not.toContain("Set the next one");
+    await press("Add work done"); await press("Service", top()); await press("Add work", top());
+    await press("Set the next one");
+    expect(field("What runs out").value).toBe("Next service");
+  });
+
+  it("offers the words used before, leaves out papers that are there, and says how far it went since a piece of work", async () => {
+    await run("vehicles.work.v1", { what: "Chain oil", odometer: 1000 }); await run("vehicles.work.v1", { what: "service" }); await run("vehicles.fill.v1", { odometer: 1650, amount: 10 });
+    await run("vehicles.paper.v1", { what: "Insurance", until: "2027-06-01" });
+    await mount();
+    expect(rows()).toContain("Chain oil24 Dec · 1,000 km · 650 km since");
+    const chips = () => [...top().querySelectorAll('[role="group"] button')].map((b) => b.textContent);
+    await press("Add work done");
+    expect(chips()).toEqual(["Service", "Tyres", "Battery", "Brakes", "Repair", "Chain oil"]);
+    await press("Cancel", top()); await press("Add what runs out");
+    expect(chips()).toEqual(["Pollution check", "Road tax", "Licence", "Next service"]);
   });
 });
 

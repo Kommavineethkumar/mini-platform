@@ -289,7 +289,7 @@ it("asks before unsaved edits go with a moved file, and a rename keeps them open
   await press(buttonIn(bar(), "Move to Trash"));
   await settle();
   expect(on("agenda.md") && on("notes.md")).toBe(true);
-  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing"));
+  await press(buttonIn(modal("Save your changes?"), "Keep editing"));
   await settle();
   expect(picked()).toEqual(["agenda.md", "notes.md"]);
   await press(buttonIn(bar(), "Rename…"));

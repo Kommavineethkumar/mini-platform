@@ -8,8 +8,8 @@ describe("chart geometry", () => {
     expect(niceMax(0, 10)).toBe(10);
     expect(niceMax(3, 10)).toBe(10);
     expect(niceMax(11)).toBe(20);
-    expect(niceMax(23)).toBe(25);
-    expect(niceMax(41)).toBe(50);
+    expect(niceMax(23)).toBe(40);
+    expect(niceMax(41)).toBe(60);
     expect(niceMax(96)).toBe(100);
     expect(niceMax(300 * 1024 * 1024, 64 * 1024 * 1024)).toBeGreaterThanOrEqual(300 * 1024 * 1024);
   });

@@ -667,6 +667,83 @@ async fn an_address_that_fails_at_once_reaches_the_caller_although_the_page_said
     assert!(error.message.contains("ERR_CONNECTION_REFUSED"),"{error:?}");
 }
 
+/// What Chrome sends when the main frame's document of `loader` does not arrive: why, then its own error page in that place.
+fn document_failure(session: &str, url: &str, loader: &str, why: &str) -> Vec<CdpEvent> {
+    vec![
+        page_ev(session,"Page.frameStartedLoading",json!({"frameId":"main"})),
+        page_ev(session,"Network.loadingFailed",json!({"requestId":loader,"type":"Document","timestamp":1.0,"errorText":why,"canceled":false})),
+        page_ev(session,"Page.frameNavigated",json!({"frame":{"id":"main","loaderId":loader,"url":"chrome-error://chromewebdata/","unreachableUrl":url},"type":"Navigation"})),
+        page_ev(session,"Page.frameStoppedLoading",json!({"frameId":"main"})),
+    ]
+}
+
+/// The `loadError` reports that have arrived since the last call.
+fn load_errors(events: &mut tokio::sync::broadcast::Receiver<Arc<Event>>) -> Vec<Value> {
+    std::iter::from_fn(|| events.try_recv().ok()).filter(|ev| ev.payload["event"]=="loadError").map(|ev| Value::Object(ev.payload.clone())).collect()
+}
+
+#[tokio::test]
+async fn an_address_the_page_went_to_by_itself_and_could_not_open_is_told_and_so_is_its_coming_back() {
+    // A followed link, a form, Back and Reload have no `Page.navigate` whose answer says that nobody was there.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let (mut reports,mut errors)=(f.host.state.events.subscribe(),f.host.state.events.subscribe());
+    let play=|evs: Vec<CdpEvent>| for ev in evs { f.cr.on_event("test-engine",Store::Personal,ev); };
+    play(document_load(&session,"https://site.example/"));
+    load_reports(&f,&mut reports,&id,1).await;
+    assert_eq!(load_errors(&mut errors),Vec::<Value>::new());
+
+    let link="https://gone.example/page";
+    play(document_failure(&session,link,"l1","net::ERR_NAME_NOT_RESOLVED"));
+    let seen=load_reports(&f,&mut reports,&id,1).await;
+    assert_eq!(load_errors(&mut errors),[json!({"id":id,"event":"loadError","url":link,"error":format!("Could not open {link}: net::ERR_NAME_NOT_RESOLVED")})]);
+    // The page is at the address that did not open, not at the error page's own.
+    let navigated=&seen.iter().find(|(k,_)| k=="navigated").unwrap().1;
+    assert_eq!((&navigated["url"],&navigated["opened"]),(&json!(link),&json!(false)));
+    assert_eq!(f.cr.tab_of(&id,"app").unwrap().url,link);
+    assert!(seen.iter().all(|(_,e)| !e["url"].as_str().unwrap_or("").starts_with("chrome-error")),"{seen:?}");
+
+    // The network is back and Chrome asks again by itself: the site's own page is there.
+    play(document_load(&session,link));
+    let seen=load_reports(&f,&mut reports,&id,1).await;
+    assert_eq!(seen.iter().find(|(k,_)| k=="navigated").unwrap().1["opened"],json!(true));
+    assert_eq!(load_errors(&mut errors),Vec::<Value>::new());
+
+    // Chrome does not always say why (an answer without a page in it): the page still did not open.
+    play(document_failure(&session,link,"l2",""));
+    assert_eq!(load_errors(&mut errors),[json!({"id":id,"event":"loadError","url":link,"error":format!("Could not open {link}")})]);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_failure_is_told_once_and_never_over_an_address_asked_for_since() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut errors=f.host.state.events.subscribe();
+    let play=|evs: Vec<CdpEvent>| for ev in evs { f.cr.on_event("test-engine",Store::Personal,ev); };
+
+    // The caller has the answer already; the error page that follows it adds nothing.
+    let nobody="http://127.0.0.1:1/";
+    f.cr.navigate(&id,"app",None,nobody).await.unwrap_err();
+    play(document_failure(&session,nobody,"l1","net::ERR_CONNECTION_REFUSED").split_off(1));
+    assert_eq!(load_errors(&mut errors),Vec::<Value>::new());
+    // Reload finds nobody there either, and that is news again.
+    play(document_failure(&session,nobody,"l2","net::ERR_CONNECTION_REFUSED"));
+    assert_eq!(load_errors(&mut errors).len(),1);
+
+    // A followed link fails after the person has asked for another address: only that one counts now.
+    f.held.lock().unwrap().push("Page.navigate");
+    let (cr,page)=(f.cr.clone(),id.clone());
+    let nav=tokio::spawn(async move { cr.navigate(&page,"app",None,"https://next.example/").await });
+    while !f.cr.tab_of(&id,"app").unwrap().leaving {tokio::time::sleep(Duration::from_millis(5)).await;}
+    play(document_failure(&session,"https://left.example/","l3","net::ERR_TIMED_OUT"));
+    assert_eq!(load_errors(&mut errors),Vec::<Value>::new());
+    nav.abort();
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
 #[test]
 fn a_navigation_that_became_a_download_is_not_a_failure() {
     assert!(super::navigation_stayed(&json!({"frameId":"f","errorText":"net::ERR_ABORTED"})));
