@@ -27,6 +27,7 @@ import { fanOutOn } from "../core/fanOut";
 import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
+import type { HandHeld } from "./HandPanel";
 import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
@@ -96,6 +97,7 @@ import { Header, type MoreTarget } from "./Header";
 import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
 import { ShareButton, type SharePackage } from "./ShareButton";
 import { useShortcuts } from "./useShortcuts";
+import { useVersionHistory } from "./useVersionHistory";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
@@ -1420,7 +1422,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void runAsk(ask, currentDraft.current ?? draft);
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
-  const sendPointed = (ask: string) => void sendWithModel(withPointed(ask, pointLab ? pinsRef.current : []));
+  // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
+  const sendPointed = (ask: string) => { const now = withPointed(ask, pointLab ? pinsRef.current : []); if (heldByHand.current) void heldByHand.current.keep().then(() => sendWithModel(now)); else void sendWithModel(now); };
   // What a vibe check found, put right: the look by code, as a step of its own, and the rest as one change. Once that is kept the
   // app is checked again, one time: what is still found then is the person's to press for.
   putRight.current = async (house, found) => {
@@ -1510,6 +1513,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  // Click to edit: what was changed by hand on the stage (ui/HandPanel.tsx), as one step. `from`: the page it was changed on.
+  const heldByHand = useRef<HandHeld | null>(null);
+  const keepHand = async (from: string, html: string, ask: string, say: string): Promise<boolean> => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || base.app.html !== from) return false;
+    try {
+      const app = await commit(base.app, { html, ask, say, status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return false;
+      setProblem(undefined);
+      update(withApp(base, app));
+      return true;
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
   // Test and fix (ui/useTestFix.ts): a fix that was tried on a copy first, kept as a version; and one change by Builder for what a test
   // found. Each answers with the page that is on show after it, null when the app is as it was,
   // or false when the person stopped it.
@@ -1582,6 +1601,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
     if (!d?.app) return;
+    // On the stage by hand and not a version yet: the last of those changes goes first.
+    if (dir === "undo" && heldByHand.current?.undo()) return;
     update(movedTo(d, (dir === "undo" ? undo : redo)(d.app)));
     setProblem(undefined);
   };
@@ -1668,12 +1689,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
+  const versionHistory = useVersionHistory({ draft, now: () => currentDraft.current, keep: (d) => { update(d); save(); setProblem(undefined); }, busy: running !== undefined, theme, sample: keptRows.few ?? sample });
   useShortcuts(working && !atStart && !teamKey, {
     save,
     undo: () => { if (turnUndoable) moveTurn("undo"); },
     redo: () => { if (turnRedoable) moveTurn("redo"); },
     focus: () => { document.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.focus(); },
     help: () => setKeysOpen(true),
+    history: versionHistory.show,
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
@@ -1694,6 +1717,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
+    if (to === "history") { versionHistory.show(); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "origin") { if (madeFrom) openOrigin(madeFrom)?.(); return; }
     if (to === "send") return;
@@ -2707,7 +2731,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
-          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
+          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")} {...(draft.app ? { onVersion: versionHistory.show } : {})}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), starter: Boolean(draft.app && draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
@@ -2812,7 +2836,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     test={{ smoke: smokeOnce, onKeep: keepTested, onAsk: askTested, onUndo: undoTurn, onStop: stop, onShow: setTesting, model: Boolean(host.model) && modelStatus?.access !== "none", busy: Boolean(running) }}
-                    {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    {...(pointLab ? { hand: {
+                      onKeep: keepHand, busy: Boolean(running), held: heldByHand,
+                      onAsk: (ask: string, about: Pointed) => { const words = withPointed(ask, [about]); setSide("chat"); if (running && lineLab) setLined((l) => lineUp(l, ask, [about], `line-${++lineSeq.current}`)); else void sendWithModel(words); },
+                    } } : {})}
+                    // Select a part changes words too, so typing over them has no button of its own beside it.
+                    {...(wordsLab && !pointLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(fields ? { fields: {
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
@@ -2913,6 +2942,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
+        {versionHistory.view}
         {starters.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />

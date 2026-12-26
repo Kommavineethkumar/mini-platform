@@ -107,6 +107,7 @@ fn create_list_secret_reveal_update_delete() {
                 [
                     "id",
                     "passwordChangedAt",
+                    "hasNotes",
                     "kind",
                     "name",
                     "site",

@@ -95,7 +95,7 @@ button:where(:not(.ib, .mi)) {
 }
 button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
 /* The small button of a row or a line. */
-:is(.row-acts > button:not(.ib), .so-far-copy, .other-days-foot > button) { min-height: var(--hit-sm); padding: 0 9px; border-radius: var(--c-btn-r, var(--r-sm)); font-size: var(--fs-sm); } /* style-ok: the kit small button's own side padding */
+:is(.row-acts > button:not(.ib), .other-days-foot > button) { min-height: var(--hit-sm); padding: 0 9px; border-radius: var(--c-btn-r, var(--r-sm)); font-size: var(--fs-sm); } /* style-ok: the kit small button's own side padding */
 /* Every chip that filters or fills in, one look: the kit Chip's. */
 :is(.intent-chip, .backlog-chip, .aq-chips button) {
   display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); max-width: 100%; padding: 0 var(--sp-2);
@@ -108,7 +108,7 @@ button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
 button.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 button.primary:hover:not(:disabled) { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: var(--fill-shadow); }
-:is(.so-far-copy, .cw-top > button) { flex: none; }
+.cw-top > button { flex: none; }
 button:disabled { opacity: var(--op-disabled); cursor: default; }
 
 section {

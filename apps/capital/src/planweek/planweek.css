@@ -88,6 +88,9 @@ button.pw-hour[aria-expanded="true"] { outline: 2px solid var(--accent); outline
 .pw-hour.is-half { flex-direction: column; gap: 0; }
 .is-half > .pw-hname { width: 100%; -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
 .pw-hour.is-done { color: var(--muted); font-weight: var(--fw-regular); }
+/* The hour being worked on: a firm edge all round, and the word. */
+.pw-hour.is-now { box-shadow: 0 0 0 1px var(--ink); }
+.pw-now { font-weight: var(--fw-semibold); }
 .pw-hour.is-clash, button.pw-hour.is-clash:hover:not(:disabled) { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--raised); }
 .pw-hour.is-clash > svg { color: var(--warn-ink); }
 .pw-hour.is-held { opacity: var(--op-disabled); }
@@ -111,6 +114,7 @@ button.pw-nhour, div.pw-nhour { box-sizing: border-box; width: 100%; margin: 0; 
 .pw-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-xs); background: var(--ud-c); }
 .pw-nname { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .pw-nhour.is-done .pw-nname { color: var(--muted); }
+.pw-nnow { display: block; font-size: var(--fs-meta); color: var(--muted); }
 .pw-nclash { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
 .pw-nact { flex: none; font-size: var(--fs-sm); color: var(--accent-text); }
 .pw-nhour.is-done .pw-nact { color: var(--muted); }

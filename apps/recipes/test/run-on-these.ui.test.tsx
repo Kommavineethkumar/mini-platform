@@ -75,7 +75,7 @@ it("runs once for each ticked one, goes on past a failure, and undoes the whole 
   await press("Copy a file");
   expect(ticks()).toHaveLength(4);
   await act(() => { ticks()[2]?.click(); });
-  await press("Preview");
+  await press("Test run");
   expect(document.querySelector(".pr-line")?.textContent).toBe("Would make 3 copies. Nothing has changed yet.");
   expect(document.querySelector(".pkl")?.textContent).toContain("0.mdWould make 1 copy.");
   expect(api.run).not.toHaveBeenCalled();
