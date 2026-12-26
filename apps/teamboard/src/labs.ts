@@ -20,6 +20,8 @@ export const SEVERAL_LAB = "labsSeveralTasks";
 export const DUE_LAB = "labsDueAhead";
 /** Plan today: the tasks a person picks for today, and what slipped (todayPicks.ts, useToday.tsx, PlanToday.tsx). */
 export const PLAN_LAB = "labsPlanToday";
+/** The week on the board: tasks by the day they are due (week.ts, WeekBoard.tsx). */
+export const WEEK_LAB = "labsWeekBoard";
 /** Is it here already?: tasks with nearly the same title, while a new one is typed (hereAlready.ts, HereAlreadyList.tsx). */
 export const HERE_LAB = "labsHereAlready";
 /** Tasks that come round: work that comes back every week or month (comesRound.ts, useRounds.ts, ComesRoundView.tsx). */

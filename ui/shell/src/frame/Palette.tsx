@@ -1333,11 +1333,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
   const barPaneId = barOn && !wholeWindow ? pane?.id ?? null : null;
-  const [place, setPlace] = useState<BarPlacement | null>(null);
   // Read only while the lab is on, so a palette with it off re-renders exactly as before.
   const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
+  const placeNow = () => (barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+  // Known from the first render: placed an effect later, the bar opened mid-window and then slid to its pane, and over a web
+  // page the room made for it moved along.
+  const [place, setPlace] = useState<BarPlacement | null>(placeNow);
   useLayoutEffect(() => {
-    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+    const next = placeNow();
+    setPlace((was) => (was && next && was.centre === next.centre && was.top === next.top && was.width === next.width && was.tail === next.tail ? was : next));
   }, [barPaneId, wW, wH, lay]);
   // The pane the bar belongs to marks itself (Panes.tsx `data-bar-anchor`) while the bar is open over it.
   const anchoredTo = place ? barPaneId : null;

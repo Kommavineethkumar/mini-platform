@@ -8,7 +8,8 @@ import { AgentSession } from "../src/core/session";
 import type { SkillInfo } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
-import { SkillsSheet, skillWords } from "../src/ui/SkillsSheet";
+import { SkillsSheet } from "../src/ui/SkillsSheet";
+import { skillWords } from "../src/ui/SkillKeep";
 
 const root = document.createElement("div");
 document.body.append(root);

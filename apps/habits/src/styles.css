@@ -63,7 +63,7 @@ html, body, #app { height: 100%; margin: 0; }
 .mark[data-state="done"] { background: var(--ok-fill); color: var(--on-accent); }
 .mark[data-state="partly"] { background: linear-gradient(to top, var(--ok-fill) 50%, transparent 50%); box-shadow: inset 0 0 0 var(--bw-md) var(--ok-fill); }
 .mark[data-state="notdone"], .mark[data-state="open"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ctl-line); }
-.mark[data-state="skipped"] { box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
+.mark[data-state="skipped"], .mark[data-state="dayoff"] { box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
 .mark[data-state="off"]::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--ctl-line); }
 .mark[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .menu-head { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -113,7 +113,7 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .cell[data-state="done"] { background: var(--ok-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
 .cell[data-state="partly"] { background: linear-gradient(to top, color-mix(in srgb, var(--ok-fill) 35%, transparent) 50%, transparent 50%); box-shadow: inset 0 0 0 1px var(--ok-fill); color: var(--ink); }
 .cell[data-state="notdone"], .cell[data-state="open"] { box-shadow: inset 0 0 0 1px var(--ctl-line); color: var(--ink2); }
-.cell[data-state="skipped"], .cell[data-state="paused"] { background: var(--fill2); }
+.cell[data-state="skipped"], .cell[data-state="paused"], .cell[data-state="dayoff"] { background: var(--fill2); }
 .cell[data-state="skipped"] { text-decoration: line-through; }
 .cell[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .cell[data-today] { outline: var(--bw-strong) solid var(--ink); outline-offset: 1px; }
