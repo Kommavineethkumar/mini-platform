@@ -69,7 +69,8 @@ let went: { parent: HTMLElement; tall: number } | null = null;
 /** It goes: should another stand in its place before this render is over, that one goes on from it. */
 function leavesPlace(el: HTMLElement | null): void {
   if (!el?.parentElement || !el.isConnected) return;
-  const it = went = { parent: el.parentElement, tall: el.offsetHeight };
+  const it = { parent: el.parentElement, tall: el.offsetHeight };
+  went = it;
   queueMicrotask(() => { if (went === it) went = null; });
 }
 
