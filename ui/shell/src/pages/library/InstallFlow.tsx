@@ -2,7 +2,7 @@
 // permissions need consent, then an Installing step while the host works and the installed screen.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, SETTLE_SM, settle } from "@mini/kit";
+import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, Scrim, SETTLE_SM, settle, useDelayed } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
@@ -56,6 +56,9 @@ export interface InstallTarget {
   about?: string;
 }
 
+/** An install that takes longer than this gets a window of its own that says so; a shorter one would only flash it. */
+export const INSTALLING_AFTER_MS = 400;
+
 /** BLD-10: the words of a local build's review and of the note after it. */
 export const LOCAL_BUILD = {
   sub: "Local build · just you",
@@ -69,10 +72,20 @@ export const LOCAL_BUILD = {
   updated: "Updated on this computer only. If you shared it, press Share in Builder to send people this version.",
 } as const;
 
-export function InstallFlow(props: {
+interface InstallFlowProps {
   target: InstallTarget; tree: ContextsTree | undefined;
   onDone: (app: InstalledApp) => void; onCheckUpdates?: () => void; onClose: () => void; toast: (t: string) => void;
-}) {
+}
+
+/**
+ * Adding an app, from the first question to "ready". Its windows follow each other over one backdrop: each used to bring its own, so the
+ * page flashed up between them (library.css `.lib-flow`).
+ */
+export function InstallFlow(props: InstallFlowProps) {
+  return <><span class="lib-flow" hidden /><Scrim dark /><InstallSteps {...props} /></>;
+}
+
+function InstallSteps(props: InstallFlowProps) {
   const { target, tree } = props;
   const opts = installScopes(tree);
   // An app from a file, where the person is alone or may add it for nobody else: there is nothing to choose.
@@ -150,21 +163,27 @@ export function InstallFlow(props: {
   // Updates keep their scope, so go straight to the permission review.
   useEffect(() => { if (fixed && !pressFirst && !confirming) void start(); }, []);
 
+  const working = Boolean((installing && act.busy && !review) || (review && confirmation.busy));
+  const slow = useDelayed(working, INSTALLING_AFTER_MS);
+  /** Once the host has started, nothing closes the window before it answers. */
+  const close = () => { if (!working) props.onClose(); };
+
   if (local) return <LocalDoneDialog app={local} had={before.get(local?.id)?.manifest} name={target.name} onDone={() => props.onDone(local)} />;
   if (ready) return <ReadyDialog app={ready.app} alone={alone} had={before.get(ready.app?.id)?.manifest} settle={fromFile || Boolean(target.shared)} reach={ready.reach} about={target.about} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
   // The Installing step (LIB-03): the host sends no progress for an install, so the bar runs without a value.
-  if ((installing && act.busy && !review) || (review && confirmation.busy)) {
+  // A quick one never gets there: the window that was pressed says "Installing…" on its button, and "ready" takes its place.
+  if (slow) {
     return <InstallingDialog name={review?.r.app.name ?? target.name} version={review?.r.app.version ?? target.version} where={review ? scopeLabel({ kind: review.r.scope.kind as Scope["kind"], id: review.r.scope.id }, tree) : where} updating={Boolean(target.updating)} />;
   }
 
   if (taken && !review) {
     return (
-      <Dialog title={`${target.name} would replace another app`} sub="Nothing was installed." width={520} onClose={props.onClose}
+      <Dialog title={`${target.name} would replace another app`} sub="Nothing was installed." width={520} onClose={close}
         footer={<>
-          <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>
+          <Button onClick={close} disabled={act.busy}>Cancel</Button>
           <Button kind="danger" onClick={() => start(true)} disabled={act.busy}>{act.busy ? "Working…" : "Replace"}</Button>
         </>}>
         <TakenNote existing={taken} name={target.name} />
@@ -177,15 +196,15 @@ export function InstallFlow(props: {
     return <ReviewDialog target={target} alone={alone} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
       updating={Boolean(target.updating)} had={review.had} onChange={(lines) => setReview({ ...review, lines })} onConfirm={confirmation.confirm}
       previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
-      onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
+      onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={close} />;
   }
 
   if (target.shared && pressFirst) {
     return (
-      <Dialog title={`Install ${target.name}?`} sub={`Shared by ${target.shared.by}`} width={460} onClose={props.onClose}
+      <Dialog title={`Install ${target.name}?`} sub={`Shared by ${target.shared.by}`} width={460} onClose={close}
         footer={<>
-          <Button onClick={props.onClose} disabled={act.busy}>Not now</Button>
-          <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Install"}</Button>
+          <Button onClick={close} disabled={act.busy}>Not now</Button>
+          <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? (installing ? "Installing…" : "Checking…") : "Install"}</Button>
         </>}>
         <div data-testid="install-shared" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
           <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
@@ -203,10 +222,10 @@ export function InstallFlow(props: {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks, alone });
     const final = copy.button !== "Continue";
     return (
-      <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
+      <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={close}
         footer={<>
-          <Button onClick={() => (alone ? props.onClose() : setConfirming(false))} disabled={act.busy}>{alone ? "Cancel" : "Back"}</Button>
-          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
+          <Button onClick={() => (alone ? close() : setConfirming(false))} disabled={act.busy}>{alone ? "Cancel" : "Back"}</Button>
+          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? (installing ? "Installing…" : "Checking…") : copy.button}</Button>
         </>}>
         <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
           <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
@@ -221,9 +240,9 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={fixed && act.error ? `Couldn’t ${target.updating ? "update" : "install"} ${target.name}` : fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo || alone ? "For you only." : fixed ? `Stays installed for ${forYou(scopeLabel(fixed, tree))}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog class={fixed && !act.error ? "lib-checking" : undefined} title={fixed && act.error ? `Couldn’t ${target.updating ? "update" : "install"} ${target.name}` : fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo || alone ? "For you only." : fixed ? `Stays installed for ${forYou(scopeLabel(fixed, tree))}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={close}
       footer={<>
-        <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
+        <Button onClick={close} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
           : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking…" : "Continue"}</Button>}
       </>}>

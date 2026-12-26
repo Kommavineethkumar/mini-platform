@@ -44,6 +44,30 @@ describe("Home", () => {
   });
 });
 
+describe("under reduced motion", () => {
+  it("jumps are there at once, by the button and by Home, and glide otherwise", async () => {
+    const box = document.createElement("div"), root = document.createElement("div"), how: (string | undefined)[] = [];
+    Object.defineProperty(box, "scrollHeight", { value: 2300 });
+    Object.defineProperty(box, "clientHeight", { value: 400 });
+    Object.defineProperty(box, "scrollTo", { value: (o: ScrollToOptions) => { how.push(o.behavior); } });
+    document.body.append(box, root);
+    const jump = async () => {
+      await act(() => render(<JumpToLatest target={() => box} watch="c" count={1} />, root));
+      await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true })); });
+      await act(() => root.querySelector<HTMLElement>(".ag-jump-latest")?.click());
+      await act(() => render(null, root));
+    };
+    box.scrollTop = 550;
+    await jump();
+    document.documentElement.dataset.motion = "reduced";
+    await jump();
+    delete document.documentElement.dataset.motion;
+    expect(how).toEqual(["smooth", "smooth", "auto", "auto"]);
+    box.remove();
+    root.remove();
+  });
+});
+
 describe("the transcript scroll shortcut's current owner", () => {
   it.each(["modal", "composing End", "composing Home", "retired target"] as const)("does not steal Home or End from %s", async scenario => {
     const box = document.createElement("div"), root = document.createElement("div"), modal = document.createElement("div");
