@@ -130,6 +130,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filepreviews: "Find a picture by how it looks, not by its name.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  filerules: "Files that come into a folder move, copy or rename themselves by rules you set.",
   filesgit: "The list says which files changed since your last commit, and shows what.",
   filespace: "See which folders and files are biggest, and files kept twice.",
   filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
