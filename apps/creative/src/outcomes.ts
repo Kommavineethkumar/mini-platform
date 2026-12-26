@@ -20,7 +20,7 @@ import { breakoutOf, breakoutOn, cardTables, joinsOf, seatsOf, withoutOtherTable
 import { askedOut, calmOf, mayJoin, withoutCalm } from "./calm";
 import { shortLinks } from "./CardWords";
 import { standing, tasksOf, type BoardRead, type Standing, type TaskEntry } from "./cardTasks";
-import type { CardTaskHere } from "./cardTaskItems";
+import { CardTaskHere } from "./model";
 import { boardOf, dateText, fold, isLabel, LABEL_TEXT, oneLine, roomOf, rulesOf, validItem, writerOf, type Card, type Entry, type Item, type Label, type Lane, type Listed, type Person, type SessionList } from "./model";
 import { ticketsOf, withoutParked } from "./park";
 import { DONE_LANES, OUTCOMES, outcomeOf, WORK_LANES, type Outcome } from "./outcomeKinds";
