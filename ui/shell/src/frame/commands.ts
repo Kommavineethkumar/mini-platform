@@ -28,6 +28,7 @@ import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCom
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { runSpaceCommand, SPACE_PREFIX, SPACES_COMMANDS, SPACES_PALETTE_COMMANDS, spacePaletteCommands } from "./spacesCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
@@ -121,6 +122,7 @@ import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANE
 import { LINKED_COMMAND, linkedPaletteCommands, runLinkedCommand } from "./LinkedButton";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
+import { NOW_COMMANDS, NOW_PALETTE_COMMANDS } from "./nowCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
@@ -332,6 +334,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...DISCUSSION_COMMANDS,
   ...SHELF_COMMANDS,
   ...ACTIVITY_COMMANDS,
+  ...NOW_COMMANDS,
   ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
@@ -370,6 +373,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  // The sidebar's spaces and folders (frame/spacesCommands.ts).
+  ...SPACES_COMMANDS,
   // Who is here (frame/peopleCommands.ts).
   ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
@@ -500,6 +505,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
   ...ACTIVITY_PALETTE_COMMANDS,
+  ...NOW_PALETTE_COMMANDS,
   ...STARTER_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
@@ -538,6 +544,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CODING_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  // The sidebar's spaces and folders (frame/spacesCommands.ts).
+  ...SPACES_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
   ...TOAST_KEY_PALETTE_COMMANDS,
@@ -592,6 +600,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...linkedPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // Go to a space of the sidebar by its name (frame/spacesCommands.ts).
+    ...spacePaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
     // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
@@ -684,6 +694,7 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
   if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
+  if (name.startsWith(SPACE_PREFIX)) return runSpaceCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);

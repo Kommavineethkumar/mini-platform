@@ -13,6 +13,8 @@ import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { codeBlocks, type CodeBlock } from "./code/block";
 import { CodeCard, type CodeCards } from "./code/CodeCard";
+import { ColumnsView } from "./columns/ColumnsView";
+import { columnsIn } from "./columns/model";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { isDiagram } from "./rich/diagram";
 import { BoxView, DiagramView, MathBlock, MathInLine, type ChangeLine } from "./rich/RichViews";
@@ -324,6 +326,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const box = boxAt((k) => lines[k]?.text, i);
       if (box) {
         const inside = lines.slice(i + 1, box.to).map((l, k) => ({ text: box.body[k] ?? "", n: l.n })), filled = inside.some((l) => l.text.trim());
+        if (box.head.look === "columns") {
+          const say = (l: Line | undefined) => ({ n: l?.n, text: l ? c.written?.[l.n] ?? "" : "" });
+          out.push(<ColumnsView head={box.head} title={box.head.title ? inline(box.head.title, c) : null} first={say(lines[i])} last={say(lines[box.to - 1])} onChange={c.readOnly ? undefined : c.onChangeLine}
+            columns={columnsIn(box.body).map((k) => { const own = inside.slice(k.from, k.to); return { filled: own.some((l) => l.text.trim()), drawn: blocks(own, { ...c, note: false, table: undefined, lineEnd: undefined }) }; })} />);
+          i = box.to;
+          continue;
+        }
         out.push(
           <BoxView head={box.head} title={box.head.title ? inline(box.head.title, { ...c, inLink: box.head.fold !== "" ? true : c.inLink, ...(box.head.fold ? { onWikiLink: undefined, onTag: undefined } : {}) }) : null} filled={filled} line={at} written={at === undefined ? "" : c.written?.[at] ?? ""} onChange={c.readOnly ? undefined : c.onChangeLine}>
             {filled && blocks(inside, { ...c, note: false, table: undefined, lineEnd: undefined })}
