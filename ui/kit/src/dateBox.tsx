@@ -128,7 +128,7 @@ function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle,
           onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab" && !e.ctrlKey && !e.metaKey) box.current?.focus(); }}
           onInput={(e) => { e.stopPropagation(); put(null, e.currentTarget.value); }} />
       </span>
-      {wrong && <span class="hint mini-field-error mini-datebox-says" id={says} role="alert">{note}</span>}
+      {wrong && <span class="hint mini-field-error mini-datebox-says" id={says} role="alert" style={{ color: "var(--danger-ink)" }}>{note}</span>}
     </span>
   );
 }
