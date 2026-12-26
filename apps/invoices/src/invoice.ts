@@ -62,7 +62,7 @@ export interface Row {
 export type State = "draft" | "waiting" | "partly" | "overdue" | "paid" | "cancelled" | "replaced";
 
 /** What a client had last, for the next invoice. */
-export interface Client extends Party { id: string; currency: string; taxes: Tax[]; inclusive: boolean }
+export interface Client extends Party { id: string; currency: string; taxes: Tax[]; inclusive: boolean; /** The names they were kept with before, as they still stand on earlier invoices. */ before?: string[] }
 
 export const NO_DETAILS: Details = { title: "Invoice", name: "", address: "", taxLabel: "Tax number", taxNumber: "", howToPay: "", logo: null };
 
@@ -162,8 +162,8 @@ export function readRows(v: unknown): Row[] {
 }
 
 export const readClients = (v: unknown): Client[] => listOf(isObj(v) ? v.list : undefined).flatMap((c) => {
-  const party = readParty(c);
-  return text(c.id) && party.name ? [{ ...party, id: text(c.id), currency: isCurrency(c.currency) ? c.currency : "", taxes: readTaxes(c.taxes), inclusive: c.inclusive === true }] : [];
+  const party = readParty(c), before = Array.isArray(c.before) ? c.before.filter((b): b is string => typeof b === "string" && !!b.trim()) : [];
+  return text(c.id) && party.name ? [{ ...party, id: text(c.id), currency: isCurrency(c.currency) ? c.currency : "", taxes: readTaxes(c.taxes), inclusive: c.inclusive === true, ...(before.length ? { before } : {}) }] : [];
 });
 
 export const dueAfter = (date: string, days: number): string => addDays(date, days);

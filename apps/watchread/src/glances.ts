@@ -1,10 +1,10 @@
 // What other parts of Mini show: the "Under way" widget, and finding a title in the launcher. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
-import { dateText, fullDate } from "./days";
+import { dateText, fullDate, lastText } from "./days";
 import { compareRows, KIND_ICON, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, VERDICT_WORD } from "./rows";
 import type { GoalStand } from "./goals";
 import { onLast } from "./progress";
-import type { Kind } from "./title";
+import { goesBack, type Kind } from "./title";
 
 const APP = "dev.mini.watchread";
 const WIDGET_ROWS = 10;
@@ -19,8 +19,8 @@ export const placeKey = (r: Pick<Row, "season" | "episode" | "chapter" | "page">
 const open = (id: string) => ({ app: APP, view: "main", params: { title: id } });
 const finish = (r: Row) => ({ id: "watchread.move.v1", label: "Finished", icon: "check", input: { id: r.id, to: "finished" }, done: "Marked as finished" });
 
-function widgetRow(r: Row): WidgetItem {
-  const step = stepWord(r), base = { id: r.id, title: r.name, icon: KIND_ICON[r.kind], subtitle: [r.at ?? KIND_WORD[r.kind].one, r.where].filter(Boolean).join(" · "), open: open(r.id) };
+function widgetRow(r: Row, today: string): WidgetItem {
+  const step = stepWord(r), base = { id: r.id, title: r.name, icon: KIND_ICON[r.kind], subtitle: [r.at ?? KIND_WORD[r.kind].one, r.hurry && r.until && lastText(r.until, today, goesBack(r)), r.where].filter(Boolean).join(" · "), open: open(r.id) };
   if (step) return { ...base, action: { id: "watchread.next.v1", label: step, icon: "right", input: { id: r.id, at: placeKey(r) }, done: "Moved on by one" }, more: [finish(r)] };
   return r.page && !onLast(r) ? { ...base, more: [finish(r)] } : { ...base, action: finish(r) };
 }
@@ -28,11 +28,11 @@ function widgetRow(r: Row): WidgetItem {
 const ADD = { id: "watchread.add.v1", label: "Add a title", field: "text", done: "Added to your list" };
 
 /** `idea`: something from the list to begin, for when nothing is under way. `have`: whether there is any title at all. */
-export function underwayWidget(underway: readonly Row[], idea: Row | null, have: boolean): WidgetData {
+export function underwayWidget(underway: readonly Row[], idea: Row | null, have: boolean, today: string): WidgetData {
   const title = "Watch and read", rows = [...underway].sort(compareRows), more = rows.length - WIDGET_ROWS;
   if (rows.length) return {
     kind: "list", title, value: rows.length, subtitle: "under way", glance: { icon: "book", text: `${rows.length} under way` },
-    items: rows.slice(0, WIDGET_ROWS).map(widgetRow), add: ADD, ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
+    items: rows.slice(0, WIDGET_ROWS).map((r) => widgetRow(r, today)), add: ADD, ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };
   if (idea) return {
     kind: "list", title, value: "", subtitle: "An idea", glance: { icon: "book", text: "Nothing under way" }, add: ADD,
@@ -54,7 +54,7 @@ function item(r: Row, today: string): LauncherItem {
   const step = r.state === "underway" ? stepWord(r) : undefined;
   const facts = [
     ["List", r.state === "finished" && r.stopped ? "Stopped halfway" : STATE_WORD[r.state]], ["Where you are", r.at], ["Left", r.left], ["Finished", r.ended && fullDate(r.ended)], ["How it was", r.verdict && VERDICT_WORD[r.verdict]],
-    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Comes out", r.soon && r.out && fullDate(r.out)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
+    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Comes out", r.soon && r.out && fullDate(r.out)], [goesBack(r) ? "Give back by" : "There until", (r.state !== "finished" || r.back) && r.until && fullDate(r.until)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
   ] as const;
   const run = (title: string, icon: string, action: string, input: Record<string, unknown>): LauncherAction => ({ do: "run", title, icon, action, input, after: "refresh" });
   return {

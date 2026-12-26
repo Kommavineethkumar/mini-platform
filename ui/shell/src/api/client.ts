@@ -1,7 +1,7 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  AccountNode, ActionDef, ActionInfo, ActivityEvent, ActivityStats, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse, McpSignIn, McpSignInStep } from "../pages/settings/mcpServersModel";
@@ -769,7 +769,7 @@ export const api = {
   /** Start it and wait until it is healthy. */
   localPortalStart: (b: { listen?: string; dataDir?: string; seedDemo?: boolean } = {}) => req<LocalPortalStatus>("POST", "/api/v1/portal/local/start", b),
   localPortalStop: () => req<LocalPortalStatus>("POST", "/api/v1/portal/local/stop", {}),
-  portal: <T = any>(account: string, method: string, path: string, body?: unknown, init?: { cache: "no-store" }) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body, init),
+  portal: <T = any>(account: string, method: string, path: string, body?: unknown, init?: { cache: "no-store" } | { keepalive: true }) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body, init),
 
   // Relay: trusted shell controls; tokens never enter an app frame.
   relay: () => req<RelaySnapshot>("GET", "/api/v1/relay"),
@@ -1117,8 +1117,9 @@ export const api = {
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
-  activity: (f: { actor?: string; app?: string; q?: string; since?: number; before?: number; beforeId?: string; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
-  activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
+  activity: (f: { actor?: string; app?: string; q?: string; result?: string; kind?: string; since?: number; before?: number; beforeId?: string; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
+  /** `tz`: days on this computer's clock (`local` in the answer). `windows`: who did what in each stretch; an older host leaves both out of its answer. */
+  activityStats: (weeks = 20, more: { tz?: string; windows?: string; by?: "hour" } = {}) => req<ActivityStats>("GET", `/api/v1/activity/stats${q({ weeks, ...more })}`),
 
   // settings, models, vault, agents
   /** An app's organisation settings for the active context (cached by the host for offline use): `{values, sources, level, stale}`. */

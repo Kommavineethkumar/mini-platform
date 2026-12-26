@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ATTEMPT_TIMEOUT_MS, LiveSession } from "./live";
+import { CutStart } from "./pictures/format";
 import { PtyLink, type LinkSocket } from "./ptylink";
 
 // A fake WebSocket and fake timers: nothing here waits or opens a real socket.
@@ -51,7 +52,7 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
     term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
     search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} }, latest: { dispose() {} },
     o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
-    track() {}, id: "", ended: false, exitCode: null, at: null,
+    track() {}, id: "", ended: false, exitCode: null, at: null, cut: new CutStart(),
   });
   const open = () => link(session.resumeAt);
   const exists = opts.exists ?? (() => Promise.resolve(true));

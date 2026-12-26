@@ -16,11 +16,12 @@ export function usualWords({ usual }: Pick<InsightsOut, "usual">, m: Money): str
   const one = 10 ** digitsOf(m.currency), exact = m.minor(usual.amount);
   return `About ${m.say(exact < 10 * one ? exact : Math.round(exact / one) * one, m.currency)} ${usual.unit === "month" ? "in a usual month" : "a day"}`;
 }
-/** "₹500 more than in November", "₹40 less than in the 10 days before", "The same as in October". */
+/** "₹500 more than in November", "₹40 less than in the 10 days before", "The same as in October". Nothing where both are. */
 export function beforeWords(o: Pick<InsightsOut, "before">, m: Money): string {
   if (!o.before) return "";
   const { called, total, change } = o.before, say = words(m), when = `${called.startsWith("the day ") ? "on" : "in"} ${called}`;
-  if (!total) return `Nothing was spent ${when}`;
+  // “No costs” is said beside it, and nothing twice says nothing.
+  if (!total) return change ? `Nothing was spent ${when}` : "";
   return change ? `${say(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${when}` : `The same as ${when}`;
 }
 /** "Paid ₹300 more than their share". */

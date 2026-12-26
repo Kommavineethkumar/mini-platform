@@ -43,6 +43,7 @@ export interface LaneBoardProps {
   /** A card that has to be drawn, however many its cell holds. */ bring: string | null;
   /** The card that is held. */ held: string | null;
   onDrop: (id: string, lane: Lane, column: string | null, before: string | null, at: { x: number; y: number }) => void; onDropEnd: () => void;
+  /** What the row holds besides a number of tasks, like "21 points"; "" for nothing. */ sum: (tasks: readonly Task[]) => string;
   canWrite: boolean; mayAdd: (column: string) => boolean;
   adding: { column: string; lane: string | null } | null; onAdd: (column: string, lane: string) => void; form: (c: Column, lane: Lane | null) => ComponentChildren;
 }
@@ -115,7 +116,7 @@ export function LaneBoard(p: LaneBoardProps) {
       {/* A new task that was not asked for from a row: it gets one when it is there. */}
       {loose && <div class="ln-cells ln-loose">{columns.map((c) => <div key={c.id} class="ln-cell" data-col={c.id} data-empty={c.id === loose.column ? undefined : ""}>{c.id === loose.column && p.form(c, null)}</div>)}</div>}
       {shownLanes.map((l) => (
-        <LaneRow key={l.key} lane={l} by={by} columns={columns} doneColumn={p.doneColumn} today={p.today} folded={p.folded.has(l.key)} onFold={() => p.onFold(l)} over={over?.lane === l.key ? over : null} held={held} bring={p.bring}
+        <LaneRow key={l.key} sum={p.sum(l.tasks)} lane={l} by={by} columns={columns} doneColumn={p.doneColumn} today={p.today} folded={p.folded.has(l.key)} onFold={() => p.onFold(l)} over={over?.lane === l.key ? over : null} held={held} bring={p.bring}
           drawn={(c) => more.get(cellKey(l.key, c)) ?? CELL_FIRST} onMore={(c, n) => setMore((m) => new Map(m).set(cellKey(l.key, c), n))}
           card={p.card} canWrite={p.canWrite} mayAdd={p.mayAdd} adding={p.adding?.lane === l.key ? p.adding.column : null} onAdd={p.onAdd} form={p.form} />
       ))}
@@ -142,8 +143,8 @@ function Tray({ lanes, over }: { lanes: readonly Lane[]; over: string | null }) 
   );
 }
 
-function LaneRow({ lane, by, columns, doneColumn, today, folded, onFold, over, held, bring, drawn, onMore, card, canWrite, mayAdd, adding, onAdd, form }: Pick<LaneBoardProps, "by" | "columns" | "doneColumn" | "today" | "held" | "bring" | "card" | "canWrite" | "mayAdd" | "onAdd" | "form"> & {
-  lane: Lane; folded: boolean; onFold: () => void; over: Over | null; drawn: (column: string) => number; onMore: (column: string, n: number) => void; adding: string | null;
+function LaneRow({ lane, sum, by, columns, doneColumn, today, folded, onFold, over, held, bring, drawn, onMore, card, canWrite, mayAdd, adding, onAdd, form }: Pick<LaneBoardProps, "by" | "columns" | "doneColumn" | "today" | "held" | "bring" | "card" | "canWrite" | "mayAdd" | "onAdd" | "form"> & {
+  lane: Lane; sum: string; folded: boolean; onFold: () => void; over: Over | null; drawn: (column: string) => number; onMore: (column: string, n: number) => void; adding: string | null;
 }) {
   const id = `ln-${by.id}-${lane.key || "none"}`.replace(/[^A-Za-z0-9_-]/g, "_");
   const cells = useMemo(() => new Map(columns.map((c) => [c.id, lane.tasks.filter((t) => t.column === c.id)])), [columns, lane.tasks]);
@@ -160,6 +161,7 @@ function LaneRow({ lane, by, columns, doneColumn, today, folded, onFold, over, h
             <span class="ln-name">{lane.label}</span><span class="sr-only">, {tasksWord(total)}</span>
           </button></h3>
           <span class="ln-count num" aria-hidden="true">{total}</span>
+          {sum && <span class="col-sum num">{sum}</span>}
           {total > 0 && doneColumn && <span class="ln-prog" role="img" aria-label={`${done} of ${total} done`} title={`${done} of ${total} done`} data-all={done === total ? "" : undefined}><i style={{ transform: `scaleX(${done / total})` }} /></span>}
           {late > 0 && <span class="ln-late num">{late} overdue</span>}
           {lane.due && <span class="ln-day">Due {shortDay(lane.due)}</span>}

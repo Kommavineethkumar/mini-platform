@@ -1,5 +1,6 @@
 // Announcements, the pure part: what the portal answers (docs/PORTAL_API.md § Announcements), checked field by field, and the
 // words and choices the screens share. No screen and no request here, so it is tested without a host.
+import { atText } from "./polls";
 import { bare, fmtDate, plural } from "./util";
 
 export type AnnouncementState = "live" | "planned" | "held" | "down";
@@ -87,19 +88,15 @@ export const endOfDay = (day: string): number | null => { const m = /^(\d{4})-(\
 const startOfDay = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 const daysTo = (at: number, now: number): number => Math.round((startOfDay(at) - startOfDay(now)) / DAY);
 
-/** "today", "tomorrow", "Friday", "Jan 3". */
+/** "today", "tomorrow", "Fri, Jan 2": a day as polls, messages that go out later and time away say it. */
 export function dayWords(at: number, now: number): string {
-  const n = daysTo(at, now), d = new Date(at);
-  if (n === 0) return "today";
-  if (n === 1) return "tomorrow";
-  if (n === -1) return "yesterday";
-  if (n > 1 && n < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+  const n = daysTo(at, now);
+  return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday"
+    : new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(Math.abs(n) > 300 ? { year: "numeric" } : {}) });
 }
-const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-export const momentWords = (at: number, now: number): string => `${dayWords(at, now)} at ${clock(at)}`;
+export const momentWords = atText;
 
-/** The day to confirm by, and whether it is past: "Confirm by Friday", "Was due yesterday". */
+/** The day to confirm by, and whether it is past: "Confirm by Fri, Jan 2", "Was due yesterday". */
 export function byWords(day: string | null, now: number): { text: string; late: boolean } | null {
   const at = day ? endOfDay(day) : null;
   if (at === null) return null;
@@ -199,14 +196,14 @@ export function problemsOf(d: Draft, now: number, was?: Announcement): Problems 
   if (!d.title.trim()) out.title = "Add a title.";
   else if (d.title.trim().length > TITLE_MAX) out.title = `Use at most ${TITLE_MAX} characters.`;
   if (d.body.trim().length > BODY_MAX) out.body = `Use at most ${BODY_MAX.toLocaleString()} characters.`;
-  if (d.at && at === null) out.at = "Pick a day and a time.";
-  else if (at !== null && at <= now) out.at = "Pick a time that is still to come.";
+  if (d.at && at === null) out.at = "Choose a day and a time.";
+  else if (at !== null && at <= now) out.at = "Choose a time that is still to come.";
   const from = at ?? now;
-  if (d.askConfirm && d.confirmBy && (endOfDay(d.confirmBy) ?? 0) < from && d.confirmBy !== was?.confirmBy) out.confirmBy = "Pick a day after it is posted.";
+  if (d.askConfirm && d.confirmBy && (endOfDay(d.confirmBy) ?? 0) < from && d.confirmBy !== was?.confirmBy) out.confirmBy = "Choose a day after it is posted.";
   if (d.pin === "day") {
     const until = endOfDay(d.pinDay);
-    if (until === null) out.pinDay = "Pick a day.";
-    else if (until <= from && !(was?.pinnedUntil && dayOf(was.pinnedUntil) === d.pinDay)) out.pinDay = "Pick a day after it is posted.";
+    if (until === null) out.pinDay = "Choose a day.";
+    else if (until <= from && !(was?.pinnedUntil && dayOf(was.pinnedUntil) === d.pinDay)) out.pinDay = "Choose a day after it is posted.";
   }
   return out;
 }

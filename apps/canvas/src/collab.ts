@@ -91,6 +91,14 @@ export function conversion(room: Source): CanvasOp[] {
   return ops;
 }
 
+/** The board with what the room just said of some shapes. A table comes with the size it was made at: the one it has follows from its cells (table.ts). */
+export function heard(doc: Doc, e: { entries: readonly { id: string; value: Shape }[]; removed: readonly string[] }): Map<ShapeId, Shape> {
+  const next = new Map(doc);
+  for (const x of e.entries) next.set(x.id as ShapeId, sizedTable(x.value));
+  for (const id of e.removed) next.delete(id as ShapeId);
+  return next;
+}
+
 /** Compare only the properties an inverse would touch, or the entire shape for a deletion. */
 export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
   if (a === b) return true;

@@ -1,4 +1,4 @@
-/* "Plan my day in one go" (DayPlan.tsx): the day as a short timeline, a tick, a time and the words on each line. */
+/* "Plan the whole day" (DayPlan.tsx): the day as a short timeline, a tick, a time and the words on each line. */
 .day-plan > .quiet { margin: 0 0 var(--sp-3); }
 .day-plan form { display: block; }
 .day-plan ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }

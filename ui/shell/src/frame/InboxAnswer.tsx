@@ -1,7 +1,7 @@
 // Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good", "On track" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
 import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, saysOnTrack, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
 import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
@@ -121,8 +121,9 @@ export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask
   const field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   if (busy) open.add(k);
-  // Opened by a press, or drawn again because its row moved: either way the person is writing here.
-  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  // Opened by a press, or drawn again because its row moved: either way the person is writing here. Before the next key, which is a word's
+  // first letter and not one of the inbox's own keys.
+  useLayoutEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };
   const close = () => { closeAnswer(k); back(); };
   const onKeyDown = (e: KeyboardEvent) => {

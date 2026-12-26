@@ -7,7 +7,7 @@ import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS } from "./reminderTimersModel";
 
 /** `id`: what Platform tools keeps it under, once its list has been read. */
-export interface Went { text: string; at: number; id?: string; /** What it opens, kept when it is set again. */ about?: ReminderAbout }
+export interface Went { text: string; at: number; id?: string; /** It came while Mini was closed. */ missed?: true; /** What it opens, kept when it is set again. */ about?: ReminderAbout }
 export const wentOff = signal<readonly Went[]>([]);
 /** One from half a day ago is history. */
 export const WENT_MS = 12 * 60 * 60_000;
@@ -29,6 +29,13 @@ export function dealtWith(w: Went): void {
   answered = [...answered, had].slice(-WENT_MOST);
   if (had.id) answers.done?.(had.id);
 }
+/** Put off where it waits (the app moved it, and keeps how it was set): it leaves here, and nobody is told that it is done. Its id, when the app's list was read. */
+export function putOffHere(text: string): string | undefined {
+  const had = wentOff.peek().find((x) => x.text === text);
+  if (!had?.id) return undefined;
+  wentOff.value = wentOff.peek().filter((x) => x !== had);
+  return had.id;
+}
 export function waitsAgain(w: Went): void {
   const told = answered.find((x) => alike(x, w));
   answered = answered.filter((x) => !alike(x, w));
@@ -37,7 +44,7 @@ export function waitsAgain(w: Went): void {
 }
 /** What waits in the app's list: what was answered elsewhere leaves, and what this window does not know comes. */
 export function syncCame(came: unknown, now = Date.now()): void {
-  const list = (Array.isArray(came) ? came : []).flatMap((c: { id?: unknown; text?: unknown; at?: unknown; about?: unknown } | null) => (c && typeof c.id === "string" && c.id && typeof c.text === "string" && typeof c.at === "number" && now - c.at < WENT_MS ? [{ id: c.id, text: c.text, at: c.at, ...(readAbout(c.about) ? { about: readAbout(c.about) } : {}) }] : []));
+  const list = (Array.isArray(came) ? came : []).flatMap((c: { id?: unknown; text?: unknown; at?: unknown; about?: unknown; missed?: unknown } | null) => (c && typeof c.id === "string" && c.id && typeof c.text === "string" && typeof c.at === "number" && now - c.at < WENT_MS ? [{ id: c.id, text: c.text, at: c.at, ...(c.missed === true ? { missed: true as const } : {}), ...(readAbout(c.about) ? { about: readAbout(c.about) } : {}) }] : []));
   // Not in the list any more: the app knows, so a new one of the same words is a new one.
   answered = answered.filter((a) => (a.id ? list.some((c) => c.id === a.id) : now - a.at < NEAR_MS));
   const open: Went[] = [];
@@ -56,9 +63,9 @@ function put(w: Went): void { wentOff.value = [...wentOff.peek().filter((x) => x
 
 /**
  * A reminder has just come, shown as notice `id`. Its notice put away, or answered, before its minute is over was read by the
- * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits.
+ * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits. `kept`: it is kept until done.
  */
-export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void): void {
+export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void, kept = false): void {
   const w: Went = { ...what, at: now }, most = 4;
   put(w);
   if (!notices.peek().some((t) => t.id === id)) return;
@@ -67,7 +74,8 @@ export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, noti
   const stop = notices.subscribe((all) => {
     if (all.some((t) => t.id === id)) return;
     queueMicrotask(() => away());
-    if (Date.now() - now < NOTICE_MS - 500 && all.length < most) dealtWith(w);
+    // One that is kept until done is answered only by "Done": put away, it waits and is said again.
+    if (!kept && Date.now() - now < NOTICE_MS - 500 && all.length < most) dealtWith(w);
     queueMicrotask(() => stop());
   });
 }

@@ -8,7 +8,7 @@ import { announce } from "../../state/announce";
 import { plural } from "../common/format";
 import { humanError } from "../common/errors";
 import type { PageProps } from "../common/shell";
-import { applyFilter, exportPayload, isLookUp, sinceFrom, type Filter } from "./logic";
+import { applyFilter, boundsOf, exportPayload, isLookUp, type Filter } from "./logic";
 import { fileName, toReport, toTable, type ExportKind, type ExportWords } from "./exportFile";
 import { askRunMarks } from "./runTitles";
 import { taskOf } from "./stories";
@@ -21,9 +21,10 @@ const MENU_W = 300;
 /** Everything the filter lets through, newest first; `on` hears how many were found so far and says whether to go on. */
 export async function readAll(f: Filter, lookUps: boolean, on: (found: number) => boolean): Promise<{ events: ActivityEvent[]; capped: boolean } | null> {
   const events: ActivityEvent[] = [];
+  const { since, until } = boundsOf(f);
   let at: ActivityEvent | undefined;
   for (;;) {
-    const read = await api.activity({ since: sinceFrom(f), app: f.app || undefined, limit: READ, ...(at ? { before: at.at, beforeId: at.id } : {}) });
+    const read = await api.activity({ since, app: f.app || undefined, limit: READ, ...(at ? { before: at.at, beforeId: at.id } : until !== undefined ? { before: until } : {}) });
     for (const e of applyFilter(read, f)) if (lookUps || !isLookUp(e)) events.push(e);
     if (!on(events.length)) return null;
     if (events.length >= EXPORT_MAX) return { events: events.slice(0, EXPORT_MAX), capped: events.length > EXPORT_MAX || read.length >= READ };

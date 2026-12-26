@@ -18,6 +18,7 @@ export interface Calm {
   on: boolean;
   /** Absent where the note cannot be written in. */
   start?: () => void;
+  leave: () => void;
   /** Drawn over the text, inside its panes. */
   view: ComponentChildren;
   /** For the editor's own element. */
@@ -92,10 +93,10 @@ export function useCalm({ can, note, mode, setMode, words, failed, editor, taRef
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!on) return { on, ...(can ? { start } : {}), view: null, class: "", type: "" };
+  if (!on) return { on, leave, ...(can ? { start } : {}), view: null, class: "", type: "" };
   const size = SIZES[look.size] ?? 20;
   return {
-    on, start, class: " calm", type: `${look.face} ${look.size}`,
+    on, start, leave, class: " calm", type: `${look.face} ${look.size}`,
     style: { "--calm-face": FACES[look.face], "--calm-size": `calc(${size}px * var(--text-scale, 1))`, "--calm-width": `${WIDTHS[look.width]}em` } as JSX.CSSProperties,
     view: mode === "write" && <CalmMode note={note} look={look} choose={choose} words={words} failed={failed} editor={editor} taRef={taRef} leave={leave} />,
   };

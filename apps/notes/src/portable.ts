@@ -13,6 +13,7 @@ import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
 import { drawnWidth } from "./pictures/draw/png";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
+import { nameOf, recordingPath } from "./recordings/model";
 
 export type ExportFormat = "markdown" | "html";
 /** A note as a file: what to call it, what it is, and its whole text. */
@@ -149,6 +150,9 @@ function inline(text: string): string {
     else if (m[5] !== undefined) {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
+      // Sound can't leave with a page: its name says that there is one.
+      const sound = image ? recordingPath(m[6]) : null;
+      if (sound) { out += `<em>Voice recording: ${escapeHtml(nameOf({ label: (m[5] ?? "").trim(), path: sound }))}</em>`; continue; }
       if (image) out += "!";
       // The app a fact is from, or the thing in it, can't be opened from a file.
       if (placeOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }

@@ -111,7 +111,7 @@ describe("a handoff someone shared", () => {
   it("is marked as new on the way in until it was looked at, on this device only", async () => {
     const kim = await teammate(); await kim.share("k1", CONTENT);
     await show(scopeOf("Sam"), false);
-    const tab = () => root.querySelectorAll('[role="tab"]')[2].textContent;
+    const tab = () => root.querySelectorAll('[role="tab"]')[3].textContent;
     expect(tab()).toBe("Debrief, new handoff");
     const before = net.rows.size;
     await show(scopeOf("Sam"));

@@ -28,6 +28,18 @@
       "default": "pane"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Add to Watch and read",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to Watch and read",
+      "view": "main"
+    }
+  ],
   "launcher": {
     "search": {
       "action": "watchread.launcher.find.v1"
@@ -238,6 +250,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your list, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a title again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "actions": [
@@ -292,6 +311,10 @@
           "out": {
             "type": "string",
             "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
           },
           "length": {
             "type": "string",
@@ -404,6 +427,14 @@
                   "type": "boolean",
                   "description": "It is not out yet"
                 },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -423,6 +454,10 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
                 },
                 "length": {
                   "type": "string",
@@ -677,6 +712,14 @@
                   "type": "boolean",
                   "description": "It is not out yet"
                 },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -696,6 +739,10 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
                 },
                 "length": {
                   "type": "string",
@@ -963,6 +1010,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -982,6 +1037,10 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
               },
               "length": {
                 "type": "string",
@@ -1179,6 +1238,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1198,6 +1265,10 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
               },
               "length": {
                 "type": "string",
@@ -1390,6 +1461,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1409,6 +1488,10 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
               },
               "length": {
                 "type": "string",
@@ -1578,6 +1661,10 @@
             "type": "string",
             "description": "The day it comes out, or came out, YYYY-MM-DD"
           },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1736,6 +1823,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1755,6 +1850,10 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
               },
               "length": {
                 "type": "string",
@@ -2082,6 +2181,10 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
                 },
                 "length": {
                   "type": "string",
