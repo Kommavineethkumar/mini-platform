@@ -8,7 +8,7 @@ import { applyMotion, markActed } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TodoItem } from "../src/core/types";
 import { TodoList } from "../src/ui/common";
-import { JUST_SENT_MS, justSent, keyOf, newlyDone, useArrive, useRoom, useSwapRoom, useWordsLand } from "../src/ui/motion";
+import { JUST_SENT_MS, justSent, keyOf, newlyDone, useAnswerEnds, useArrive, useRoom, useSwapRoom, useWordsLand } from "../src/ui/motion";
 
 const el = document.createElement("div");
 afterEach(() => { render(null, el); });
@@ -20,6 +20,29 @@ describe("a message that was just sent", () => {
     expect(justSent(10_000, 10_300)).toBe(true);
     expect(justSent(10_000, 10_000 + JUST_SENT_MS)).toBe(false);
     expect(justSent(10_000 + JUST_SENT_MS * 2, 10_000)).toBe(false);
+  });
+});
+
+describe("an answer that ended", () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const was = proto.animate;
+  let faded: string[] = [];
+  beforeEach(() => { document.body.append(el); faded = []; proto.animate = function (this: HTMLElement) { faded.push(this.className); return {}; }; });
+  afterEach(() => { proto.animate = was; el.remove(); });
+  function Under({ at }: { at?: number }) {
+    const foot = useRef<HTMLDivElement>(null);
+    useAnswerEnds(foot, at);
+    return <><div class="msg-agent" /><div class="ag-sources" /><div class="run-result" /><div ref={foot} class="run-foot" /></>;
+  }
+  it("brings its buttons, what it made and its sources in where they stand, and never the words", () => {
+    act(() => { render(<Under at={Date.now()} />, el); });
+    expect(faded).toEqual(["run-foot", "run-result", "ag-sources"]);
+  });
+  it("with an older chat they are simply there", () => {
+    act(() => { render(<Under at={Date.now() - 60_000} />, el); });
+    act(() => { render(null, el); });
+    act(() => { render(<Under />, el); });
+    expect(faded).toEqual([]);
   });
 });
 
