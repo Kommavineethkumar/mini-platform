@@ -127,7 +127,7 @@ export function piecesOf(w: World, root: ShapeId): ShapeId[] {
 
 // ------------------------------------------------------------------ the original as it is kept
 
-const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "clip", "stack", "picture", "table", ...LOOKS] as const;
+const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "clip", "stack", "picture", "table", "ink", ...LOOKS] as const;
 const LINE_KEEPS = ["kind", "parent", "from", "to", "route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt", ...LINE_LOOKS] as const;
 const only = (s: Shape, keys: readonly string[]): Shape => Object.fromEntries(keys.flatMap((k) => { const v = raw(s)[k]; return v === undefined ? [] : [[k, v]]; })) as unknown as Shape;
 /** What a part can hold: shapes, lines and pictures. Cards that show another app's thing, code, a timeline or a session belong to the board they are on. */
@@ -320,7 +320,7 @@ export function marked<S extends Shape>(w: World, id: ShapeId, s: S, kept: Reado
 
 // ------------------------------------------------------------------ following the original
 
-const BOX_FOLLOWS = ["kind", "w", "h", "clip", "stack", "picture", "table"] as const, PIECE_FOLLOWS = ["x", "y", "rot"] as const;
+const BOX_FOLLOWS = ["kind", "w", "h", "clip", "stack", "picture", "table", "ink"] as const, PIECE_FOLLOWS = ["x", "y", "rot"] as const;
 const LINE_FOLLOWS = ["route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt"] as const;
 /** The kinds whose room for more words is made under them; any other grows over and under alike (usePointerInput.ts). */
 const growsDown = (kind: string): boolean => kind === "sticky" || kind === "text" || kind === "frame";

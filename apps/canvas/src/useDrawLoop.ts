@@ -37,6 +37,8 @@ import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type P
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onPicture } from "./pictures";
+import type { InkLook } from "./ink/hands";
+import { peerStroke } from "./ink/live";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { newLineFields } from "./styling";
@@ -132,6 +134,8 @@ export interface DrawLoopHost {
   loopsRef?: { current: boolean };
   /** Side dots (Labs, `labsPorts`): while a line is in hand, nearby shapes show the dots it can land on (ports.ts). */
   portsRef?: { current: boolean };
+  /** What a pen or an eraser in hand has done so far (ink/hands.ts). */
+  inkLook?: { readonly current: InkLook };
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
@@ -921,6 +925,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       // Over a stack it is the place that waits which says where it goes.
       guides: stacks.slots.length ? [] : guides.guides,
       ...(stacks.slots.length ? { slots: stacks.slots } : {}),
+      strokes: [...peers().flatMap((p) => peerStroke(p, (id) => doc.has(id)) ?? []), ...(host.inkLook?.current.mine ? [host.inkLook.current.mine] : [])],
+      rubbed: host.inkLook?.current.rubbed ?? null,
       grid: !host.plain?.(),
       crisp: true,
       ...(flat ? {} : { depth: true }),

@@ -94,6 +94,17 @@ export function restarted(c: Countdown, on: string | undefined, note: string | u
   if (day <= c.date) throw problem(day === c.date ? "It counts from that day already." : `It counts from ${dateText(c.date, today)}. Give a day after that.`, "conflict");
   return withFields(c, { date: day, time: "", up: true, runs: [...(c.runs ?? []), { from: c.date, to: day, ...(note ? { note } : {}) }] });
 }
+/** With one of its steps ticked or open again. The step is meant by its id, or by words of it. */
+export function stepTicked(c: Countdown, step: unknown, done: boolean): Countdown {
+  const all = c.steps ?? [], words = typeof step === "string" ? fold(step.trim()) : "";
+  if (!words) throw problem("Say which step, by its words.");
+  const exact = all.filter((s) => s.id === step || fold(s.text) === words), hits = exact.length ? exact : all.filter((s) => words.split(/\s+/).every((w) => fold(s.text).includes(w)));
+  // Of two that fit, the one that this changes is meant.
+  const open = hits.filter((s) => !!s.done !== done), fits = open.length ? open : hits, [hit] = fits;
+  if (!hit) throw problem(all.length ? `“${c.name}” has no step like “${oneLine(step, 60)}”. It has: ${all.slice(0, 5).map((s) => s.text).join(", ")}.` : `“${c.name}” has no steps yet.`, "not_found");
+  if (fits.length > 1) throw problem(`Several steps fit: ${fits.slice(0, 5).map((s) => s.text).join(", ")}. Say which one.`, "conflict");
+  return withFields(c, { steps: all.map((s) => (s.id === hit.id ? { ...s, done } : s)) });
+}
 /** Every field, so that writing it brings `c` back exactly. */
 export const allFields = (c: Countdown): Required<Fields> => ({ name: c.name, date: c.date, time: c.time ?? "", yearly: !!c.yearly, weekdays: !!c.weekdays, up: !!c.up, note: c.note ?? "", tone: c.tone ?? "", every: c.every ?? "", start: c.start ?? "", steps: c.steps ?? [], cover: c.cover ?? "", photo: c.photo ?? "", runs: c.runs ?? [] });
 

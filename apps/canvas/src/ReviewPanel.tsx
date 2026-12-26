@@ -168,7 +168,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
               : `${unknown} selected shapes are not recognised by Mini and are left unchanged.`}
           </p>
         )}
-        {known && known.kind !== "frame" && (
+        {known && known.kind !== "frame" && known.kind !== "drawing" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly} clearable={known.kind !== "text"}
               onCancel={() => setProblem(null)}

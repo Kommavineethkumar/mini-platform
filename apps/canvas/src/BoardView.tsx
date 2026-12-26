@@ -40,7 +40,9 @@ import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
   descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
-import { TOOL_ENTRIES } from "./kinds";
+import { InkTray } from "./ink/InkTray";
+import type { InkChoices } from "./ink/choices";
+import { isInkTool, TOOL_ENTRIES, type ToolEntry } from "./kinds";
 import { readPalette } from "./palette";
 import { TEXT_SIZE, type Palette } from "./render";
 import type { Layout } from "./spatial";
@@ -124,7 +126,7 @@ const TOOLS = TOOL_ENTRIES;
 /** The tools that are always a tab; every other shape waits in the shape picker, and the last one used is a tab too. */
 const TAB_TOOLS: readonly Tool[] = ["select", "text", "sticky", "connector"];
 // Frame holds other shapes rather than being one, so it ends the list.
-const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
+const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value) && !isInkTool(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
 /** The shape tab before any shape is picked: Rectangle. */
 const FIRST_SHAPE = SHAPE_TOOLS[0];
 
@@ -188,6 +190,8 @@ export interface BoardViewProps {
   lineUpNote?: LineUpNoteProps | null;
   lineUp?: (() => void) | null;
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
+  /** What the person draws with (ink/choices.ts), and how to change it. */
+  ink?: { choices: InkChoices; change(to: Partial<InkChoices>): void; /** The pointer to show, as wide as the ink. */ cursor: string | null };
   laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
@@ -636,7 +640,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
-  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  // Drawing by hand is one tab: the pen or the highlighter, whichever was last in hand. The tray has the rest.
+  const inkTab = isInkTool(tool) ? tool : p.ink?.choices.tool ?? "pen";
+  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current || t.value === inkTab);
+  const tabName = (t: ToolEntry) => (isInkTool(t.value) ? "Draw" : t.label);
   const forYou = p.asks?.mine.size ?? 0;
   const toggleWorkshop = () => {
     if (!workshopOpen) setWorkshopOpen(true);
@@ -1100,10 +1107,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }, [holding]);
 
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined} style={p.ink?.cursor ? { "--ink-cursor": p.ink.cursor } : undefined}>
       <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
-          <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
+          <span class="tool-tab" title={`${tabName(t)} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{tabName(t)}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
         {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} />}
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
@@ -1196,6 +1203,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {follow && <FollowNote {...follow} />}
           {spotlight && !nav.presenting && <SpotlightNote {...spotlight} />}
           {hop && <HopNote {...hop} />}
+          {p.ink && !readOnly && !nav.presenting && isInkTool(tool) && <InkTray tool={tool} choices={p.ink.choices} change={p.ink.change} pick={setTool} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
               <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
