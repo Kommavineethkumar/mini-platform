@@ -28,6 +28,18 @@
       "default": "pane"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Add to Watch and read",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to Watch and read",
+      "view": "main"
+    }
+  ],
   "launcher": {
     "search": {
       "action": "watchread.launcher.find.v1"

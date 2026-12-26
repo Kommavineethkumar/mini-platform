@@ -764,6 +764,7 @@ New app. Add it from the Library.
 
 New app. Add it from the Library.
 
+- **Add to Watch and read:** Send a page about a film or a book, or words you marked, from another app. The form opens with the title, year and link filled in.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
