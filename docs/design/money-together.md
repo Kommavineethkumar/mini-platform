@@ -2,7 +2,7 @@
 
 `spending.overview.v1` answers "what do I have left this month?", "what did I spend in all?" and "who owes what?". It reads, and changes nothing. The sums are worked out in code (`apps/spending/src/together.ts`), never by the model, and the answer brings its parts.
 
-**The sum.** What is written down in Spending, plus paid bills that are not there, plus the person's own part of shared costs that are not there, less what stands in two places. What is left is the monthly limit less that, less the bills still to come this month. Without a limit nothing is "left", and the answer says so.
+**The sum.** What is written down in Spending, plus paid bills that are not there, plus the person's own part of shared costs that are not there, less what stands in two places. What is left is the monthly budget less that, less the bills still to come this month. Without a budget nothing is "left", and the answer says so.
 
 **Counted once.**
 

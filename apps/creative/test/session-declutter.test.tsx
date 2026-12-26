@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "More for this session", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -162,7 +162,7 @@ it("keeps move, edit and delete behind each card's More", async () => {
   const more = () => named(cardOf("Customer day"), "More for Customer day");
   await click(more());
   expect(more()?.getAttribute("aria-expanded")).toBe("true");
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "DetailsD", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
   await click(item("Move to Shortlist"));
   expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
 
@@ -190,10 +190,10 @@ it("offers to put a card on screen to the host of a running session", async () =
   fx.snap = hosting();
   await open();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "DetailsD", "CopyCtrl+C", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
   // The ways on wait one step behind, and Back returns to the row that opened them.
   await click(item("More for this card"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "SelectX", "Make an app from this", "Send to…"]);
   await click(item("Back"));
   expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
 });

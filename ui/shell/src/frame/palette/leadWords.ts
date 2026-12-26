@@ -5,7 +5,7 @@ import { calmRows } from "../../state/calmRows";
 import type { CrossHit } from "../../state/crossSearch";
 import { groupByKind, heldBy, isOtherWord, pinCommandTitleMatch, prepareTokens, rankItems, titleMatch, type PaletteItem, type PaletteKind, type Scope, type UsageCounts } from "../../state/rank";
 import { fold, hasWords } from "../../state/words";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 import { liftNamed } from "../picker/named";
 import type { PaletteGroup } from "./bar";
 import { WORDS_GROUP_KEY } from "./barWords";
@@ -154,7 +154,7 @@ function capped(rows: PaletteItem[], found: PaletteItem[], by: string): PaletteG
 // ---------------------------------------------------------------- where they stand
 
 /** Groups that stand for exactly what was typed. */
-const FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, WORDS_GROUP_KEY, PINNED_GROUP_KEY, "address"]);
+const FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, WORDS_GROUP_KEY, PINNED_GROUP_KEY, "address"]);
 const isFirst = (g: PaletteGroup): boolean => g.kind === "calc" || g.kind === "quicklink" || FIRST.has(g.key ?? "");
 /** Rows that are always offered, whatever was typed. */
 const OFFERED: ReadonlySet<string> = new Set(["verb", "agent", "web"]);

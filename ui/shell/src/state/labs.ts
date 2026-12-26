@@ -256,6 +256,7 @@ export type LabId =
   | "fanoutcreative"
   | "fifteen"
   | "filechanges"
+  | "filecollections"
   | "filedrag"
   | "filefinder"
   | "fileflags"
@@ -264,6 +265,7 @@ export type LabId =
   | "filenames"
   | "filepreviews"
   | "fileproblems"
+  | "filerules"
   | "filesgit"
   | "filespace"
   | "filestable"
@@ -271,6 +273,7 @@ export type LabId =
   | "filestory"
   | "filetables"
   | "filetree"
+  | "fileviews"
   | "filldetails"
   | "fillhours"
   | "fillsign"
@@ -2960,7 +2963,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "noteconnections",
     name: "How your notes connect",
-    sentence: "Shows one note with the notes that link to it and the notes it links to, each with the sentence the link is in. Rest on a link to read the note it leads to in a small card, without leaving yours. To tidy lists links that lead nowhere and notes with the same title, each fixed in one press with Undo. After a title changes, it offers to update the links to it.",
+    sentence: "Shows one note with the notes that link to it and the notes it links to, each with the sentence the link is in. Rest on a link to read the note it leads to in a small card, without leaving yours. Map lays out all your notes with the links between them, coloured by tag. To tidy lists links that lead nowhere and notes with the same title, each fixed in one press with Undo. After a title changes, it offers to update the links to it.",
     get where() { return `Notes list: "Connections"; open note: More, "Show connections"; a link in Preview: rest on it or press Space, and ${formatShortcut("Alt+Enter")} on one while writing`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsConnections" },
   },
@@ -3079,7 +3082,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. A timeline lays them out day by day, under a strip that shows when you wrote most. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },
@@ -3168,6 +3171,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsLook" },
   },
   {
+    id: "filerules",
+    name: "Folder rules",
+    sentence: "Say what a file is like, and Files moves, copies, renames or marks each one that comes into the folder. You see which files fit before a rule is on, nothing is replaced or deleted, and each run can be undone.",
+    where: "Files: the folder's More, then Sort this folder by rules",
+    switch: { kind: "app", app: FILES_APP, key: "labsRules" },
+  },
+  {
     id: "comparefiles",
     name: "Compare two files",
     sentence: "Puts two files side by side: which one is newer, which words changed, which rows of a table differ, or two pictures together. Nothing is changed.",
@@ -3252,6 +3262,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
   },
   {
+    id: "filecollections",
+    name: "Collections of files",
+    sentence: "Keep files from different folders together, like everything for one trip, while each stays where it is. Drag them in, add notes and put them in order. A collection can also fill itself by kind, folder, words, date or size.",
+    where: "Files: the folder's More, \"Collections\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
+  },
+  {
     id: "foldersetup",
     name: "Start a folder the way you always do",
     sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
@@ -3264,6 +3281,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
     where: "Files: the house button in the bar",
     switch: { kind: "app", app: FILES_APP, key: "labsStart" },
+  },
+  {
+    id: "fileviews",
+    name: "Icons, columns and groups in Files",
+    sentence: "Look at a folder as a list, as icons with the pictures themselves, or in columns where each folder opens in the next one. Group it by kind, by when files changed or by size, and fold a group away. Each folder keeps its own view.",
+    where: "Files: the three buttons at the top, and the one beside them",
+    switch: { kind: "app", app: FILES_APP, key: "labsViews" },
   },
   {
     id: "newhere",

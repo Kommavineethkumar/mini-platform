@@ -1,14 +1,14 @@
 // The log by task: each job on one line with its strip of steps, opened in place to read what happened in order. The list view and
 // this one show the same events, under the same search and filters; a step opens the same details sheet.
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ActivityEvent } from "@mini/types";
 import { Button, Icon, Pill, listStep, useAutoChunk } from "@mini/kit";
 import { actorIcon, actorLabel, type AppNames } from "../common/actors";
 import { appWords } from "../../state/askWords";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { AppIcon } from "../common/ui";
-import { foldRepeats, resultView } from "./logic";
+import { foldRepeats, isNews, resultView } from "./logic";
 import { didWhat, isOpen, lengthOf, outcomeWords, standing, stripOf, toneOf, withOpen, type RunMark, type Story } from "./stories";
 import "./stories.css";
 
@@ -28,7 +28,14 @@ export interface StoriesProps {
   onEndReached: () => unknown;
   resetKey: string;
   empty: ComponentChildren;
+  /** Events after this are new since the person last looked. */
+  newFrom?: number;
+  /** A job to open and bring into sight, by its run or one of its events; `n` changes with each ask. */
+  reveal?: { key: string; n: number };
 }
+
+/** What is new since the person last looked (seen.ts), beside its time. */
+export const NewDot = () => <span class="act-new"><span class="sr-only">New, </span></span>;
 
 /** A job's name: what a run was asked, else who did it and where. */
 export function storyTitle(s: Story, names: AppNames, marks: ReadonlyMap<string, RunMark>): string {
@@ -37,12 +44,22 @@ export function storyTitle(s: Story, names: AppNames, marks: ReadonlyMap<string,
   return !app || app === who ? who : `${who} in ${app}`;
 }
 
-export function Stories({ stories, names, marks, line, selected, onStep, onOpenRun, hasMore, onEndReached, resetKey, empty }: StoriesProps) {
+export function Stories({ stories, names, marks, line, selected, onStep, onOpenRun, hasMore, onEndReached, resetKey, empty, newFrom, reveal }: StoriesProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState(0);
-  const chunk = useAutoChunk(stories.length, { initial: 30, step: 30, minShown: cursor + 1, hasMoreRemote: hasMore, onEndReached, resetKey });
+  const at = reveal ? stories.findIndex((s) => s.task === reveal.key || s.events.some((e) => e.id === reveal.key)) : -1;
+  const shownFor = useRef(0);
+  useEffect(() => {
+    const s = stories[at];
+    if (!reveal || !s || shownFor.current === reveal.n) return;
+    shownFor.current = reveal.n;
+    if (s.events.length > 1) setOpen(withOpen(s, open, true));
+    setCursor(at);
+    requestAnimationFrame(() => { const head = heads()[at]; head?.scrollIntoView({ block: "center" }); head?.focus({ preventScroll: true }); });
+  });
+  const chunk = useAutoChunk(stories.length, { initial: 30, step: 30, minShown: Math.max(cursor, at) + 1, hasMoreRemote: hasMore, onEndReached, resetKey });
   if (!stories.length) return <>{empty}</>;
   const shown = stories.slice(0, chunk.shown), stop = Math.min(cursor, shown.length - 1);
   const heads = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-story-head]") ?? [])];
@@ -67,7 +84,7 @@ export function Stories({ stories, names, marks, line, selected, onStep, onOpenR
             const i = d.from + n, first = s.events[0] as ActivityEvent;
             const key = s.task ?? (s.events[s.events.length - 1] as ActivityEvent).id;
             return <Job key={key} s={s} names={names} mark={s.task ? marks.get(s.task) : undefined} title={s.events.length > 1 || s.task ? storyTitle(s, names, marks) : line(first)} state={standing(s, marks)}
-              line={line} on={isOpen(s, open)} whole={whole.has(key)} selected={selected} tab={i === stop ? 0 : -1}
+              line={line} on={isOpen(s, open)} whole={whole.has(key)} selected={selected} fresh={newFrom !== undefined && s.events.some((e) => isNews(e, newFrom))} tab={i === stop ? 0 : -1}
               onToggle={() => { if (s.events.length > 1) setOpen(withOpen(s, open, !isOpen(s, open))); else onStep(first.id); }}
               onFocus={() => setCursor(i)} onKey={(e) => onKey(e, s, i)} onWhole={() => setWhole(new Set(whole).add(key))} onStep={onStep} onOpenRun={onOpenRun} />;
           })}
@@ -78,9 +95,9 @@ export function Stories({ stories, names, marks, line, selected, onStep, onOpenR
   );
 }
 
-interface JobProps { s: Story; names: AppNames; mark?: RunMark; title: string; state?: RunMark["state"]; line: (e: ActivityEvent) => string; on: boolean; whole: boolean; selected?: string; tab: number; onToggle: () => void; onFocus: () => void; onKey: (e: KeyboardEvent) => void; onWhole: () => void; onStep: (id: string) => void; onOpenRun: (task: string) => void }
+interface JobProps { s: Story; names: AppNames; mark?: RunMark; title: string; state?: RunMark["state"]; line: (e: ActivityEvent) => string; on: boolean; whole: boolean; selected?: string; fresh: boolean; tab: number; onToggle: () => void; onFocus: () => void; onKey: (e: KeyboardEvent) => void; onWhole: () => void; onStep: (id: string) => void; onOpenRun: (task: string) => void }
 
-function Job({ s, names, title, state, line, on, whole, selected, tab, onToggle, onFocus, onKey, onWhole, onStep, onOpenRun }: JobProps) {
+function Job({ s, names, title, state, line, on, whole, selected, fresh, tab, onToggle, onFocus, onKey, onWhole, onStep, onOpenRun }: JobProps) {
   const many = s.events.length > 1, id = `act-job-${(s.task ?? s.events[s.events.length - 1]?.id ?? "").replace(/[^\w-]/g, "_")}`;
   const nameOf = (app: string) => names[app] ?? appWords(app);
   const did = didWhat(s.events, line), took = many ? lengthOf(s.to - s.from) : undefined;
@@ -103,7 +120,7 @@ function Job({ s, names, title, state, line, on, whole, selected, tab, onToggle,
           {outcome.map((o) => <Pill key={o.tone} kind={o.tone === "failed" ? "danger" : o.tone === "denied" ? "warn" : "neutral"}>{o.text}</Pill>)}
           {one && one.kind !== "ok" && <Pill kind={one.kind}>{one.text}</Pill>}
           {reached.length > 0 && <span class="act-job-apps" title={reached.map(nameOf).join(", ")}><span class="sr-only">In {reached.map(nameOf).join(", ")}</span>{reached.slice(0, APPS_SHOWN).map((a) => <AppIcon key={a} appId={a} name={nameOf(a)} size={18} />)}{reached.length > APPS_SHOWN && <span class="num" aria-hidden="true">+{reached.length - APPS_SHOWN}</span>}</span>}
-          <span class="act-job-when num" title={fullTime(s.to)}>{clock(s.to)}</span>
+          <span class="act-job-when num" title={fullTime(s.to)}>{fresh && <NewDot />}{clock(s.to)}</span>
           <span class="act-job-go" data-off={many ? undefined : ""}><Icon name="right" size={14} /></span>
         </span>
         {many && <span class="act-strip" aria-hidden="true">{stripOf(s.events).map((t, i) => <i key={i} data-tone={t} />)}</span>}

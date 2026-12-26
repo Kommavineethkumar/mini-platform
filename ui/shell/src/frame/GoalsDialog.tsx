@@ -7,6 +7,7 @@ import { useRowMotion } from "../pages/common/hooks";
 import { SaidWhenSettled } from "../pages/common/said";
 import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
+import { goalWordsOf, lookGoalWords } from "../state/goalWords";
 import { openLooks } from "../state/lookBackStore";
 import { openItemOf } from "../state/itemDiscussions";
 import { viaWords } from "../state/itemThreadLogic";
@@ -45,7 +46,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   useEffect(() => {
     setFailed(false);
     readGoals(scope).then((r) => { if (live.current) setRead(r); }, () => { if (live.current) setFailed(true); });
-    void loadShelf(scope);
+    void loadShelf(scope); void lookGoalWords(scope);
   }, [turn, seen]);
   useEffect(() => { if (go.current && box.current) { const el = box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
 
@@ -134,6 +135,7 @@ function One({ goal, far, rows, scope, now, may, busy, open, onOpen, onChange, o
       <h3 tabIndex={-1}>{goal.title}</h3>
       <GoalBar done={far.done} total={far.total} />
       <p class="goals-far"><span>{farWords(far)}</span>{due && <span class="goal-due" data-late={isLate(goal, now) && !all_ ? "" : undefined}>{due}</span>}{via && <span>Added via {via}</span>}</p>
+      {goalWordsOf(scope, goal.id) && <p class="goals-far">In check-ins: {goalWordsOf(scope, goal.id)}</p>}
       {open && has && (
         <ul class="team-list goals-work" aria-label={`The work for “${goal.title}”`}>
           {pieces.map((p) => <li key={`${p.kind}:${p.id}`} data-done={p.done ? "" : undefined}>{piece(p)}</li>)}

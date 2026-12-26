@@ -8,7 +8,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, IconButton, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { appWords } from "../../state/askWords";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
@@ -33,12 +33,17 @@ import "./activity.css";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
 import { useRunMarks } from "./runTitles";
-import { Stories } from "./ByTask";
+import { NewDot, Stories, storyTitle } from "./ByTask";
 import { storiesOf } from "./stories";
+import { copyWords } from "./around";
+import { CatchUpCard } from "./CatchUpCard";
+import { useNews } from "./seen";
+import { ExportMenu } from "./ExportMenu";
+import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
-import { EVERYTHING, readResult, resultMatches, type Picked, type ResultFilter } from "./views";
+import { EVERYTHING, QUICK, readResult, resultMatches, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -176,11 +181,16 @@ export function ActivityPage(props: PageProps) {
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
-  const within = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  // What happened since the person last looked (seen.ts), and the list with only that.
+  const news = useNews(all, take);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [reveal, setReveal] = useState<{ key: string; n: number }>();
+  const after = onlyNew && news.sum ? news.from : undefined;
+  const within = useMemo(() => applyFilter(all, { actor, app, q, range, after }), [all, actor, app, q, range, after]);
   const near = useMemo(() => (result === "all" ? within : within.filter((e) => resultMatches(e, result))), [within, result]);
   // A search or a filter goes on through the events the page has not read (older.ts), so "No events match" is true of the log.
-  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all") && hasMoreOlder;
-  const older = useOlderMatches(filtering ? `${actor}\0${app}\0${range}\0${result}\0${q.trim().toLowerCase()}` : "", { actor, app, q, range, result }, all[all.length - 1], near.length);
+  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || after !== undefined) && hasMoreOlder;
+  const older = useOlderMatches(filtering ? `${actor}\0${app}\0${range}\0${result}\0${after ?? ""}\0${q.trim().toLowerCase()}` : "", { actor, app, q, range, result, after }, all[all.length - 1], near.length);
   const matching = useMemo(() => (older.found.length ? [...mergeEvents(near, older.found)] : near), [near, older.found]);
   const moreRows = filtering ? older.more : hasMoreOlder, readMore = filtering ? older.next : loadOlder;
   // Reads made in the person's own name are folded away until asked for. A search looks through them too.
@@ -190,8 +200,8 @@ export function ActivityPage(props: PageProps) {
   const folded = matching.length - rows.length;
   const { rows: listed, repeats } = useMemo(() => foldRepeats(rows, lineOf), [rows]);
   const stories = useMemo(() => (byTask ? storiesOf(rows) : []), [rows, byTask]);
-  const tasks = useMemo(() => stories.flatMap((s) => (s.task ? [s.task] : [])), [stories]);
-  const marks = useRunMarks(byTask, tasks);
+  const tasks = useMemo(() => [...stories, ...(news.sum?.leads ?? [])].flatMap((s) => (s.task ? [s.task] : [])), [stories, news.sum]);
+  const marks = useRunMarks(byTask || !!news.sum, tasks);
   const enough = byTask ? stories.length >= JOBS_SCREENFUL : !folded || listed.length >= LIST_SCREENFUL;
   // A chunk of the log can be look-ups alone, which adds no row to scroll to: read on until the list has a screenful, a few
   // chunks at most for each press or filter.
@@ -207,7 +217,15 @@ export function ActivityPage(props: PageProps) {
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
   const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
-  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) ?? older.found.find((e) => e.id === sel) : undefined), [all, sel, older.found]);
+  // One opened from another's sheet can be in neither: its hour was read for that sheet alone.
+  const [beside, setBeside] = useState<ActivityEvent>();
+  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) ?? older.found.find((e) => e.id === sel) ?? (beside?.id === sel ? beside : undefined) : undefined), [all, sel, older.found, beside]);
+  // Previous and next go as the list behind the sheet does: down its rows, or on through the steps of the job.
+  const order = useMemo(() => {
+    if (!sel) return [];
+    const job = byTask ? stories.find((s) => s.events.some((e) => e.id === sel)) : undefined;
+    return job ? job.events.map((e) => e.id).reverse() : listed.map((e) => e.id);
+  }, [sel, byTask, stories, listed]);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
@@ -228,25 +246,19 @@ export function ActivityPage(props: PageProps) {
   // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
   // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
   const premended = labPremended.value;
-  const timeDeps = [new Date().toDateString()];
+  const timeDeps = [new Date().toDateString(), news.from];
   const whoDeps = [names, callOn];
   const whatDeps = [names, tree.data, callsShown, callOn, actionMap];
   const resultDeps = [premended];
   // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
   // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
-  const filterKey = `${actor}\0${app}\0${range}\0${result}\0${q}\0${lookUps}`;
+  const filterKey = `${actor}\0${app}\0${range}\0${result}\0${after ?? ""}\0${q}\0${lookUps}`;
   // Another person, app or time picked settles the list into place; typing in the search and new events do not move it.
   const table = useRef<HTMLDivElement>(null);
   useSettleSm(table, `${actor}\0${app}\0${range}\0${result}\0${view}`);
 
-  const doExport = () => {
-    const { name, body } = exportPayload(rows, names);
-    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    props.toast(`Exported ${plural(rows.length, "event")}`);
-  };
+  // The filters in words, for the head of a report.
+  const filterWords = [actor !== "all" ? whoItems.find((o) => o.value === actor)?.label : undefined, app ? names[app] ?? appWords(app) : undefined, QUICK.find((x) => x.id === result)?.label, after !== undefined ? "new since you last looked" : undefined, q.trim() ? `“${q.trim()}”` : undefined].filter(Boolean).join(", ");
 
   const nothing = <Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { pick({ ...EVERYTHING, range: "90d" }); }}>Clear filters</Button> : undefined} />;
 
@@ -289,6 +301,9 @@ export function ActivityPage(props: PageProps) {
           </div>
         </div></div>}
 
+        <CatchUpCard news={news} names={names} marks={marks} line={lineOf} only={onlyNew} onOnly={setOnlyNew}
+          onJob={(s) => { const first = s.events[0]; if (!first) return; pick(EVERYTHING); if (s.events.length === 1 && !s.task) { setSel(first.id); return; } setView("tasks"); setReveal((r) => ({ key: s.task ?? first.id, n: (r?.n ?? 0) + 1 })); }} />
+
         <div class="act-filters">
           <Field icon="search" value={q} onInput={setQ} placeholder="Search activity" />
           <Select<ActorFilter> ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
@@ -297,7 +312,8 @@ export function ActivityPage(props: PageProps) {
           <span class="act-filters-end">
             {all.length > 0 && <Segmented<ActivityView> kind="choice" label="Show as" value={view} onChange={(v) => { setView(v); keepView(v); }} items={[{ value: "list", label: "List" }, { value: "tasks", label: "By task" }]} />}
             {callOn && <Button icon="term" pressed={callsShown} title={`Show each action's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide commands" : "Show commands"}</Button>}
-            <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
+            <ExportMenu filter={{ actor, app, q, range, result, after }} lookUps={!folding} filters={filterWords} disabled={!rows.length} toast={props.toast}
+              words={{ names, line: lineOf, title: (s, m) => storyTitle(s, names, m), workspace: (id) => workspaceName(tree.data ?? undefined, id), marks }} />
           </span>
         </div>
 
@@ -319,7 +335,7 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : byTask ? <div ref={table}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} /></div>
+          : byTask ? <div ref={table}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></div>
           : <div ref={table} class="act-list"><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={nothing}
               columns={[
@@ -346,16 +362,21 @@ export function ActivityPage(props: PageProps) {
                   const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
-                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{news.from !== undefined && isNews(e, news.from) && <NewDot />}{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
               ]} /></div>}
       </Body>
 
       {selected && (
         <Sheet title={lineOf(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
+            <IconButton icon="copy" label="Copy details" title="Copy what this says as text" onClick={() => {
+              const text = copyWords([["", lineOf(selected)], ["When", fullTime(selected.at)], ["Who", actorLabel(selected.actor, names)], ["App", selected.appId ? names[selected.appId] ?? appWords(selected.appId) : undefined], ["Result", why?.pill ?? resultView(selected).text], ["Why", why?.happened]]);
+              navigator.clipboard.writeText(text).then(() => props.toast("Copied the details"), () => props.toast("Mini could not copy this.", undefined, "error"));
+            }} />
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
           </>}>
+          <EventSteps ids={order} id={selected.id} onStep={setSel} onEnd={() => { if (!byTask && moreRows) void readMore(); }} />
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
             ...(repeats.get(selected.id) ? [["Times", `${repeats.get(selected.id)!.times}, since ${clock(repeats.get(selected.id)!.since)}`] as [string, any]] : []),
@@ -385,6 +406,12 @@ export function ActivityPage(props: PageProps) {
               details={why.details}
               attrs={{ "data-why": why.kind }} />
           )}
+          <EventAround e={selected} held={all} names={names} line={lineOf} onStep={(e) => { setBeside(e); setSel(e.id); }} />
+          <EventLately e={selected} onAll={(() => {
+            // The search takes the words of the line, never the action's id; where the log says it otherwise, there is no such button.
+            const words = lineOf(selected);
+            return selected.summary.toLowerCase().includes(words.toLowerCase()) ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
+          })()} />
           {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}
           <details class="act-tech tech-disc">
             <summary style={{ marginBottom: "var(--sp-2)" }}>Technical details</summary>

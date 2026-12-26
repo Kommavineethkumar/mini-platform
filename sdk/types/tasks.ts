@@ -27,9 +27,10 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "task"; taskId: string; commentId: string }
   /**
    * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
-   * latest one of a direct message to them (`direct`, one row for each conversation). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
+   * latest one of a direct message to them (`direct`, one row for each conversation). Two are about the reader's own list: a reminder
+   * of a message they saved (`saved`), and one of theirs that could not go at its time (`unsent`; `messageId` is the id it waited under). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
    */
-  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct"; question?: true }
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct" | "saved" | "unsent"; question?: true }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). `via`: the agent, or the team's rule, that did it for `sender`. */
   | { kind: "task_assigned"; taskId: string; assignee: Address; via?: string }
   /**
@@ -96,7 +97,7 @@ export interface OrgNotificationBase {
  * A row about a shared app (docs/design/builder-share.md), given only to who asks for them (`?apps=1`): someone shared an app
  * with the reader, someone asks the reader to let one be shared, or the reader's own request was answered. `title` is the app's name.
  */
-export interface AppNotification extends OrgNotificationBase {
+export interface AppListingNotification extends OrgNotificationBase {
   kind: "app_shared" | "app_review" | "app_decided";
   listingId: string;
   packageId: string;
@@ -104,12 +105,25 @@ export interface AppNotification extends OrgNotificationBase {
   /** The listing now: `approved`, `pending`, `rejected` or `blocked`. */
   status: string;
 }
-export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided";
+/** An announcement to the reader (docs/PORTAL_API.md, "Announcements"), given only to who asks for them (`?news=1`). `title` is its title. */
+export interface AnnouncementNotification extends OrgNotificationBase {
+  kind: "announcement";
+  announcementId: string;
+  /** It asks the reader to confirm that they read it, and they have not yet. */
+  confirm: boolean;
+}
+/** The rows that are not about work: a shared app, or an announcement. */
+export type AppNotification = AppListingNotification | AnnouncementNotification;
+export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided" || n.kind === "announcement";
 
-/** {@link notificationWords} for a row about an app. */
+/** {@link notificationWords} for a row about an app or an announcement. */
 export function appNotificationWords(n: AppNotification): { who: string; action: string } {
+  if (n.kind === "announcement") return { who: n.sender, action: n.confirm ? "asks you to confirm you read" : "announced" };
   return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
 }
+
+/** One about the reader's own list, not from anybody: a reminder of a message they saved, or one of theirs that could not go at its time. */
+export const isOwnNotice = (n: { kind?: unknown; why?: unknown }): boolean => n.kind === "message" && (n.why === "saved" || n.why === "unsent");
 
 /**
  * How an inbox words a row: who did it (`who`, a person's name, or for bot work "<owner>'s bot") and what (`action`), shown
@@ -135,6 +149,9 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
     case "assigned_plan_successor_decided":
       return { who: n.sender, action: "reviewed version 3 of the Agent plan for" };
     case "message":
+      // About the reader's own list, not from anybody: a reminder of a message they saved, and one of theirs that could not go at its time.
+      if (n.why === "saved") return { who: "You", action: n.sender ? `asked to come back to ${n.sender}'s message in` : "asked to come back to a message in" };
+      if (n.why === "unsent") return { who: "Portal", action: "could not send your message to" };
       return { who: n.sender, action: n.why === "reply" ? "replied to you in" : n.why === "direct" ? "sent you" : "mentioned you in" };
     default:
       return { who: n.sender, action: "mentioned you in" };

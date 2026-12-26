@@ -26,7 +26,6 @@ interface Word { from: number; to: number; /** Without accents and capitals. */ 
 
 // Letters of Latin, Greek and Cyrillic writing carry these over them, and Arabic and Hebrew their vowels. In other writing a mark is
 // a letter of its own (Hindi) or makes another one (Japanese), so it stays.
-// biome-ignore lint/suspicious/noMisleadingCharacterClass: single marks are what it looks for
 const MARKS = /[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670]/gu;
 const LETTERS: Record<string, string> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", ł: "l", ı: "i", þ: "th", ё: "е" };
 const bare = (s: string) => s.toLowerCase().normalize("NFKD").replace(MARKS, "").replace(/[ßæœøđðłıþё]/g, (c) => LETTERS[c] ?? c).normalize("NFC");
@@ -62,12 +61,12 @@ export function apart(a: string, b: string, max: number): number {
   return one[b.length] ?? max + 1;
 }
 type Fit = "same" | "slip" | null;
-const fit = (typed: Word, wanted: Word): Fit => (typed.key === wanted.key ? "same" : slipsIn(wanted.key) && SPELLED.test(typed.key) && apart(typed.key, wanted.key, slipsIn(wanted.key)) <= slipsIn(wanted.key) ? "slip" : null);
+const near = (typed: Word, wanted: Word): Fit => (typed.key === wanted.key ? "same" : slipsIn(wanted.key) && SPELLED.test(typed.key) && apart(typed.key, wanted.key, slipsIn(wanted.key)) <= slipsIn(wanted.key) ? "slip" : null);
 
 type Match = [typed: number, wanted: number, fit: "same" | "slip"];
 /** The most words that are in both, in the same order. */
 function inOrder(typed: readonly Word[], wanted: readonly Word[]): Match[] {
-  const fits = typed.map((t) => wanted.map((w) => fit(t, w)));
+  const fits = typed.map((t) => wanted.map((w) => near(t, w)));
   const best = Array.from({ length: typed.length + 1 }, () => new Array<number>(wanted.length + 1).fill(0));
   const worth = (f: Fit | undefined) => (f === "same" ? 1 : f === "slip" ? 0.9 : 0);
   for (let i = typed.length - 1; i >= 0; i--) for (let j = wanted.length - 1; j >= 0; j--) {
@@ -87,7 +86,7 @@ function anywhere(typed: readonly Word[], wanted: readonly Word[]): Match[] {
   const left = new Set(wanted.keys()), out: Match[] = [];
   for (const kind of ["same", "slip"] as const) for (const [i, t] of typed.entries()) {
     if (out.some(([x]) => x === i)) continue;
-    const j = [...left].find((n) => fit(t, wanted[n] as Word) === kind);
+    const j = [...left].find((n) => near(t, wanted[n] as Word) === kind);
     if (j !== undefined) { left.delete(j); out.push([i, j, kind]); }
   }
   return out;

@@ -8,6 +8,8 @@ export interface Part {
   from: number;
   /** Where the part starts: what the caret must have passed to be "in" it. */
   start: number;
+  /** Where it ends, where the syntax tree says so (code, CSS and JSON). */
+  to?: number;
   depth: number;
   /** 1-based. */
   line: number;
@@ -192,12 +194,12 @@ function code(text: string, root: Node): Found[] {
           let j = i + 1;
           while (kids[j]?.name === "TypeAnnotation") j++;
           const value = kids[j]?.name === "Equals" ? kids[j + 1] : undefined;
-          if (value && makesFunction(text, value)) { out.push({ name: text.slice(k.from, k.to), from: k.from, start: k.from === kids[1]?.from ? c.from : k.from, depth }); walk(value, depth + 1); }
+          if (value && makesFunction(text, value)) { out.push({ name: text.slice(k.from, k.to), from: k.from, start: k.from === kids[1]?.from ? c.from : k.from, to: value.to, depth }); walk(value, depth + 1); }
           else if (value) walk(value, depth);
         });
         continue;
       }
-      if (name) { out.push({ name: tidy(name), from: at?.from ?? c.from, start: c.from, depth }); walk(c, depth + 1); }
+      if (name) { out.push({ name: tidy(name), from: at?.from ?? c.from, start: c.from, to: c.to, depth }); walk(c, depth + 1); }
       else walk(c, depth);
     }
   };
@@ -213,7 +215,7 @@ function css(text: string, root: Node): Found[] {
       const body = children(c).find((k) => k.name === "Block" || k.name === "KeyframeList");
       if (!body) continue; // `@layer a, b;` and `@import` name nothing to go to
       const name = tidy(text.slice(c.from, body.from).replace(/\/\*[\s\S]*?\*\//g, " "));
-      if (name) out.push({ name, from: c.from, start: c.from, depth });
+      if (name) out.push({ name, from: c.from, start: c.from, to: c.to, depth });
       if (body.name === "Block") walk(body, depth + 1);
     }
   };
@@ -226,7 +228,7 @@ function json(text: string, root: Node): Found[] {
   if (!top) return [];
   return children(top).filter((c) => c.name === "Property").flatMap((p) => {
     const key = children(p).find((k) => k.name === "PropertyName");
-    return key ? [{ name: tidy(unquote(text.slice(key.from, key.to))) || '""', from: key.from, start: p.from, depth: 0 }] : [];
+    return key ? [{ name: tidy(unquote(text.slice(key.from, key.to))) || '""', from: key.from, start: p.from, to: p.to, depth: 0 }] : [];
   });
 }
 
