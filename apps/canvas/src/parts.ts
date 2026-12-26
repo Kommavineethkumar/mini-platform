@@ -320,7 +320,7 @@ export function marked<S extends Shape>(w: World, id: ShapeId, s: S, kept: Reado
 
 // ------------------------------------------------------------------ following the original
 
-const BOX_FOLLOWS = ["kind", "w", "h", "clip", "picture", "table"] as const, PIECE_FOLLOWS = ["x", "y", "rot"] as const;
+const BOX_FOLLOWS = ["kind", "w", "h", "clip", "picture", "table", "ink"] as const, PIECE_FOLLOWS = ["x", "y", "rot"] as const;
 const LINE_FOLLOWS = ["route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt"] as const;
 /** The kinds whose room for more words is made under them; any other grows over and under alike (usePointerInput.ts). */
 const growsDown = (kind: string): boolean => kind === "sticky" || kind === "text" || kind === "frame";
