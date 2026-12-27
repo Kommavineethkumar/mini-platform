@@ -201,9 +201,31 @@ export function MenuBarPopover() {
   const stays = isKept();
   const [heldFromHome, setHeldFromHome] = useState(false);
   useEffect(() => { if (view !== "chat") setHeldFromHome(false); }, [view]);
+  // Opening shows a conversation that is still going or just ended; settled in layout so the first frame and unfold target the right view.
+  const aside = useRef(false);
+  useLayoutEffect(() => {
+    // Only stepping aside for a picture or files for the box: it comes back to the view the person left, whatever that was.
+    if (!shown) { aside.current = picturePending.peek() || filesPending.peek(); return; }
+    const c = glance.peek()?.chat;
+    if (aside.current) aside.current = false;
+    else if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
+  }, [shown]);
+  // The pause countdown moves while the window is up, and only then.
+  const [clock, setClock] = useState(() => Date.now());
+  const pausing = shown && !locked && snap.pausedUntil !== null;
+  useEffect(() => {
+    if (!pausing) return;
+    setClock(Date.now());
+    const t = setInterval(() => setClock(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [pausing, snap.pausedUntil]);
+  const paused = !locked && snap.pausedUntil !== null && snap.pausedUntil > Math.max(clock, Date.now());
+  const waiting = model ? model.counts.requests : snap.pendingApprovals;
+  const running = model ? runningOf(model) : 0;
+  const face: MiniMood = locked ? "paused" : talking?.phase === "listening" ? "listening" : talking?.phase === "speaking" ? "speaking" : paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
-  const unfold = useMenubarUnfold(root);
+  const unfold = useMenubarUnfold(root, { mood: face, viewKey: `${inChat ? "chat" : inPanel ? "panel" : "home"}:${who?.id ?? ""}` });
   useFit(root, shown, unfold.opening, unfold.phase);
   useHeadDrag(root);
 
@@ -319,26 +341,9 @@ export function MenuBarPopover() {
     (input.current ?? root.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
   });
 
-  // The pause countdown moves while the window is up, and only then.
-  const [clock, setClock] = useState(() => Date.now());
-  const pausing = shown && !locked && snap.pausedUntil !== null;
+  // Opening puts the keyboard on the first thing that needs the person, else in the box.
   useEffect(() => {
-    if (!pausing) return;
-    setClock(Date.now());
-    const t = setInterval(() => setClock(Date.now()), 15_000);
-    return () => clearInterval(t);
-  }, [pausing, snap.pausedUntil]);
-  const paused = !locked && snap.pausedUntil !== null && snap.pausedUntil > Math.max(clock, Date.now());
-
-  // Opening shows a conversation that is still going or just ended, and puts the keyboard on the first thing that needs the person,
-  // else in the box.
-  const aside = useRef(false);
-  useEffect(() => {
-    // Only stepping aside for a picture or files for the box: it comes back to the view the person left, whatever that was.
-    if (!shown) { aside.current = picturePending.peek() || filesPending.peek(); return; }
-    const c = glance.peek()?.chat;
-    if (aside.current) aside.current = false;
-    else if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
+    if (!shown) return;
     const t = requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>("[data-needs]") ?? input.current ?? root.current?.querySelector<HTMLElement>(".mb-tile"))?.focus());
     return () => cancelAnimationFrame(t);
   }, [shown]);
@@ -373,14 +378,11 @@ export function MenuBarPopover() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", on); };
   }, []);
 
-  const waiting = model ? model.counts.requests : snap.pendingApprovals;
-  const running = model ? runningOf(model) : 0;
   const state = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
   // In the conversation, what this run is doing and what it waits for is said once, under the words that started it. The head only
   // adds what is not on this screen: a pause, and other work.
   const others = running - (chat?.busy ? 1 : 0);
   const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
-  const face: MiniMood = locked ? "paused" : talking?.phase === "listening" ? "listening" : talking?.phase === "speaking" ? "speaking" : paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
   const box = { modes, text, onText: setText, files, onFiles: setFiles, gone, onGone: () => setGone(false), inputRef: input, voice: !!model?.voice && !(here && chat?.busy), onVoice: startTalk };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 

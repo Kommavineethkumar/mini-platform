@@ -8,12 +8,11 @@ export interface UnfoldGeo { w: number; h: number; x: number; below: boolean; r:
 export interface Box { l: number; t: number; r: number; b: number }
 
 /** The motion in ms at its normal length; everything below is a part of it. */
-export const LENGTH = 560;
+export const LENGTH = 640;
 /** From here on the shape is the window, to the pixel, and what is under it may show. */
-export const LANDED = 300;
-/** Closing is the same motion backwards, this many times as fast: under a fifth of a second, since the window keeps the keyboard until
- *  it is gone. */
-export const FOLD_RATE = 3;
+export const LANDED = 384;
+/** Closing is the same motion backwards, faster so it never holds the person up, yet slow enough to read cleanly without flickering. */
+export const FOLD_RATE = 2.25;
 /** How many pictures a second are worked out; between two of them the browser goes in a straight line. */
 const RATE = 60;
 /** The face as it is drawn, and how much of the drop it fills. */
@@ -32,19 +31,33 @@ const wave = (ms: number, from: number, to: number) => (ms > from && ms < to ? M
 /** The shape's four edges at `ms`, with the icon above the window. */
 export function boxAt(ms: number, { w, h, x, r }: UnfoldGeo): Box {
   const at = clamp(x, r, w - r);
-  // The far edge leads, as a drop's does; the sides follow. The near edge comes off the window's for a moment.
-  return { l: lerp(at - r, 0, glide(ms, 70, LANDED)), t: 9 * wave(ms, 10, 230), r: lerp(at + r, w, glide(ms, 70, LANDED)), b: lerp(2 * r + 4, h, glide(ms, 30, LANDED - 10)) };
+  // Anchored flush to the icon's edge (`t: 0`) so the drop emerges directly from the menu bar icon with no gap.
+  // The far edge leads smoothly, and the sides follow right behind until the shape fills the window at `LANDED`.
+  return {
+    l: lerp(at - r, 0, glide(ms, 55, LANDED)),
+    t: 0,
+    r: lerp(at + r, w, glide(ms, 55, LANDED)),
+    b: lerp(2 * r + 2, h, glide(ms, 20, LANDED - 14)),
+  };
 }
 
 /** How large the drop is while it comes out, before its edges set off. */
-export const bornAt = (ms: number) => lerp(.2, 1, glide(ms, 0, 90));
+export const bornAt = (ms: number) => lerp(.28, 1, glide(ms, 0, 110));
 
-/** Mini's face: its middle and its size, which gives a little as it goes and when it lands. */
+/** Mini's face: its middle and its size, which gives a little as it goes and settles cleanly before handoff. */
 export function faceAt(ms: number, geo: UnfoldGeo): { x: number; y: number; sx: number; sy: number } {
   const { r, w, h, x } = geo, to = geo.face ?? { x: w / 2, y: h * .36, size: 2 * r };
-  const side = glide(ms, 80, 340), size = lerp(2 * r * IN_DROP * bornAt(ms), to.size, glide(ms, 40, 250)) / FACE;
-  const give = .13 * wave(ms, 40, 200) - .1 * wave(ms, 270, 380) + .04 * wave(ms, 370, 470);
-  return { x: lerp(clamp(x, r, w - r), to.x, side), y: lerp(r + 2, to.y, glide(ms, 40, 320)) + Math.min(26, h * .08) * wave(ms, 40, 330), sx: size * (1 - give), sy: size * (1 + give) };
+  const born = bornAt(ms);
+  const side = glide(ms, 70, 410), size = lerp(2 * r * IN_DROP * born, to.size, glide(ms, 45, 320)) / FACE;
+  const give = .08 * wave(ms, 45, 220) - .06 * wave(ms, 310, 440) + .025 * wave(ms, 440, 540);
+  // Track the visual centre of the growing drop as it emerges from the icon edge, then glide over to the head.
+  const dropY = (r + 1) * born;
+  return {
+    x: lerp(clamp(x, r, w - r), to.x, side),
+    y: lerp(dropY, to.y, glide(ms, 55, 390)) + Math.min(18, h * .05) * wave(ms, 55, 390),
+    sx: size * (1 - give),
+    sy: size * (1 + give),
+  };
 }
 
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
@@ -64,7 +77,7 @@ export function partsOf({ l, t, r: right, b }: Box, r: number): Record<Part, str
   };
 }
 
-/** The keyframes of every part, of the light in the shape, and of the face, for the whole motion. */
+/** The keyframes of every part, of the warm light clipped inside the shape, and of the face, for the whole motion. */
 export function unfoldFrames(geo: UnfoldGeo): Record<Part | "drop" | "light" | "face", Keyframe[]> {
   const n = Math.round(LENGTH / 1000 * RATE);
   const out: Record<string, Keyframe[]> = { drop: [], light: [], face: [] };
@@ -72,13 +85,18 @@ export function unfoldFrames(geo: UnfoldGeo): Record<Part | "drop" | "light" | "
   const turn = (y: number) => (geo.below ? geo.h - y : y);
   // The face's place is the window's own; for an icon under the window the whole course is worked out upside down.
   const course: UnfoldGeo = geo.below && geo.face ? { ...geo, face: { ...geo.face, y: geo.h - geo.face.y } } : geo;
+  const inset = 1;
+  const innerR = px(Math.max(0, geo.r - inset));
   for (let i = 0; i <= n; i++) {
     const offset = i / n, ms = offset * LENGTH;
     const up = boxAt(ms, course), box = geo.below ? { ...up, t: turn(up.b), b: turn(up.t) } : up;
     const parts = partsOf(box, geo.r);
     for (const p of PARTS) out[p]?.push({ offset, transform: parts[p] });
     out.drop?.push({ offset, transform: `scale(${num(bornAt(ms))})` });
-    out.light?.push({ offset, transform: `translate(${px(box.l)}, ${px(box.t)}) scale(${num((box.r - box.l) / PART)}, ${num((box.b - box.t) / PART)})` });
+    out.light?.push({
+      offset,
+      clipPath: `inset(${px(box.t + inset)} ${px(Math.max(0, geo.w - box.r + inset))} ${px(Math.max(0, geo.h - box.b + inset))} ${px(box.l + inset)} round ${innerR})`,
+    });
     const f = faceAt(ms, course);
     out.face?.push({ offset, transform: `translate(${px(f.x)}, ${px(turn(f.y))}) scale(${num(f.sx)}, ${num(f.sy)})` });
   }

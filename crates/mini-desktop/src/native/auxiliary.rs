@@ -29,6 +29,8 @@ pub(super) struct Menubar {
     pub unfold: Option<((f64, bool), Instant)>,
     /// It is on screen but not to be seen until then: what its page last drew is the finished window of the time before.
     pub veiled: Option<Instant>,
+    /// It is fading smoothly in (when not unfolding out of its icon).
+    pub entering: Option<FadeIn>,
     /// It is on its way off the screen.
     pub leaving: Option<Leave>,
     /// What the desktop draws under its page (the glass and the shadow, macOS) is taken away.
@@ -76,16 +78,48 @@ pub(super) struct Fade {
 }
 
 impl Fade {
-    const LASTS: std::time::Duration = std::time::Duration::from_millis(140);
+    pub(super) const LASTS: std::time::Duration = std::time::Duration::from_millis(180);
 
     pub(super) fn new(now: Instant) -> Fade {
         Fade { since: now, next: now }
     }
 
-    /// How much of it still shows at `now`; `None`: nothing.
+    /// How much of it still shows at `now`; `None`: nothing. Smoothstep eases out both ends so it never snaps off.
     pub(super) fn at(&self, now: Instant) -> Option<f64> {
         let t = now.saturating_duration_since(self.since).as_secs_f64() / Self::LASTS.as_secs_f64();
-        (t < 1.0).then(|| (1.0 - t).powi(2))
+        (t < 1.0).then_some(1.0 - t * t * (3.0 - 2.0 * t))
+    }
+}
+
+/// Smooth native window fade-in when not unfolding out of the icon: holds one frame at `HARDLY` when waking a reused
+/// window so the webview paints fresh content before becoming visible, eliminating any stale-frame flash.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FadeIn {
+    since: Instant,
+    from: f64,
+    next: Instant,
+}
+
+impl FadeIn {
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(16);
+    pub(super) const LASTS: std::time::Duration = std::time::Duration::from_millis(160);
+
+    pub(super) fn new(now: Instant, from: f64, wait: bool) -> FadeIn {
+        let since = if wait { now + Self::WAIT } else { now };
+        FadeIn { since, from: from.clamp(0.0, 1.0), next: since }
+    }
+
+    /// The alpha at `now`, and whether the fade-in has completed.
+    pub(super) fn at(&self, now: Instant) -> (f64, bool) {
+        if now < self.since {
+            return (self.from, false);
+        }
+        let t = now.saturating_duration_since(self.since).as_secs_f64() / Self::LASTS.as_secs_f64();
+        if t >= 1.0 {
+            return (1.0, true);
+        }
+        let ease = 1.0 - (1.0 - t).powi(3);
+        (self.from + (1.0 - self.from) * ease, false)
     }
 }
 
@@ -167,10 +201,10 @@ const TORN: f64 = 8.0;
 const LATE_MOVE: std::time::Duration = std::time::Duration::from_millis(500);
 /// How long the window may show nothing while its page gets ready to unfold it, and, once the page has been told to, until it must have.
 /// After that it is an ordinary window, whatever the page does.
-const UNFOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(900);
-const UNFOLD_PLAY: std::time::Duration = std::time::Duration::from_millis(600);
-/// How long the page may take to put the window back into its icon. It needs under a fifth of a second.
-const FOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
+const UNFOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(1000);
+const UNFOLD_PLAY: std::time::Duration = std::time::Duration::from_millis(750);
+/// How long the page may take to put the window back into its icon.
+const FOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// A page draws nothing while its window is hidden, so the window is not to be seen until the page says that it has drawn, or this long.
 const VEIL: std::time::Duration = std::time::Duration::from_millis(250);
 /// On screen, so that its page draws, and not to be seen.
@@ -778,6 +812,17 @@ impl Native {
         if self.menubar_state.unfold.is_some_and(|(_, by)| by <= now) {
             self.menubar_unfolded();
         }
+        if let Some(mut enter) = self.menubar_state.entering.filter(|e| e.next <= now) {
+            let (alpha, done) = enter.at(now);
+            if let Some(m) = &self.menubar {
+                Current::set_alpha(&m.window, alpha.max(HARDLY));
+            }
+            enter.next = now + Glide::STEP;
+            self.menubar_state.entering = (!done).then_some(enter);
+            if !done {
+                wake_by(enter.next);
+            }
+        }
         if let Some(leaving) = self.menubar_state.leaving.filter(|l| l.next() <= now) {
             match leaving {
                 Leave::Fade(mut f) if f.at(now).is_some() => {
@@ -800,7 +845,16 @@ impl Native {
             self.menubar_state.height = (!there).then_some(glide);
         }
         let step = self.menubar_state.height.map(|g| g.next);
-        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by), self.menubar_state.leaving.map(Leave::next), step].into_iter().flatten().min()
+        [
+            self.menubar_state.veiled,
+            self.menubar_state.unfold.map(|(_, by)| by),
+            self.menubar_state.entering.map(|e| e.next),
+            self.menubar_state.leaving.map(Leave::next),
+            step,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
@@ -823,9 +877,22 @@ impl Native {
             from = Some(crate::window_state::popover_origin(anchor, rect));
             rect
         });
+        let now = Instant::now();
         let from = from.filter(|_| !matches!(back, Some(Leave::Fade(_))));
-        self.menubar_state.unfold = from.filter(|_| crate::platform::may_move(self.unfold)).map(|from| (from, Instant::now() + UNFOLD_WAIT));
-        self.menubar_state.veiled = self.menubar_state.unfold.filter(|_| drawn && back.is_none()).map(|_| Instant::now() + VEIL);
+        self.menubar_state.unfold = from.filter(|_| crate::platform::may_move(self.unfold)).map(|from| (from, now + UNFOLD_WAIT));
+        self.menubar_state.veiled = self.menubar_state.unfold.filter(|_| drawn && back.is_none()).map(|_| now + VEIL);
+        let smooth_open = !cfg!(windows) && self.menubar_state.unfold.is_none() && crate::platform::may_move(crate::unfold_dock::Pref { on: true, ..self.unfold });
+        self.menubar_state.entering = if smooth_open {
+            let (start_alpha, wait) = match back {
+                Some(Leave::Fade(f)) => (f.at(now).unwrap_or(HARDLY).max(HARDLY), false),
+                _ => (HARDLY, drawn),
+            };
+            let enter = FadeIn::new(now, start_alpha, wait);
+            wake_by(enter.next);
+            Some(enter)
+        } else {
+            None
+        };
         if self.menubar_state.unfold.is_some() {
             // Turning round, it still has its panel until its page has covered it.
             if back.is_none() {
@@ -844,7 +911,14 @@ impl Native {
         let shown = self.menubar_shown(true);
         if let Some(m) = &self.menubar {
             let _ = m.window.set_ignore_cursor_events(false);
-            Current::set_alpha(&m.window, if self.menubar_state.veiled.is_some() { HARDLY } else { 1.0 });
+            let alpha = if self.menubar_state.veiled.is_some() {
+                HARDLY
+            } else if let Some(enter) = self.menubar_state.entering {
+                enter.from.max(HARDLY)
+            } else {
+                1.0
+            };
+            Current::set_alpha(&m.window, alpha);
         }
 
         #[cfg(target_os = "linux")]
@@ -852,8 +926,14 @@ impl Native {
             crate::gtk_window::set_panel_parent(&m.window, self.panel_parent().as_deref());
         }
         if let Some(m) = self.menubar.as_mut() {
-            m.window.set_inner_size(LogicalSize::new(w, h));
-            m.window.set_outer_position(LogicalPosition::new(x, y));
+            // Move and size in one AppKit call on macOS so no frame shows the window at its old size or place.
+            #[cfg(target_os = "macos")]
+            crate::macos::place_window(&m.window, crate::magnet::Rect { x, y, w, h });
+            #[cfg(not(target_os = "macos"))]
+            {
+                m.window.set_inner_size(LogicalSize::new(w, h));
+                m.window.set_outer_position(LogicalPosition::new(x, y));
+            }
             #[cfg(any(target_os = "macos", windows))]
             let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
             m.show_with_keyboard();
@@ -977,12 +1057,14 @@ impl Native {
         let Some((x, y, w, h)) = self.menubar_rect(target, height) else { return };
         let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
         self.menubar_state.placed = Some((x, y));
-        // In one go on macOS, with its top edge where it is, so no frame shows the new size in the old place.
+        // In one AppKit frame update on macOS so position and height never fight across two queued Tao calls.
         #[cfg(target_os = "macos")]
-        crate::macos::set_height(&m.window, h);
+        crate::macos::place_window(&m.window, crate::magnet::Rect { x, y, w, h });
         #[cfg(not(target_os = "macos"))]
-        m.window.set_inner_size(LogicalSize::new(w, h));
-        m.window.set_outer_position(LogicalPosition::new(x, y));
+        {
+            m.window.set_inner_size(LogicalSize::new(w, h));
+            m.window.set_outer_position(LogicalPosition::new(x, y));
+        }
         #[cfg(any(target_os = "macos", windows))]
         let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
     }
@@ -1095,6 +1177,7 @@ impl Native {
         self.menubar_state.asking = None;
         self.menubar_state.asked_away = false;
         self.menubar_state.height = None;
+        self.menubar_state.entering = None;
         let Some(m) = self.menubar.as_mut().filter(|m| m.shown) else { return };
         m.shown = false;
         // Not seen yet, there is nothing to take away softly.
@@ -1105,8 +1188,8 @@ impl Native {
             self.menubar_gone();
             return;
         }
-        if let Some(Leave::Fold(by)) = self.menubar_state.leaving {
-            wake_by(by);
+        if let Some(leaving) = self.menubar_state.leaving {
+            wake_by(leaving.next());
         }
         // What is under it is the person's again; the keyboard goes back as the window goes.
         let _ = m.window.set_ignore_cursor_events(true);
@@ -1120,6 +1203,7 @@ impl Native {
     /// The window is closed and nothing of it is to be seen any more: off the screen with it.
     fn menubar_gone(&mut self) {
         let told = matches!(self.menubar_state.leaving.take(), Some(Leave::Fold(_)));
+        self.menubar_state.entering = None;
         let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {
             if RELEASE_HIDDEN_AUX {
@@ -1137,7 +1221,8 @@ impl Native {
         }
         if let Some(m) = &self.menubar {
             // Now, not when it opens: a compositor may show a window's first frame before it hears how faint it is.
-            Current::set_alpha(&m.window, if crate::platform::may_move(self.unfold) { HARDLY } else { 1.0 });
+            let pre_veil = !cfg!(windows) && crate::platform::may_move(crate::unfold_dock::Pref { on: true, ..self.unfold });
+            Current::set_alpha(&m.window, if pre_veil { HARDLY } else { 1.0 });
         }
         self.run_in_shell(&scripts::glance_watch_script(false, false));
     }

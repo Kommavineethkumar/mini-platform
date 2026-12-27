@@ -220,11 +220,18 @@ fn draw_mark(rgba: &mut [u8], side: u32, art: Art, mark: crate::glance::TrayMark
     for y in 0..side {
         for x in 0..side {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-            let px = &mut rgba[((y * side + x) * 4) as usize..][..4];
-            if d <= radius {
-                px.copy_from_slice(&colour);
-            } else if d <= ring {
-                px[3] = 0;
+            if d < ring + 0.5 {
+                let px = &mut rgba[((y * side + x) * 4) as usize..][..4];
+                let dot = (0.5 - (d - radius)).clamp(0.0, 1.0);
+                let clear = (0.5 - (d - ring)).clamp(0.0, 1.0);
+                if dot >= 1.0 {
+                    px.copy_from_slice(&colour);
+                } else if dot > 0.0 {
+                    px[..3].copy_from_slice(&colour[..3]);
+                    px[3] = (colour[3] as f32 * dot).round() as u8;
+                } else if clear > 0.0 {
+                    px[3] = (px[3] as f32 * (1.0 - clear)).round() as u8;
+                }
             }
         }
     }

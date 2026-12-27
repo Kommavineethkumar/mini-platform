@@ -10,54 +10,51 @@ icon avatar as animated one. That will also reflect the state or status of Mini.
 
 ## The window
 
-Mini's opening, small and quick, for a window that opens many times a day: 560 ms (1.75 × `--dur-settle`) on one clock.
+Mini's opening, small and quick, for a window that opens many times a day: 640 ms (2 × `--dur-settle`) on one clock.
 
-1. **Drop (0–15%).** A drop of warm glass comes out of the icon, with Mini's face in it.
-2. **Grow (5–54%).** Its edges run to the window's edges, the far one first and the sides after it, while it cools from Mini's orange to
-   the window's own colour. The face swings over to its place in the head.
-3. **Clear (54–88%).** What is left of the glass goes, the rows rise under it, and Mini blinks.
+1. **Drop (0–17%).** A drop of warm glass emerges flush from the icon edge, with Mini's face in it.
+2. **Grow (5–60%).** Its edges run smoothly to the window's edges, the far one first and the sides right behind it, while the warm wash cools away to the window's own colour. The face glides over to its place in the head.
+3. **Clear (60–92%).** What is left of the glass clears, the rows rise under it, and Mini blinks before handing off cleanly to the head's own face.
 
 **One outline from the first frame to the last.** The drop is a rounded box with the window's own corner radius and hairline, at first as
-small as those corners allow, which is a circle. So the outline that arrives is the one that stays: nothing is cut off by the window's edge,
+small as those corners allow, which is a circle anchored flush to the icon edge. So the outline that arrives is the one that stays: nothing is cut off by the window's edge,
 and no line snaps in when the glass goes. (Asked for on December 24: "even more smoother and richer, including no visual regression for
 animation for the borders or outlines". Before, the drop was one large circle that the window's edge cut flat, its size jumped and then
 stood still, and the window's line came at the end.)
 
 - It comes out of the icon wherever that is: the desktop says how far along the window's edge, and which edge (a taskbar at the bottom of
   the screen turns the motion over). Opened by its key with no icon to be found, it comes out of the corner the system keeps its icons in.
-- A window the person keeps open somewhere else (D131) has no icon to come out of, and opens as before. So does one that only stepped
-  aside for a picture of the screen.
+- A window the person keeps open somewhere else (D131) has no icon to come out of, and opens with a smooth native fade-in (`FadeIn`, 160 ms). So does one with the switch off.
 - **Never in the way.** The window under the glass takes keys and presses from its first frame. Any key, press or scroll ends the motion.
 - In a view without Mini's face (the control panel, a bot's conversation) the face melts into the glass.
 - Reduced motion, motion off, macOS Low Power Mode and Windows battery saver: no unfolding.
 
 **How.** `pages/menubar/unfold.tsx` plays it when `menubarShown` carries `unfold: {x, below}` (`window_state::popover_origin`).
-`unfoldShape.ts` works out where everything is, 60 times a second, and is tested without a screen: the shape is nine parts (four corners,
-four edges, a middle), and each is put in place by a transform. A corner only moves and an edge gets longer along itself, so no line is
-ever stretched. They lie 1 px over each other, so no gap shows between two of them. The colours and the fading are `unfold.css`. macOS draws a glass panel and a shadow behind the page, which would show as a finished empty window
-under the drop. So the desktop takes both away (`macos::show_panel`) until the page says that the warm glass covers the window
-(`{type:"menubar.unfolded"}`). It gives them back on its own 0.9 s after the window opened, or 0.6 s after the page was told to
+`unfoldShape.ts` works out where everything is, 60 times a second, and is tested without a screen: the shape is nine static `--sheet` parts (four corners,
+four edges, a middle), each put in place by a transform with no per-frame `background-color` repaints. A corner only moves and an edge gets longer along itself, so no line is
+ever stretched. They lie 1 px over each other, so no gap shows between two of them. The warm wash (`.mu-light`) is clipped strictly inside the 1 px hairline via `clip-path` and cools away by `opacity` alone. The colours and fading are `unfold.css`. macOS draws a glass panel and a shadow behind the page, which would show as a finished empty window
+under the drop. So the desktop takes both away (`macos::show_panel`) until the page says that the opaque glass covers the window
+(`{type:"menubar.unfolded"}`). It gives them back on its own 1.0 s after the window opened, or 0.75 s after the page was told to
 play, whatever the page does.
 
 A page draws nothing while its window is hidden, so a window that opens again would first show the finished window of the time before.
-On macOS and Linux it stays all but invisible until the page says that its first frames are drawn (`{type:"menubar.unfolding"}`), or for
-0.25 s; the motion waits 50 ms for that. What moves is made of `transform` and `opacity` only: these run apart from the page, which is busy
-when the window is new.
+On macOS and Linux it stays all but invisible until the page paints two clean `t = 0` frames and sends `{type:"menubar.unfolding"}` (or for
+0.25 s at most). All animations stay paused at `t = 0` (`data-hold`) until unveil, then start together in one tick so the person never misses the opening frames. Everything that moves runs on the compositor (`transform`, `opacity`, `clip-path`).
 
 ## Closing
 
 Asked for on December 24: "The closing motion of the menu bar needs to be handled, right now it disappears suddenly." Closed, the window goes
-back into the icon: **the opening run backwards, three times as fast** (`FOLD_RATE`; 187 ms). The glass comes over the rows, the face leaves
-the head, and the drop shrinks into the icon. It is one set of animations with one clock, so it can turn round at any moment: closed while it
+back into the icon: **the opening run backwards, faster** (`FOLD_RATE = 2.25`; 284 ms). The glass comes over the rows, the face leaves
+the head, and the drop glides smoothly back into the icon. It is one set of animations with one clock, so it can turn round at any moment: closed while it
 still opens, it goes back from there, and opened again half way, it comes out again from there.
 
-- It is under a fifth of a second because the window has the keyboard until it is gone. It is closed for the desktop from the first moment:
+- Under a third of a second: fast enough never to get in the way, slow enough to read smoothly without flickering. It is closed for the desktop from the first moment:
   presses go to what is under it.
 - `native/auxiliary.rs` keeps the window on screen meanwhile (`Leave::Fold`). `menubarShown` says `shown: false` with the same
   `unfold: {x, below}`. The page answers `{type:"menubar.folding"}` once the glass covers the window, and macOS's own glass and shadow
-  go, then `{type:"menubar.folded"}`, and the window goes. Whatever the page does, it is gone after 0.4 s.
-- A window the person keeps open somewhere else has no icon to go back into, and with the switch off there is no such motion: both fade in
-  140 ms (`Leave::Fade`; not on Windows, where this window cannot fade).
+  go, then `{type:"menubar.folded"}`, and the window goes. Whatever the page does, it is gone after 0.5 s.
+- A window the person keeps open somewhere else has no icon to go back into, and with the switch off there is no such motion: both fade smoothly in
+  180 ms (`Leave::Fade`; not on Windows, where this window cannot fade).
 - At once, as before: reduced motion, motion off, a saved battery, a lock, and stepping aside for a picture of the screen.
 
 While the window is open the main window looks as it did: the person is still in Mini (`menubarHasPerson` in `state/desktopBridge.ts`). Its
@@ -66,8 +63,8 @@ chrome does not dim, and with the Pointer tail on the island's pill does not com
 ## Its height
 
 The window is as tall as what is in it. While it is seen to open it keeps the height it has, and takes the new one after. Then a new height
-(another view, an answer that grows) is a glide of 200 ms (`auxiliary::Glide`), on macOS with the top edge held in the same step
-(`macos::set_height`). Only with the switch on. Linux changes height at once: while a window shrinks there, WebKitGTK draws the page's last
+(another view, an answer that grows) is a glide of 200 ms (`auxiliary::Glide`), on macOS moved and resized in one atomic AppKit step
+(`macos::place_window`). Only with the switch on. Linux changes height at once: while a window shrinks there, WebKitGTK draws the page's last
 picture on the window's lower edge with its top cut off, for as long as the glide would last.
 
 ## The icon

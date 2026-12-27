@@ -2828,7 +2828,13 @@ mod tests {
         let steps: Vec<_> = (0..20).map(|i| f.at(now + Duration::from_millis(10 * i))).collect();
         assert_eq!(steps[0], Some(1.0));
         assert!(steps.windows(2).all(|w| w[1].unwrap_or(0.0) <= w[0].unwrap_or(0.0)));
-        assert_eq!(f.at(now + Duration::from_millis(140)), None);
+        assert_eq!(f.at(now + Fade::LASTS), None);
+        // A fade-in holds for one frame when waking a reused window, then rises monotonically to 1.0.
+        let fi = super::auxiliary::FadeIn::new(now, 0.01, true);
+        assert_eq!(fi.at(now), (0.01, false));
+        let in_steps: Vec<_> = (0..20).map(|i| fi.at(now + Duration::from_millis(10 * i)).0).collect();
+        assert!(in_steps.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(fi.at(now + Duration::from_millis(16) + super::auxiliary::FadeIn::LASTS), (1.0, true));
     }
 
     #[test]

@@ -1184,7 +1184,7 @@ button.mb-stat:hover {
    Opening: the panel drops in from the menu bar and its parts follow one after another. A row that arrives while the
    popover is up rises in the same way. Every duration is a token, so Reduce Motion (tokens.css) shortens them, and the
    rules at the end stop what would still move. */
-@keyframes mb-drop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes mb-drop { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes mb-rise { from { opacity: 0; transform: translateY(5px); } }
 @keyframes mb-pop-in { from { opacity: 0; transform: scale(.6); } }
 @keyframes mb-turn { to { transform: rotate(360deg); } }
@@ -1195,6 +1195,12 @@ button.mb-stat:hover {
 .mb-pop.is-open {
   transform-origin: top center;
   animation: mb-drop var(--dur-enter) var(--ease) backwards;
+}
+
+/* On macOS the native floating panel owns the rounded vibrancy glass, shadow, and window fade-in: translating .mb-pop
+   would shift its 1px hairline border out of alignment with the native rounded mask. */
+html.mini-macos .mb-pop.is-open:not([data-unfold]) {
+  animation: none;
 }
 
 .mb-pop.is-open .mb-sec,

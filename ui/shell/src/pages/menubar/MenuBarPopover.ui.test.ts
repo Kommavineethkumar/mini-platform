@@ -934,9 +934,34 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
       await reopen({ unfold: { x: 180, below: false } });
       expect(calls.map((c) => c.part).sort()).toEqual(["drop", "face", "light", ...PARTS].sort());
       expect(new Set(calls.map((c) => JSON.stringify(c.timing))).size).toBe(1);
+      // Anchored flush to the icon's edge (`0px` at top) so the drop emerges directly from the menu bar with no gap.
+      expect(layer()?.querySelector<HTMLElement>('[data-p="drop"]')?.style.transformOrigin).toBe("180px 0px");
       await session({ kept: true, unfold: { x: 180, below: false } });
       expect(calls).toHaveLength(PARTS.length + 3);
     } finally { proto.animate = was; }
+  });
+
+  it("holds fresh openings paused at t=0 until unveiled, then plays from 0", async () => {
+    const anims: { currentTime: number; paused: number; played: number }[] = [];
+    const proto = HTMLElement.prototype as { animate?: unknown }, was = proto.animate;
+    proto.animate = () => {
+      const a = { currentTime: 0, playbackRate: 1, paused: 0, played: 0, cancel() {}, pause() { a.paused += 1; }, play() { a.played += 1; } };
+      anims.push(a);
+      return a;
+    };
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-glass") ? { animationDuration: "0.64s", animationDelay: "0s" } as CSSStyleDeclaration : real(el, pseudo)));
+    try {
+      await reopen({ unfold: { x: 180, below: false } });
+      expect(layer()?.hasAttribute("data-hold")).toBe(true);
+      expect(root.querySelector(".mb-pop")?.hasAttribute("data-hold")).toBe(true);
+      expect(anims.every((a) => a.paused === 1 && a.played === 0)).toBe(true);
+      await act(() => new Promise<void>((r) => setTimeout(r, 90)));
+      expect(drawn).toHaveBeenCalledTimes(1);
+      expect(layer()?.hasAttribute("data-hold")).toBe(false);
+      expect(root.querySelector(".mb-pop")?.hasAttribute("data-hold")).toBe(false);
+      expect(anims.every((a) => a.currentTime === 0 && a.played === 1)).toBe(true);
+    } finally { proto.animate = was; styles.mockRestore(); }
   });
 
   it("keeps its height while it is seen to open, and takes the new one after", async () => {
@@ -945,7 +970,7 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => tall);
     // The length of the motion comes from the styles, which are not there in a test.
     const real = window.getComputedStyle.bind(window);
-    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-p") ? { animationDuration: "0.56s", animationDelay: "0.05s" } as CSSStyleDeclaration : real(el, pseudo)));
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-glass") ? { animationDuration: "0.64s", animationDelay: "0s" } as CSSStyleDeclaration : real(el, pseudo)));
     try {
       await reopen({ unfold: { x: 180, below: false } });
       await act(() => new Promise<void>((r) => setTimeout(r, 120)));
@@ -992,7 +1017,7 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
       };
       // The length of the motion comes from the styles, which are not there in a test.
       const real = window.getComputedStyle.bind(window);
-      const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-p") ? { animationDuration: "0.56s", animationDelay: "0.05s" } as CSSStyleDeclaration : real(el, pseudo)));
+      const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-glass") ? { animationDuration: "0.64s", animationDelay: "0s" } as CSSStyleDeclaration : real(el, pseudo)));
       undo = () => { proto.animate = was; styles.mockRestore(); };
     });
     afterEach(() => { undo(); vi.restoreAllMocks(); });
@@ -1004,16 +1029,18 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
       await session({ shown: false, ...ICON });
       expect([phase(), root.querySelector(".mb-pop.is-open") !== null]).toEqual(["play", true]); // still up, with everything on it
       expect(moving).toHaveLength(PARTS.length + 3);
-      for (const a of moving) expect([a.currentTime, a.playbackRate, a.plays]).toEqual([610, -FOLD_RATE, 1]);
+      for (const a of moving) expect([a.currentTime, a.playbackRate, a.plays]).toEqual([LENGTH, -FOLD_RATE, 1]);
       expect(folded).not.toHaveBeenCalled();
       while (!folded.mock.calls.length && performance.now() - t0 < 2000) await wait(5);
-      // Fast enough not to hold anyone up: the window has the keyboard until then.
-      expect(LENGTH / FOLD_RATE).toBeLessThan(200);
+      // Fast enough not to hold anyone up, yet slow enough to read smoothly without flickering.
+      expect(LENGTH / FOLD_RATE).toBeGreaterThanOrEqual(220);
+      expect(LENGTH / FOLD_RATE).toBeLessThan(320);
       expect(folding).toHaveBeenCalledTimes(1);
       expect(folded).toHaveBeenCalledTimes(1);
       expect(must(folding.mock.invocationCallOrder[0])).toBeLessThan(must(folded.mock.invocationCallOrder[0]));
-      // Nothing of it shows until it opens again.
+      // Nothing of it shows until it opens again (the overlay itself is hidden via data-folded too).
       expect(phase()).toBe("folded");
+      expect(layer()?.hasAttribute("data-folded")).toBe(true);
       expect(root.querySelector(".mb-pop.is-open")).toBeNull();
       await session(ICON);
       expect(phase()).toBe("play");
@@ -1040,7 +1067,7 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
       for (const a of moving) a.currentTime = 200;
       await session({ shown: false, ...ICON });
       for (const a of moving) expect([a.currentTime, a.playbackRate]).toEqual([200, -FOLD_RATE]);
-      await wait(90);
+      await wait(120);
       expect(folded).toHaveBeenCalledTimes(1);
     });
 

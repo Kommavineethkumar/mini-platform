@@ -79,6 +79,14 @@ describe("the shape of the menu bar window as it opens", () => {
     expect(read(last?.transform).slice(0, 2)).toEqual([29, 29]);
   });
 
+  it("stays flush to the icon edge and clips the warm wash strictly inside the hairline", () => {
+    for (const geo of GEOS) {
+      for (const ms of times()) expect(boxAt(ms, geo).t).toBe(0);
+      const frames = unfoldFrames(geo).light;
+      expect(frames.every((f) => typeof f.clipPath === "string" && f.clipPath.startsWith("inset(") && f.clipPath.includes(" round "))).toBe(true);
+    }
+  });
+
   it("lands at the moment the styles show the window under it", () => {
     const css = readFileSync(new URL("./unfold.css", import.meta.url), "utf8");
     const at = Math.ceil(LANDED / LENGTH * 100);
