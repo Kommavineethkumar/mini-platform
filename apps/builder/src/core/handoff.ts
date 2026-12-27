@@ -183,8 +183,8 @@ export function makerStartParam(params: unknown): MakerStart | null {
   return { kind, ...(app ? { app } : {}), ...(point ? { point } : {}), ...(theme ? { theme } : {}) };
 }
 
-/** The id of a ready-made app, or that of a starter of the person's own as `ownEntry` (starters.ts) writes it. */
-const READY_ID = /^(?:[a-z]{2,20}|own:[\w-]{1,60}:\d{1,16})$/;
+/** The id of a ready-made app, a personal starter (`ownEntry`), or an organisation starter (`teamEntry`). */
+const READY_ID = /^(?:[a-z]{2,20}|(?:own|team):[\w-]{1,60}:\d{1,16})$/;
 /** `{ ready: "stock" }` or `{ ready: true }` in the view params: the list of ready-made apps, on one of them or on all. It opens and makes nothing. */
 export const readyParam = (params: unknown): string | true | null => {
   const p = rec(params);

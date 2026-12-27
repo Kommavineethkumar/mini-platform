@@ -2,6 +2,7 @@
 //! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
 
 pub mod announcement;
+pub mod builder_starters;
 pub mod doc_review;
 pub mod knowledge;
 pub mod check_digest;

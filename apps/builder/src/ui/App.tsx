@@ -158,6 +158,8 @@ import type { PlaceHost } from "../core/vibe/place";
 import { fixOf, lookTurn } from "../core/vibe/fix";
 import { type PutRight, useStyles } from "./useStyles";
 import { useStarters } from "./useStarters";
+import type { TeamStarterHost } from "../core/teamStarters";
+import { composeMoldableApp, MOLDABLE_EXPORT_INTENT, readMoldableExport } from "../core/moldableExport";
 import { inLineAsk, restyled, type HouseStyle } from "../core/vibe/styles";
 import { applyStyle, readStyle } from "../core/app/look";
 import { aheadOf, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
@@ -381,6 +383,8 @@ export interface Host extends TeamHost {
   startPrefs?: PrefsStore;
   /** Where the person's own starters are kept (core/starters.ts). Absent outside Mini, where they last while Builder is open. */
   starters?: KvLike;
+  /** Organisation-shared starters feed (core/teamStarters.ts). Absent outside an organisation. */
+  teamStarters?: TeamStarterHost;
   /** The words typed and not sent, kept on this device (core/typedWords.ts). Absent outside Mini. */
   typedWords?: TypedStore;
   /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
@@ -1375,22 +1379,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const starters = useStarters(host.starters ?? null, theme, atStart, (id) => {
     openMore("start");
     setReadyShelf((s) => ({ key: (s?.key ?? 0) + 1, id }));
-  });
+  }, host.teamStarters);
   // Start › Use this app: a ready-made app (core/ready) as a new app of the person's own, at version 1. No model takes part, so it is
   // there at once; its plan is kept with it, so a later change by asking knows what the app is.
   // `choices`: what the person made their own in the gallery (core/starterChoices.ts), on the page as it was tried there.
   const useReady = async (id: string, choices?: StarterChoices) => {
     try {
-      // One of the person's own keeps the look it was kept with; a ready-made one takes that of the place.
+      // Personal and team-shared starters keep the look they were kept with; built-in ready-made ones take that of the place.
       const mine = starters.open(id), { plan, ...made } = await (mine ?? makeReady(id)), page = mine ? made : { ...made, html: styles.made(made.html) };
       const { starterOffers, withChoices } = await import("../core/starterChoices");
       const got = choices ? withChoices(page, choices) : page;
       if ("problem" in got) throw new Error(got.problem);
-      await openMade({ ...got, plan }, { ask: mine ? `Start from my starter ${made.header.name}` : readyAsk(made.header.name), say: starterOffers(got).examples ? READY_SAY : READY_SAY_EMPTY, dressed: true });
+      const fromTeam = id.startsWith("team:");
+      await openMade({ ...got, plan }, { ask: mine ? (fromTeam ? `Start from shared starter ${made.header.name}` : `Start from my starter ${made.header.name}`) : readyAsk(made.header.name), say: starterOffers(got).examples ? READY_SAY : READY_SAY_EMPTY, dressed: true });
     } catch (e) { setArrivalProblem(`This app could not be opened. ${e instanceof Error ? e.message : String(e)}`); }
   };
   /** Opens an app that Builder wrote by itself as a new app of the person's own. `rows`: what is kept beside it before it shows. */
-  const openMade = async ({ html, header, plan }: { html: string; header: AppHeader; plan: string }, how: { ask: string; say: string; dressed?: true; rows?: HeldRows; from?: Arrival["seed"] }) => {
+  const openMade = async ({ html, header, plan }: { html: string; header: AppHeader; plan: string }, how: { ask: string; say: string; dressed?: true; rows?: HeldRows; from?: Arrival["seed"]; origin?: Omit<Origin, "project"> }) => {
     const base = currentDraft.current ?? draft;
     stop();
     cancelPendingSave();
@@ -1404,6 +1409,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (how.from && fresh.projectId) {
       const { material: _, ...from } = originOf(fresh.projectId, how.from.seed, how.from.app, how.from.appName ?? "", Date.now());
       origins.keep(from);
+      setArrival(null);
+    } else if (how.origin && fresh.projectId) {
+      origins.keep({ ...how.origin, project: fresh.projectId });
       setArrival(null);
     }
     setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
@@ -2220,6 +2228,44 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // box; nothing is made until the person presses Make it. Offered once, as a hand-off is.
   const onHanded = useRef<(i: { intent: string; data: unknown; from?: string }) => Promise<void>>(async () => {});
   onHanded.current = async ({ intent, data, from }) => {
+    if (intent === MOLDABLE_EXPORT_INTENT) {
+      if (runCtl.current && host.another) { host.another({ intent, data, ...(from ? { from } : {}) }); return; }
+      const exp = readMoldableExport(data);
+      if (!exp || exp === "old") {
+        if (!exp) { setArrival(null); setArrivalProblem("Builder could not read what was sent from Moldable. Try exporting again."); setWorking(false); setAtStart(true); }
+        return;
+      }
+      if (handedIn.current.has(exp.id)) return;
+      handedIn.current.add(exp.id);
+      let seen: string[] = [];
+      try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+      if (seen.includes(exp.id)) return;
+      void host.handoffsSeen?.set(addSeen(seen, exp.id)).catch(() => {});
+      try {
+        const made = composeMoldableApp(exp);
+        await openMade(made, {
+          ask: `Promote Moldable ${exp.kind} “${exp.title}”`,
+          say: `Promoted your Moldable ${exp.kind} into a ready-to-use Mini app. Try it in the preview, edit it here, or publish and package it.`,
+          dressed: true,
+          ...(exp.back ? {
+            origin: {
+              at: Date.now(),
+              app: from || "dev.mini.moldable",
+              appName: senderOf(from || "dev.mini.moldable").name,
+              kind: exp.kind === "page" ? "page" : "file",
+              title: exp.title,
+              back: exp.back,
+            },
+          } : {}),
+        });
+      } catch (e) {
+        setArrival(null);
+        setArrivalProblem(`Builder could not package that Moldable ${exp.kind}. ${e instanceof Error ? e.message : String(e)}`);
+        setWorking(false);
+        setAtStart(true);
+      }
+      return;
+    }
     if (intent !== MAKE_APP_INTENT || !host.model) return;
     if (runCtl.current && host.another) { host.another({ intent, data, ...(from ? { from } : {}) }); return; }
     const app = from ?? "";
@@ -2733,7 +2779,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
+          onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} {...(starters.team ? { teamStarters: starters.team } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}

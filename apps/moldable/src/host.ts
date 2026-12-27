@@ -2,6 +2,7 @@
 import { copyText } from "@mini/kit/src/copyText";
 import { mini } from "@mini/sdk";
 import { askForFolder } from "@mini/sdk/workspaceFolder";
+import { MOLDABLE_EXPORT_INTENT, type MoldableExport } from "./core/builderExport";
 import { Session } from "./core/session";
 import { hostGlobals, workspaceOver } from "./workspace";
 import { loadSamplePages } from "./pages";
@@ -93,5 +94,7 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy: copyText, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), team, onStored };
+  const exportToBuilder = async (data: MoldableExport) =>
+    (await mini.intents.send({ intent: MOLDABLE_EXPORT_INTENT, data })).ok === true;
+  return { session, store, workspace: ws, copy: copyText, loadSample: () => loadSamplePages(store), listActions, keepInNotes, exportToBuilder, folder, openPages: openRows(store, ws), team, onStored };
 }

@@ -1,4 +1,5 @@
 // What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
+import type { MoldableExport } from "./core/builderExport";
 import type { Session } from "./core/session";
 import type { MiniShared } from "@mini/sdk";
 import type { FolderGate } from "./folderGate";
@@ -49,6 +50,11 @@ export interface Services {
    * True once Notes has it; false when it was cancelled or there is no Notes. Absent where there is no Mini to hand it to.
    */
   keepInNotes?(markdown: string): Promise<boolean>;
+  /**
+   * "Export to Builder…": hands a local script, view or notebook page to Builder as a runnable Mini app draft
+   * (`builder.moldable.export` intent). True once Builder accepts it; false when cancelled or Builder is not installed.
+   */
+  exportToBuilder?(data: MoldableExport): Promise<boolean>;
   /**
    * The workspace folder taken back on the map (accessTaken.ts): the gate every read of `workspace` passes, and the way to
    * Moldable's page in the Library. Absent where Mini sends no word.

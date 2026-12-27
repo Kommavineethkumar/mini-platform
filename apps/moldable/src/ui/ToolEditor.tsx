@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Field, MenuItem, MenuSep } from "@mini/kit";
+import { MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import type { Session, Tool } from "../core/session";
 import type { SurfaceProps } from "../services";
 import { Editor } from "./Editor";
@@ -26,9 +27,9 @@ export const hasDraft = (session: Session, id: string): boolean => draftsOf(sess
 /** What a view is to the team. `line`: said above the script, with a way on. */
 export interface ToolTeam { name: string; line?: ComponentChildren; /** Absent once it is shared. */ onShare?(): void; onStop?(): void }
 /** `talk`: Moldable by talking (Labs) is on. */
-interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean; team?: ToolTeam; onDuplicate(): void; onDelete(): void }
+interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean; team?: ToolTeam; onDuplicate(): void; onExportToBuilder?(title: string, source: string): void; onDelete(): void }
 
-export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, onDelete }: Props) {
+export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, onExportToBuilder, onDelete }: Props) {
   const kept = draftsOf(session);
   const [draft] = useState(() => { const d = kept.get(tool.id); return d?.from === tool.source ? d : undefined; });
   const [title, setTitle] = useState(draft?.title ?? tool.title);
@@ -46,6 +47,7 @@ export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, on
           {(close) => (
             <>
               <MenuItem icon="copy" onClick={() => { close(); onDuplicate(); }}>Duplicate</MenuItem>
+              {onExportToBuilder && <MenuItem icon="puzzle" disabled={!source.trim()} onClick={() => { close(); onExportToBuilder(title, source); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
               {team?.onShare && <MenuItem icon="share" onClick={() => { close(); team.onShare?.(); }}>Share with {team.name}…</MenuItem>}
               {team?.onStop && <MenuItem icon="lock" onClick={() => { close(); team.onStop?.(); }}>Stop sharing…</MenuItem>}
               <MenuSep />

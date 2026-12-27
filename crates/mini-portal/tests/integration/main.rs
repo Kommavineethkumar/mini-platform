@@ -23,6 +23,7 @@ mod bot_identity;
 mod bot_identity_migration;
 mod bot_work;
 mod boundary_release;
+mod builder_starters;
 mod change_password;
 mod check_digests;
 mod checkin_snapshot_client;

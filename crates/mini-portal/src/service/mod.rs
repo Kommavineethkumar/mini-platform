@@ -7,6 +7,7 @@ pub mod admin;
 pub mod announcements;
 pub mod blocked_escalation;
 pub mod bots;
+pub mod builder_starters;
 pub mod check_digests;
 pub mod boundary_release;
 pub mod collab;

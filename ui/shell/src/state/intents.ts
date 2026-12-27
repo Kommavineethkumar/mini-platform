@@ -125,7 +125,7 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates", "create.bill", "pick.booking"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "builder.moldable.export", "pick.dates", "create.bill", "pick.booking"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
  * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, several links
@@ -228,6 +228,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "create.bill": { verb: "Add to", noun: "bills", one: "a bill", doing: "adding a bill" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
+  "builder.moldable.export": { verb: "Open in Builder", noun: "Moldable scripts and views", one: "a Moldable script or view", doing: "exporting from Moldable to Builder" },
   "builder.suggest": { verb: "Suggest a change in", noun: "changes to apps", one: "a change to an app", doing: "suggesting changes to apps" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },

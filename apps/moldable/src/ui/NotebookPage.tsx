@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, ErrorNote, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
+import { exportFromPage, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, type Page, type Snippet, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import { countsSaid, isNow, type PageRun, type TeamRun } from "../core/pageRuns";
@@ -177,6 +178,14 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     try { say((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
     catch { say("Could not hand the page to Notes."); }
   };
+  const hasScripts = page.snippets.some((s) => s.kind === "script" && s.source.trim());
+  const exportPageToBuilder = async () => {
+    if (!services.exportToBuilder) return;
+    const payload = exportFromPage(page);
+    if (!payload) return;
+    try { say((await services.exportToBuilder(payload)) ? "Opened in Builder." : "Builder is not installed here. Get it in the Library."); }
+    catch { say("Could not hand the page to Builder."); }
+  };
   const asked = useMemo(() => askedOn(page.snippets, (n) => session.knows(n)), [page.snippets, session]);
   const saveAnswer = async (id: string, source: string, over: string): Promise<string | null> => {
     if (!book) { edits?.write(id, source, over); return null; }
@@ -283,6 +292,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}
               <MenuItem icon="doc" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
+              {services.exportToBuilder && hasScripts && <MenuItem icon="puzzle" onClick={() => { close(); void exportPageToBuilder(); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
               {own && <MenuItem icon="upload" onClick={() => { close(); setDialog("import"); }}>Import markdown…</MenuItem>}
               {edits && <MenuSep />}
               {edits && <MenuItem icon="trash" danger onClick={() => { close(); setDialog("delete"); }}>{shared ? "Remove for everyone…" : "Delete page"}</MenuItem>}

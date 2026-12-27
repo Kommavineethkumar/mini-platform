@@ -204,6 +204,18 @@ async function boot() {
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
       starters: mini.kv as unknown as KvLike,
+      teamStarters: {
+        where: () => {
+          try {
+            const s = mini.collab.scope();
+            return s.kind === "personal" || !s.account || !s.orgId
+              ? null
+              : { account: s.account, org: s.orgId, label: s.label.org || s.label.workspace || s.label.project };
+          } catch { return null; }
+        },
+        request: (method: string, path: string, body?: unknown) => mini.request(method, path, body),
+        kv: mini.kv as unknown as KvLike,
+      },
       typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       chatOpen: { kept: chatOpen, set: (on: boolean) => mini.kv.set(CHAT_OPEN_KEY, on) },

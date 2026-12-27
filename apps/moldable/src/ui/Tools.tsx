@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, MenuItem, Toggle, useListMotion } from "@mini/kit";
+import { exportFromTool } from "../core/builderExport";
 import { freeTitle } from "../core/notebook";
 import { slug, type Tool } from "../core/session";
 import { TOGETHER_TEMPLATES, TOOL_TEMPLATES } from "../core/samples";
@@ -37,6 +38,7 @@ export function Tools(p: SurfaceProps) {
   const [sharing, setSharing] = useState<{ tool: Tool; was?: TeamView; book: TeamViews }>();
   const [stopping, setStopping] = useState<{ view: TeamView; book: TeamViews }>();
   const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
   /** The shared view that is open to use together, by its key. */
   const [joined, setJoined] = useState<string>();
   const team = useTeamViews(p.services.team), book = team?.book;
@@ -173,6 +175,22 @@ export function Tools(p: SurfaceProps) {
       ))}
     </ul>
   );
+  const exportTool = async (t: Tool, title: string, source: string) => {
+    if (!p.services.exportToBuilder || !source.trim()) return;
+    setProblem("");
+    setNotice("");
+    const def = session.views.list().find((d) => d.id === `tool:${t.id}`);
+    const values = session.variables();
+    const fitKey = def ? Object.keys(values).find((k) => { try { return def.when(values[k]); } catch { return false; } }) : undefined;
+    const sample = fitKey ? values[fitKey] : undefined;
+    try {
+      const ok = await p.services.exportToBuilder(exportFromTool({ id: t.id, title, source }, { sample }));
+      if (ok) setNotice("Opened in Builder.");
+      else setProblem("Builder is not installed here. Get it in the Library.");
+    } catch {
+      setProblem("Could not hand the view to Builder.");
+    }
+  };
   const said = problem || book?.problem;
   return (
     <div ref={root} class="sf sf-tools">
@@ -184,13 +202,14 @@ export function Tools(p: SurfaceProps) {
               <header class="sf-group-head"><h3>Only you</h3></header>
               {tools.length ? own : <p class="sf-muted">No views yet.</p>}
             </section>
-            <SharedViews team={team} selected={sharedKey} onSelect={setSelectedId}
+            <SharedViews team={team} selected={sharedKey} onSelect={(id) => { setNotice(""); setSelectedId(id); }}
               about={(v) => { const c = copyState(v); return v.waiting ? "waiting for a connection" : !c ? undefined : c.newer ? "newer version" : v.mine ? undefined : "you have a copy"; }} />
           </>
         )}
       </aside>
       <Panel id={sharedKey ?? tool?.id}>
         {said && <Banner tone="danger" layout="bleed" onDismiss={() => { setProblem(""); book?.dismiss(); }}>{said}</Banner>}
+        {notice && <p role="status" class="sf-muted">{notice}</p>}
         {sharedKey && !view && <ViewMissing key={sharedKey} team={team} onClose={() => setSelectedId(undefined)} />}
         {view && team && (
           <SharedView key={view.key} view={view} team={team.name} copyOf={copyState} talk={talk} onAdd={(read) => void add(read)} onUpdate={(read) => void update(read)}
@@ -202,7 +221,9 @@ export function Tools(p: SurfaceProps) {
         {!sharedKey && !tool && <div class="sf-tool-start">{start}</div>}
         {tool && (
           <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true} team={teamOf(tool)}
-            onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)} onDelete={() => setDeleting(true)} />
+            onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)}
+            onExportToBuilder={p.services.exportToBuilder ? (title, source) => void exportTool(tool, title, source) : undefined}
+            onDelete={() => setDeleting(true)} />
         )}
       </Panel>
       {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.${team && book?.ofMine(tool.shareId) ? ` It stays shared with ${team.name} until you stop sharing it.` : ""}`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}

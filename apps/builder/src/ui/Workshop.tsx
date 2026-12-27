@@ -1,13 +1,21 @@
-// The private Workshop (Prompt 46): author a team app from a template, run it on fixture data, submit a frozen draft;
-// maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
-// and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
+// The private Workshop (Prompt 46): author a team app from an organisation starter or built-in template, run it on sample
+// data, submit a frozen draft; maintainers review and decide; everyone on the project can see the catalog. The gate lives
+// in core/workshop.ts and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
 import { review } from "../core/capabilities";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type IntroReview, type ReviewView } from "../core/workshop";
-import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
-import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
+import {
+  builtinWorkshopStarters,
+  explain,
+  type CatalogItem,
+  type InstallResult,
+  type SubmissionRow,
+  type WorkshopStarter,
+  type WorkshopStore,
+} from "../core/workshopStore";
+import { draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
 import { runFixtureInFrame } from "./usePreview";
 import { FirstLookEditor } from "./FirstLook";
 import type { Draft, IntroDraft } from "../core/types";
@@ -65,6 +73,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
   const [mine, setMine] = useState<SubmissionRow[]>([]);
   const [pending, setPending] = useState<SubmissionRow[]>([]);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [starters, setStarters] = useState<WorkshopStarter[]>(() => builtinWorkshopStarters());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,8 +84,14 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
 
   const refresh = useCallback(async () => {
     try {
-      const [m, p, c] = await Promise.all([store.mine(), store.pending(), store.catalog()]);
+      const [m, p, c, s] = await Promise.all([
+        store.mine(),
+        store.pending(),
+        store.catalog(),
+        store.starters ? store.starters().catch(() => builtinWorkshopStarters()) : Promise.resolve(builtinWorkshopStarters()),
+      ]);
       setMine(m); setPending(p); setCatalog(c);
+      setStarters(s.length ? s : builtinWorkshopStarters());
     } catch (e) { setError(explain(e)); }
     setLoaded(true);
   }, [store]);
@@ -105,6 +120,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
   };
 
   const teammates = pending.filter((r) => r.author !== me.id);
+  const knownOrgAppIds = useMemo(() => new Set(starters.filter((s) => s.kind === "org-starter").map((s) => s.appId)), [starters]);
 
   return (
     <section class="ws stack" aria-label="Workshop" data-role={me.role}>
@@ -123,6 +139,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
       {canAuthor && (
         <Author
           store={store}
+          starters={starters}
           busy={busy}
           firstLook={firstLook}
           onSubmit={(frozen) => run(async () => { const r = await store.submit(frozen); setNotice(`${r.name} ${r.version} is waiting for review.`); })}
@@ -159,7 +176,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
             {teammates.map((r) => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
-                {store.kind === "portal" && !templateById(r.appId)?.fixture
+                {store.kind === "portal" && !templateById(r.appId)?.fixture && !knownOrgAppIds.has(r.appId)
                   ? <span class="muted">{NO_REVIEWER_TEST}</span>
                   : <button type="button" class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => tryOut(r)}>Try it out</button>}
                 {tried?.id === r.id && <Steps run={tried.run} label={`Try-out of ${r.name}`} />}
@@ -220,9 +237,17 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
 
 // ---------------------------------------------------------------- author
 
-function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
+function starterOptionLabel(s: WorkshopStarter, hasShared: boolean): string {
+  if (!hasShared) return s.title;
+  if (s.source === "org") return `${s.title} · organisation`;
+  if (s.source === "local") return `${s.title} · your starter`;
+  return `${s.title} · built-in`;
+}
+
+function Author({ store, starters, busy, onSubmit, firstLook = false }: { store: WorkshopStore; starters: readonly WorkshopStarter[]; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
   const me = store.me();
-  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0].appId);
+  const [starterId, setStarterId] = useState(() => starters[0]?.id ?? "");
+  const [pickedByHand, setPickedByHand] = useState(false);
   const [version, setVersion] = useState("1.0.0");
   const [site, setSite] = useState(false);
   const [host, setHost] = useState("tickets.example.internal");
@@ -232,24 +257,49 @@ function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopS
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const fixtureSession = useFixtureSession(store);
-  const template = WORKSHOP_TEMPLATES.find((t) => t.appId === templateId)!;
 
-  const draft = useMemo(() => {
-    let d = draftFromWorkshopTemplate(template, version.trim() || "1.0.0");
+  // When the org starter feed arrives, pick its first entry unless the person already chose one.
+  useEffect(() => {
+    if (!starters.length) return;
+    if (!pickedByHand || !starters.some((s) => s.id === starterId)) {
+      setStarterId(starters[0].id);
+    }
+  }, [starters, pickedByHand, starterId]);
+
+  const selected = starters.find((s) => s.id === starterId) ?? starters[0]!;
+  const hasShared = starters.some((s) => s.source !== "builtin");
+
+  const templateDraft = useMemo(() => {
+    if (selected.kind !== "template") return null;
+    const t = templateById(selected.appId);
+    if (!t) return null;
+    let d = draftFromWorkshopTemplate(t, version.trim() || "1.0.0");
     if (site) d = patchCapability(toggleCapability(d, "net.fetch", true), "net.fetch", { hosts: [host.trim()], reason: `Read this week's tickets from ${host.trim()}` });
     // First look goes in only while the lab is on, so turning it off never submits a note the author can no longer see.
     return firstLook && intro ? { ...d, intro } : d;
-  }, [template, version, site, host, firstLook, intro]);
+  }, [selected, version, site, host, firstLook, intro]);
+
   const reset = () => { fixtureSession.cancel(); setWorking(false); setRun(null); setFrozen(null); setError(null); };
 
   const go = async () => {
     reset(); setWorking(true);
     const signal = fixtureSession.start();
     try {
-      const r = await runFixtureInFrame(fixturePreviewConfig(draft, template.fixture), template.fixture, signal);
+      const ver = version.trim() || "1.0.0";
+      let d: Draft;
+      let fixture: { name: string; kv?: Record<string, unknown>; steps: { action: string; input?: unknown }[] } = { name: "Smoke run", steps: [] };
+      if (selected.kind === "template") {
+        d = templateDraft ?? await selected.draft(ver);
+        fixture = selected.fixture;
+      } else {
+        const built = await selected.draft(ver);
+        if (signal.aborted) return;
+        d = firstLook && intro ? { ...built, intro } : built;
+      }
+      const r = await runFixtureInFrame(fixturePreviewConfig(d, fixture), fixture, signal);
       if (signal.aborted) return;
       setRun(r);
-      const candidate = await freezeDraft(draft, me.id, r);
+      const candidate = await freezeDraft(d, me.id, r);
       if (!signal.aborted) setFrozen(candidate);
     } catch (e) {
       if (!signal.aborted) setError(explain(e));
@@ -259,17 +309,31 @@ function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopS
   };
 
   return (
-    <section class="ws-block" aria-label="Build from a template">
-      <h3 class="cap-t">Build from a template</h3>
+    <section class="ws-block" aria-label={hasShared ? "Build from a starter" : "Build from a template"}>
+      <h3 class="cap-t">{hasShared ? "Build from a starter" : "Build from a template"}</h3>
       <div class="row-gap">
-        <Select label="Template" width={280} value={templateId} options={WORKSHOP_TEMPLATES.map((t) => ({ value: t.appId, label: t.title }))} onChange={(v) => { setTemplateId(v); reset(); }} />
+        <Select
+          label={hasShared ? "Starter" : "Template"}
+          width={280}
+          value={selected.id}
+          options={starters.map((s) => ({ value: s.id, label: starterOptionLabel(s, hasShared) }))}
+          onChange={(v) => { setPickedByHand(true); setStarterId(v); reset(); }}
+        />
         <Field label="Version" mono width={140} value={version} onInput={(v) => { setVersion(v); reset(); }} />
       </div>
-      <div class="row-gap">
-        <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
-        {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
-      </div>
-      {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
+      {selected.kind === "org-starter" && (
+        <p class="muted small">
+          {selected.description}
+          {selected.source === "org" ? ` · shared by ${selected.by ?? "a teammate"} (v${selected.version})` : " · kept in your starters"}
+        </p>
+      )}
+      {selected.kind === "template" && (
+        <div class="row-gap">
+          <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
+          {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
+        </div>
+      )}
+      {firstLook && templateDraft && <FirstLookEditor draft={templateDraft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
         <button type="button" class="btn" disabled={working || busy} onClick={go}>Try it on sample data</button>
         <button type="button" class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>

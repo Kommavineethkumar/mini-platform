@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
+import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
 import { didYouMean, withWord } from "../core/didYouMean";
 import { missing, missingSaid, type OpenTable, readTables, withTable } from "../core/openTables";
@@ -177,6 +178,16 @@ export function Playground({ services, inspect, active = true, incoming, announc
     edit(putRight);
     void run("run", putRight);
   };
+  const exportToBuilder = async () => {
+    if (!services.exportToBuilder || !source?.trim()) return;
+    const sample = result.state === "done" && result.outcome.result.ok ? result.outcome.result.value : undefined;
+    try {
+      const ok = await services.exportToBuilder(exportFromScript(source, { sample }));
+      announce(ok ? "Opened in Builder." : "Builder is not installed here. Get it in the Library.");
+    } catch {
+      announce("Could not hand the script to Builder.");
+    }
+  };
   const room = useResultRoom(failed ? "failed" : result.state);
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
@@ -198,6 +209,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
+              {services.exportToBuilder && <MenuItem icon="puzzle" disabled={!source?.trim()} onClick={() => { close(); void exportToBuilder(); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
               {source !== null && earlier(history, source).length > 0 && <>
                 <MenuSep />
                 <div class="mo-menu-head">Earlier scripts</div>

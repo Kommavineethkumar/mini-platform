@@ -2,6 +2,7 @@
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 mod announcement;
+mod builder_starters;
 mod knowledge;
 pub mod message_later;
 pub mod message_polls;
@@ -1610,6 +1611,8 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
     // Who is away on which days, and who covers (service/time_away.rs).
     Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
+    // Organisation-shared Builder starters (service/builder_starters.rs).
+    Migration { name: "builder_starters", hooks: &[], sql: builder_starters::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {

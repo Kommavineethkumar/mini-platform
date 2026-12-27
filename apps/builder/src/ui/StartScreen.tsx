@@ -26,7 +26,7 @@ import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { drawFrame } from "./repaint";
 import type { ReadyShelfProps } from "./ReadyShelf";
-import type { OwnStarters } from "./useStarters";
+import type { OwnStarters, TeamStarters } from "./useStarters";
 import { type OwnStartProps, useOwnStart } from "./OwnStart";
 import { type SheetStartProps, useSheetStart } from "./SheetStart";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
@@ -124,6 +124,8 @@ export interface StartScreenProps {
   dress?: (html: string) => string;
   /** Starters the person kept of their own apps, in the same list. */
   starters?: OwnStarters;
+  /** Starters shared with the person's organisation, in the same list. */
+  teamStarters?: TeamStarters;
   /** Keeps an app as one of them. */
   onKeepStarter?: (id: string) => void;
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
@@ -349,7 +351,7 @@ export function StartScreen(p: StartScreenProps) {
         </div>
       </div>
       {shelf && Shelf && p.onUseReady && (
-        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} {...(p.dress ? { dress: p.dress } : {})} {...(p.starters ? { own: p.starters } : {})} onClose={() => setShelf(null)}
+        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} {...(p.dress ? { dress: p.dress } : {})} {...(p.starters ? { own: p.starters } : {})} {...(p.teamStarters ? { team: p.teamStarters } : {})} onClose={() => setShelf(null)}
           {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
       )}
       {sheet.over}

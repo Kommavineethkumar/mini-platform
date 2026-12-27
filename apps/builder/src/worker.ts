@@ -45,7 +45,9 @@ import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from 
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
-import { findStarters, ownStarters, type StarterUseInput, type StarterUseOutput, type StartersFindOutput, useStarter } from "./core/ready/use";
+import { findStarters, ownStarters, teamStartersOf, type StarterUseInput, type StarterUseOutput, type StartersFindOutput, useStarter } from "./core/ready/use";
+import { openTeamStarters, type TeamStarterBook } from "./core/teamStarters";
+import { type MoldablePromoteInput, type MoldablePromoteOutput, promoteMoldable } from "./core/moldableExport";
 import { type VibeCheckInput, checkFromRequest } from "./core/vibe/action";
 import type { Ask, VibeResult } from "./core/vibe/check";
 import { type Change, checkMade, fixMade, type MadeFix, type MadeVibe } from "./core/vibe/made";
@@ -82,6 +84,7 @@ export type BuilderActions = {
   "builder.kit.list.v1": { input: BuilderKitListInput | undefined; output: BuilderKitListOutput };
   "builder.kit.create.v1": { input: BuilderKitCreateInput | undefined; output: BuilderKitCreateOutput };
   "builder.kit.undo.v1": { input: unknown; output: BuilderKitUndoOutput };
+  "builder.moldable.promote.v1": { input: MoldablePromoteInput; output: MoldablePromoteOutput };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -133,6 +136,19 @@ const placeHere = (ctx: WorkerCtx): PlaceHost => {
   };
 };
 
+/** Organisation-shared Builder starters for the active workspace, when in an organisation. */
+const teamStartersHere = (ctx: WorkerCtx): TeamStarterBook => {
+  const place = placeHere(ctx);
+  return openTeamStarters({
+    where: () => {
+      const at = place.where();
+      return at ? { account: at.account, org: at.org } : null;
+    },
+    request: (method, path) => place.request(method, path),
+    kv: kvOf(ctx),
+  });
+};
+
 /** One change by Builder's own engine. What the app may reach stays as it is: a change that asks for more is dropped. */
 const changeHere = (ctx: WorkerCtx, model: HostModel): Change => async (draft, ask, style) => {
   const window = (await model.catalog()).contextWindow, no = async () => false;
@@ -163,21 +179,22 @@ export default defineWorker<BuilderActions & OffersData>({
     return output;
   },
   async "builder.starters.find.v1"(input, ctx) {
-    return findStarters(kvOf(ctx), input);
+    return findStarters(kvOf(ctx), input, teamStartersHere(ctx));
   },
   async "builder.starter.use.v1"(input, ctx) {
-    return useStarter(kvOf(ctx), input);
+    return useStarter(kvOf(ctx), input, teamStartersHere(ctx));
   },
   async "builder.launcher.make.v1"(input, ctx) {
     // A list of starters that cannot be read leaves the ready-made ones.
-    return makeScreen(input, (await ownStarters(kvOf(ctx))) ?? []);
+    const [own, team] = await Promise.all([ownStarters(kvOf(ctx)), teamStartersOf(teamStartersHere(ctx))]);
+    return makeScreen(input, own ?? [], team ?? []);
   },
   async "builder.apps.list.v1"(input, ctx) {
     return listApps(kvOf(ctx), input);
   },
   async "builder.launcher.apps.v1"(input, ctx) {
-    const [projects, own] = await Promise.all([get(ctx, PROJECTS_KEY), ownStarters(kvOf(ctx))]);
-    return readyFound(appsFound(projectRows(projects)), input?.query, own ?? []);
+    const [projects, own, team] = await Promise.all([get(ctx, PROJECTS_KEY), ownStarters(kvOf(ctx)), teamStartersOf(teamStartersHere(ctx))]);
+    return readyFound(appsFound(projectRows(projects)), input?.query, own ?? [], team ?? []);
   },
   async "builder.app.change.v1"(input, ctx) {
     return keepChange(kvOf(ctx), input);
@@ -235,6 +252,9 @@ export default defineWorker<BuilderActions & OffersData>({
   },
   async "builder.kit.undo.v1"(input, ctx) {
     return undoBuilderKit(kvOf(ctx), input);
+  },
+  async "builder.moldable.promote.v1"(input, ctx) {
+    return promoteMoldable(kvOf(ctx), input);
   },
   ...offerData({
     async apps(ctx) {

@@ -5,7 +5,11 @@
 import type { Manifest } from "@mini/types";
 import { base64 } from "./package";
 import type { PreviewApi, PreviewConfig } from "./previewRuntime";
-import type { CapDraft } from "./types";
+import { BUILDER_SOURCE_FILE, parseBuilderSource } from "./sourceParcel";
+import { openStarters } from "./starters";
+import { draftFromStarterKept, openTeamStarters, starterAppId } from "./teamStarters";
+import type { CapDraft, Draft } from "./types";
+import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate } from "./workshopTemplates";
 import { indexZip } from "./zip";
 import {
   PrivateCatalog,
@@ -29,6 +33,46 @@ import {
 // ---------------------------------------------------------------- shapes the UI uses
 
 export interface WorkshopMe { id: string; name: string; role: WorkshopRole }
+
+export type WorkshopStarter =
+  | {
+      kind: "template";
+      id: string;
+      appId: string;
+      title: string;
+      description: string;
+      source: "builtin";
+      blueprintId: string;
+      fixture: Fixture;
+      draft(version: string): Promise<Draft>;
+    }
+  | {
+      kind: "org-starter";
+      id: string;
+      starterId: string;
+      appId: string;
+      title: string;
+      description: string;
+      source: "org" | "local";
+      by?: string;
+      version: number;
+      draft(version: string): Promise<Draft>;
+    };
+
+/** Fallback built-in Workshop templates as WorkshopStarter entries. */
+export function builtinWorkshopStarters(): WorkshopStarter[] {
+  return WORKSHOP_TEMPLATES.map((t) => ({
+    kind: "template",
+    id: t.appId,
+    appId: t.appId,
+    title: t.title,
+    description: t.description,
+    source: "builtin",
+    blueprintId: t.blueprintId,
+    fixture: t.fixture,
+    draft: async (version: string) => draftFromWorkshopTemplate(t, version),
+  }));
+}
 
 export interface SubmissionRow {
   id: string;
@@ -61,6 +105,8 @@ export interface InstallResult { version: string; message: { type: "mini.builder
 export interface WorkshopStore {
   readonly kind: "local" | "portal";
   me(): WorkshopMe;
+  /** Organisation (or local) starter feed for authoring new submissions, followed by built-in templates. */
+  starters?(): Promise<WorkshopStarter[]>;
   submit(frozen: FrozenDraft): Promise<SubmissionRow>;
   withdraw(id: string): Promise<void>;
   /** Everything waiting for a decision that this person is allowed to see. */
@@ -153,6 +199,7 @@ interface LocalCore {
   catalog: PrivateCatalog;
   roster: Record<string, WorkshopRole>;
   names: Record<string, string>;
+  kv: KvLike | null;
   save(): Promise<void>;
 }
 
@@ -182,7 +229,7 @@ export class LocalWorkshopStore implements WorkshopStore {
       chain = chain.then(() => kv.set(key, JSON.stringify(catalog.snapshot(), REPLACER))).catch(() => {});
       return chain;
     };
-    return new LocalWorkshopStore({ catalog, roster, names, save }, o.me);
+    return new LocalWorkshopStore({ catalog, roster, names, kv: o.kv, save }, o.me);
   }
 
   /** The same catalog seen by another person on the team (used by tests and demos; the real shell has one person per profile). */
@@ -193,6 +240,32 @@ export class LocalWorkshopStore implements WorkshopStore {
   }
 
   me(): WorkshopMe { return this.who; }
+
+  async starters(): Promise<WorkshopStarter[]> {
+    const own: WorkshopStarter[] = [];
+    if (this.core.kv) {
+      const book = openStarters(this.core.kv);
+      const rows = await book.rows().catch(() => []);
+      for (const r of rows) {
+        const appId = starterAppId({ id: r.id, name: r.name }, "local");
+        own.push({
+          kind: "org-starter",
+          id: `local:${r.id}`,
+          starterId: r.id,
+          appId,
+          title: r.name,
+          description: r.about || r.has[0] || `Starter ${r.name}`,
+          source: "local",
+          version: 1,
+          draft: async (version: string) => {
+            const kept = await book.read(r.id);
+            return draftFromStarterKept(kept, { id: appId, name: r.name, description: r.about || kept.header.description, version, publisherId: "local", publisherName: this.who.name });
+          },
+        });
+      }
+    }
+    return [...own, ...builtinWorkshopStarters()];
+  }
 
   private row(s: { id: string; frozen: FrozenDraft; status: SubmissionStatus; decision?: { by: string; reason: string } }): SubmissionRow {
     const f = s.frozen;
@@ -319,6 +392,33 @@ export class PortalWorkshopStore implements WorkshopStore {
   ) {}
 
   me(): WorkshopMe { return this.who; }
+
+  async starters(): Promise<WorkshopStarter[]> {
+    const feed = openTeamStarters({
+      where: () => ({ account: this.ctx.account, org: this.ctx.orgId }),
+      request: this.request,
+    });
+    const res = await feed.feed().catch(() => ({ starters: [], canPublish: false, canManage: false }));
+    const orgStarters: WorkshopStarter[] = res.starters.map((r) => {
+      const appId = starterAppId(r, this.ctx.orgId);
+      return {
+        kind: "org-starter",
+        id: `org:${r.id}`,
+        starterId: r.id,
+        appId,
+        title: r.name,
+        description: r.about || r.has[0] || `Shared by ${r.by}`,
+        source: "org",
+        by: r.by,
+        version: r.version,
+        draft: async (version: string) => {
+          const kept = await feed.read(r.id);
+          return draftFromStarterKept(kept, { id: appId, name: r.name, description: r.about || kept.header.description, version, publisherId: "team", publisherName: this.ctx.orgId });
+        },
+      };
+    });
+    return [...orgStarters, ...builtinWorkshopStarters()];
+  }
 
   private portal<T>(method: string, path: string, body?: unknown): Promise<T> {
     return this.request(method, `/api/v1/portal/${encodeURIComponent(this.ctx.account)}/${path.replace(/^\/+/, "")}`, body).then((r) => r as T, mapError);
@@ -493,6 +593,14 @@ async function packagePreviewConfig(
   const source = worker ? await worker.text() : "";
   // Vite library builds emit an export list for the worker's default action table.
   const workerCode = source.replace(/(?:^|\n)export\s*\{\s*([\w$]+)\s+as\s+default\s*\};?\s*$/, "\nexport default $1;");
+  const builderSourceEntry = files.get(BUILDER_SOURCE_FILE);
+  let appHtml: string | undefined;
+  if (builderSourceEntry && builderSourceEntry.size <= 256 * 1024) {
+    try {
+      const parsed = parseBuilderSource(JSON.parse(await builderSourceEntry.text()));
+      if (parsed) appHtml = parsed.html;
+    } catch { /* ignore unreadable builder source */ }
+  }
   const caps = capsOf(manifest.capabilities);
   const fs = caps.find((c) => c.id === "host.fs");
   return {
@@ -507,6 +615,7 @@ async function packagePreviewConfig(
     handlers: Object.fromEntries((manifest.actions ?? []).map((a) => [a.id, a.handler])),
     viewCode: "",
     workerCode,
+    ...(appHtml !== undefined ? { appHtml } : {}),
   };
 }
 

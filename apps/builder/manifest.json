@@ -874,6 +874,35 @@
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Undoes the board kit save in Builder if nothing changed since" },
       "handler": "worker"
+    },
+    {
+      "id": "builder.moldable.promote.v1",
+      "title": "Promote a Moldable script or view to an app",
+      "description": "Use this when the person wants to turn a local Moldable script, saved view, or notebook page into a standalone Mini app draft in Builder ready to preview, edit, package, or publish. Builds a complete runnable app deterministically with no AI model needed. Keeps the draft in Builder on this device; nothing is installed, shared, or published until the person presses Publish in Builder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "maxLength": 80, "description": "Optional name for the promoted app." },
+          "source": { "type": "string", "minLength": 1, "maxLength": 32768, "description": "The Moldable script, defineView source, or combined notebook scripts to promote." },
+          "kind": { "type": "string", "enum": ["script", "view", "page"], "description": "Whether the source is a Play script, a saved view, or a notebook page." },
+          "about": { "type": "string", "maxLength": 120, "description": "Optional one-line description of what the app shows." },
+          "sample": { "description": "Optional JSON-safe sample data snapshot to embed as the app's starting data." }
+        },
+        "required": ["source"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string", "description": "The new draft's id in Builder. It is not installed yet." },
+          "name": { "type": "string" },
+          "appId": { "type": "string" },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "next": { "type": "string", "description": "What the person does next. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "appId", "capabilities", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -1199,6 +1228,7 @@
   "intents": [
     { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
     { "intent": "make.app", "title": "Make an app from this", "view": "main" },
+    { "intent": "builder.moldable.export", "title": "Export from Moldable to Builder", "view": "main" },
     { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],

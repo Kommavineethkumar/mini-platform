@@ -27,6 +27,7 @@ const APPS: Readonly<Record<string, { name: string; icon: string }>> = {
   "dev.mini.canvas": { name: "Canvas", icon: "note" },
   "dev.mini.creative": { name: "Creative", icon: "users" },
   "dev.mini.editor": { name: "Editor", icon: "code" },
+  "dev.mini.moldable": { name: "Moldable", icon: "code" },
 };
 export const senderOf = (appId: string, name?: string): { name: string; icon: string } => APPS[appId] ?? { name: name?.trim() || "another app", icon: "puzzle" };
 
