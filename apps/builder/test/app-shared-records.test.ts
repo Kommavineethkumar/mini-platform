@@ -78,7 +78,7 @@ describe("what an app with tables shares when it says nothing", () => {
 type Handle = { watch(fn: (rows: SharedRecordRow[], info: RecordsInfo) => void): () => void; choose(): Promise<RecordsInfo>; list(): Promise<{ rows: SharedRecordRow[]; info: RecordsInfo }> };
 
 /** The page over a host that keeps `sets`; `answer` decides what a watch says. */
-async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; preview?: boolean } = {}) {
+async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; beforeChoice?: () => Promise<void>; preview?: boolean } = {}) {
   const { Window: HappyWindow } = await import("happy-dom");
   const iso = new HappyWindow();
   const win = iso as unknown as Window & { __mb: { kv(h: unknown, o?: unknown): unknown; start(fn: (l: unknown, s: unknown, m: unknown) => unknown): Promise<void> } };
@@ -86,6 +86,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
   const kv = o.kv ?? {};
   const watched: string[] = [];
   let push: (ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void = () => {};
+  let invalidate: (keys: string[] | null) => void = () => {};
   const rows: Record<string, unknown[]> = {
     "local.crm": [{ _id: "c2", name: "Zed & Co", city: "Oslo" }, { _id: "c1", name: "Acme", city: "Rome" }, { _id: null, name: "Too long an id" }],
     "local.shop": [{ _id: "b1", who: "Bella" }],
@@ -94,7 +95,10 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
     ...(o.preview ? { dump: () => ({}) } : {}),
     cap: async (c: string, op: string, args: Record<string, unknown>) => {
       if (c === "storage.kv") {
-        if (op === "get") return { value: kv[args.key as string] ?? null };
+        if (op === "get") {
+          if (args.key === "records/v1/customer") await o.beforeChoice?.();
+          return { value: kv[args.key as string] ?? null };
+        }
         if (op === "set") kv[args.key as string] = args.value;
         return op === "getPrefix" ? { entries: [] } : { ok: true };
       }
@@ -111,6 +115,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
       if (op === "read") return { rows: rows[args.app as string] };
       return { ok: true };
     },
+    watch: (fn: typeof invalidate) => { invalidate = fn; },
     onSharedEvent: (fn: typeof push) => {
       push = fn;
       return () => {};
@@ -122,7 +127,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
   });
   const seen: Array<[SharedRecordRow[], RecordsInfo]> = [];
   const last = () => seen.at(-1)!;
-  return { iso, handle, kv, watched, rows, seen, last, push: (ev: Parameters<typeof push>[0]) => push(ev), watch: () => handle.watch((r, i) => seen.push([r, i])) };
+  return { iso, handle, kv, watched, rows, seen, last, push: (ev: Parameters<typeof push>[0]) => push(ev), invalidate: () => invalidate(null), watch: () => handle.watch((r, i) => seen.push([r, i])) };
 }
 
 describe("mini.records in the page", () => {
@@ -155,6 +160,53 @@ describe("mini.records in the page", () => {
     const got = await two.handle.list();
     expect(got.rows.map((r) => r.name)).toEqual(["Acme", "Bella", "Zed & Co"]);
     await Promise.all([one.iso.happyDOM.close(), two.iso.happyDOM.close()]);
+  });
+
+  it("retires prior rows when current discovery explicitly removes the grant", async () => {
+    let allowed = true;
+    const chosen = { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] };
+    const p = await page(() => ({ sets: [{ ...CRM, allowed }] }), { kv: { "records/v1/customer": chosen } });
+    const stop = p.watch();
+    try {
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("ready"));
+      expect(p.last()[0].map((r) => r.name)).toEqual(["Acme", "Zed & Co"]);
+      allowed = false;
+      p.invalidate();
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("asks"));
+      expect(p.last()[0]).toEqual([]);
+      expect(p.last()[1].sources[0]).toMatchObject({ count: 0, state: "asks" });
+      // An event for the retired watch cannot return those rows or ask again by itself.
+      p.push({ watchId: "w-local.crm", changed: true });
+      await Promise.resolve();
+      expect(p.last()[0]).toEqual([]);
+      expect(p.watched).toEqual(["local.crm"]);
+    } finally { stop(); await p.iso.happyDOM.close(); }
+  });
+
+  it("does not let an older discovery restore access after a newer refusal", async () => {
+    let allowed = true, reads = 0, finds = 0;
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const chosen = { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] };
+    const p = await page(() => { finds++; return { sets: [{ ...CRM, allowed }] }; }, {
+      kv: { "records/v1/customer": chosen }, beforeChoice: async () => { if (++reads === 1) await paused; },
+    });
+    const stop = p.watch();
+    try {
+      await vi.waitFor(() => expect([finds, reads]).toEqual([1, 1]));
+      // The first discovery itself must settle so the next look actually fetches a newer answer.
+      // Its separate choice read is still paused and can return late after the newer refusal.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      allowed = false;
+      p.invalidate();
+      await vi.waitFor(() => expect(finds).toBe(2));
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("asks"));
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(p.last()[1].state).toBe("asks");
+      expect(p.last()[0]).toEqual([]);
+      expect(p.watched).toEqual([]);
+    } finally { release(); stop(); await p.iso.happyDOM.close(); }
   });
 
   it("says plainly that an app is gone, said no to, or that there is none", async () => {

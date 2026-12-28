@@ -213,6 +213,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       let chosen: Choice[] | null = null;
       let trouble = "";
       let lookedAt = 0;
+      let lookTurn = 0;
       let queued = false;
 
       const readChoice = async (): Promise<Choice[]> => {
@@ -283,7 +284,11 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       };
       /** Starts what is chosen and may be read, and `asking`, which the person pressed for just now: only that raises Mini's question. */
       const follow = (asking: readonly string[] = []) => {
-        for (const key of [...feeds.keys()]) if (!chosen?.some((c) => keyOf(c) === key) || !found?.some((s) => keyOf(s) === key)) drop(key);
+        for (const key of [...feeds.keys()]) {
+          const set = found?.find((s) => keyOf(s) === key);
+          // A fresh discovery says this source may no longer be read. Retire its earlier rows at once.
+          if (!chosen?.some((c) => keyOf(c) === key) || !set || set.allowed === false) drop(key);
+        }
         for (const c of chosen ?? []) {
           const key = keyOf(c);
           const set = found?.find((s) => keyOf(s) === key);
@@ -295,12 +300,14 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
             set.app,
             set.set,
             (data) => {
+              if (feeds.get(key) !== feed) return;
               set.allowed = true;
               const rows = (data as { rows?: unknown[] } | null)?.rows;
               Object.assign(feed, { rows: rowsOf(set, data), full: Array.isArray(rows) && rows.length >= cfg.rowsMax, state: "ready", says: "" });
               tell();
             },
             (says, why) => {
+              if (feeds.get(key) !== feed) return;
               if (why === "stopped" || why === "gone") {
                 drop(key);
                 void look(true);
@@ -319,12 +326,15 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       const look = async (again = false): Promise<void> => {
         if (preview || (!again && found && Date.now() - lookedAt < 5000)) return tell();
         lookedAt = Date.now();
+        const turn = ++lookTurn;
         try {
           const [sets, choice] = await Promise.all([findAll(), readChoice()]);
+          if (turn !== lookTurn) return;
           found = sets.filter((s) => s.record.kind === kind);
           chosen = choice;
           trouble = "";
         } catch (err) {
+          if (turn !== lookTurn) return;
           trouble = err instanceof Error && err.message ? err.message : "Mini could not look for them now.";
         }
         if (listeners.size > 0) follow();
@@ -361,6 +371,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
 
       const save = async (next: Choice[], asking: string[]) => {
         await host.cap("storage.kv", "set", { key: cfg.prefix + kind, value: { apps: next } });
+        lookTurn++;
         chosen = next;
         follow(asking);
       };
