@@ -199,6 +199,86 @@ describe("what a new record starts with", () => {
   });
 });
 
+describe("a record from before a rule", () => {
+  // The app asks for a phone now, keeps the weight as a number, has fewer stages, and wants a day to come and a proper address.
+  const NOW = {
+    visits: {
+      one: "visit", title: "what",
+      fields: { what: "text!", phone: "text!", mail: "email", weight: "number", stage: "choice: Planned | Done", rating: "number", start: "date", code: "text unique", notes: "long" },
+      checks: { rating: "1 to 5", start: "today or later", notes: "at most 10 characters" },
+    },
+  };
+  const OLD = rec("v1", { what: "Garden plan", mail: "asha at home", weight: "12 kg", stage: "Lost", rating: 9, start: "2026-01-10", code: "A1", notes: "Bring the long ladder." });
+  const html = page(NOW);
+  const shown = (p: Awaited<ReturnType<typeof open>>, name: string) => { const e = p.win.document.getElementById(`${p.at(name).id}-o`); return !e || e.hidden ? "" : e.textContent; };
+  const TOP = "Some of this does not fit what is asked for now. It can stay as it is.";
+
+  it("says beside each field what to put there, as no fault, and saves another change without losing anything", async () => {
+    const s = store({ "tb:visits:v1": OLD, "tb:visits:v2": rec("v2", { ...OLD, id: "v2", what: "Shed" }) }), p = await open(s, html);
+    p.editor("visits", p.mini.table("visits").get("v1"));
+    expect(Object.fromEntries(Object.keys(NOW.visits.fields).map((n) => [n, shown(p, n)]))).toEqual({
+      what: "", start: "",
+      phone: "Give the phone of the visit.",
+      mail: "The mail must be an email address, like name@example.com.",
+      weight: "The weight must be a number. It was “12 kg” before.",
+      stage: '"Lost" is not a stage. Use Planned or Done.',
+      rating: "The rating must be from 1 to 5.",
+      code: 'There is already a visit with the code "A1": Shed.',
+      notes: "The notes takes at most 10 characters. This has 22.",
+    });
+    expect(p.$("[data-mini-fields] .sub").textContent).toBe(TOP);
+    expect(p.at("phone").getAttribute("aria-invalid")).toBeNull();
+    expect(p.at("phone").getAttribute("aria-describedby")).toBe(`${p.at("phone").id}-e ${p.at("phone").id}-o`);
+    // Typed over, the note goes; put back as it was, it is there again and nothing is wrong.
+    p.type("rating", "7");
+    expect([shown(p, "rating"), p.said("rating")]).toEqual(["", "The rating must be from 1 to 5."]);
+    p.type("rating", "9");
+    expect([shown(p, "rating"), p.said("rating")]).toEqual(["The rating must be from 1 to 5.", ""]);
+    p.type("phone", "5550100");
+    p.type("phone", "");
+    expect([shown(p, "phone"), p.said("phone")]).toEqual(["Give the phone of the visit.", ""]);
+    p.type("what", "Garden and shed");
+    p.save();
+    await p.close();
+    const [r] = rows(s);
+    expect(r).toMatchObject({ mail: "asha at home", stage: "Lost", rating: 9, start: "2026-01-10", code: "A1", notes: "Bring the long ladder.", what: "Garden and shed", "~weight": "12 kg" });
+    expect(p.mini.table("visits").older("v1").weight).toEqual({ message: "The weight must be a number.", was: "12 kg" });
+  });
+
+  it("is taken whole from an app's own form, and an Undo puts back what it had", async () => {
+    const s = store({ "tb:visits:v1": OLD }), p = await open(s, html), visits = p.mini.table("visits");
+    expect(visits.update("v1", { ...visits.get("v1"), what: "Shed" })).toMatchObject({ what: "Shed", mail: "asha at home" });
+    const was = visits.get("v1");
+    const saved = visits.update("v1", { phone: "5550100", weight: 12, mail: "asha@example.com", rating: 4, stage: "Done", code: "B2" });
+    expect(visits.older("v1")).toEqual({ notes: { message: "The notes takes at most 10 characters. This has 22.", was: "" } });
+    visits.update("v1", { what: "Shed roof" });
+    expect(visits.restore(was, saved)).toMatchObject({ what: "Shed roof", phone: "", weight: null, mail: "asha at home", rating: 9, stage: "Lost", code: "A1" });
+    expect(visits.older("v1").phone).toEqual({ message: "Give the phone of the visit.", was: "" });
+    // Anything new is held to the rules as before.
+    for (const [patch, why] of [[{ mail: "ben at home" }, "email address"], [{ rating: 8 }, "from 1 to 5"], [{ stage: "Gone" }, "is not a stage"], [{ what: "" }, "Give the what"]] as const) expect(() => visits.update("v1", patch)).toThrow(why);
+    expect(visits.older("nobody")).toEqual({});
+  });
+
+  it("an Undo of what filled a field that had words in it brings the words back too", async () => {
+    const s = store({ "tb:visits:v1": OLD }), p = await open(s, html), visits = p.mini.table("visits"), was = visits.get("v1");
+    visits.restore(was, visits.update("v1", { weight: 12 }));
+    expect(visits.older("v1").weight.was).toBe("12 kg");
+    await p.close();
+    expect(rows(s)).toMatchObject([{ "~weight": "12 kg" }]);
+  });
+
+  it("one that fits says nothing, and neither does a new one", async () => {
+    const p = await open(store({ "tb:visits:v1": rec("v1", { what: "Garden plan", phone: "5550100", stage: "Done" }) }), html);
+    p.editor("visits", { id: "v1" });
+    expect(p.$("[id$='-o']")).toBeNull();
+    expect(p.$("[data-mini-fields]").textContent).not.toContain(TOP);
+    expect(p.mini.table("visits").older("v1")).toEqual({});
+    p.escape();
+    p.editor("visits");
+    expect(p.$("[id$='-o']")).toBeNull();
+  });
+});
+
 describe("a draft", () => {
   it("is there again after the app was closed, says so, and goes once it is saved", async () => {
     const s = store();

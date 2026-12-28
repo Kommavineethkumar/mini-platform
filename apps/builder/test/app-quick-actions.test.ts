@@ -196,6 +196,16 @@ describe("two people on one app", () => {
     await wait(() => expect(names(priya)).toEqual(["Doing: Book the hall", "Done: Book the hall"]));
   });
 
+  it("tell the second of two who take it in the same moment who has it", async () => {
+    const { priya, ben } = await team(), take = "Take it: Book the hall";
+    await wait(() => expect([names(ben)[0], names(priya)[0]]).toEqual([take, take]));
+    press(ben, take);
+    press(priya, take);
+    const said = (p: typeof ben) => doc(p).querySelector("[data-mini-quick-said]")?.textContent;
+    await wait(() => expect([said(ben), said(priya)]).toEqual(["Book the hall is yoursUndo", "Ben Ode already has Book the hall"]));
+    expect(api(priya).tasks.all()[0].owner).toBe("Ben Ode");
+  });
+
   it("offer nothing to who can only look", async () => {
     const { ben } = await team("viewer");
     await wait(() => expect(doc(ben).querySelectorAll("#list li").length).toBe(1));

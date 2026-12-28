@@ -167,7 +167,7 @@ function row(s, key) {
       a !== off && changer(back ? "Swap them" : `Give it to ${a.who}`, "", "shifts", s.id, () => give(s, a), `give ${key} ${a.id}`),
       isMe(a.who) && may("remove", "answers", a.id) && needs(button("Take it back", "quiet", () => remove("answers", a.id), `back ${key} ${a.id}`), "remove", "answers", a.id));
   }) : [];
-  return make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(s))}, ${times(s)}`), make("p", "sub", line(s.what, branchName(s.branch))), s.note && make("p", "words", s.note), two && make("p", "bad", `${s.who} is at ${branchName(two.branch)} then too`)),
+  return make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(s))}, ${times(s)}`), make("p", "sub", line(s.what, branchName(s.branch))), s.note && make("div", "words", mini.long(s.note)), two && make("p", "bad", `${s.who} is at ${branchName(two.branch)} then too`)),
     taker("shifts", s.id, s.who, what, () => { const wrong = busy(s, me()); if (wrong) undoToast(wrong); else changeAll("shifts", [[s.id, { who: me() }]], `Yours: ${short(what)}`); }, "Take it", undefined, `${key} ${s.id}`),
     isComing(s) && me() && mine && !off && adder("I cannot come", "", "answers", () => answer(s, "Cannot come"), `cannot ${key} ${s.id}`),
     isOpen(s) && me() && !mine && told?.says !== "Can take it" && !busy(s, me()) && (s.who || !may("edit", "shifts", s.id)) && adder("I can take it", "", "answers", () => answer(s, "Can take it"), `can ${key} ${s.id}`),

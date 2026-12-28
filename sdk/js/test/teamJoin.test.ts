@@ -30,10 +30,22 @@ describe("taking two changes apart", () => {
     expect(takeApart(was, { ...was, photos: [a, b, c] }, { ...was, photos: [b, d] })).toEqual({ send: { name: "Wall", photos: [b, d, c] }, fields: [] });
     expect(takeApart(was, { name: "Gate", photos: [a] }, { name: "Fence", photos: [a, b, d] })).toEqual({ send: { name: "Fence", photos: [a, d] }, fields: ["name"] });
     expect(takeApart({ photos: [] }, { photos: [a] }, { photos: [b] })).toEqual({ send: { photos: [b, a] }, fields: [] });
-    // More than a field holds, and other lists, are still asked about.
+    // More than a field holds is still asked about.
     const many = Array.from({ length: 12 }, (_, i) => ({ ...a!, id: `x${i}` }));
     expect(takeApart({ photos: [] }, { photos: [a] }, { photos: many })).toEqual({ fields: ["photos"] });
-    expect(takeApart({ tags: ["x"] }, { tags: ["x", "y"] }, { tags: ["x", "z"] })).toEqual({ fields: ["tags"] });
+  });
+  it("keeps what each put in one list, as two terms somebody paid, without what either took out", () => {
+    const list = (was: unknown, mine: unknown, theirs: unknown) => takeApart({ paid: was } as never, { paid: mine } as never, { paid: theirs } as never);
+    expect(list(["x"], ["x", "y"], ["x", "z"])).toEqual({ send: { paid: ["x", "z", "y"] }, fields: [] });
+    expect(list(null, ["y"], ["z"])).toEqual({ send: { paid: ["z", "y"] }, fields: [] });
+    expect(list(["x", "w"], ["w", "y"], ["x"])).toEqual({ send: { paid: ["y"] }, fields: [] });
+    expect(list(["x"], ["x", "y"], [])).toEqual({ send: { paid: ["y"] }, fields: [] });
+    expect(list([], ["y"], ["y", "z"])).toEqual({ fields: [] });
+    // One entry both wrote anew, another order, one entry twice, or more than a field holds: that is for a person to say.
+    expect(list(["x"], ["x1"], ["x2"])).toEqual({ fields: ["paid"] });
+    expect(list(["x", "w"], ["w", "x"], ["x", "w", "z"])).toEqual({ fields: ["paid"] });
+    expect(list(["8"], ["8", "8"], ["8", "6"])).toEqual({ fields: ["paid"] });
+    expect(list([], ["y"], Array.from({ length: 100 }, (_, i) => `z${i}`))).toEqual({ fields: ["paid"] });
   });
   it("a field one of them emptied and the other filled is a question too", () => {
     const { fields } = takeApart(base, { name: "Acme", owner: "" }, { ...base, stage: "Lost" });

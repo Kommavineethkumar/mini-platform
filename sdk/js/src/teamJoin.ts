@@ -71,11 +71,29 @@ function joinFiles(before: unknown, mine: unknown, theirs: unknown): { id: strin
   return all.length > FILES ? undefined : all;
 }
 
+/** The most entries a field of the kind "list" holds (Builder, `RECORD_LIMITS.list`). */
+const ENTRIES = 100;
+const areWords = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string") && new Set(v).size === v.length;
+/**
+ * What each of two people put in one list (labels, the terms somebody paid) is kept, and what either took out is gone. Undefined where
+ * that has to be asked: both changed one entry into something else, or one of them put the list in another order.
+ */
+function joinWords(before: unknown, mine: unknown, theirs: unknown): string[] | undefined {
+  const was = before ?? [];
+  if (!areWords(was) || !areWords(mine) || !areWords(theirs) || sameData(was, mine) || sameData(was, theirs) || sameData(mine, theirs)) return undefined;
+  const added = mine.filter((x) => !was.includes(x)), others = theirs.filter((x) => !was.includes(x));
+  if (added.length && others.length && was.some((x) => !mine.includes(x) && !theirs.includes(x))) return undefined;
+  const moved = (list: string[]) => !sameData(list.filter((x) => was.includes(x)), was.filter((x) => list.includes(x)));
+  if (moved(mine) || moved(theirs)) return undefined;
+  const all = [...theirs.filter((x) => mine.includes(x) || !was.includes(x)), ...added.filter((x) => !theirs.includes(x))];
+  return all.length > ENTRIES ? undefined : all;
+}
+
 /** Take apart what two people made of one record: what can be sent as it is, if anything, and the fields to ask about. */
 export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordValue): { send?: RecordValue; fields: string[] } {
   const base = { ...from }, mine = { ...made };
   for (const f of Object.keys(theirs)) {
-    const all = joinFiles(from[f], made[f], theirs[f]);
+    const all = joinFiles(from[f], made[f], theirs[f]) ?? joinWords(from[f], made[f], theirs[f]);
     if (all) { mine[f] = all; base[f] = theirs[f]; }
   }
   // Archived by both, or by one and brought back by the other: nothing to ask, the last one to say so has it.
