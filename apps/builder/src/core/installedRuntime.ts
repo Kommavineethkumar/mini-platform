@@ -568,7 +568,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
               const bridge = team ? await host.bridge() : null;
               // The person's own records and what the page remembers for them (runtime.ts), which can go along to their other computers.
               // The widget, the reminders and the mark of a first start only mean something on this one.
-              const kept = { records: "tb:", settings: "ls:", stays: ["app:widget", "app:seeded", "app:reminders"], lists: "app:views:", ...(caps.watch ? { watch } : {}), stored: async () => own.stored?.() };
+              const kept = { records: "tb:", settings: "ls:", stays: ["app:widget", "app:seeded", "app:reminders"], lists: ["app:views:", "app:starts:"], ...(caps.watch ? { watch } : {}), stored: async () => own.stored?.() };
               return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, kept, ...(words ? { words } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
             },
             onCommand: host.commands,

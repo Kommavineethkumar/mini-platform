@@ -1381,6 +1381,23 @@ describe("going through the records together", () => {
   });
 });
 
+describe("what a new record can start from", () => {
+  it("is the same for everyone, changes for all at once, and goes with the shared records", async () => {
+    const o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open(), entry = (name: string) => ({ name, table: "deals", state: { set: { stage: "New" } } });
+    await sam.share({ copy: false }); await settle(); await kim.join(); await settle();
+    await sam.starts.save("t1", entry("Usual"), 0);
+    await vi.waitFor(async () => expect((await kim.starts.list()).map((x) => [x.id, x.value, x.mine])).toEqual([["t1", expect.objectContaining(entry("Usual")), false]]));
+    // Beside the views, not among them.
+    expect(await kim.views.list()).toEqual([]);
+    await sam.starts.save("t1", entry("Usual deal"), (await sam.starts.list())[0]?.rev ?? 0);
+    await expect(kim.starts.save("t1", entry("Mine"), 1)).rejects.toThrow("Someone else changed this template first");
+    await sam.stop({}); await settle();
+    const boss = await o.person("bo", "admin").open();
+    await boss.deleteKept();
+    expect(JSON.stringify(o.room("starts")?.entries ?? {})).not.toContain("Usual");
+  });
+});
+
 describe("opening the app", () => {
   it("does not wait for the Portal, and never shows private records as the shared ones", async () => {
     const o = office(), p = o.person("sam", "member", { mine: { deals: [{ id: "m", value: { name: "Private" } }] } }), first = await p.open();

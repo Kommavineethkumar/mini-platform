@@ -273,7 +273,7 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
 /** Whether an open record stands beside its list, in a wide window. */
-const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
+const beside = () => !!page && document.body.clientWidth >= (VIEWS[view].kind === "list" ? 940 : 1180);
 /** The page that was open when its table went, as in sharing. */
 let wasAt = null;
 /** The button's own words, for a view of its records. */
@@ -482,6 +482,10 @@ function openRecord(table, id) {
   page = { table, id };
   wasAt = null;
   draw();
+//#board
+  // The board is less wide now.
+  if (beside()) document.querySelector('.mk-card[aria-current]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+//#end
   if (beside()) return; // the list stays as it is
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
@@ -605,7 +609,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }, /*#own*/OWN[table] || /*#end*/null, given);
 //#money
   for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
 //#end
@@ -683,7 +687,9 @@ function drawPage() {
   const v = VIEWS[view];
   $("headline").textContent = headline();
   const both = beside();
-  document.querySelector("main").classList.toggle("beside", both);
+  const { classList } = document.querySelector("main");
+  classList.toggle("beside", both);
+  classList.toggle("broad", both && v.kind !== "list");
   $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
   const start = $(`${view}-empty`)?.querySelector("[data-add]");
   if (start) {
@@ -704,6 +710,9 @@ function drawPage() {
   mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   if (!page || both) DRAW[v.kind](view, v);
+//#board
+  if (both) document.querySelector(`.mk-card[data-id="${page.id}"]`)?.setAttribute("aria-current", "true");
+//#end
   // The control in use keeps the keyboard.
   if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
 }
