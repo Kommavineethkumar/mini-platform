@@ -34,7 +34,7 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
     if (!isTeamWorkspace({ account: a.id, org: o.id, workspace: w.id })) continue;
     const at = { account: a.id, me: a.user.id, org: bare(o.id), orgName: o.name, workspace: w.id, workspaceName: w.name };
-    const add = (kind: SharePlace["kind"], id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
+    const add = (kind: "workspace" | "project", id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
       const role = effectiveRole(rolesInPlace(o.role, w.role, project), kind);
       if (!READS_ONLY.has(role)) out.push({ ...at, key: `${a.id}/${kind}/${bare(id)}`, kind, id: bare(id), name, decides: role === "owner" || role === "admin" || role === "manager" });
     };
