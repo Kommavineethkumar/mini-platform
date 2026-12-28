@@ -95,7 +95,7 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
     const app = from?.appName ?? "";
     if (info.state === "looking" || from?.state === "waiting") return says("looking", "Looking…", app);
     if (from?.state === "ready") return says("gone", info.more ? `It is not among the latest ones in ${app}, which are the ones shown here.` : `It is not in ${app} here. It was removed, or a teammate keeps it and has not shared it.`, app);
-    if (from?.state === "asks") return says("asks", `You have not let this app look in ${app}.`, app);
+    if (from?.state === "asks") return says("asks", `Mini asks you before this app looks in ${app}.`, app);
     if (from?.state === "free") return says("asks", `This app does not look in ${app} here.`, app);
     if (from) return says(from.state === "gone" ? "away" : "asks", from.says, app);
     // Not among the apps that keep this kind: turned off, taken away, or never on this device.
@@ -353,7 +353,7 @@ function linkWindows(doc: Document, io: {
       const exact = rows.some((r) => r.name.trim().toLowerCase() === typed.toLowerCase());
       if (typed && !exact) option(`Use “${typed}”`, "Only the name, with no details", Boolean(now && !now.ref && now.name === typed), () => close({ ref: "", name: typed.slice(0, 200) }));
       if (info.state !== "looking") asked = false;
-      note.textContent = (asked ? "Mini asks you first. Once you allow it, they show here." : info.state === "asks" ? `You have not let this app look in ${info.sources.filter((s) => s.state === "asks").map((s) => s.appName).join(" or ") || "it"}.` : info.says)
+      note.textContent = (asked ? "Mini asks you first. Once you allow it, they show here." : info.state === "asks" ? `Mini asks you before this app looks in ${info.sources.filter((s) => s.state === "asks").map((s) => s.appName).join(" or ") || "it"}.` : info.says)
         || (rows.length === 0 ? `There are no ${many} there yet.`
           : fits.length === 0 ? `No ${one} with these words.`
           : fits.length > SHOWN ? `${fits.length - SHOWN} more. Type more of the name to find the right one.` : "");

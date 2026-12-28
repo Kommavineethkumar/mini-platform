@@ -360,3 +360,11 @@ describe("the ready-made Helpers", () => {
     expect(mine("Tom Reed")).toEqual(["jobs soon"]);
   });
 });
+
+describe("after an option got another word", () => {
+  it("what is finished still leaves", () => {
+    const renamed = tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify({ jobs: { one: "job", title: "what", was: { status: { Done: "Wrapped up" } }, fields: { what: "text!", owner: "text", status: "choice: Open | Wrapped up" } } })}</script>`);
+    const own = (all: object[]) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables: renamed, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: () => all.map((r, i) => ({ id: `${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord) }, new Date(2027, 0, 10));
+    expect(own([{ what: "Roof", owner: "Tom Reed", status: "Open" }, { what: "Fence", owner: "Tom Reed", status: "Wrapped up" }]).map((y) => y.title)).toEqual(["Roof"]);
+  });
+});

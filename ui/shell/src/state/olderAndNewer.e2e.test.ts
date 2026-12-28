@@ -3,8 +3,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { signal } from "@preact/signals";
 import { expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
+import type * as Questions from "@mini/types/itemQuestion";
 import type * as Rules from "@mini/types/teamRules";
 import type { CollabHost } from "../../../../sdk/js/src/collab";
 import type * as Records from "../../../../sdk/js/src/teamRecords";
@@ -13,7 +15,7 @@ import { usePages } from "../../../../tools/e2e/page-of";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
-const as = vi.hoisted(() => ({ call: null as Call | null, actions: [] as object[], said: [] as string[] }));
+const as = vi.hoisted(() => ({ call: null as Call | null, actions: [] as object[], said: [] as string[], settings: {} as Record<string, unknown> }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: unknown) => {
@@ -22,7 +24,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const portal = (account: string, method: string, path: string, body?: unknown) => req(method, `/portal/${account}/${path}`, body);
   const invoke = async ({ input }: { input: { text: string } }) => { as.said.push(input.text); return { status: "ok", output: {} }; };
-  return { ...m, req, api: { ...m.api, portal, invoke, actions: async () => as.actions } };
+  return { ...m, req, api: { ...m.api, portal, invoke, actions: async () => as.actions, coreSettings: async () => as.settings, saveCoreSettings: async (o: object) => { as.settings = { ...as.settings, ...o }; } } };
 });
 import type { SharedTable } from "./madeRecords";
 usePages();
@@ -61,6 +63,26 @@ it.skipIf(!hasOlder)("a rule by which one app the team made changes another: a w
   expect(now.rulesOf(all).map((r) => r.newer)).toEqual([undefined, undefined]);
   expect(was.rulesOf(all).map((r) => [r.newer, r.does, r.value])).toEqual(all.map((e) => [true, [], e.value]));
 });
+
+it.skipIf(!hasOlder)("several people are asked to approve a record and one yes is enough: somebody with a window from before reads that and answers it, and is waited for no more once it is settled", async () => {
+  const now = await moduleOf<typeof Questions>("newer", "sdk/types/itemQuestion.ts"), was = await moduleOf<typeof Questions>("older", "sdk/types/itemQuestion.ts"), { approvalNow } = await import("./recordApproval");
+  const names: Record<string, string> = { "user:ua": "Asha", "user:ub": "Ben", "user:uc": "Cleo" }, asked = (from: string, body: string) => ({ id: "m1", conversation: "c1", seq: 4, at, from, body, subject: was.QUESTION_SUBJECT, mentions: ["user:ub", "user:uc"] }) as never;
+  const m = asked("user:ua", now.questionBody(now.lookQuestion(["ub", "uc"], "Is the price right?", true))), open = entry(now.askId("m1"), now.askValue(m), 1), q = was.parseQuestion(m);
+  if (!q) throw new Error("no question");
+  expect(was.isLook(m, q)).toBe(true);
+  expect(was.withoutPeople(q.text)).toBe("Does this look good? One yes is enough. Is the price right?");
+  const seen = (by: typeof now, who: string, of: CoreEntry[]) => by.waiting([m], of.map(by.parsePickSlot), who, at + 1000).length;
+  expect([seen(was, "ub", [open]), seen(was, "uc", [open])]).toEqual([1, 1]);
+  // Ben answers in the window from before. That settles it in one of today, whose Mini closes it, so that Cleo's of before asks no more.
+  const yes = { ...entry(was.pickId("m1", "ub"), was.pickValue(m, [0]), 2), by: "ub", at: at + 10 } as CoreEntry, stands = (of: CoreEntry[]) => approvalNow(m, q, of.map(now.parsePickSlot), [], (a) => names[a] ?? "", at + 1000);
+  expect(stands([open, yes])).toMatchObject({ state: "approved", by: "Ben", people: [{ id: "ub", said: "good" }, { id: "uc" }] });
+  const shut = [{ ...open, value: now.askValue(m, { people: 1 }), seq: 3 } as CoreEntry, yes];
+  expect([seen(now, "uc", [open, yes]), seen(was, "uc", [open, yes]), seen(was, "uc", shut)]).toEqual([0, 1, 0]);
+  expect(was.tallyOf(m, q, shut.map(was.parsePickSlot), at + 1000)).toMatchObject({ open: false, people: 1, lost: false, picked: [["ub"], []] });
+  // Asked from a window of before, everybody has to say so, as it was meant there.
+  const theirs = asked("user:ua", was.questionBody(was.lookQuestion(["ub", "uc"], "One yes is not much."))), said = now.parseQuestion(theirs);
+  expect(said && approvalNow(theirs, said, [open, yes].map(now.parsePickSlot), [], (a) => names[a] ?? "", at + 1000)).toMatchObject({ state: "asked", to: ["Cleo"], note: "One yes is not much." });
+}, 60_000);
 
 // ---- a request form of an app made in Builder, filled in with a Mini of today, and what is asked for handled in the app by one of before
 
@@ -159,6 +181,53 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a due date that a teamma
     await records.checked; await looks("Cleo"); await looks("Asha");
     expect(as.said).toHaveLength(2);
   } finally { as.actions = []; await end(); }
+}, 180_000);
+
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request added from anywhere in Mini, with a Portal that is %s: a teammate from before has it in the app and works on it, and Undo leaves what he changed", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  as.actions = [LIST];
+  try {
+    const { eventTaps } = await import("./store"), { addTo } = await import("./addPlaces"), { addForm, begun } = await import("./addPlacesModel"), place = { home: "team" as const, table: TABLE, all: [TABLE] };
+    const scope = await be("Cleo"), { form } = addForm(place, true), rows = records.store("requests"), add = (id: string, what: string) => addTo(place, scope, form, { ...begun(place, what, new Date()), details: "By Friday" }, id);
+    for (const f of eventTaps) f({ type: "apps.changed" } as never);
+    const chairs = await add("r-1", "New chairs"), lamp = await add("r-2", "A lamp");
+    // Sent again after an answer that was lost: it is there once.
+    expect(await add("r-1", "New chairs")).toMatchObject({ ok: true, name: "New chairs", key: "record:requests:r-1" });
+    if (!chairs.ok || !lamp.ok) throw new Error("not added");
+    const seen = await until("both", async () => { const r = await rows.load(); return r.length === 2 ? r : null; }), first = seen.find((r) => r.id === "r-1")?.value as object;
+    expect(first).toMatchObject({ what: "New chairs", details: "By Friday", status: "New", addedBy: "Cleo" });
+    await rows.set("r-1", { ...first, status: "Doing" } as never, first as never);
+    await records.checked;
+    expect([await chairs.back?.(), await lamp.back?.()]).toEqual([false, true]);
+    await until("one of them is taken back", async () => { const r = await rows.load(); return r.length === 1 && r[0].id === "r-1" && (r[0].value as { status?: string }).status === "Doing"; });
+  } finally { as.actions = []; await end(); }
+}, 180_000);
+
+/** The team whose inbox is shown. */
+const front = signal<{ account: string; org: string; orgName: string } | null>(null);
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("somebody follows a record, with a Portal that is %s: what a teammate from before changes in it comes to their inbox, and that he removed it", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  as.actions = [LIST]; as.settings = {};
+  try {
+    const { madeOf } = await import("./inboxLogic"), { follow, follows, recordRows, wireFollows } = await import("./recordFollows"), { NO_FOLLOWS } = await import("./recordFollowLogic"), { wireMade } = await import("./inboxAppsAll"), { eventTaps } = await import("./store"), { readAnew } = await import("./sameRead");
+    const rows = records.store("requests"), first = { what: "New chairs", status: "New" };
+    await rows.set("r-1", first as never);
+    const scope = await be("Cleo"), news = () => { readAnew(); for (const f of eventTaps) f({ type: "apps.changed" } as never); }, item = { scope, appId: APP, key: "record:requests:r-1", title: "New chairs" };
+    news();
+    follows.value = NO_FOLLOWS;
+    wireMade(() => front.value); wireFollows(() => front.value);
+    front.value = { account: scope.account ?? "", org: scope.orgId ?? "", orgName: "Acme" };
+    await until("the choice", () => follow(item, true), 30_000);
+    expect(recordRows.value).toEqual([]);
+    const now = (await rows.load()).find((r) => r.id === "r-1")?.value as object;
+    await rows.set("r-1", { ...now, status: "Doing" } as never, now as never);
+    const said = await until("his change", () => { news(); return recordRows.value[0]; }, 30_000);
+    // A Portal from before keeps no changes: then it says who changed the record, and not what.
+    expect(said.note).toMatchObject({ sender: "Ben", body: portal === "newer" ? "Status: Doing" : "", made: { what: "changed", name: "New chairs in Desk" } });
+    await rows.remove("r-1");
+    const gone = await until("that he removed it", () => { news(); return recordRows.value.find((r) => madeOf(r.note)?.what === "removed"); }, 30_000);
+    expect(gone.note).toMatchObject({ sender: "Ben", made: { name: "New chairs in Desk" } });
+  } finally { front.value = null; as.actions = []; as.settings = {}; await end(); }
 }, 180_000);
 
 it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a record and its task, with a Portal that is %s: what a teammate from before does to one of them stays, and the next change of status here brings the two together", async (portal) => {

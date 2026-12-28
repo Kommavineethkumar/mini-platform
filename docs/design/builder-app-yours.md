@@ -34,7 +34,7 @@ made last month, as soon as that app is saved again.
   status that never says so leaves the record with them all along.
 * **Asked for:** `requestedBy`, `askedBy`, "who asks". Empty, it is whoever added the record.
 * **Finished, so left out:** a status or a tick that says so ("Done", "Arrived", "Not now"). "Approved" is not the end where "Ordered"
-  comes after it. Beside a status only a tick called "done" counts: an order that is paid can still be on its way.
+  comes after it, and "Done" under another word a person gave it still is. Beside a status only a tick called "done" counts: an order that is paid can still be on its way.
 * **The day:** a deadline comes before another day. When the day of the thing itself is past, as with a shift, it is over and not late.
   A record with no day of its own takes the one of what it belongs to: a helper has the day of the job.
 * **You look after:** theirs, with nothing to finish and no day, like a system or a budget. These do not count as waiting.
