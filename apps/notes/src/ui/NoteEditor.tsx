@@ -11,7 +11,7 @@ import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import { scrollToTopLine, topLine, type TopLine } from "../placeView";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, WentTo, ago, formatShortcut, mayWriteHere, RollingNumber, useSettle, useWentTo, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, WentTo, agoInline, formatShortcut, mayWriteHere, RollingNumber, useSettle, useWentTo, SETTLE_SM } from "@mini/kit";
 import { scopeName, type NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
@@ -194,7 +194,7 @@ export interface NoteEditorProps {
 }
 
 /** `ago` inside a sentence: "just now" and "yesterday" lose their capital, a date ("Dec 3") keeps it. */
-const agoLow = (ms: number): string => ago(ms).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+const agoLow = (ms: number): string => agoInline(ms);
 
 /** When the note was made and last changed, in full: the bar has room for how long ago. */
 const fullDate = (ms: number): string => new Date(ms).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });

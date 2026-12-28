@@ -105,10 +105,13 @@ it("shows Your work only when something comes after Needs you, with no stat card
   expect(root.querySelector(".portal-stats")).toBeNull();
   expect(root.textContent).not.toContain("Assigned to you");
   await act(() => render(null, root));
-  fx.tasks.mockResolvedValue([{ id: "t1", title: "Write the guide", assignee: "user:me", workspaceId: "a", projectId: null }]);
+  fx.tasks.mockResolvedValue([{ id: "t1", title: "Write the guide", assignee: "user:me", workspaceId: "a", projectId: null }, { id: "t2", title: "Pay the printer", assignee: "user:me", workspaceId: "a", projectId: null, due: "2020-01-02" }]);
   try {
     await paint();
     await vi.waitFor(() => expect(titled("Your work")?.textContent ?? "").toContain("Write the guide"));
+    // The overdue one is a row of Needs you, so it is neither listed nor counted here.
+    expect(titled("Your work")?.textContent).toContain("1 open");
+    expect(titled("Your work")?.textContent).not.toContain("Pay the printer");
   } finally { fx.tasks.mockResolvedValue([]); }
 });
 

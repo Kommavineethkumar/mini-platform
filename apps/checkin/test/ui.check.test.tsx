@@ -67,6 +67,17 @@ it("previews the inputs and audience before scheduling with the previewed scope"
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.save.v1", expect.objectContaining({ weekday: 1, time: "09:00", previewHash: "h1" }));
 });
 
+it("takes a city for the time zone, and shows the zone it stands for", async () => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? { checks: [] } : { check, gathered, digest: { title: "Weekly check", body: "", health: "at_risk" }, audience: [], scopeHash: "h1", when: { rule: "", next: "" }, definitions: {} });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  const zone = [...host.querySelectorAll("input")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.trim() === "City or time zone")) as HTMLInputElement;
+  await act(() => { zone.value = "new york"; zone.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("America/New York");
+  await act(async () => { button("Preview").click(); });
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.preview.v1", expect.objectContaining({ timeZone: "America/New_York" }));
+});
+
 it("discards an old preview if the schedule is edited while it loads", async () => {
   const previewFor = (time: string) => ({ check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
     audience: check.scope.audience, scopeHash: "reviewed", when: { rule: `Every Monday at ${time}`, next: "Mon 30 Nov" }, definitions: {} });

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, personActed, useExit, type WgData } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, agoInline, personActed, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
@@ -223,7 +223,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
 function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; diagnose: () => void }) {
   return (
     <>
-      {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
+      {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${agoInline(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
       {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Try again", onClick: retry }} />}
       {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Try again", onClick: retry }} />}

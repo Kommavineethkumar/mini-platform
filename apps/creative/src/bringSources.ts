@@ -11,7 +11,7 @@
 //
 // Pure but for the two calls it is handed.
 import { parseSource, SESSION_CARDS_LIMITS } from "@mini/sdk";
-import { ago } from "@mini/kit";
+import { agoInline } from "@mini/kit";
 import { fitCard, type NewCard } from "./arrivals";
 import { appNameOf, cardSourceKey, readCardSource, sourceWords, type CardSource } from "./cardSource";
 import { BOARD_APP, LIST_MAX, LIST_TASKS, readBoard } from "./cardTasks";
@@ -74,7 +74,7 @@ export function readNotes(answer: unknown, now: number, asked: number): Answer |
   }) };
 }
 /** "Edited just now", "Edited yesterday", and a date as it is. */
-const sentenceAgo = (at: number, now: number): string => ago(at, now).replace(/^(Just now|Yesterday)$/, (s) => s.toLowerCase());
+const sentenceAgo = (at: number, now: number): string => agoInline(at, now);
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 /** One web page by its title, else its site. What is no web page has no source, and is left out. */

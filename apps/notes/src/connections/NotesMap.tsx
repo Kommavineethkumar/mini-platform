@@ -1,7 +1,7 @@
 // All notes and their links as a map (Connections page): move it, zoom it, keep to one tag, press a note to see what it is tied to
 // and open it. It is drawn on a canvas; what a person hears and does from the keyboard is said beside it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, IconButton, Select, ago, formatShortcut, reducedMotion } from "@mini/kit";
+import { Button, Empty, IconButton, Select, agoInline, formatShortcut, reducedMotion } from "@mini/kit";
 import type { PageProps } from "./ConnectionsPage";
 import { mainTags, namesFor, placing, shapeOfMap, towards, under, type MapShape } from "./mapModel";
 import type { Library } from "./model";
@@ -236,7 +236,7 @@ export function NotesMap({ lib, go, openAt, more, find }: PageProps & { lib: Lib
         {note && (
           <section class="map-over map-card" aria-label={note.title}>
             <div class="map-head"><h3>{note.title}</h3><IconButton icon="x" size={14} label="Close" onClick={() => { pick(-1); stage.current?.focus({ preventScroll: true }); }} /></div>
-            <p class="map-meta">Edited {ago(note.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())} · {count(map.spots[picked]?.ties.length ?? 0, "linked note")}</p>
+            <p class="map-meta">Edited {agoInline(note.updatedAt)} · {count(map.spots[picked]?.ties.length ?? 0, "linked note")}</p>
             {note.opening && <p class="map-opening">{note.opening}</p>}
             {note.tags.length > 0 && <p class="map-meta">{note.tags.slice(0, 5).map((t) => `#${t}`).join(" ")}</p>}
             <div class="map-acts"><span data-land={`map:${note.id}`} tabIndex={-1} class="sr-only" /><Button size="sm" kind="primary" title={formatShortcut("Enter")} onClick={() => open(note.id)}>Open note</Button>{!!map.spots[picked]?.ties.length && <Button size="sm" onClick={() => go({ id: note.id })}>Show its links</Button>}</div>

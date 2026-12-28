@@ -148,6 +148,8 @@ a.btn { text-decoration: none; }
 @media (max-width: 900px) {
   .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
   .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+  /* Its words fill that room too: held to the width for the window's middle, beside a long row of buttons they came down to a letter. */
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] > .island { max-width: none; }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long

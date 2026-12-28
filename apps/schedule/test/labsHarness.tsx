@@ -40,7 +40,10 @@ export class FakeRoom {
     this.tell();
     if (refused) throw new Error("Someone else changed it.");
   });
-  subscribe = () => () => {};
+  /** Who listens to what this room says of itself; `say` says it. */
+  heard = new Map<string, Set<(e: unknown) => void>>();
+  subscribe = (type: string, f: (e: never) => void) => { const all = this.heard.get(type) ?? new Set(); this.heard.set(type, all.add(f as (e: unknown) => void)); return () => { all.delete(f as (e: unknown) => void); }; };
+  say = (type: string, e: unknown) => { for (const f of [...this.heard.get(type) ?? []]) f(e); };
   close = () => {};
 }
 

@@ -145,8 +145,9 @@ textarea.inp::-webkit-resizer {
      natural width, so :where() below gives one (zero specificity: any width a page sets wins), the size the text and the button need. */
   container-type: inline-size;
 }
-:where(.inp[type="date"], .inp[type="month"], .inp[type="week"]) { width: calc(var(--picker-room) + var(--sp-25) + 10ch); }
-:where(.inp[type="time"]) { width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
+.inp:is([type="date"], [type="time"]) { min-width: var(--picker-natural); } /* In a row, .inp's 100% of nothing left a box as wide as its label. */
+:where(.inp[type="date"], .inp[type="month"], .inp[type="week"]) { --picker-natural: calc(var(--picker-room) + var(--sp-25) + 10ch); width: calc(var(--picker-room) + var(--sp-25) + 10ch); }
+:where(.inp[type="time"]) { --picker-natural: calc(var(--picker-room) + var(--sp-25) + 9ch); width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
 :where(.inp[type="datetime-local"]) { width: calc(var(--picker-room) + var(--sp-25) + 18ch); }
 .inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
 .inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; padding-inline-end: 3px; max-width: 100cqw; overflow: hidden; } /* style-ok: the M of "AM" stands a little past its own box, which the edge would cut */
