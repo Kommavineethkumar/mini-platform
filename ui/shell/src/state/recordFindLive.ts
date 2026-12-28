@@ -11,6 +11,7 @@ import { parseCoreDoc, readTeamRoom, roomClosed, teamRoomPath } from "./coreRoom
 import { eventIn } from "./itemDiscussions";
 import { afterRead, type Held } from "./itemDiscussionsLogic";
 import { lettingGo } from "./letGo";
+import { asNow, named } from "./madeRecords";
 import { recordRow, type FoundRecord, type ListState, type RecordList, type RecordRow } from "./recordFind";
 import { eventTaps } from "./store";
 
@@ -18,7 +19,7 @@ import { eventTaps } from "./store";
 export interface MadeApp { appId: string; view: string; tables: MadeTable[] }
 /** The made apps among `apps` that keep records. */
 export function madeApps(apps: readonly { appId: string; view?: string }[], actions: readonly ActionInfo[]): MadeApp[] {
-  const tables = madeTables(actions as unknown as MadeAction[]);
+  const tables = madeTables(actions as unknown as MadeAction[]).map(named);
   return apps.flatMap(({ appId, view }) => { const own = tables.filter((t) => t.appId === appId); return view && own.length ? [{ appId, view, tables: own }] : []; });
 }
 
@@ -110,7 +111,7 @@ export function searchRecords(apps: readonly MadeApp[], scope: CollabScope | nul
     if (!scope || !s.t.team) return;
     try {
       const entries = await readRoom(scope, s.app.appId, recordsRoom(s.t.team, s.t.table));
-      if (live) setTeam(s, "ready", [...entries.values()].map((e) => ({ id: e.id, value: e.value as Record<string, unknown>, at: e.at })));
+      if (live) setTeam(s, "ready", [...entries.values()].map((e) => ({ id: e.id, value: asNow(s.t, e).value as Record<string, unknown>, at: e.at })));
       if (live && s.late) { s.late = false; await readTable(s); }
     } catch (e) { if (live) setTeam(s, roomClosed(e) ? "closed" : "away", []); }
   };

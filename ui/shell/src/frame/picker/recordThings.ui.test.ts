@@ -88,6 +88,14 @@ describe("what the workspace shares", () => {
     await show({ q: "tables" });
     expect(JSON.stringify(got.rows)).not.toContain("c-gone");
   });
+  it("reads a field that was renamed, also in a record an earlier version of the app wrote", async () => {
+    const moved = list("customers", "customer", "customers", { name: "text", town: "text", size: "number" });
+    Object.assign(moved.output["x-record"], { moved: { name: ["company"], town: ["city"], size: [] } });
+    share(); put(CUSTOMERS, "c1", { company: "Acme", city: "Pune", size: "a word of before" });
+    await show({ q: "pune", actions: [moved] });
+    expect(titles()).toEqual(["Acme"]);
+    expect(JSON.stringify(first())).not.toContain("a word of before");
+  });
   it("forgives a slip in a name only when nothing has the words", async () => {
     share(); put(CUSTOMERS, "c1", { name: "Northwind" });
     await show({ q: "nortwhind" });
