@@ -10,27 +10,27 @@
 /* The answer, readable from the other end of a table. */
 .answer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 24px; padding: 24px; }
 .answer h2 { font-size: 15px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
-.verdict { margin-top: 2px; font-size: clamp(30px, 6vw, 46px); font-weight: 650; line-height: 1.1; letter-spacing: -.02em; }
+.verdict { margin-top: 2px; font-size: clamp(30px, 6vw, 46px); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; }
 .answer .why { margin-top: 8px; max-width: 60ch; overflow-wrap: anywhere; }
 .days { min-width: 104px; padding-inline-start: 24px; border-inline-start: 1px solid var(--border); text-align: center; align-self: start; }
-.days strong { display: block; font-size: 46px; font-weight: 650; line-height: 1.1; letter-spacing: -.02em; }
-.lamps { grid-column: 1 / -1; display: flex; gap: 4px; }
-.lamps i { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 12%, transparent); }
-.lamps i[data-state="Ready"] { background: var(--good); }
-.lamps i[data-state="Not ready"] { background: repeating-linear-gradient(-45deg, var(--danger) 0 5px, color-mix(in srgb, var(--danger) 55%, var(--card)) 5px 9px); }
+.days strong { display: block; font-size: 40px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; }
+.lamps { grid-column: 1 / -1; display: flex; gap: 6px; }
+.lamps i { flex: 1; height: 10px; border-radius: 5px; background: var(--rest); }
+.lamps i[data-state="Ready"] { background: color-mix(in srgb, var(--good) 72%, var(--card)); }
+.lamps i[data-state="Not ready"] { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--danger) 70%, var(--card)) 0 5px, color-mix(in srgb, var(--danger) 40%, var(--card)) 5px 9px); }
 .answer > .toolbar { grid-column: 1 / -1; }
 
 /* One card for each area. */
 .areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.area { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
-.area[data-state="Not ready"] { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.area { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-width: 1px; border-style: solid; background: var(--card); }
+.area[data-state="Not ready"] { border-color: color-mix(in srgb, var(--danger) 22%, transparent); background: linear-gradient(color-mix(in srgb, var(--danger) 6%, var(--card)), var(--card) 60%); }
 .area h3 { margin: 0; font-size: 15px; }
 .area h3 .press { font-weight: 600; }
 .area .missing { overflow-wrap: anywhere; }
 .area .foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 .area .foot .button { flex: 1; min-height: 34px; padding: 0 10px; }
 .area .foot .quiet { flex: none; }
-.button.said { background: color-mix(in srgb, var(--tone) 14%, var(--card)); border-color: var(--tone); color: var(--tone); }
+.button.said { background: color-mix(in srgb, var(--tone) 14%, var(--card)); border-color: transparent; color: color-mix(in srgb, var(--tone) 85%, var(--text)); font-weight: 600; }
 .said.yes { --tone: var(--good); }
 .said.no { --tone: var(--danger); }
 .other { display: grid; gap: 2px; }
@@ -81,15 +81,16 @@
 </form></dialog>
 <!--together-->
 <script type="application/json" data-mini-tables>
-{"launches":{"one":"launch","many":"launches","title":"name","fields":{"name":"text!","day":"date!","about":"long","decision":"choice: Open | Go | No go","decidedBy":"text","decidedOn":"date","reason":"long"},"labels":{"name":"what goes out","day":"launch day","about":"what is in it"}},
- "areas":{"one":"area","many":"areas","title":"name","fields":{"launch":"link!: launches","name":"text!","who":"text","state":"choice: Not checked | Ready | Not ready","missing":"long","due":"date","saidBy":"text","saidOn":"date"},"labels":{"who":"who says if it is ready","missing":"what is missing","due":"to be solved by"}}}
+{"launches":{"one":"launch","many":"launches","title":"name","fields":{"name":"text!","day":"date!","about":"long","decision":"choice: Open | Go | No go","decidedBy":"text","decidedOn":"text","reason":"long"},"labels":{"name":"what goes out","day":"launch day","about":"what is in it"}},
+ "areas":{"one":"area","many":"areas","title":"name","fields":{"launch":"link!: launches","name":"text!","who":"text","state":"choice: Not checked | Ready | Not ready","missing":"long","due":"date","saidBy":"text","saidOn":"text"},"labels":{"who":"who says if it is ready","missing":"what is missing","due":"to be solved by"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { launches: mini.table("launches"), areas: mini.table("areas") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { launches: [["areas", "launch"]] };
 const WHO = { areas: ["who", "saidBy"], launches: ["decidedBy"] };
+// When something was said is kept as text, so that Schedule shows only what is still to come.
 const QUIET = { launches: ["decision", "decidedBy", "decidedOn", "reason"], areas: ["launch", "state", "missing", "due", "saidBy", "saidOn"] };
 const CHECK = {};
 /** What a first launch is asked about. The next one starts with the areas of the one before. */
@@ -97,7 +98,7 @@ const USUAL = ["It works, and was tried by somebody else", "Help pages and answe
 
 //together
 
-// ---- One launch -------------------------------------------------------------------------
+// ---- One launch ----
 const areasOf = (l) => partsOf("areas", "launch", l.id);
 const isOver = (l) => daysTo(l.day) < 0;
 /** The next ones first, then the ones that are over, the latest first. */
@@ -120,7 +121,7 @@ function dayWords(l) {
 }
 
 function say(area, state) {
-  TABLES.areas.update(area.id, state === "Ready" ? { state, missing: "", due: null, saidBy: me() || area.who, saidOn: today() } : { state, missing: "", due: null, saidBy: "", saidOn: null });
+  TABLES.areas.update(area.id, state === "Ready" ? { state, missing: "", due: null, saidBy: me() || area.who, saidOn: today() } : { state, missing: "", due: null, saidBy: "", saidOn: "" });
 }
 function areaCard(a) {
   const press = (state, tone) => {
@@ -158,7 +159,7 @@ function drawCheck() {
   $("lamps").replaceChildren(...[...ordered].reverse().map((a) => { const i = make("i"); i.dataset.state = a.state; return i; }));
   $("acts").replaceChildren(...(l.decision === "Open"
     ? [changer("Go", "primary", "launches", l.id, () => ask("go", l), "go"), changer("No go", "", "launches", l.id, () => ask("nogo", l), "nogo")]
-    : [changer("Open it again", "", "launches", l.id, () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: null, reason: "" }]], "Open again"), "again")]),
+    : [changer("Open it again", "", "launches", l.id, () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: "", reason: "" }]], "Open again"), "again")]),
     make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, asText(l)), "copy"), changer("Change", "quiet", "launches", l.id, () => edit("launches", { id: l.id }), "change"));
   drawWhose($("whose"));
   const shown = ordered.filter((a) => forMe(a.who));
@@ -172,7 +173,7 @@ function asText(l) {
     ...ORDER.flatMap((state) => areasOf(l).filter((a) => a.state === state).map((a) => `- ${state}: ${line(a.name, a.who, a.missing.replace(/\s*\n\s*/g, " "), a.due && `to be solved by ${dateWords(a.due)}`)}`))].join("\n");
 }
 
-// ---- Saying no, and deciding ------------------------------------------------------------
+// ---- Saying no, and deciding ----
 let asking = null;
 function ask(what, r) {
   const open = what === "go" ? areasOf(r).filter((a) => a.state !== "Ready") : [];
@@ -209,7 +210,7 @@ $("say-form").addEventListener("submit", (e) => {
 });
 $("say-cancel").addEventListener("click", () => $("say").close());
 
-// ---- Launches ---------------------------------------------------------------------------
+// ---- Launches ----
 function newLaunch() {
   const last = rows("launches").filter((l) => !l.demo).sort((a, b) => b.createdAt - a.createdAt)[0];
   const areas = last ? areasOf(last).map((a) => ({ name: a.name, who: a.who })) : USUAL.map((name) => ({ name }));
@@ -250,7 +251,7 @@ $("new").addEventListener("click", newLaunch);
 $("first").addEventListener("click", newLaunch);
 $("add-area").addEventListener("click", () => edit("areas", { given: { launch: current().id } }));
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 // They show until the person adds a first launch of their own, and are never saved.
 TABLES.launches.examples([
   { id: "l1", name: "Online booking", day: inDays(6), about: "Customers book and move a visit by themselves." },

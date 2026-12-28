@@ -295,6 +295,14 @@ describe("presence", () => {
     const bye = applyPresence(b, ev("u2", "Ben", { data: { bye: true, peer: { id: "u2", name: "Ben" } } }), 3000);
     expect(onlineIn(bye, active, 3000).map((p) => p.name)).toEqual(["Asha"]);
   });
+  it("counts one heard earlier from then, and never over a newer one", () => {
+    const early = ev("u1", "Asha", { data: { session: "s", ago: 40_000, peer: { id: "u1", name: "Asha" } } });
+    const b = applyPresence(new Map(), early, 60_000);
+    expect(onlineIn(b, active, 60_000).map((p) => p.seenAt)).toEqual([20_000]);
+    expect(onlineIn(b, active, 20_001 + PRESENCE_TTL_MS)).toEqual([]);
+    const fresh = applyPresence(b, ev("u1", "Asha"), 61_000);
+    expect(applyPresence(fresh, early, 62_000)).toBe(fresh);
+  });
   it("words the accessible name", () => {
     const p = (name: string) => ({ id: name, name, seenAt: 0 });
     expect(presenceLabel([p("A"), p("B"), p("C")])).toBe("3 teammates online: A, B, C");

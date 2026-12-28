@@ -99,5 +99,6 @@ it("no row for an Excel file, with Canvas's switch off, without Canvas or for a 
 
 it("may ask Canvas for that alone", () => {
   expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: [ACTION] });
-  expect(manifest.capabilities.some((c) => c.id === "shell.views")).toBe(false);
+  // Opening something of another app is for the view over the team's apps, and says so.
+  expect(manifest.capabilities.find((c) => c.id === "shell.views")?.reason).toContain("a view over several of your team's apps");
 });

@@ -27,6 +27,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
+import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
@@ -273,6 +274,11 @@ export type AppMessage =
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
+  // The records apps made in Builder share with the workspace, for the apps of Mini that show them together (state/appRecords.ts checks the
+  // app and the place). Answered with `appRecords.kinds.result {re, kinds}`, `.read.result {re, read}` and `.change.result {re, answer}`.
+  | { type: "appRecords.kinds"; id: string }
+  | { type: "appRecords.read"; id: string; app: string; table: string }
+  | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -883,6 +889,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "appRecords.kinds": return id ? { type: "appRecords.kinds", id } : null;
+    case "appRecords.read": return id && isAppId(d.app) && isFieldName(d.table) ? { type: "appRecords.read", id, app: d.app, table: d.table } : null; // both go into an address
+    case "appRecords.change": {
+      const fields = parseAppFields(d.fields), expect = d.expect === undefined ? undefined : parseAppFields(d.expect);
+      if (!id || !isAppId(d.app) || !isFieldName(d.table) || !isRecordId(d.record) || !fields || expect === null) return null;
+      return { type: "appRecords.change", id, app: d.app, table: d.table, record: d.record, fields, ...(expect ? { expect } : {}) };
+    }
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
