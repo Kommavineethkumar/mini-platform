@@ -96,6 +96,8 @@ export interface RecordsInfo {
 export interface SharedRecordRow {
   /** `<app id>/<set id>/<record id>`: the same record wherever it is met. */
   ref: string;
+  /** The refs of records that were joined into this one, where there are any. */
+  was?: string[];
   id: string;
   name: string;
   app: string;
@@ -216,7 +218,8 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         const values: Record<string, unknown> = {};
         for (const f of set.fields) values[f.id] = row[f.id] ?? null;
         const name = String(values[set.record.name] ?? "").trim() || `${set.record.one.charAt(0).toUpperCase()}${set.record.one.slice(1)} without a name`;
-        out.push({ ref: `${keyOf(set)}/${id}`, id, name, app: set.app, appName: set.appName, values, fields: set.fields.map((f) => ({ id: f.id, name: f.name, kind: f.kind, value: values[f.id] ?? null })) });
+        const was = Array.isArray(row?._was) ? row._was.filter((x): x is string => typeof x === "string" && x !== "").map((x) => `${keyOf(set)}/${x}`) : [];
+        out.push({ ref: `${keyOf(set)}/${id}`, ...(was.length > 0 ? { was } : {}), id, name, app: set.app, appName: set.appName, values, fields: set.fields.map((f) => ({ id: f.id, name: f.name, kind: f.kind, value: values[f.id] ?? null })) });
       }
       return out;
     };

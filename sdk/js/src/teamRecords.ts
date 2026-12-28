@@ -15,6 +15,7 @@ import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
+import { joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
 import { teamKept, type TeamKept } from "./teamKept";
 import { MEET_LIMITS, teamMeets, type TeamMeets } from "./teamMeet";
@@ -846,13 +847,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     return [...by].filter(([, name]) => name).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   };
   const toldOf = (w: Was | undefined) => (w && !w.gone && !w.fresh ? { was: w.value, ...(w.back ? { back: true as const } : {}) } : {});
-  /** On records that are there: one that was removed takes its comments out of sight, and brings them along when it is put back. */
+  /** On records that are there: one that was removed takes its comments out of sight, and brings them along when it is put back. One that was joined into another has them there. */
   const comments = (table?: string, id?: string): TeamComment[] => {
     const self = team?.self?.id, out: TeamComment[] = [];
     if (using !== "team" || !rooms || !talk) return out;
+    const home = joinedHomes(rooms);
     for (const e of talk.entries()) {
-      const c = readComment(e.value);
-      if (!c || (table !== undefined && (c.table !== table || c.id !== id)) || !rooms.get(c.table)?.get(c.id)) continue;
+      const c = readComment(e.value), now = c && home(c.table, c.id);
+      if (!c || !now || (table !== undefined && (c.table !== table || now !== id))) continue;
+      c.id = now;
       // On its way it carries no name yet: it is this person's.
       const mine = e.pending === true || e.by === self;
       // Whoever wrote it may have left since: then the name they had, which only says what to call them.
@@ -873,7 +876,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (!roomOf(t)?.get(id)) throw new Error("Someone removed this record.");
     const all = room.entries();
     if (all.length >= ROOM_ROWS - COMMENTS_SPARE && everyRoom().every(live)) {
-      const idle = all.filter((e) => { const c = readComment(e.value); return !c || !rooms?.get(c.table)?.get(c.id); }).sort((a, b) => a.at - b.at).slice(0, COMMENTS_SPARE);
+      const home = joinedHomes(rooms ?? new Map());
+      const idle = all.filter((e) => { const c = readComment(e.value); return !c || !home(c.table, c.id); }).sort((a, b) => a.at - b.at).slice(0, COMMENTS_SPARE);
       if (idle.length) await room.batch(idle.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
       else if (all.length >= ROOM_ROWS) throw new Error("There is no room for more comments here. Take back ones nobody needs.");
     }
