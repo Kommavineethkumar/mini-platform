@@ -45,7 +45,7 @@ export interface InstallTarget {
   version?: string;
   /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
   asks?: CapabilityRequest[];
-  /** The host shows its review whatever the listing asks for, so a shared app needs no press before it (installSteps.ts). */
+  /** Somebody else's app whose review the host shows whatever it asks for: nothing is confirmed before it (installSteps.ts). */
   reviewed?: boolean;
   /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
    *  it ends on a note that says it is on this computer only and not signed. */
@@ -219,7 +219,7 @@ function InstallSteps(props: InstallFlowProps) {
     );
   }
 
-  const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version);
+  const confirmable = (!fixed || alone) && !target.updating && !target.reviewed && Boolean(target.version);
   if (confirming && confirmable && target.version) {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks, alone });
     const final = copy.button !== "Continue";
