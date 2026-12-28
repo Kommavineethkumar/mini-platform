@@ -276,7 +276,7 @@ function drawJobs() {
   $("jobs").replaceChildren(...jobsInOrder().map((j) => {
     const all = candidatesOf(j).map(stageOf);
     return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("p", "note", j.looks),
-      make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`)) || "Nobody yet"),
+      make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase().replace("int", "in int")}`)) || "Nobody yet"),
       make("div", "toolbar", named(button("See the candidates", "", () => { save("job", j.id); show("people"); }, `see ${j.id}`), `See the candidates: ${j.job}`), ...talk("jobs", j)));
   }));
 }
