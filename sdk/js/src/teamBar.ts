@@ -387,7 +387,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `${sharesWith(team.roles(), !!mine && !!team.files, s.project)}${s.kept ? " Records shared before come back too." : ""}`,
+    more: `${sharesWith(team.roles(), !!mine && !!team.files, s.project)}${s.project && set.length && team.roles()?.all !== "none" ? ` To keep them to ${s.project}, choose “Who can do what” first.` : ""}${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => share(true) }, { label: "Share without them", run: () => share(false) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => share(false) }]),
