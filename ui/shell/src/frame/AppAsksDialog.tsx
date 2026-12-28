@@ -7,7 +7,7 @@ import { MAX_ASK, MAX_WHY, isOpen, type AskKind } from "@mini/types/appAsks";
 import { useRowMotion } from "../pages/common/hooks";
 import { announce } from "../state/announce";
 import { appAsksSheet, closeAppAsks } from "../state/appAsksOpen";
-import { answerAsk, askApp, askList, followAsks, loadAsks, placeFor, readAskedApp, takeBack, wantAsk, type AskDraft, type AskedApp, type PlacedAsk } from "../state/appAsksStore";
+import { answerAsk, askApp, askList, askWords, followAsks, loadAsks, placeFor, readAskedApp, takeBack, wantAsk, type AskDraft, type AskedApp, type PlacedAsk } from "../state/appAsksStore";
 import { readUse, useWords, type AppUse } from "../state/appUse";
 import { nameIn, needNames } from "../state/askedRoom";
 import { builderInstalled, changeAskedInBuilder, hasLocalHome } from "../state/builderHook";
@@ -50,6 +50,8 @@ function Sheet({ appId, name: openedAs, list }: { appId: string; name: string; l
   const who = app?.maker && !app.mine ? app.maker.name : null, place = app ? placeFor(app.places, activeTeamScope.value) : undefined;
   const mayList = !!place?.capabilities.canWrite && !!place.self, mayAsk = !!app && !app.mine && (mayList || !!app.maker) && !!place;
   const asking = form ?? (!!app && !app.mine), showForm = asking && mayAsk;
+  // A guest cannot write messages here, so they take the words with them, as when they ask for access (WhoCanSeeDialog.tsx).
+  const guest = !!place?.guest;
   const setDraft = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraftNow(next); setError(undefined); if (next.text.trim()) drafts.set(appId, next); else drafts.delete(appId); };
   const opened = useRef(false);
   useEffect(() => { if (showForm && !opened.current) { opened.current = true; go.current = "textarea"; } if (!showForm) opened.current = false; });
@@ -69,6 +71,11 @@ function Sheet({ appId, name: openedAs, list }: { appId: string; name: string; l
     else toast(told ? `${who} has your message` : "It is on the team's list", { icon: "check" });
     if (on) { setForm(false); await loadAsks(app); } else closeAppAsks();
   }, LIST);
+  const copy = () => run(async () => {
+    if (!app) return;
+    try { await navigator.clipboard.writeText(askWords(app, draft)); } catch { throw new Error("Mini could not copy this. Select the words and copy them yourself."); }
+    drafts.delete(appId); toast("Copied"); closeAppAsks();
+  });
   const back = (a: PlacedAsk) => run(async () => {
     const undo = await takeBack(a);
     toast("Taken off the list", { action: "Undo", undo: true, onAction: () => { undo().then(() => announce("It is back on the list."), (e: Error) => toast(e.message, { icon: "warn" })); } });
@@ -98,7 +105,7 @@ function Sheet({ appId, name: openedAs, list }: { appId: string; name: string; l
   const title = app?.mine ? `What people ask for in ${name}` : who ? `Tell ${who} about ${name}` : `Ask for something in ${name}`;
   const footer = showForm ? <>
     <Button onClick={() => { if (form) { setForm(false); setError(undefined); go.current = LIST; if (draft.again) setDraft({ text: "", again: undefined }); } else closeAppAsks(); }} disabled={busy}>{form ? "Back" : "Close"}</Button>
-    <Button kind="primary" busy={busy} disabled={busy || !draft.text.trim()} onClick={() => void send()}>{draft.again ? "Send again" : "Send"}</Button>
+    {guest ? <Button kind="primary" disabled={busy || !draft.text.trim()} onClick={() => void copy()}>Copy</Button> : <Button kind="primary" busy={busy} disabled={busy || !draft.text.trim()} onClick={() => void send()}>{draft.again ? "Send again" : "Send"}</Button>}
   </> : <>
     <Button onClick={closeAppAsks} disabled={busy}>Close</Button>
     {mayAsk && ready && <Button kind="primary" onClick={() => { setError(undefined); setForm(true); }}>Ask for something else</Button>}
@@ -118,7 +125,8 @@ function Sheet({ appId, name: openedAs, list }: { appId: string; name: string; l
                     <TextArea label={draft.kind === "problem" ? "What happened?" : "What should change?"} rows={3} maxLength={MAX_ASK} value={draft.text} disabled={busy} onInput={(text) => setDraft({ text })}
                       placeholder={draft.kind === "problem" ? "For example: a row I saved is gone after I press Back" : "For example: weeks that start on Sunday"}
                       hint={mayList ? `${who ? `${who} gets this as a message from you, with your version of the app. ` : ""}Everyone in ${placeName(place)} can read it in this list.`
-                        : `${who} gets this as a message from you. Your team's list does not show it, because you can only look at ${placeName(place)}.`} />
+                        : guest ? `Guests cannot write messages here. Copy these words, and send them to ${who} your own way.`
+                          : `${who} gets this as a message from you. Your team's list does not show it, because you can only look at ${placeName(place)}.`} />
                   </div>
                 )}
                 {!mayAsk && !app.mine && place && <LookOnly scope={place}>{`You can look at ${placeName(place)} but not add to this list.`}</LookOnly>}

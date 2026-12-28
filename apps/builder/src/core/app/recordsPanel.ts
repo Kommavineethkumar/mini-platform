@@ -14,6 +14,7 @@ import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
+import { REPORTS_FILE, REPORTS_NAME } from "./reports";
 
 /** The window's file in the package, beside the page, and the name it puts itself under. */
 export const PANEL_FILE = "records.js";
@@ -37,7 +38,8 @@ const WAY_CSS = [
   "@media (pointer:coarse){.base{min-height:44px}}",
 ].join("");
 
-const CSS = [
+/** The look of a window of Mini's in a made app, the reports' (reportsPanel.ts) too. */
+export const WINDOW_CSS = [
   BASE,
   "button,input,select,textarea{font:inherit;color:inherit}",
   "dialog{width:min(620px,calc(100vw - 32px));max-height:min(760px,calc(100vh - 32px));margin:auto;padding:0;border:1px solid var(--border,currentColor);border-radius:var(--r-2xl);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,none);overflow:hidden}",
@@ -136,52 +138,62 @@ interface PanelKit {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 /** The button, as an expression for `recordBootSource`: a function of the records it is about. */
-export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(window,io,${json({ css: WAY_CSS, file: PANEL_FILE, name: PANEL_NAME })})`;
+export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(window,io,${json({ css: WAY_CSS, file: PANEL_FILE, name: PANEL_NAME, reports: { file: REPORTS_FILE, name: REPORTS_NAME } })})`;
 
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
-  const config: PanelConfig = { brought: BROUGHT_IN, app, css: CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
+  const config: PanelConfig = { brought: BROUGHT_IN, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
   const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
-function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string }) {
+function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string; reports: { file: string; name: string } }) {
   const doc = win.document;
   const way = doc.createElement("div");
   way.setAttribute("data-mini-records", "");
   const shadow = way.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>${cfg.css}</style><button type="button" class="base" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 10h16M4 15h16M10 10v10"/></svg><span></span></button><div class="over" hidden>Drop the spreadsheet to bring it in</div>`;
-  const words = shadow.querySelector("button span") as HTMLElement;
   const button = shadow.querySelector("button") as HTMLButtonElement;
+  const reports = button.cloneNode(true) as HTMLButtonElement;
+  reports.querySelector("path")?.setAttribute("d", "M4 20h16M7 16v-5M12 16V5M17 16v-8");
+  button.after(reports);
+  const wordsOf = (b: HTMLButtonElement) => b.querySelector("span") as HTMLElement;
   // Empty, it says what it is for. Later it is only there.
   const say = () => {
-    words.textContent = io.tables.some((t) => io.any(t.name)) ? "Records" : "Bring in from a spreadsheet";
+    const some = io.tables.some((t) => io.any(t.name));
+    wordsOf(button).textContent = some ? "Records" : "Bring in from a spreadsheet";
+    wordsOf(reports).textContent = "Reports";
+    // Of no records there is nothing to say.
+    reports.hidden = !some;
   };
 
-  const made = () => (win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File): void }) | undefined>)[cfg.name];
-  let panel: { open(file?: File): void } | null = null;
-  const load = (then: () => void) => {
-    if (made()) return then();
+  const windows = win as unknown as Record<string, ((io: RecordsIo) => { open(file?: File): void }) | undefined>;
+  const load = (one: { file: string; name: string }, then: () => void) => {
+    if (windows[one.name]) return then();
     const script = doc.createElement("script");
-    script.src = cfg.file;
+    script.src = one.file;
     script.onload = script.onerror = () => {
       script.remove();
       then();
     };
     doc.head.append(script);
   };
-  const open = (file?: File) =>
-    load(() => {
-      const make = made();
+  const panels = new Map<HTMLButtonElement, { open(file?: File): void }>();
+  const show = (from: HTMLButtonElement, file?: File) => {
+    const one = from === reports ? cfg.reports : cfg;
+    load(one, () => {
+      const make = windows[one.name];
       if (!make) {
-        words.textContent = "This could not be opened. Try again.";
+        wordsOf(from).textContent = "This could not be opened. Try again.";
         return;
       }
       say();
-      panel ??= make({ ...io, back: () => button.focus() });
+      const panel = panels.get(from) ?? make({ ...io, back: () => from.focus() });
+      panels.set(from, panel);
       panel.open(file);
     });
-  button.addEventListener("click", () => open());
+  };
+  for (const from of [button, reports]) from.addEventListener("click", () => show(from));
 
   // A spreadsheet dropped anywhere on the app is brought in, unless the app takes what is dropped there itself.
   const over = shadow.querySelector(".over") as HTMLElement;
@@ -200,7 +212,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     const file = e.dataTransfer?.files[0];
     if (e.defaultPrevented || !file || !isSheet(file)) return;
     e.preventDefault();
-    open(file);
+    show(button, file);
   });
 
   /** Beside the line that says who sees the records, where there is one; else at the top of the page, in the room above the title. */
@@ -229,7 +241,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     // An app that draws its page again takes it out with it.
     new MutationObserver(place).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-open"] });
     // Once the app is up: after a day in an open tab Mini may no longer hand this page its files.
-    setTimeout(() => load(() => undefined), 3000);
+    setTimeout(() => load(cfg, () => load(cfg.reports, () => undefined)), 3000);
   };
   io.onChange(say);
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", mount, { once: true });
@@ -586,9 +598,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const joins = (f: TableField | undefined) => f?.type === "text" || f?.type === "long";
     const missing = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
     const rows = j.read.rows.length;
-    const guessed = cols.some((c, i) => c.assumed && /^date/.test(t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
+    const guessed = cols.some((c, i) => c.assumed && /^(date|text$)/.test(t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
     const tooMany = j.sheet.more || rows > cfg.limits.rows;
-    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${t.one}.` : "";
+    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? cells.needs(t, missing) : "";
     const order = j.order ?? cols.find((c) => c.assumed)?.order ?? "day";
     show("Match the columns", [
       el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}${j.again ? " The columns go where you sent them last time." : ""}`),
@@ -719,7 +731,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
             loose.push({ row: at, message: `The ${tools.say(f)} is cut to ${num(most)} characters.` });
             cell = cell.slice(0, most);
           }
-          values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false });
+          values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false, dates: /^date/.test(j.cols[g.columns[0] ?? 0]?.type ?? "") });
         } catch (err) {
           if (f.required) {
             fits = false;
@@ -821,7 +833,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];
-      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
+      return el("section", {}, el("h3", {}, `${label(f)}: ${num(list.length)} ${are(list.length, "word is", "words are")} new here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
         el("div", { class: "map" }, ...list.slice(0, 40).flatMap((w) => {
           const means = answers?.get(cells.wordOf(w.word));
           const now = means && "option" in means ? options.findIndex((o) => "option" in o.value && o.value.option === means.option) : 0;

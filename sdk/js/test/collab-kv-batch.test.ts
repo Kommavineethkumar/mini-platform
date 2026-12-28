@@ -117,6 +117,7 @@ describe("collab room open reads kv in batches", () => {
 
 // Opening an app opens every room it shares, so each request here is paid once per room (a Board opens eight).
 describe("what opening a team room asks for", () => {
+  const gated = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
   const openTeam = async (portal = fakePortal(), kv = capKv()) => {
     kv.state.current = "ws_1"; // the workspace teamScope() is in
     const h = fakeCollabHost(teamScope("member"), { request: portal.request, kv: Object.assign(fakeKv("ws_1"), kv.kv) as unknown as ReturnType<typeof fakeKv> });
@@ -136,6 +137,30 @@ describe("what opening a team room asks for", () => {
     const again = await openTeam(portal, kv);
     expect(tally(kv.calls)).toEqual({ getMany: 4, getPrefix: 4, setGuarded: 2 });
     again.room.close();
+  });
+
+  it("reads it once when the feed was up before the room was asked for, and again when the feed comes back during that read", async () => {
+    // This portal answers every read with the whole room, so the read of what came since is followed by one more.
+    for (const [when, reads] of [["before", 1], ["during", 3]] as const) {
+      const portal = fakePortal(), gate = gated();
+      portal.set("first", { title: "Here already" });
+      const h = fakeCollabHost(teamScope("member"), { request: async (...a: Parameters<typeof portal.request>) => { const r = await portal.request(...a); if (when === "during") await gate.promise; return r; } });
+      const listen = h.host.hostEvent!.bind(h.host);
+      h.host.hostEvent = (type, cb) => { const off = listen(type, cb); if (type === "hello") queueMicrotask(() => cb({ type: "hello" } as Parameters<typeof cb>[0])); return off; }; // as a view hears it whose socket is open
+      const opening = createCollabRoom<{ title: string }>(h.host, "board", { presenceMs: 0 });
+      if (when === "during") {
+        await vi.waitFor(() => expect(portal.gets()).toBe(1));
+        portal.set("late", { title: "Just in" });
+        h.hostEmit("hello");
+        gate.resolve();
+      }
+      const room = await opening;
+      await vi.waitFor(() => expect(portal.gets()).toBe(reads));
+      if (when === "during") await vi.waitFor(() => expect(room.get("late")?.value).toEqual({ title: "Just in" }));
+      await tick(30);
+      expect(portal.gets(), when).toBe(reads);
+      room.close();
+    }
   });
 
   it("still finds what was written between that read and the feed", async () => {

@@ -185,7 +185,7 @@ not at all.
    should change**, a box, and what others in the team asked already, each with **I want this too**.
 2. **Send** puts it on the team's list and sends it to the maker as a message from the person, with the version they have. The maker's
    inbox has the message, with **See what people ask for in Habits**. Somebody who may only look can't write on the team's list: theirs goes
-   as the message alone, and the window says so before they send.
+   as the message alone, and the window says so before they send. A guest can't write messages either: they copy the words and send them their own way.
 3. The maker has the same window as **What people ask for…**, on the computer where the app is made. **Change this…** opens the app in
    Builder with the words in its box, to read before they are sent, and the list then says that they are working on it.
 4. **Answer…** says that it is in the app, or not now, with the reason. In Builder, **Tell them** after the change, **It's in the app** and

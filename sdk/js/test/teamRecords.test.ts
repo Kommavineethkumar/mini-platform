@@ -29,7 +29,7 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, full: false, /** A Portal that knows levels, and who runs the workspace. */ levels: null as null | { runs: string[] }, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
+  const state = { up: true, full: false, /** A Portal that knows levels, and who runs the workspace. */ levels: null as null | { runs: string[] }, wait: null as Promise<void> | null, /** One person hears later what is said of sharing than anything else. */ slowly: null as { who: string; until: Promise<void> } | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
@@ -39,6 +39,7 @@ function office() {
   function person(id: string, role: CollabRole = "member", o: { project?: boolean; mine?: Record<string, RecordRow[]>; kv?: ReturnType<typeof fakeKv> } = {}) {
     const scope: CollabScope = { ...teamScope(role, { project: o.project ?? false }), self: { id, name: id[0]?.toUpperCase() + id.slice(1) } };
     const kv = o.kv ?? fakeKv(scope.workspaceId);
+    const sends: string[] = [];
     const host = fakeCollabHost(scope, {
       kv,
       async request(method, path, body) {
@@ -46,6 +47,8 @@ function office() {
         if (state.wait) await state.wait;
         if (!state.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
         const { name, room } = roomOf(path);
+        if (method === "POST" && path.includes("/ops")) sends.push(name);
+        if (state.slowly?.who === id && method === "GET" && name === `${KEY}.sharing`) await state.slowly.until;
         if (state.full && method === "POST" && name.includes(".t-")) throw new MiniApiError("invalid_input", "This room is full (2000 entries, 4 MB).", 413, { entries: 2001, maxEntries: 2000 });
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
@@ -53,8 +56,8 @@ function office() {
         // The Portal has one clock for all its rooms.
         room.clock = Math.max(...[...rooms.values()].map((r) => r.clock));
         if (state.levels) {
-          const can = canOf(id), what = name.slice(KEY.length + 1), no = new MiniApiError("forbidden", "These records are not shared with you.", 403, { code: "collab_forbidden" });
-          if (can === "none" && method === "GET" && what !== "sharing") throw no;
+          const can = canOf(id), what = name.slice(KEY.length + 1), no = new MiniApiError("forbidden", "These records are not shared with you.", 403, { code: "collab_forbidden", can: "none" });
+          if (can === "none" && what !== "sharing") throw no;
           const gate = room.reject;
           // The part of crates/mini-portal/src/service/collab_roles.rs that these tests need.
           room.reject = (op) => {
@@ -73,7 +76,7 @@ function office() {
     const mine = privateStores(o.mine);
     people.push({ host, id });
     const open = async (tables = ["deals"], version?: string) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}) }); await t.checked; return t; };
-    return { host, mine, kv, open, scope };
+    return { host, mine, kv, open, scope, sent: (room: string) => sends.filter((n) => n === `${KEY}.${room}`).length };
   }
   const canOf = (id: string) => {
     const said = rooms.get(`${KEY}.sharing`)?.entries ?? {}, roles = readRoles(said), sharer = said.sharing?.value?.by?.id;
@@ -1200,16 +1203,24 @@ describe("who can do what", () => {
     await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${OWN} What you changed while offline was not saved.`]]), { timeout: 5000 });
   });
 
-  it("a change that waits when the records are taken from somebody is told with its words, and goes out when they are back", async () => {
+  it.each(["before", "after"])("a change that waits when the records are taken from somebody is told with its words, and goes out when they are back: sent %s this device knows", async (order) => {
     const { o, ben, a, b } = await shop();
     const lost: unknown[] = [];
     b.onLost((_t, id, value, why) => lost.push([id, value.name, why]));
     o.state.up = false;
     await b.store("deals").set("b2", { name: "From the train", addedById: "ben" });
     await settle();
+    let say = () => {};
+    if (order === "before") o.state.slowly = { who: "ben", until: new Promise((r) => { say = r; }) };
     o.state.up = true;
     await a.setRole({ can: "none", person: { id: "ben", name: "Ben" } });
     ben.host.hostEmit("portal.resync", { orgId: "org_1" });
+    if (order === "before") {
+      await vi.waitFor(() => expect(ben.sent("t-deals")).toBeGreaterThan(0), { timeout: 5000 });
+      await settle();
+      expect(lost).toEqual([]);
+      o.state.slowly = null; say();
+    }
     await vi.waitFor(() => expect(lost).toEqual([["b2", "From the train", expect.stringContaining("your change was not sent")]]), { timeout: 5000 });
     expect([b.state().barred, await rowsOf(b), o.room("t-deals")?.entries.b2]).toEqual([true, [], undefined]);
     await a.setRole({ can: "edit", person: { id: "ben", name: "Ben" } });

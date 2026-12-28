@@ -191,7 +191,7 @@ describe("changing one", () => {
   it("does not write over what a teammate changed first, and says so", async () => {
     await readRecords(frame(), OF);
     ahead().r1 = { value: { name: "Printer", status: "Doing" }, seq: 3, by: "v", at: 3 };
-    expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: false, says: "Somebody changed the status of “Printer” first. It is here now." });
+    expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: false, says: "Somebody changed “Status” of “Printer” first. It is here now." });
     expect(h.rooms.get(ROOM)?.head).toBe(3);
   });
   it("keeps a teammate's change to another field that came in between", async () => {

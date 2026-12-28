@@ -2,18 +2,19 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TeamLevel } from "../src/teamRoles";
 import { barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", canSetRoles: false, barred: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -118,6 +119,25 @@ describe("what the line says", () => {
     expect(says({ ...on, unsent: 0 })?.buttons).toEqual(["Got it"]);
     expect(says({ ...on, notice: undefined })).toMatchObject({ text: "Shared with Design", more: "2 changes are waiting on this device.", buttons: ["Send again", "Let them go", "Manage"] });
   });
+  it("says how far this person and everybody goes, where somebody said so", () => {
+    const { team } = fakeTeam(), on = { ...base, shared: true, using: "team" as const, sharedBy: "Sam" }, owner = { id: "sam", name: "Sam" };
+    const view = (s: Partial<TeamState>, panel: Parameters<typeof barView>[1], all: TeamLevel, people: Record<string, { can: TeamLevel; name: string }> = {}) => {
+      const v = barView({ ...on, ...s }, panel, 0, { ...team, roles: () => ({ all, owner, people }) }, { roles: async () => {} });
+      return `${v?.text} ${v?.more ?? ""} [${v?.choices.map((c) => c.label).join(", ")}]`;
+    };
+    expect(view({ can: "add" }, "none", "add")).toBe("Shared with Design You can add, and change what you added. [Manage]");
+    expect(view({ can: "add" }, "manage", "add")).toContain("Everyone in Design can see these records. Sam shared them. You can add, and change what you added. Everyone here");
+    expect(view({ can: "manage", canSetRoles: true }, "manage", "view")).toMatch(/Only the people chosen for it can change them\. .*\[Who can do what…, /);
+    expect(view({}, "manage", "edit", { ben: { can: "none", name: "Ben" } })).toContain("Not everyone in Design can see these records.");
+    expect(view({}, "manage", "none")).toContain("Only the people chosen for this app can see these records.");
+    expect(view({ canSetRoles: true, offline: true }, "manage", "edit")).not.toContain("Who can do what…");
+    // Said before anything is shared, by whoever is about to.
+    expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");
+    expect(view({ using: "mine", barred: true, can: "none" }, "none", "none")).toBe("Only you can see these records Sam shares records here with other people in Design. Ask them if you need to see those. []");
+    // Asked to open the shared ones: what this person can do there.
+    expect(view({ using: "mine", undecided: true, there: "add" }, "none", "none")).toContain("everyone who sees these records can see too");
+    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You can look at them but not change them.");
+  });
   it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
     const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
     Object.assign(team, { records: () => [{ table: "leads", id: "a", value: { name: "Acme" }, at: 1 }], comments: () => [] });
@@ -130,7 +150,7 @@ describe("what the line says", () => {
   });
   it("tells somebody who may only look that they can only look, before they open the records", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false })?.more).toBe("You can look at them but not change them.");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You can look at them but not change them.");
   });
   it("counts again when the person adds a record while the question is open", async () => {
     const { team } = fakeTeam();
@@ -146,7 +166,7 @@ describe("what the line says", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
   it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
-    const on = { shared: true, using: "team" as const }, team = {} as never, state = fakeTeam(on).team.state();
+    const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();
     const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
     expect(labels({})?.[0]).toBe("Report a problem or ask for a change…");
     expect(labels({ readOnly: true })?.[0]).toBe("Report a problem or ask for a change…");

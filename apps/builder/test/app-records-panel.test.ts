@@ -92,7 +92,7 @@ describe("bringing records in", () => {
     await wait(() => expect(h.text()).toContain("Price is not read. Go back to choose where it goes."));
     await h.press("Back");
     h.choose("Where Name goes", "Leave out");
-    await wait(() => expect(h.text()).toContain("Choose the column with the name of each deal."));
+    await wait(() => expect(h.text()).toContain('Choose a column for "name": each deal needs one.'));
     expect([...h.dialog().querySelectorAll("button")].find((b) => b.textContent === "Next")?.disabled).toBe(true);
     h.choose("Each row is", "a deal");
     await wait(() => expect(selects()).toEqual(["Name", "Stage", "Value", "Firm"]));
@@ -101,7 +101,7 @@ describe("bringing records in", () => {
     expect(h.text()).toContain("3 deals are added and 1 is left out. 2 firms are added too.");
     expect(h.text()).toContain("Row 4: Give the name of the deal.");
     expect(h.text()).toContain('Row 3: Value: "abc" is not a number.');
-    expect(h.text()).toContain("1 word is not a stage here");
+    expect(h.text()).toContain("Stage: 1 word is new here");
     h.choose("What Lost means", "Won");
     h.choose("Names not in firms", "Leave the firm empty");
     await wait(() => expect(h.text()).not.toContain("firms are added too"));

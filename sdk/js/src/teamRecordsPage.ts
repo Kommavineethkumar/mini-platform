@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -110,6 +111,8 @@ export interface PageStore {
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
+  /** The reports the workspace shares on these records. Null while they are private. */
+  reports?(): TeamReports | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
   /** Where the page keeps the files of its records, for an app that has some. */
   ownFiles?: OwnFiles;
@@ -219,6 +222,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     may: (what, t, id) => team.may(what, t, id),
+    reports: () => (shared() ? team.reports : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     comments(t, id) {
       const s = team.state();
@@ -241,12 +245,17 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       let due = false;
       const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
       for (const t of tables) team.store(t).subscribe(look);
+      // What this person may do is part of what the page draws.
+      let had = team.state().can;
+      team.onState(() => { const { can } = team.state(); if (can !== had) { had = can; look(); } });
     },
   };
 }
 
 /** How long an app whose records are shared waits for them before it starts without. */
 const OPEN_WAIT_MS = 2500;
+/** How long Mini has to open its window for who can do what. */
+const ROLES_WAIT_MS = 3000;
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
@@ -270,8 +279,16 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let counts: (() => void) | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
+  /** Mini's window for who can do what. An older Mini has none and does not answer. */
+  let opened: (() => void) | undefined;
+  bridge.on("shared.rolesOpen", () => opened?.());
+  const roles = () => new Promise<void>((done, fail) => {
+    const late = setTimeout(() => { opened = undefined; fail(new Error("Update Mini to choose who can do what.")); }, ROLES_WAIT_MS);
+    opened = () => { opened = undefined; clearTimeout(late); done(); };
+    bridge.post("shared.roles", { key: o.key });
+  });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
