@@ -165,6 +165,8 @@ await t.of("Ben").update();            // Ben updates: the same profile, with wh
 await t.portal.start("newer");         // after t.portal.stop()
 ```
 
+* An app's own page as each version has it, one beside the other: `page-of.ts`, used in `apps/tables/test/older-and-newer.integration.test.ts`
+  and in Board's.
 * Without `MINI_E2E_OLDER` such a test is skipped (`hasOlder`), so CI does not run it: run it when you change what people share.
 * `MINI_E2E_OLDER_BINARY` names the older binary where it is not in that folder's own `target/debug`. Never build two checkouts into one
   `CARGO_TARGET_DIR`: Cargo takes the crates of one for the other's, and both binaries are then the same version.

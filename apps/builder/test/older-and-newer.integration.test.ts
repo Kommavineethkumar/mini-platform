@@ -38,6 +38,20 @@ const packageOf = (v: Version) => {
   return now;
 };
 
+const page = (fields: Record<string, string>, more: object = {}) =>
+  `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>mini.table("leads");</script></body></html>`;
+const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
+const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
+/** The app as Builder of that version packs it, from this page. */
+async function packOf(v: Version, id: string, version: string, html: string, news?: string): Promise<string> {
+  const part = <T>(name: string) => moduleOf<T>(v, `apps/builder/src/core/${name}.ts`);
+  const { installPackage } = await part<typeof Package>("package"), { draftOf } = await part<typeof Blueprints>("blueprints"), { withApp } = await part<typeof History>("app/history");
+  const draft = { ...draftOf("focus"), id, name: "Leads", version, ...(news ? { sent: [{ version, at: 1, news: [{ version, at: 1, text: news }] }] } : {}) } as never;
+  const file = join(dir, `${v}-${id}-${version}.minipkg`);
+  writeFileSync(file, installPackage(withApp(draft, { html, header: { name: "Leads", description: "Who might buy.", icon: "", permissions: [] }, turns: [], head: -1, snapshots: {} } as never)));
+  return file;
+}
+
 /** The records before anybody shares them: not what this is about. */
 const nothing: RecordStore = { load: async () => [], set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false };
 /** The files that somebody put on records, as their own device keeps them. */
@@ -188,6 +202,23 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     await same("all of it at both", [a, b], { acme: row("Acme", "Meanwhile"), beta });
   }), 240_000);
 
+  // A teammate gets the app from the team's catalogue, whatever they and the Portal have, and then its update.
+  it.each<[Version, Version, Version]>([["newer", "older", "older"], ["newer", "older", "newer"], ["newer", "newer", "older"], ["older", "newer", "newer"]])("an app from a %s Builder, a Portal that is %s and a teammate's Mini that is %s: it arrives, and so does its update", (by, portal, has) => withTeam({ asha: by, ben: has, portal }, async (t) => {
+    const [asha, ben] = [t.of("Asha"), t.of("Ben")], id = "local.leads", send = async (version: string, html: string, news?: string) => {
+      const file = await packOf(by, id, version, html, news);
+      const sent = await asha.call("POST", "/packages/publish", { path: file, account: asha.account, scope: { kind: "workspace", id: t.workspace } });
+      if (sent.listing?.status === "pending") await t.admin("POST", `/listings/${sent.listing.id}/decide`, { decision: "approve" });
+      return until(`${version} in the catalogue`, async () => { const c = await ben.call("GET", `/portal/${ben.account}/catalog?org=${t.org}&workspace=${t.workspace}`); return c.items.find((i: { packageId: string; version: string }) => i.packageId === id && i.version === version); }, WAIT);
+    };
+    const has1 = async () => (await ben.call("GET", "/apps")).find((a: { id: string }) => a.id === id)?.version;
+    await send("1.0.1", WAS);
+    await ben.add({ kind: "catalog", from: ben.account, packageId: id, version: "1.0.1" });
+    expect(await has1()).toBe("1.0.1");
+    await send("1.0.2", by === "newer" ? NOW : WAS, "Leads have a photo now.");
+    await ben.add({ kind: "catalog", from: ben.account, packageId: id, version: "1.0.2" });
+    expect(await has1()).toBe("1.0.2");
+  }), 240_000);
+
   const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", photo = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 16 });
   it.each(VERSIONS)("files on records, with a Portal that is %s: a teammate from before them loses none, and theirs come once they are updated", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
     const his = { mb0photo02: PNG }, a = await sit(t, "Asha", opened, undefined, { mb0photo01: PNG }), b = await sit(t, "Ben", opened, undefined, his), ben = t.of("Ben");
@@ -219,10 +250,6 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
 describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newer Builder, over the same records", () => {
   type Rec = Record<string, unknown> & { id: string };
   interface Table { all(): Rec[]; add(r: object): Rec; update(id: string, patch: object): Rec; remove(id: string): Rec | null; restore(r: object): Rec }
-  const page = (fields: Record<string, string>, more: object = {}) =>
-    `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>mini.table("leads");</script></body></html>`;
-  const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
-  const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
   const storage = () => {
     const kv = new Map<string, unknown>(), copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
     return { kv, host: { watch: () => undefined, cap: async (_c: string, op: string, args: Record<string, unknown> = {}) => {
