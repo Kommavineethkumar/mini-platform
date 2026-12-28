@@ -10,6 +10,7 @@
 // go to the interactive element. Secondary buttons (close, snooze, more) go in `actions`: they are drawn in the row but
 // rendered beside the interactive element, never inside it.
 import type { ComponentChildren, JSX, Ref } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "../components";
 import type { IconOf } from "../icons";
 import "./listRow.css";
@@ -119,6 +120,10 @@ export function ListRow<N extends string>(props: ListRowProps<N>) {
   // A name that is cut shows whole on hover (cutTip.ts). On the name and not on the row, where a screen reader read it out a
   // second time after the row's own words.
   const cutTip = tip === undefined && !wrap && typeof title === "string" ? "" : undefined;
+  const nameSpan = useRef<HTMLSpanElement>(null);
+  // The lazy tooltip owns a DOM-only title. Retire it when the name or its eligibility changes;
+  // the next actual hover can measure the new text. Do not move focus or measure the list eagerly.
+  useLayoutEffect(() => { nameSpan.current?.removeAttribute("title"); }, [title, cutTip]);
   const leadNode = lead ?? (icon ? <Icon name={icon} /> : null);
   const cls = ["mini-lr", extraClass].filter(Boolean).join(" ");
   // The indent is a custom property read by listRow.css, so the spacing stays a token.
@@ -154,7 +159,7 @@ export function ListRow<N extends string>(props: ListRowProps<N>) {
     <>
       {leadNode && <span class="mini-lr-lead" aria-hidden={icon && !lead ? "true" : undefined}>{leadNode}</span>}
       <span class="mini-lr-body">
-        <span class="mini-lr-title" dir="auto" data-cut-tip={cutTip}>{title}</span>
+        <span ref={nameSpan} class="mini-lr-title" dir="auto" data-cut-tip={cutTip}>{title}</span>
         {state["data-two"] !== undefined && <span class="mini-lr-sub" dir="auto">{sub}</span>}
       </span>
       {present(meta) && <span class="mini-lr-meta">{meta}</span>}

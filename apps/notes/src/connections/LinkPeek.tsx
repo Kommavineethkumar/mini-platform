@@ -162,7 +162,7 @@ const still = (all: boolean): PictureDraw => ({
 });
 const STILL = still(true), DRAWINGS = still(false);
 /** A note that was looked for past the listed ones: there, not there, or not to be reached now. */
-type Found = NoteView | "none" | "failed";
+type Found = NoteView | "none" | "failed" | "changed";
 
 function Card({ open, places, card, rest, close, notes, openId, find, onOpen, onMake, onTick, onUndo }: LinkPeekProps & {
   open: Open; /** Counts the scrolls and resizes the card is to follow. */ places: number;
@@ -177,9 +177,26 @@ function Card({ open, places, card, rest, close, notes, openId, find, onOpen, on
   const pictures = useLabSwitch("labsPictures");
   const text = useRef<HTMLDivElement>(null), low = useRef(0), side = useRef<"above" | "below">();
   const step = steps[steps.length - 1] ?? { title: open.title }, before = steps[steps.length - 2];
-  const past = older.get(step.title), listed = targetOf(notes, step.title);
+  const listed = targetOf(notes, step.title);
+  const remembered = find ? older.get(step.title) : undefined;
+  // Once a searched note is in the current list, the list owns it (also when it has been renamed). Do not fall back to its old words.
+  const past = remembered && typeof remembered === "object" && notes.some((n) => n.id === remembered.id) ? "changed" : remembered;
   const target = listed ?? (past && typeof past === "object" ? targetOf([past], step.title) : null);
   const looking = !target && !!find && past === undefined;
+  useLayoutEffect(() => {
+    // Retire observed replacements for this card, so leaving the list again cannot bring old words back.
+    if (!find) {
+      if (older.size) setOlder(new Map());
+      return;
+    }
+    const ids = new Set(notes.map((n) => n.id));
+    const changed = [...older].filter(([, n]) => typeof n === "object" && ids.has(n.id));
+    if (changed.length) setOlder((m) => {
+      const next = new Map(m);
+      for (const [title, n] of changed) if (next.get(title) === n) next.set(title, "changed");
+      return next;
+    });
+  }, [find, notes, older]);
   useEffect(() => {
     if (!looking || !find) return;
     let live = true;
@@ -237,7 +254,7 @@ function Card({ open, places, card, rest, close, notes, openId, find, onOpen, on
     } else if (e.key === "Enter" && e.target === text.current && !e.repeat) { e.preventDefault(); show(); }
     else if (modPressed(e) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); onUndo(); }
   };
-  const words = looking ? "Looking for this note…" : past === "failed" ? "This note could not be looked for just now." : "No note has this title yet.";
+  const words = looking ? "Looking for this note…" : past === "changed" ? "The earlier result is no longer current. Close and look again." : past === "failed" ? "This note could not be looked for just now." : "No note has this title yet.";
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: it has a role, a dialog's or a group's; the handlers only keep it open and leave the keyboard where it is
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: both of those roles take a name
@@ -265,7 +282,7 @@ function Card({ open, places, card, rest, close, notes, openId, find, onOpen, on
       ) : (
         <div class="peek-make">
           <p role="status">{words}</p>
-          {!looking && past !== "failed" && onMake && <Button size="sm" kind="primary" label={`Create the note “${step.title}”`} onClick={() => { close(true); onMake(step.title); }}>Create it</Button>}
+          {!looking && past !== "failed" && past !== "changed" && onMake && <Button size="sm" kind="primary" label={`Create the note “${step.title}”`} onClick={() => { close(true); onMake(step.title); }}>Create it</Button>}
         </div>
       )}
       <span class="sr-only" role="status">{said}</span>

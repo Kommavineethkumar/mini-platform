@@ -20,6 +20,8 @@ vi.mock("@mini/sdk", () => ({
   },
 }));
 import { App } from "../src/App";
+import { LinkPeek, type LinkPeekProps } from "../src/connections/LinkPeek";
+import type { NoteView } from "../src/core";
 import { modKey } from "@mini/kit";
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -156,6 +158,42 @@ describe("a to-do in the card", () => {
     await press(boxes()[0]); await until(() => text("n_pack") === "# Packing list\nnew line\n- [ ] Hats\n- [x] Coats");
     mocks.db = mocks.db.map((n) => (n.id === "n_pack" ? note("n_pack", "# Packing list\nall gone", 900) : n));
     await press(boxes()[0]); await until(() => $(".links-notice p")?.textContent?.includes("different now")); expect(text("n_pack")).toBe("# Packing list\nall gone");
+  });
+});
+
+describe("older linked note ownership (synthetic projection only)", () => {
+  const rowOf = (id: string, words: string, at: number): NoteView => ({ ...note(id, words, at), kind: "note" });
+  const setup = (find: LinkPeekProps["find"]) => {
+    const controls = { here: "one", openId: "from", taRef: { current: null }, composing: () => false, onOpen: vi.fn(), onMake: vi.fn(), onTick: vi.fn(), onUndo: vi.fn() };
+    const draw = async (notes: readonly NoteView[], lookup: LinkPeekProps["find"] | null = find) => {
+      await act(async () => { render(<div class="preview"><button class="md-wiki" type="button" data-to="Coach">Coach</button><LinkPeek {...controls} notes={notes} find={lookup ?? undefined} /></div>, host); });
+      await wait();
+    };
+    return { draw, controls };
+  };
+  it("the current row supersedes an older title lookup and the old words do not come back", async () => {
+    const old = rowOf("coach", "# Coach\nEarlier fictional words.", 1);
+    const find = vi.fn(async () => old), { draw, controls } = setup(find);
+    await draw([]); await hold("Coach"); await until(() => card()?.textContent?.includes("Earlier fictional words."));
+    expect(find).toHaveBeenCalledTimes(1);
+    await draw([rowOf("coach", "# Coach\nNewer fictional words.", 2)]);
+    expect(card()?.textContent).toContain("Newer fictional words."); expect(card()?.textContent).not.toContain("Earlier fictional words.");
+    await draw([rowOf("coach", "# Guide\nOnly the current title.", 3)]);
+    expect(card()?.textContent).toContain("The earlier result is no longer current.");
+    expect(card()?.textContent).not.toContain("Earlier fictional words."); expect(button("Open")).toBeUndefined(); expect(button("Create it")).toBeUndefined();
+    await draw([]);
+    expect(card()?.textContent).not.toContain("Earlier fictional words."); expect(button("Open")).toBeUndefined(); expect(button("Create it")).toBeUndefined();
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(controls.onOpen).not.toHaveBeenCalled(); expect(controls.onMake).not.toHaveBeenCalled(); expect(controls.onTick).not.toHaveBeenCalled(); expect(controls.onUndo).not.toHaveBeenCalled();
+  });
+  it("when lookup is no longer offered, a formerly looked-up note no longer supplies the card", async () => {
+    const find = vi.fn(async () => rowOf("coach", "# Coach\nOlder fictional words.", 1)), { draw, controls } = setup(find);
+    await draw([]); await hold("Coach"); await until(() => card()?.textContent?.includes("Older fictional words."));
+    await draw([rowOf("guide", "# Guide\nCurrent fictional list.", 2)], null);
+    expect(card()?.textContent).toContain("No note has this title yet.");
+    expect(card()?.textContent).not.toContain("Older fictional words."); expect(button("Open")).toBeUndefined();
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(controls.onOpen).not.toHaveBeenCalled(); expect(controls.onMake).not.toHaveBeenCalled(); expect(controls.onTick).not.toHaveBeenCalled(); expect(controls.onUndo).not.toHaveBeenCalled();
   });
 });
 
