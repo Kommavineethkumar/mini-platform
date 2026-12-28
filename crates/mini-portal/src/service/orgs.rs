@@ -188,11 +188,13 @@ pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
-/// A member as `user` may see them. A guest gets everybody's name, and an email only for themself.
+/// A member as `user` may see them. A guest gets everybody's name, and an email and when they leave only for themself.
 fn member_seen(m: &OrgMember, u: &User, user: &User, full: bool) -> Value {
     let mut v = member_json(m, u, full);
     if !full && u.id != user.id {
         v["email"] = json!("");
+        v["offboardAt"] = Value::Null;
+        v["transferTo"] = Value::Null;
     }
     v
 }
@@ -249,7 +251,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     }
     let matches = |(m, u): &(OrgMember, User)| {
         (match status {
-            Some(MemberStatus::Removed) => restore_window(m, now).is_some(),
+            Some(MemberStatus::Removed) => full && restore_window(m, now).is_some(),
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
         }) && role.map(|r| m.role == r).unwrap_or(true)
