@@ -27,9 +27,20 @@ async function open(p: Person) {
   const html = await (await fetch(p.url + entry.entryUrl)).text(), win = new Window({ url: p.url + entry.entryUrl }) as Json;
   const scripts = [...html.matchAll(/<script\b(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
   win.document.write(html.replace(/<script\b(?![^>]*type="application\/json")[^>]*>[\s\S]*?<\/script>/g, ""));
-  const shell = { postMessage() {} };
-  const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, WebSocket, MutationObserver: win.MutationObserver };
-  new Function(...Object.keys(env), scripts[0] ?? "")(...Object.values(env));
+  // The shell passes on what the host says to this app (ui/shell/src/frame/bridge.ts).
+  let socket: WebSocket | null = null;
+  const shell = {
+    postMessage(m: Json) {
+      if (m?.type !== "events.sub" || !m.types?.length || socket) return;
+      const s = new WebSocket(`${p.url.replace(/^http/, "ws")}/api/v1/events?token=${encodeURIComponent(entry.token)}`);
+      socket = s;
+      s.onopen = () => s.send(JSON.stringify({ type: "events.sub", types: ["portal.collab.ops", "portal.resync", "events.lagged"] }));
+      s.onmessage = (e) => { if (typeof e.data === "string") win.dispatchEvent(new win.MessageEvent("message", { source: shell, data: { mini: 1, type: "host.event", event: JSON.parse(e.data) } })); };
+    },
+  };
+  const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, WebSocket, MutationObserver: win.MutationObserver, EventTarget: win.EventTarget, Node: win.Node };
+  // In a page a script's `var` is on the window; here it would end with the function.
+  new Function(...Object.keys(env), `${scripts[0]}\nwindow.__mbTeam = __mbTeam;`)(...Object.values(env));
   const started = new Function("window", "document", "__mb", `return ${scripts[1]}`)(win, win.document, win.__mb);
   win.dispatchEvent(new win.MessageEvent("message", { source: shell, data: { mini: 1, type: "init", hostUrl: p.url, token: entry.token, theme: "light", context: p.context, app: { id: APP, version: "1.0.0" }, collab: await p.scope() } }));
   await started;
@@ -42,7 +53,7 @@ async function open(p: Person) {
       Object.defineProperty(e, "isTrusted", { value: true });
       b.dispatchEvent(e);
     },
-    close: () => win.happyDOM.close(),
+    close: () => { socket?.close(); return win.happyDOM.close(); },
   };
 }
 
@@ -51,7 +62,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout
   const t = await team({ people: ["Kim", "Lee"], apps: [] });
   try {
     const file = join(dir, `${APP}.minipkg`);
-    writeFileSync(file, installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0" }));
+    writeFileSync(file, installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0", teamKey: "k3y9" }));
     const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
     const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
     expect(laptop.id).toBe(desk.id);
@@ -120,6 +131,6 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout
     await a.press("My computers");
     await a.press("Stop everywhere and delete the copy");
     await until("that it is off on the laptop", () => b.bar().includes("What is here stays here."), 30_000);
-    expect([a.list(), b.list()]).toEqual(["Acme Paid From the train|Cedar Lost", "Acme Paid From the train|Cedar Lost"]);
+    expect([a.list(), b.list()]).toEqual(["Acme Paid From the train|Cedar Lost -", "Acme Paid From the train|Cedar Lost -"]);
   } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);
