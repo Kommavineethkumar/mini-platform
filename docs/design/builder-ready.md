@@ -180,6 +180,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
+- **Several people mark one list.** In the Class register each person has one record a month, a line for each day, so leaders who mark
+  different people never write over each other. A record a day for each person would reach the limit of a shared table within a term.
 - **Many people sign up at once.** In Helpers everybody adds a line of their own and nobody changes a line of somebody else, so people who
   may only add can sign up and say that they can't come, also when an organiser wrote their name down. The last word of a person counts. Who
   signed up first has the places and the rest are in reserve, in that order, and move up by themselves when a place comes free. That is worked

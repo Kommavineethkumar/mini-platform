@@ -44,7 +44,7 @@ export const TOOLS: readonly ReadyApp[] = [
     has: ["Large buttons for what you sell, and a big total", "The change to give, with notes to press", "The day's takings by payment and by product"],
     next: ["Show which notes and coins to give back", "Let me start the day with money in the cash box", "Let me save the day's sales as a file"] },
   { id: "register", name: "Class register", group: "Learning", find: "attendance present absent late pupils students school teacher team choir club roll call who is here", icon: "clipboard",
-    text: "A register for a class, a team or a choir: mark each person here, late, away or excused, add a note, see the past weeks as a grid with how often each was here and who has been away several times in a row, and copy the day as text.",
+    text: "A register for a class, a team or a choir: mark each person here, late, away or excused, add a note, see the past weeks as a grid with how often each was here and who has been away several times in a row, and copy the day as text. Several leaders can keep it together.",
     has: ["One press for each person: here, late, away, excused", "The past weeks as a grid, and how often each was here", "Says who has been away several times in a row"],
     next: ["Let me print the register of one month", "Keep a phone number for each person", "Let me choose on which weekdays the group meets"] },
   { id: "sums", name: "Sums practice", group: "Learning", find: "maths math arithmetic times tables multiplication division addition subtraction mental child school homework numbers", icon: "calculator",
