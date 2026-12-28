@@ -36,7 +36,7 @@ import type { Ask, Asked, JoinItem } from "../state/joinMeLogic";
 import { awaySheet, closeAway } from "../state/coverStore";
 import { closeHand, handSheet } from "../state/handWorkStore";
 import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
-import { contexts, paletteOpen, toasts } from "../state/store";
+import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
 import { activitySheet, closeActivity } from "../state/teamActivity";
 import { closeShelf, shelfSheet } from "../state/teamShelf";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
@@ -284,6 +284,18 @@ describe("More", () => {
     act(() => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".people-more button")].find((b) => b.textContent === name)).click());
     expect([dialog(), up()]).toEqual([null, true]);
     act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeWhoSees(); closeHand(); closeAway(); });
+  });
+  it("in a project its page stands in for the two lists that are on it, and the rows stay ten", () => {
+    openList();
+    const inProject = JSON.parse(JSON.stringify(contexts.value));
+    const ws = inProject.accounts[0].orgs[0].workspaces[0];
+    ws.projects = [{ id: "p1", name: "Atlas", role: "member" }]; inProject.active.project = "p1";
+    act(() => { contexts.value = inProject; apps.value = [...apps.value, { id: "dev.mini.portal", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.portal", name: "Portal", views: [{ id: "main", title: "Portal", slots: ["pane"] }] } }] as never; });
+    act(() => more().click());
+    expect(inside()).toEqual(["Discussions", "Project page", "Goals…", "Team rules…", "Meet your team…", "Who to ask…", "Who can see this…", "Hand over your work…", "Going away…", "What your team can do…"]);
+    act(() => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".people-more button")].find((b) => b.textContent === "Project page")).click());
+    expect(dialog()).toBeNull();
+    expect(layout.value.items.find((i) => i.appId === "dev.mini.portal")?.params).toEqual({ section: "projects", project: "p1" });
   });
   it("a person who may only look has no work to hand over, and choosing whom to ask puts More aside", () => {
     openList();
