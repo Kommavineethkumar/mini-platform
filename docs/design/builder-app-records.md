@@ -125,3 +125,9 @@ A table may also have `labels`, `hidden`, `was` and `added`, written by Fields a
 ([builder-fields](builder-fields.md)). `readTables` gives a field its `label` and the old words of its choice (`was`), and keeps hidden
 fields apart from the others (`TableSpec.hidden`), so the Agent's actions, the Records window and the form never see one. The page reads a
 hidden field as empty and cannot write to it.
+
+## A field that had another name or kind before
+
+`"fields": {"mobile": "text"}, "moved": {"mobile": "phone: text"}` beside each other in one table: `mobile` shows what is in `phone`, and what is put
+in it reaches people on the earlier version too. How the two are told apart, and what happens to values that do not fit, is in
+[builder-updates.md](builder-updates.md), "When a field changes".

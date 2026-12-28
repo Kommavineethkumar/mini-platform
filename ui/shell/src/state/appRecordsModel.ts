@@ -7,7 +7,9 @@ import type { CoreEntry } from "./coreRooms";
 /** An action as the app's manifest has it. */
 interface Said { id?: unknown; input?: unknown; output?: unknown }
 /** A kind of record an app can share, and the key of its rooms where the app says it (an older build does not). */
-export interface Declared { kind: AppRecordKind; key?: string }
+export interface Declared { kind: AppRecordKind; key?: string; moved?: Earlier }
+/** The names that fields had before, the last one first: what people put in then is still kept under those. */
+export type Earlier = Readonly<Record<string, readonly string[]>>;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const TYPES: ReadonlySet<string> = new Set<AppFieldType>(["text", "long", "number", "date", "datetime", "yesno", "choice"]);
@@ -26,20 +28,21 @@ export function declaredKinds(app: string, name: string, actions: unknown): Decl
     const stem = /^(.+)\.list\.v1$/.exec(id)?.[1], shared = stem && all.get(`${stem}.change-shared.v1`), said = isObj(list.output) ? list.output["x-record"] : undefined;
     if (!stem || !shared || !isObj(said) || !isObj(said.fields) || !isFieldName(said.table) || !isFieldName(said.title)) return [];
     const takes = props(shared.input), add = all.get(`${stem}.add.v1`)?.input, needed = isObj(add) && Array.isArray(add.required) ? add.required : [];
+    const moved = Object.fromEntries(Object.entries(isObj(said.moved) ? said.moved : {}).slice(0, APP_RECORDS.fields).filter(([f]) => isFieldName(f)).map(([f, olds]) => [f, Array.isArray(olds) ? olds.filter(isFieldName).slice(0, 8) : []]));
     const fields = Object.entries(said.fields).slice(0, APP_RECORDS.fields).flatMap(([field, type]): AppField[] => {
       if (!isFieldName(field) || typeof type !== "string") return [];
       const takesIt = isObj(takes[field]) ? takes[field] : undefined, about = typeof takesIt?.description === "string" ? takesIt.description : "";
       const options = type === "choice" && Array.isArray(takesIt?.enum) ? takesIt.enum.filter((o): o is string => typeof o === "string" && !!o.trim()).slice(0, APP_RECORDS.options) : [];
       return [{
-        name: field, words: lower(appWords(/^[^:(]*/.exec(about)?.[0])) || split(field), type: TYPES.has(type) ? (type as AppFieldType) : "other", ...(options.length ? { options } : {}),
+        name: field, words: lower(appWords(/^[^:(]*/.exec(about)?.[0])) || split(field), type: TYPES.has(type) && moved[field]?.length !== 0 ? (type as AppFieldType) : "other", ...(options.length ? { options } : {}),
         ...(needed.includes(field) ? { required: true } : {}),
         // Worked out by the app, or a value no two records may share: only the app itself can tell what may stand there.
-        ...(!takesIt || about.includes("(no two may have the same)") ? { fixed: true } : {}),
+        ...(!takesIt || moved[field]?.length === 0 || about.includes("(no two may have the same)") ? { fixed: true } : {}),
       }];
     });
     const appName = appWords(name), one = lower(appWords(said.one)), many = lower(appWords(said.many)), key = roomKey(isObj(shared.output) ? shared.output["x-shared"] : undefined);
     if (!appName || !one || !many || !fields.some((f) => f.name === said.title)) return [];
-    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields }, ...(key ? { key } : {}) }];
+    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields }, ...(key ? { key } : {}), ...(Object.keys(moved).length ? { moved } : {}) }];
   });
 }
 
@@ -59,6 +62,42 @@ export function readSharing(entries: readonly CoreEntry[]): { on: boolean; peopl
     else if (e.id.startsWith("p-")) { const name = appWords(e.value.name, 80); if (name) people.set(name.toLowerCase(), name); }
   }
   return { on, people: [...people.values()] };
+}
+
+// A field with another name than before. The app reads what was put in under the old one until something later is put in under the new
+// one, and a version from before the change keeps writing the old one (apps/builder/src/core/app/records.ts `recordTools`, `found` and
+// `along`): `~~new` holds what the old name said when the new one was written. The same rules, for values of the same kind.
+const mark = (name: string): string => `~~${name}`;
+const sign = (v: unknown): string => {
+  const s = JSON.stringify(v ?? null);
+  if (s.length <= 40) return s;
+  let sum = 7;
+  for (let i = 0; i < s.length; i++) sum = (Math.imul(sum, 31) + s.charCodeAt(i)) | 0;
+  return `${s.length}:${sum}`;
+};
+
+/** The entry with every field under the name it has now. */
+export function settled(e: CoreEntry, { kind, moved }: Pick<Declared, "kind" | "moved">): CoreEntry {
+  if (!moved || !isObj(e.value)) return e;
+  const kept = e.value, value = { ...kept };
+  /** What a new record starts with: nobody put that in. */
+  const start = (v: unknown, name: string) => v === undefined || v === null || v === false || (typeof v === "string" && (!v.trim() || v === kind.fields.find((f) => f.name === name)?.options?.[0]));
+  const found = (name: string, [old, ...older]: readonly string[]): unknown => {
+    const own = kept[name], was = old === undefined ? undefined : found(old, older);
+    if (was === undefined || (own !== undefined && kept[mark(name)] === sign(was))) return own;
+    return start(own, name) || kept[mark(name)] !== undefined ? was : own;
+  };
+  for (const [name, olds] of Object.entries(moved)) { const v = found(name, olds); if (v !== undefined) value[name] = v; }
+  return { ...e, value };
+}
+/** What goes with `fields` under the names they had before, so a version of the app from then shows the same. */
+export function alongside(fields: Readonly<Record<string, unknown>>, moved: Earlier | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, v] of Object.entries(fields)) {
+    let here = name;
+    for (const old of moved?.[name] ?? []) { out[old] = v; out[mark(here)] = sign(v); here = old; }
+  }
+  return out;
 }
 
 /** A record as it travels: the fields a list can show. Null for the app's own examples, and for what is no record. */

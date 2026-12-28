@@ -28,6 +28,10 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLibraryEnv, must } from "./library.fixture";
 
+// Who looks after an app and what is retired are read from the Portal too (library/keepApp.ui.test.ts tests them). Not here: these tests say
+// exactly what else the Library asks it, and when.
+vi.mock("../library/keepModel", async (actual) => ({ ...(await actual<object>()), retiredHere: async () => [], useKeeping: () => undefined }));
+
 const env = useLibraryEnv({ clearStorage: false });
 describe("Library · calm", () => {
   const entry = (name: string, o: Partial<RichEntry> = {}): RichEntry => ({

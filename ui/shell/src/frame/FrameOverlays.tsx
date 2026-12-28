@@ -8,6 +8,7 @@ import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
+import { keepRequest } from "../state/keepApp";
 import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
@@ -117,6 +118,7 @@ const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Worksp
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
+const KeepApp = lazyComponent(() => import("../pages/library/KeepApp").then((m) => m.KeepAppNow));
 const CarryProjectMount = lazyComponent(() => import("./CarryProject").then((m) => m.CarryProjectMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -301,6 +303,7 @@ export function Overlays() {
       <BuilderDialog />
       {copySkillRequest.value && <CopySkillToPersonal key={copySkillRequest.value.name} request={copySkillRequest.value} />}
       {appReview.value && <AppReview />}
+      {keepRequest.value && <KeepApp />}
       <QuickStyleMount />
       <PastedHandMount />
       <PastedPerformMount />

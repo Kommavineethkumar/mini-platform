@@ -48,6 +48,17 @@ describe("an import that is kept with its records", () => {
     expect(back).toMatchObject({ restored: 1, later: [{ r: { id: "a" } }] });
     expect(plain(back.moves[0]?.to ?? undefined)).toMatchObject({ name: "a", value: 9 });
   });
+  it("puts back a field that has another name by now, for the versions before that too", () => {
+    const w = world();
+    w.apply([w.add("deals", rec("a", { value: 1 }))]);
+    w.apply(book.stamp([w.change("deals", "a", { value: 2 })]));
+    const now = TABLES.map((t) => (t.name === "deals" ? { ...t, fields: t.fields.map((f) => (f.name === "value" ? { ...f, name: "worth", moved: [f] } : f)) } : t));
+    const deals = now[1] as TableSpec, later = importBook(tools, now, BROUGHT_IN), of = (t: string) => w.of(t).map((r) => tools.read(now.find((x) => x.name === t) as TableSpec, r) as AppRecord);
+    const back = later.back(later.list(of)[0]?.id ?? "", of, w.yes);
+    expect(back).toMatchObject({ restored: 1, later: [] });
+    expect(tools.read(deals, back.moves[0]?.to)).toMatchObject({ worth: 1 });
+    expect(back.moves[0]?.to).toMatchObject({ value: 1 });
+  });
   it("keeps what a record that stays points to, and leaves what this person may not change", () => {
     const w = world();
     w.apply(book.stamp([w.add("firms", rec("f")), w.add("firms", rec("g")), w.add("deals", rec("a", { firm: "g" }))]));
