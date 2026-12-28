@@ -512,6 +512,9 @@ function drawRecord() {
   }
   $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
+  // What has to be done before it is finished: Mini fills this in.
+  $("record-steps").setAttribute("data-mini-record", id);
+  $("record-steps").setAttribute("data-mini-steps", table);
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
   $("record-facts").replaceChildren(

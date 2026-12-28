@@ -89,6 +89,7 @@ const RECORD = `
       <button class="button" type="button" id="record-edit">Edit</button></div>
     </header>
     <div class="figures" id="record-figures"></div>
+    <div id="record-steps"></div>
     <div class="record-body">
       <div class="panel" id="record-facts"></div>
       <div id="record-lists"></div>

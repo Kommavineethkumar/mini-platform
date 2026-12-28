@@ -6,14 +6,14 @@
 import type { recordWords } from "./openRecord";
 import type { StepsHere, TableSpec } from "./records";
 
-export const STEPS_BUILD_TEXT = `- What has to be done before one is finished: "steps": ["Photos taken", "Client told"] in its table. Mini shows who did each and stops the finish until all are. On a record's page put an empty <div data-mini-steps="leads" data-mini-record="ID"></div>: write no checklist for it.`;
+/** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
+export const STEPS_BUILD_TEXT = `- To do before one is finished: "steps": ["Photos taken", "Client told"] in the table. Mini shows who did each and holds back the finish. On its page put <div data-mini-steps="leads" data-mini-record="ID"></div>, no checklist of your own.`;
 
 type Api = {
   steps?(table: string, id: string): StepsHere | null;
   table(name: string): { update(id: string, patch: unknown, opened?: unknown): unknown; get(id: string): Record<string, unknown> | null; onChange(fn: () => void): () => void };
 };
 
-/** `soft` is a day as the app writes it: with `{ day, month }` alone, and the year only when it is another one. */
 export function stepsView(doc: Document, tables: readonly TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api) {
   const { say } = words;
   const CSS = [
@@ -167,7 +167,7 @@ export function stepsView(doc: Document, tables: readonly TableSpec[], words: Re
       const style = doc.createElement("style"), t = tables.find((o) => o.name === table), body = t && id ? box(table, id, () => fill(el0, true)) : null;
       style.textContent = `:host{display:block;font:inherit;color:inherit}:host([hidden]){display:none}\n${CSS}`;
       root.replaceChildren(style, ...(body ? [body] : []));
-      el0.toggleAttribute("data-mini-none", !body);
+      (el0 as HTMLElement).style.display = body ? "" : "none";
     });
   };
   const look = (force: boolean) => {
