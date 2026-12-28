@@ -17,7 +17,7 @@ import type { Place } from "./itemDiscussions";
 import { pageParam } from "./orgPages";
 import { isAdminRole } from "./perms";
 import { foundBy, foundWords } from "./profile";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus } from "./projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus, looksOnly } from "./projects";
 import { TEAM_PLACES, inTurn, isProject, isWith, itemAt, itemWords, placesOf, teamItems, type NamedPlace, type TeamItem } from "./teamItems";
 import type { MeWorkspace } from "./types";
 import { bare, plural } from "./util";
@@ -100,7 +100,8 @@ function treeOf(raw: unknown, org: string): Tree | null {
       const id = idOf(p.id), name = line(p.name, 160);
       if (!id || !name) continue;
       const mine = typeof p.role === "string" && p.role !== "";
-      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || (w.role === "admin" && !p.sharedFrom) }, role);
+      const pRole = mine ? String(p.role) : undefined, around = !p.sharedFrom && typeof w.role === "string" ? w.role : undefined;
+      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || around === "admin", role: looksOnly(pRole, around, orgAdmin) ? "viewer" : null }, role);
       projects.push({ id, name, workspaceId, workspace, mine, posts });
       known.projects.push({ id, name, slug: "", role: "", ...(p.sharedFrom ? { sharedFrom: line(p.sharedFrom, 80) } : {}) } as MeWorkspace["projects"][number]);
     }
