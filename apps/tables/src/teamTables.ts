@@ -153,4 +153,4 @@ export function withCell(row: TeamRow, col: string, words: string): TeamRow {
 }
 export const rowFits = (row: TeamRow): boolean => size(row) <= CAP.row && Object.values(row).every((c) => c.length <= CAP.cell);
 /** Who may take a table off: who shared it, and who runs the place. */
-export const mayTakeOff = (t: TeamTable, self: string | undefined, role: string): boolean => (!!self && t.by.id === self) || role === "owner" || role === "admin" || role === "manager";
+export const mayTakeOff = (t: Pick<TeamTable, "by">, self: string | undefined, role: string): boolean => (!!self && t.by.id === self) || role === "owner" || role === "admin" || role === "manager";
