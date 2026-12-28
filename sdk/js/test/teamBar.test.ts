@@ -15,7 +15,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), approvals: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -649,6 +649,57 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Priya asked for changes. Ben has this in the inbox too.");
     expect(linksLine({ task: null, approval: { state: "changes", by: "Priya Rao", note: "Add a price!" } })).toBe("Priya asked for changes: Add a price!");
     expect(linksLine({ task: null, approval: { state: "approved", by: "" } })).toBe("Someone approved it.");
+  });
+
+  describe("asked for approval", () => {
+    const me = { id: "me", name: "Kim Park" }, b = { id: "b", name: "Ben Ode" }, buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((x) => x.textContent);
+    const asked = (over: object = {}) => ({ state: "asked" as const, by: "Ben Ode", from: "b", ask: "m1", note: "Is the price right?", people: [{ id: "p", name: "Priya Rao", said: "good" as const, at: Date.now(), mark: "old" }, me], ...over });
+    async function show(a: ReturnType<typeof asked>, state: Partial<TeamState> = {}) {
+      const f = talkTeam(state, [ben("See the last line")]), ask = vi.fn(), now = { a };
+      Object.assign(f.team, { links: (_: string, id: string) => (id === "a" ? { task: null, approval: now.a } : NO_LINKS), approvals: () => [{ table: "deals", id: "a", value: { name: "Acme" }, approval: now.a, at: Date.now() }] });
+      off = mountTeamBar(f.team, document, undefined, { words, can: () => !state.readOnly, hand: () => {}, ask }); await tick();
+      return { ...f, ask, now };
+    }
+    it("the line says that something waits for this person, and answering goes to Mini's own window", async () => {
+      const { ask } = await show(asked());
+      await press("1 to approve");
+      expect(rows()).toEqual(["Acme | Ben asked for approval: Is the price right?"]);
+      expect(acts()).toEqual(["Answer…: Acme"]);
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("beside the record each says for themselves, above the comments", async () => {
+      const { ask, now, to } = await show(asked());
+      await press("1 comment"); await press("Acme");
+      expect(bar()?.textContent).toContain("Ben asked for approval: Is the price right?");
+      expect(rows()).toEqual(["Priya approved it | It was changed since.", "It waits for your answer", expect.stringContaining("See the last line")]);
+      expect(buttons()).not.toContain("Ask for approval…");
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+      // Everybody said something: whoever asks again asks for another one.
+      now.a = asked({ state: "changes", people: [{ ...b, said: "changes", note: "Too high" }] }) as never; to({}); await tick();
+      expect(rows()[0]).toBe("Ben asked for changes | Too high");
+      await press("Ask for approval again…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "approve");
+    });
+    it("whoever asked sees who has not answered and can remind them", async () => {
+      const { ask } = await show(asked({ from: "me", people: [{ ...b, said: "good" }, { id: "p", name: "Priya Rao" }] }));
+      await press("1 approval open");
+      expect(rows()).toEqual(["Acme | Ben approved it. Priya has not answered yet."]); expect(acts()).toEqual([]);
+      await press("Acme"); expect(bar()?.textContent).toContain("You asked for approval");
+      await press("Remind who was asked…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("a teammate it does not concern gets no button for it, and offline there is nothing to press", async () => {
+      await show(asked({ people: [b] })); expect(buttons().filter((x) => /approv/.test(x ?? ""))).toEqual([]);
+      off?.(); await show(asked(), { offline: true }); await press("1 to approve"); expect(acts()).toEqual([]); expect(bar()?.textContent).toContain("You are offline. You can answer when you are back.");
+    });
+    it("whoever may only look at the records can answer what they were asked, and ask nobody", async () => {
+      const { ask } = await show(asked(), { readOnly: true }); await press("1 to approve"); expect(acts()).toEqual(["Answer…: Acme"]);
+      await press("Acme"); expect(buttons().filter((x) => /Answer|approval/.test(x ?? ""))).toEqual(["Answer…"]);
+      await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
+    });
+    it("what an older Mini wrote down stays in the line", async () => {
+      await show({ state: "asked", by: "Ben Ode", to: ["Priya Rao"] } as never);
+      await press("1 comment"); await press("Acme");
+      expect(bar()?.textContent).toContain("Waiting for approval from Priya."); expect(rows()).toHaveLength(1);
+    });
   });
 
   describe("a teammate's name put on a record", () => {

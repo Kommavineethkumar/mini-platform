@@ -2,7 +2,7 @@
 // self-contained script (dist/team-records.iife.js, not committed), exported as `@mini/sdk/team-records.iife`. Builder puts
 // it in the page of an app that keeps records. It holds no credential: the page's own boot hands it a bridge.
 import { parseCollabScope, personalCollabScope, type CollabScope, type Context, type MiniEvent } from "@mini/types";
-import type { RecordApproval } from "@mini/types/recordLinks";
+import { pageApproval, waitsFor, type PageApproval } from "./approvalView";
 import { makeKv, type CapCaller } from "./caps";
 import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
@@ -152,8 +152,8 @@ export interface PageStore {
   /** The file of a shared record that is not on this device. Missing while the records are private. */
   teamFile?(note: unknown): Promise<string> | null;
 }
-/** `board` brings up its task, or adds one; `approve` asks a teammate. Missing where this person cannot. */
-export interface PageLinks { task: { title: string; column: string; done: boolean; who?: string } | null; approval: RecordApproval | null; board?(): void; approve?(): void }
+/** `board` brings up its task, or adds one; `approve` asks a teammate; `answer` opens Mini's own window where this person says what they were asked. Missing where they cannot. */
+export interface PageLinks { task: { title: string; column: string; done: boolean; who?: string } | null; approval: PageApproval | null; board?(): void; approve?(): void; answer?(): void }
 /** `line` says when, and whom Mini reminds; empty for a date that says only when something is. `remind` lets the person choose when they hear. */
 export interface PageDue { line: string; remind?(): void }
 export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
@@ -287,11 +287,12 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     },
     links(t, id) {
       const s = team.state(), on = { table: t, id };
-      if (s.using !== "team" || !team.records().some((r) => r.table === t && r.id === id)) return null;
-      const { task, approval } = team.links(t, id), can = !!shown?.can(on) && team.may("add", t);
+      const r = s.using === "team" ? team.records().find((x) => x.table === t && x.id === id) : undefined;
+      if (!r) return null;
+      const { task, approval } = team.links(t, id), may = !!shown?.can(on) && team.may("add", t);
       return {
-        task: task && { title: task.title, column: task.column, done: task.done, ...(task.who ? { who: task.who } : {}) }, approval,
-        ...(shown && (can || task) ? { board: () => shown.ask(on, "board") } : {}), ...(shown && can ? { approve: () => shown.ask(on, "approve") } : {}),
+        task: task && { title: task.title, column: task.column, done: task.done, ...(task.who ? { who: task.who } : {}) }, approval: approval && pageApproval(approval, team.me(), r.value),
+        ...(shown && (may || task) ? { board: () => shown.ask(on, "board") } : {}), ...(shown && may ? { approve: () => shown.ask(on, "approve") } : {}), ...(shown && waitsFor(approval, team.me()) ? { answer: () => shown.ask(on, "answer") } : {}),
       };
     },
     ...(shown ? { handed: (fn) => shown.onHanded((on, to) => {

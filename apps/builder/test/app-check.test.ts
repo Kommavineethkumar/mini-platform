@@ -101,6 +101,9 @@ describe("checkApp: each code fires on a minimal sample", () => {
     // A ready-made app for a team carries the script those share, and is large from 80 KB on.
     const team = (kb: number) => run(doc({ body: filler(kb), script: "function drawWhose(el) { el.hidden = true; }" })).map((p) => p.code);
     expect([team(70), team(82)]).toEqual([[], ["html.size"]]);
+    // One written from a spec carries the script of its kind, and is large from 56 KB on.
+    const list = (kb: number) => run(doc({ body: filler(kb), script: "const DRAW = { list: drawList };\nfunction drawList(el) { el.hidden = true; }" })).map((p) => p.code);
+    expect([list(52), list(58)]).toEqual([[], ["html.size"]]);
     // With a model that takes in less at once, less.
     expect(checkApp(doc({ body: filler(100) }), HEADER, [], 96 * 1024)).toEqual([expect.objectContaining({ code: "html.size", severity: "error", message: expect.stringContaining("Keep it under 96 KB") })]);
   });

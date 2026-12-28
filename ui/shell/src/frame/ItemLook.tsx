@@ -1,10 +1,11 @@
 // "Ask for a look", in an item's discussion (docs/design/collaboration-framework.md, "Asking for a look"): the form that asks people
 // whether the item looks good, in the composer's place, and the line at the top that says who said so and who has not looked. The
 // question itself is drawn as any other (ItemQuestion.tsx). Drawn by ItemDiscussion.tsx, in the same sheet.
+import { recordOfKey } from "@mini/types/recordLinks";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Icon, MenuItem, Popover } from "@mini/kit";
 import type { Person } from "@mini/sdk/conversations";
-import { LOOK_NOTE_MAX, LOOK_PEOPLE_MAX, askedOf } from "@mini/types/itemQuestion";
+import { LOOK_NOTE_MAX, LOOK_PEOPLE_MAX, askedOf, lookSaid } from "@mini/types/itemQuestion";
 import { SaidWhenSettled } from "../pages/common/said";
 import { announce } from "../state/announce";
 import type { DiscussedItem } from "../state/itemDiscussionsLogic";
@@ -102,6 +103,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Person[]>(ask.people);
   const [note, setNote] = useState("");
+  const [any, setAny] = useState(!!ask.instead && lookSaid(ask.instead.q.text).any);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -114,7 +116,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
   const go = async () => {
     if (!picked.length || busy) return;
     setBusy(true); setFailed(null);
-    const r = await askForLook({ ...t, item: { ...item, title } }, picked, note, ask.instead);
+    const r = await askForLook({ ...t, item: { ...item, title } }, picked, note, ask.instead, any);
     setBusy(false);
     if (!r.ok) { setFailed(r.message); return; }
     if (r.warning) toast(r.warning, { icon: "warn" }); else announce("Asked.");
@@ -124,7 +126,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
   return (
     <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onDone(); } }}>
-      <h3 id={`${id}-t`}>{ask.instead ? "Ask for another look" : "Ask for a look"}</h3>
+      <h3 id={`${id}-t`}>{recordOfKey(item.key) ? `Ask for approval${ask.instead ? " again" : ""}` : ask.instead ? "Ask for another look" : "Ask for a look"}</h3>
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       <SaidWhenSettled text={!found.people.length ? none : q.trim() && found.status === "ready" ? `${found.people.length} found` : ""} />
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own */}
@@ -137,6 +139,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
         {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > Math.max(PEOPLE_SHOWN, picked.length) && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
+      {picked.length > 1 && <Checkbox checked={any} disabled={busy} label="One yes is enough" onChange={setAny} />}
       <StatusHint scope={item.scope} item={item} people={picked.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <CoverInstead scope={item.scope} people={picked} not={not} does="Ask" disabled={busy} onChoose={(cover, was) => { setPicked(picked.map((p) => (p.address === was.address ? cover : p))); search.current?.focus(); }} />
       <textarea class="inp" rows={2} aria-label="Note" placeholder="What to look at (optional)" maxLength={LOOK_NOTE_MAX} value={note} readOnly={busy} onInput={(e) => setNote(e.currentTarget.value)} />

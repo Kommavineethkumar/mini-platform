@@ -89,7 +89,7 @@ function office() {
       orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${room}` }, data,
     });
   };
-  return { rooms, person, state, room: (n: string) => rooms.get(`${KEY}.${n}`) };
+  return { rooms, person, state, tell: (n: string, data: Record<string, unknown>) => announce(`${KEY}.${n}`, data), room: (n: string) => rooms.get(`${KEY}.${n}`) };
 }
 
 const rowsOf = async (t: TeamRecords, table = "deals") => (await t.store(table).load()).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -1128,6 +1128,23 @@ describe("what people say about a record", () => {
     await settle(); await kim.join(); await settle();
     return { o, sam, samP, kim, kimP };
   };
+  it("lists what somebody was asked to approve, the last one first, and nothing of a record that is gone", async () => {
+    const { o, sam, kim } = await both(), asked = { v: 1, state: "asked", by: "Sam", from: "sam", people: [{ id: "kim", name: "Kim" }] };
+    await sam.store("deals").set("b", { name: "Beta", createdAt: 2 }); await settle();
+    const write = async (id: string, value: unknown) => {
+      const name = `${KEY}.links`, room = o.rooms.get(name);
+      if (!room) throw new Error("no room");
+      room.entries[id] = { value, seq: ++room.head, by: "sam", at: room.head } as never;
+      o.tell("links", { head: room.head }); await settle();
+    };
+    expect(kim.approvals()).toEqual([]);
+    await write("approval:deals:a", asked); await write("approval:deals:b", asked); await write("approval:deals:gone", asked); await write("approval:deals:x y", asked); await write("task:deals:a", asked);
+    expect(kim.approvals().map((x) => [x.id, x.value.name, x.approval.people?.[0]?.name])).toEqual([["b", "Beta", "Kim"], ["a", "Acme", "Kim"]]);
+    await sam.store("deals").remove("b"); await settle();
+    expect(kim.approvals().map((x) => x.id)).toEqual(["a"]);
+    await kim.leave(); await settle(); expect(kim.approvals()).toEqual([]);
+  });
+
   const lines = (t: TeamRecords, id = "a") => t.comments("deals", id).map((c) => `${c.mine ? "me" : c.by}: ${c.text}`);
 
   it("reaches everyone who uses the records, oldest first, and only its writer can take it back", async () => {
