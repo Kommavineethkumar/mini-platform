@@ -5,6 +5,7 @@
 // One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
 import type { recordBulk, Twins } from "./bulk";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
+import type { OutAsk } from "./takeOutPanel";
 
 export const BULK_CSS = [
   "dialog.wide{width:min(1040px,calc(100vw - 32px))}",
@@ -74,8 +75,12 @@ export interface PanelUi {
   /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
   note(back: (words: string, bad?: boolean) => void): Child;
 }
+export interface BulkUi extends PanelUi {
+  /** Opens "Print or save" (takeOutPanel.ts). */
+  takeOut(ask: OutAsk): void;
+}
 
-export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk: ReturnType<typeof recordBulk>) {
+export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk: ReturnType<typeof recordBulk>) {
   const { el, button, choose, num, count, label } = ui;
   const { tools } = io;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -189,6 +194,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : count(total, t)) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }), button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") })]),
+        ...(shown.length + ticked.size === 0 ? [] : [button("Print or save", takeOut)]),
         ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]));
       if (ticked.size === 0 || problem) form = "";
       draw(true);
@@ -198,6 +204,18 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       form = form === what ? "" : what;
       ticks();
       (act.querySelector("select,button") as HTMLElement | null)?.focus();
+    };
+    /** The ticked ones as they stand here, the ones that match, and all: whichever there are. */
+    const takeOut = () => {
+      const inOrder = (list: AppRecord[]) => (by ? bulk.sort(list, by.f, by.down) : list).map((r) => r.id);
+      const all = io.rows(t.name);
+      const find = words.trim();
+      onChange = null;
+      ui.takeOut({ t, back: () => table(), choices: [
+        ...(ticked.size > 0 ? [{ label: ticked.size === 1 ? "the ticked one" : `the ${num(ticked.size)} ticked`, ids: inOrder(all.filter((r) => ticked.has(r.id))) }] : []),
+        ...(find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? `the one that matches “${find}”` : `the ${num(shown.length)} that match “${find}”`, ids: shown.map((r) => r.id), about: `${shown.length === 1 ? "that matches" : "that match"} “${find}”` }] : []),
+        { label: `all ${count(all.length, t)}`, ids: inOrder(all) },
+      ] });
     };
     const fresh = () => {
       let list = bulk.search(t, io.rows(t.name), words);

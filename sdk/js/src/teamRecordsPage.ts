@@ -106,6 +106,8 @@ export interface PageStore {
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void } | null;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that this page does not have. True: it may be in the shared ones, and the line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
@@ -281,6 +283,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
+  let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
   team.onState(() => shown.look());
   for (const t of o.tables) team.store(t).subscribe(() => shown.look());
   /** Mini's window for who can do what. An older Mini has none and does not answer. */
@@ -292,9 +295,9 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.roles", { key: o.key });
   });
   const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
-  return store;
+  return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
 }
