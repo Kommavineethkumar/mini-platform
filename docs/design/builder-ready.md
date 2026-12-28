@@ -171,11 +171,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the 
 
 ## Made for a team
 
-<<<<<<< HEAD
-Most apps can be shared; twenty-four are made for several people from the first minute. Each does a job that a team has together and that no app of
-=======
 Most apps can be shared; these are made for several people from the first minute. Each does a job that a team has together and that no app of
->>>>>>> origin/main
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -214,15 +210,17 @@ the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.
 The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
+For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
+the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 
-<<<<<<< HEAD
-The twentieth is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and the materials a
-site still needs), for a small construction firm. Faults to put right stay in Site visits, and crews are planned in Branch shifts.
-=======
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
->>>>>>> origin/main
+
+For whoever plans training for others there is **Courses** (the next dates of each course and who comes, a waiting list whose first gets the place that comes free, who came,
+what they thought and what should change, and who has to do a course again): a few people plan and many
+sign up now and then. The places are worked out from the sign-ups, so two people who take the last one at the same time are both on the list and
+the second waits. Whoever was on a date that is called off waits for the next one. When a date moves, whoever signed up for the old one is asked whether the new one suits them. It sends nothing: the message to them is copied.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
@@ -313,16 +311,13 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **What somebody says about a room is a record of its own.** In Rooms the last word counts, so somebody who may only add can say that a room is
   ready or that something is missing. A second booking at the same time is refused with the rooms that are free then; where two were made at once on
   two computers, the first stays and the other one shows under To get ready with a free room to move to. No booking names a patient or a visitor.
-<<<<<<< HEAD
-- **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
-  stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
-=======
 - **What is still to do is worked out, not typed.** In Client trips nobody keeps a list beside the plan: a booking on hold, a night without a bed, two
   things at the same time, a passport that runs out too early and a change the client has not heard of stand under To do because the records say
   so, and go when the records do. Whoever changes a day or a time that was booked writes the change down by saving it. Times are those of the
   place, as on a ticket, so they are text and the same for everybody, and a flight may land before it left. Whoever has the form for a booking
   open while somebody else books it reads that there before saving.
->>>>>>> origin/main
+- **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
+  stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 

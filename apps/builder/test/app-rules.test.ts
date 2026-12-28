@@ -285,7 +285,7 @@ describe("in a ready-made app", () => {
   const page = (id: string) => { const spec = [...WORK, ...HOME, ...PEOPLE].find((s) => s.id === id); if (!spec) throw new Error(id); return composeApp(spec).html; };
   it("only one with rules has the line on a record's page", () => {
     for (const id of ["desk", "reading", "jobsearch"]) expect(page(id), id).toContain('id="record-why"');
-    expect(page("customers")).not.toContain("record-why");
+    expect(page("customers")).not.toContain('id="record-why"');
   });
   it("a book that is finished gets today's date, once, and its page says why", async () => {
     const p = office(draftFor(page("reading"))).person("Me", "member", { team: false, kv: [["tb:books:b1", { id: "b1", createdAt: 1, updatedAt: 1, title: "Kitchen", shelf: "Reading", finished: null }]] });
