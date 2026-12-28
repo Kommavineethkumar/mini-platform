@@ -9,7 +9,7 @@ Start asks one question, `What do you want to make?`, with one box and `Make it`
 Enter makes the app; Shift+Enter starts a new line.
 
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
-project, or Mini's own four. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
+project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
 [vibe check](../design/builder-styles.md) before it is shared. Working alone, the styles there are your own.
 

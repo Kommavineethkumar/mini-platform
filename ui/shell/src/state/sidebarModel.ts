@@ -14,6 +14,7 @@
 
 import { homeHour12 } from "@mini/types/region";
 import type { KinLink as PublishedKin, SnoozeRepeat } from "@mini/types";
+import { dateWords } from "./dateWords";
 import { floatWaiting, floatWaitingEntries, waitsOnYou, withoutCarriedRuns } from "./agentRow";
 
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
@@ -136,6 +137,16 @@ export function hourLabel(t: number): string {
   const h = new Date(t).getHours();
   if (!homeHour12()) return `${String(h).padStart(2, "0")}:00`;
   return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+}
+const dateShort = dateWords({ month: "short", day: "numeric" });
+/**
+ * When a stack on the spine was: its hour on the same day or within the same night, and otherwise its day (`Wed`, or `Dec 9` a week
+ * and more away). A stack that needs somebody stays on the spine however old it is, and a task goes by the day it is due.
+ */
+export function spineLabel(t: number, now: number): string {
+  const days = Math.round((startOfDay(t) - startOfDay(now)) / 86_400_000), ago = now - t;
+  if (days === 0 || (ago >= 0 && ago < 43_200_000)) return hourLabel(t);
+  return Math.abs(days) < 7 ? dayShort(t) : dateShort(t);
 }
 /** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar), or `15:42`. */
 export function nowLabel(t: number): string {

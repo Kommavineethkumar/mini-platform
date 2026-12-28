@@ -13,6 +13,8 @@ import { canDoSheet, closeCanDo } from "../state/canDoStore";
 import { peopleOpen } from "../state/peopleHere";
 import { contexts } from "../state/store";
 import { resetAloneForTests } from "../state/teamSize";
+import { paletteCommands, runCommand } from "./commands";
+import { rankItems } from "../state/rank";
 import { resetWhatsNewForTests, whatsNew, whatsNewOpen } from "../state/whatsNew";
 /** The value, or a failed test naming what was missing. */
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
@@ -88,6 +90,22 @@ describe("with no strip", () => {
     const said = document.querySelector(".mini-dialog")?.textContent ?? "";
     expect(said).toContain("Updated from 1.4.1.");
     expect(said).not.toContain("Your panes came back");
+  });
+});
+
+describe("the command bar", () => {
+  const row = () => paletteCommands().find((c) => c.name === "whatsNew");
+  it("opens the note after its offer has gone, until it is put away", () => {
+    expect(row()?.available?.()).toBe(false);
+    whatsNew.value = note; act(() => render(h(WhatsNewMount, {}), root));
+    expect(row()?.available?.()).toBe(true);
+    act(() => { runCommand("whatsNew"); });
+    act(() => must(btn(must(document.querySelector<HTMLElement>(".mini-dialog")), "Got it")).click());
+    expect([document.querySelector(".mini-dialog"), row()?.available?.()]).toEqual([null, false]);
+  });
+  it("finds it by the words people type", () => {
+    const rows = paletteCommands().map((c) => ({ id: c.name, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
+    for (const q of ["what's new", "what is new"]) expect([q, rankItems(rows, q)[0]?.id]).toEqual([q, "whatsNew"]);
   });
 });
 

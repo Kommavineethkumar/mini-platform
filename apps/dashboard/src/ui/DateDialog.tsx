@@ -62,7 +62,7 @@ export function DateDialog({ id }: { /** The date to change (its key). */ id?: s
   return (
     <Dialog title={title} width={440} onClose={() => close(true)}
       sub={`${was ? `${whoDid(was, team.me(), now)} ` : ""}Everyone in ${team.place()} sees it on their Dashboard, and members can change it.`}
-      footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
+      footer={<><Button onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
       <div class="nd" ref={box}>
         <Field label="Name" name="date-title" value={form.title} placeholder="Release 2.4" error={err("title")} onInput={(v) => set({ title: v })} onEnter={() => void save()} />
         <Field label="Day" name="date-day" type="date" value={form.day} error={err("day")} hint={counts} onInput={(day) => set({ day })} onEnter={() => void save()} />

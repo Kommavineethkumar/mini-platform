@@ -35,8 +35,10 @@ import {
   storedBrief,
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
-import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
+import { designFindings, designMessages, sameWork } from "./designReview";
+import type { SeenScreens } from "./seen";
 import { fixingWords } from "./problemWords";
 import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
@@ -108,8 +110,8 @@ export interface TurnRequest {
   signal: AbortSignal;
   /** One plain progress line at a time, for the thread. */
   emit: (line: string) => void;
-  /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. */
-  smoke?: (html: string, signal: AbortSignal) => Promise<readonly SmokeProblem[]>;
+  /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. With `seen`, the first screen as measured, a new app gets a design review. */
+  smoke?: (html: string, signal: AbortSignal) => Promise<readonly SmokeProblem[] | { problems: readonly SmokeProblem[]; seen?: SeenScreens }>;
   /**
    * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app or an edit
    * reaches the internet (one `net.fetch:<site>` per new website), uses the AI model (which Mini does
@@ -253,6 +255,8 @@ export const PROGRESS = {
   reviewing: "Checking the app against the plan…",
   reviewFix: "Fixing what the plan asked for…",
   writing: "Writing the app…",
+  designing: "Checking how it looks…",
+  designFix: "Fixing how it looks…",
   polishing: "Tidying the layout…",
   drawing: "Drawing the icon and the pictures…",
   shorter: "Making room in the app's file…",
@@ -266,6 +270,8 @@ export const MAX_PROBLEM_REPAIRS = 2;
 const STEPS_INK_EVERY = 400;
 /** Most polish turns for warnings (layout, dialogs, placeholders) on a new app that already works. */
 export const MAX_POLISH_ROUNDS = 1;
+/** The most a design review may write: eight small edit blocks, or one that draws the signature element. */
+const DESIGN_MAX_TOKENS = 8000;
 /** A polish turn is only worth its time when the weighted warnings add up to at least this. */
 export const POLISH_MIN_SCORE = 2;
 /**
@@ -485,6 +491,15 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       // What the smoke run measured that needs logic (chart geometry, the worked example) is checked here, before polish.
       const measured = (await inspect(request, candidate)).review;
       const better = await reviewAgainstPlan(request, candidate, plan, notes, style, measured);
+      if (better) {
+        candidate = better;
+        fixes += 1;
+      }
+    }
+
+    // The design review: one bounded turn that looks at the measured first screen of a new app that works.
+    if (!app && request.review && plan && !small && problems.length === 0) {
+      const better = await reviewDesign(request, candidate, plan, notes, style);
       if (better) {
         candidate = better;
         fixes += 1;
@@ -723,6 +738,40 @@ async function reviewAgainstPlan(
     // A fix that breaks the app, or makes the worked example fail where it passed, is not kept.
     const after = await inspect(request, fixed);
     if (after.errors.length > 0 || (after.review.some((p) => p.code === "try.failed") && !measured.some((p) => p.code === "try.failed"))) return undefined;
+    for (const note of found) if (!notes.includes(note)) notes.push(note);
+    return fixed;
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The design review (designReview.ts): the first screen as measured, read against the brief's LOOK and a short rubric, and answered
+ * with "@@OK" or edit blocks. What it changes is kept only when the app's work is left alone (`sameWork`), the app still runs, and
+ * the measured layout is no worse. Bounded and skippable like the review above.
+ */
+async function reviewDesign(request: TurnRequest, candidate: Candidate, plan: string, notes: string[], style: Style | undefined): Promise<Candidate | undefined> {
+  const was = await inspect(request, candidate);
+  if (!was.seen?.wide || was.errors.length > 0) return undefined;
+  const points = [...designFindings(was.seen), ...polishFindings(was.polish).map((p) => p.message)];
+  const messages = designMessages(candidate.html, was.seen, points, lookOf(plan));
+  if (!messages) return undefined;
+  request.emit(PROGRESS.designing);
+  try {
+    const reply = await stream(request, messages, candidate.html, { limit: DESIGN_MAX_TOKENS });
+    if (reviewHolds(reply)) return undefined;
+    const parsed = parseReply(reply);
+    if (parsed.kind !== "edits") return undefined;
+    const edited = applyEdits(candidate.html, parsed.blocks);
+    if (!edited.ok) return undefined;
+    request.emit(PROGRESS.designFix);
+    const found: string[] = [];
+    const fixed = clean({ ...candidate, html: edited.html }, found, style);
+    if (fixed.html === candidate.html || !sameWork(candidate.html, fixed.html)) return undefined;
+    const now = await inspect(request, fixed);
+    const fresh = (list: readonly RepairProblem[], old: readonly RepairProblem[]) => list.some((p) => !old.some((q) => q.code === p.code));
+    if (now.errors.length > 0 || fresh(now.review, was.review) || polishScore(now.polish) > polishScore(was.polish)) return undefined;
     for (const note of found) if (!notes.includes(note)) notes.push(note);
     return fixed;
   } catch (e) {
@@ -984,6 +1033,8 @@ interface Inspection {
   polish: RepairProblem[];
   /** Warnings for the review turn (`REVIEW_CODES`). */
   review: RepairProblem[];
+  /** The first screen as measured. */
+  seen?: SeenScreens;
 }
 
 /** The brief's worked example of each new app's turn, run by the smoke run on every candidate's first launch. */
@@ -1024,19 +1075,21 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   // With the fields of the website data it reads, so the run has rows to show.
   const page = callsInto(webInto(candidate.html, webOf(request)), callsOf(request));
   const disarm = armTries(page, triesOf.get(request) ?? []);
-  let smoked: readonly SmokeProblem[];
+  let ran: Awaited<ReturnType<NonNullable<TurnRequest["smoke"]>>>;
   try {
-    smoked = await request.smoke(page, request.signal);
+    ran = await request.smoke(page, request.signal);
   } finally {
     disarm();
   }
   check(request.signal);
+  const { problems: smoked, seen } = "problems" in ran ? ran : { problems: ran, seen: undefined };
   const warned = (keep: (code: string) => boolean) =>
     smoked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
   return {
     errors: smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem),
     polish: [...polish, ...warned((code) => code in POLISH_WEIGHTS)],
     review: [...review, ...warned((code) => REVIEW_CODES.has(code))],
+    ...(seen ? { seen } : {}),
   };
 }
 

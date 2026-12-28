@@ -1,7 +1,7 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, agoInline } from "@mini/kit";
 import { FitTable } from "../fitTable";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
@@ -78,7 +78,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <Button disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
           {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
-          {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
+          {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {agoInline(cfg.updatedAt)}</span> : null}
         </div>
       )}
     </Section>
@@ -145,7 +145,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
                 <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <div class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{w.url}</div>
                   <div class="muted ell" style={{ fontSize: "var(--fs-meta)" }}>
-                    {w.description ? `${w.description} · ` : ""}{w.lastDeliveryAt ? `Last sent ${ago(w.lastDeliveryAt)}` : "Nothing sent yet"}{w.lastStatus ? ` · ${w.lastStatus}` : ""}
+                    {w.description ? `${w.description} · ` : ""}{w.lastDeliveryAt ? `Last sent ${agoInline(w.lastDeliveryAt)}` : "Nothing sent yet"}{w.lastStatus ? ` · ${w.lastStatus}` : ""}
                   </div>
                 </div>
                 {w.failing && <Pill kind="danger" dot>Failing</Pill>}

@@ -863,7 +863,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
       {unsure && <Note icon="alert" tone="warn" action={<Button size="sm" disabled={busy} onClick={() => void viewSaved()}>Check earlier invitations</Button>}>Some earlier invitations are not confirmed.</Note>}
       <div>
         <label class="lbl" for="invite-emails">People</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
+        <div class="inp" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", height: "auto", padding: "var(--sp-15)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : undefined }}>
           {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} title={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}><Icon name="x" size={12} /></button></span>)}
           <input id="invite-emails" aria-invalid={bad.length > 0 || undefined} aria-describedby={bad.length > 0 ? "invite-emails-e" : undefined} disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onCompositionStart={() => { if (isCurrent() && !running.current) composingRecipient.current = true; }}

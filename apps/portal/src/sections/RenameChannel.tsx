@@ -10,18 +10,27 @@ import type { Session } from "../session";
 export const mayRename = (s: Pick<Session, "me" | "isAdmin">, c: Pick<Conversation, "kind" | "open" | "createdBy">): boolean =>
   c.kind === "channel" && !c.open && (s.isAdmin || c.createdBy === s.me.user.id);
 
-/** `onSave` throws what went wrong; the words stay in the field then. */
-export function RenameChannel({ title, onSave, onClose }: { title: string; onSave: (title: string) => Promise<void>; onClose: () => void }) {
+/** `onSave` throws what went wrong; the words stay in the field then. A name that somebody else gave it while this was open is said first,
+ *  and takes a second press: the last one to press would put theirs away without either of them knowing. */
+export function RenameChannel({ title, onSave, onClose }: { title: string; onSave: (title: string, was: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(title), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  const running = useRef(false), /** The name that the person knows it has, and the one that this Mini read last. */ seen = useRef(title), read = useRef(title);
   const save = async () => {
     const next = name.trim();
     if (running.current) return;
     if (next === title) { onClose(); return; }
     const refusal = next ? titleRefusal(next) : "Give the channel a title.";
     if (refusal) { setError(refusal); return; }
+    const tell = (now: string) => { seen.current = now; setError(`Somebody called it “${now}” meanwhile. Press Rename again to call it “${next}”.`); };
+    if (title !== read.current) {
+      read.current = title;
+      if (title !== seen.current) { tell(title); return; }
+    }
     running.current = true; setBusy(true); setError("");
-    try { await onSave(next); onClose(); } catch (e) { const p = toPortalError(e); setError(p.status === 405 ? "This Portal cannot rename channels yet." : p.message); } finally { running.current = false; setBusy(false); }
+    try { await onSave(next, seen.current); onClose(); } catch (e) {
+      const p = toPortalError(e), now = p.status === 409 ? (p.detail as { title?: unknown } | undefined)?.title : undefined;
+      if (typeof now === "string") tell(now); else setError(p.status === 405 ? "This Portal cannot rename channels yet." : p.message);
+    } finally { running.current = false; setBusy(false); }
   };
   return (
     <Dialog title="Rename channel" width={420} typed={[name]} onClose={() => { if (!running.current) onClose(); }}

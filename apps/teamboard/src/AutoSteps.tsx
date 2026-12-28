@@ -29,7 +29,7 @@ export function AutoStepsPanel({ auto, facts, me, reviewColumn, onOpenTask, onCl
   const none = auto.known && !auto.steps.length;
   return (
     <Dialog title="Automatic steps" sub="When something happens to a task, Board does the next step for you." width={640} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Close</Button><span class="grow" />{auto.mayWrite && tab === "steps" && (none ? <Button icon="plus" onClick={scratch}>Start with an empty one</Button> : <Button kind="primary" icon="plus" disabled={auto.steps.length >= MAX_STEPS} onClick={() => setPage({ at: "pick" })}>New step</Button>)}</>}>
+      footer={<><Button onClick={onClose}>Close</Button><span class="grow" />{auto.mayWrite && tab === "steps" && (none ? <Button icon="plus" onClick={scratch}>Start with an empty one</Button> : <Button kind="primary" icon="plus" disabled={auto.steps.length >= MAX_STEPS} onClick={() => setPage({ at: "pick" })}>New step</Button>)}</>}>
       <div class="as">
         {(auto.ran.length > 0 || tab === "ran") && <Segmented label="Automatic steps" value={tab} onChange={setTab} items={[{ value: "steps", label: "Steps" }, { value: "ran", label: "History" }]} />}
         {auto.offline && <p class="as-line" role="status">{STEPS_OFFLINE}</p>}
@@ -160,7 +160,7 @@ function StepForm({ auto, facts, me, step, start, onBack }: Shared & { step: Ste
   const speaks = body.acts.some((a) => a.k === "comment" || a.k === "tell"), dated = w.k === "soon" || w.k === "over";
   return (
     <Dialog title={step ? "Change this step" : "New automatic step"} width={640} onClose={onBack} typed={body} first="select"
-      footer={<><Button kind="ghost" onClick={onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !!problem || same || gone || changed || !auto.mayWrite} onClick={() => void save()}>{step ? "Save step" : "Switch it on"}</Button></>}>
+      footer={<><Button onClick={onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !!problem || same || gone || changed || !auto.mayWrite} onClick={() => void save()}>{step ? "Save step" : "Switch it on"}</Button></>}>
       <div class="as as-form">
         {(gone || changed) && <p class="as-line" role="alert">{gone ? "Somebody deleted this step meanwhile." : "Somebody changed this step meanwhile. Close it and open it again to see it."}</p>}
         <section class="as-part" aria-label="When">
@@ -257,7 +257,7 @@ function RunNow({ auto, facts, me, step, onBack }: Shared & { step: Step; onBack
   const [busy, setBusy] = useState(false), like = likeNow(step, facts).filter((t) => would(step, t, facts, me)), first = like.slice(0, 25);
   const go = async () => { setBusy(true); await auto.runFor(step, first); onBack(); };
   return (
-    <Dialog title="Do it now?" sub={stepWords(step)} width={560} onClose={busy ? undefined : onBack} footer={<><Button kind="ghost" disabled={busy} onClick={onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !first.length || !auto.mayWrite} onClick={() => void go()}>{busy ? "Working…" : first.length ? `Do it for ${tasksWord(first.length)}` : "Nothing to do"}</Button></>}>
+    <Dialog title="Do it now?" sub={stepWords(step)} width={560} onClose={busy ? undefined : onBack} footer={<><Button disabled={busy} onClick={onBack}>Cancel</Button><span class="grow" /><Button kind="primary" busy={busy} disabled={busy || !first.length || !auto.mayWrite} onClick={() => void go()}>{busy ? "Working…" : first.length ? `Do it for ${tasksWord(first.length)}` : "Nothing to do"}</Button></>}>
       <div class="as"><Preview body={step} facts={facts} me={me} saved />{like.length > first.length && <p class="muted">It goes through the first {first.length}. Do it again for the rest.</p>}</div>
     </Dialog>
   );

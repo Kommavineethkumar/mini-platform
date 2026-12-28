@@ -25,13 +25,15 @@ describe("kit variables", () => {
   it("every colour name the system prompt or a page structure teaches is either a kit variable or set by the bridge", () => {
     const names = [...new Set([...[systemPrompt(), ...LAYOUTS.map((layout) => frameFor({ ...DEFAULT_STYLE, layout }).markup)].join("\n").matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
     const owned = new Set<string>(KIT_OWNED_VARS);
-    expect(names.filter((n) => !owned.has(n) && !bridged.has(n))).toEqual([]);
+    // The kit's own: its tones, and how full a .meter-bar is, which the app sets on the bar.
+    const kits = new Set([...declaredIn(APP_KIT_CSS), "--v"]);
+    expect(names.filter((n) => !owned.has(n) && !bridged.has(n) && !kits.has(n))).toEqual([]);
   });
 
   it("every variable the kit reads is declared by the kit, every style, the bridge or tokens.css", () => {
-    const styles = ACCENTS.flatMap((accent) => DENSITIES.map((density) => styleCss({ ...DEFAULT_STYLE, accent, density })));
+    const styles = ACCENTS.flatMap((accent) => DENSITIES.map((density) => styleCss({ ...DEFAULT_STYLE, ground: "band" as const, shape: "soft" as const, accent, density })));
     for (const css of styles) {
-      const known = new Set([...declaredIn(APP_KIT_CSS), ...declaredIn(css), ...bridged, ...defined]);
+      const known = new Set([...declaredIn(APP_KIT_CSS), ...declaredIn(css), ...bridged, ...defined, "--v"]);
       expect(used(APP_KIT_CSS).filter((v) => !known.has(v))).toEqual([]);
     }
   });

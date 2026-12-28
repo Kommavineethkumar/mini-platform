@@ -12,7 +12,13 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: unknown) => {
     try { return await as.call?.(method, path.replace(/^\/api\/v1/, ""), body); }
-    catch (e) { const status = Number(/\b(4\d\d|5\d\d)\b/.exec(String(e))?.[1] ?? 500); throw new m.HostError(status, { code: "failed", message: String(e) } as never); }
+    catch (e) {
+      // What the host said, as Mini's window gets it: a refused save names what a teammate changed.
+      const status = Number(/\b(4\d\d|5\d\d)\b/.exec(String(e))?.[1] ?? 500);
+      let said: unknown = null;
+      try { said = JSON.parse(/\{.*$/s.exec(String(e))?.[0] ?? "").error; } catch { /* not the host's own words */ }
+      throw new m.HostError(status, (said ?? { code: "failed", message: String(e) }) as never);
+    }
   };
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
@@ -122,7 +128,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two who look after it at once: the one 
       if (method === "PATCH" && first) { first = false; as.call = asha.call as Call; await kickOff(herScope, hers, { aim: "Asha's words", due: "2099-02-01" }, meeting(asha)); as.call = ben.call as Call; }
       return ben.call(method, path, body);
     };
-    await expect(kickOff(scope, his, { aim: "Ben's words", due: null }, meeting(ben))).rejects.toThrow("A teammate kicked it off a moment ago");
+    await expect(kickOff(scope, his, { aim: "Ben's words", due: null }, meeting(ben))).rejects.toThrow("A teammate changed what this project is for");
     expect(first).toBe(false);
     expect([await says(), await meetings()]).toEqual([["Asha's words", "2099-02-01"], ["Asha's meeting"]]);
 

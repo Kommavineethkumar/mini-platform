@@ -54,7 +54,7 @@ function AnotherChoices({ ask }: { ask: Extract<ChoiceAsk, { kind: "another" }> 
   };
   return (
     <Dialog title={anotherTitle(ask, title)} sub="Choose what this one shows." width={460} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={same} onClick={add}>Add to sidebar</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={same} onClick={add}>Add to sidebar</Button></>}>
       <Rows app={ask.app} options={options} input={input} onChange={(o, v) => setInput(withWidgetOption(options, input, o.id, v))} />
       <p class="muted" role="status" style={{ margin: "var(--sp-2) 0 0", fontSize: "var(--fs-sm)" }}>{same ? SAME_THERE : ""}</p>
     </Dialog>

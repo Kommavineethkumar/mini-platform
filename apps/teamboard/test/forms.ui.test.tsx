@@ -80,7 +80,7 @@ const field = (label: string) => { const l = [...document.querySelectorAll("labe
 const type = async (label: string, value: string) => { const el = field(label); await act(async () => { el.value = value; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }); await settle(); };
 const choose = async (el: HTMLElement | null, value: string) => { if (!el) throw new Error("no list"); await act(async () => { (el as HTMLSelectElement).value = value; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
 const pick = async (text: string) => { const el = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((x) => x.value === text); await press(el); };
-const menu = async () => { await press(labelled("More")); await press(row("Request forms")); await vi.waitFor(() => expect(dialog()).toBeTruthy()); await settle(); };
+const menu = async () => { await press(labelled("More")); if (!row("Request forms")) await press(row("Set up this board")); await press(row("Request forms")); await vi.waitFor(() => expect(dialog()).toBeTruthy()); await settle(); };
 const undo = async () => { await act(async () => { for (const cb of [...h.command]) cb({ name: "toast.action", args: { action: "Undo" } }); }); await settle(); };
 const made = () => h.request.mock.calls.filter((c) => c[1] === "POST" && String(c[2]).endsWith("/tasks")).map((c) => c[3] as Record<string, unknown>);
 

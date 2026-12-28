@@ -18,7 +18,7 @@ export function RoomAskCardMount() {
   return (
     <Dialog title={title} width={440} onClose={no} label={card.fresh ? `Start fresh in ${card.roomName}` : `Ask in ${card.roomName}`}
       footer={<>
-        <Button kind="ghost" onClick={no}>Cancel</Button>
+        <Button onClick={no}>Cancel</Button>
         <Button kind="primary" onClick={() => card.settle(true)}>{card.fresh ? `Go to ${card.roomName} and start fresh` : `Go to ${card.roomName} and ask`}</Button>
       </>}>
       {card.fresh

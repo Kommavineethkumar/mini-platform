@@ -34,10 +34,10 @@ afterEach(async () => {
   labs.settings = {};
 });
 
-async function mount(tasks: Task[]) {
+async function mount(tasks: Task[], names: object = {}) {
   request.mockImplementation(async (_account: string, method: string, path: string) => {
     if (method === "GET" && path.endsWith("/board")) return {
-      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [] },
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [], ...names },
       tasks, people: [], can: { write: true, columns: true },
     };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
@@ -50,6 +50,9 @@ async function mount(tasks: Task[]) {
 
 const toolbar = () => root.querySelector('[data-mini-region="toolbar"]') as HTMLElement;
 const menuRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Board actions"] [role="menuitem"]')].map((b) => b.textContent?.trim() ?? "");
+
+const inGroup = (name: string) => [...document.querySelectorAll(`[role="group"][aria-label="${name}"] [role="menuitem"]`)].map((b) => b.textContent?.trim());
+const openGroup = (name: string) => act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === name)?.click());
 
 it("has one toolbar row with search, Filters, the view switch and More last", async () => {
   await mount([task(0), task(1)]);
@@ -74,12 +77,15 @@ it("keeps the filters row hidden at rest and opens it from Filters", async () =>
 it("puts every action that left the toolbar in More", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Milestones", "Request forms", "Automatic steps", "Team rules", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  expect(menuRows()).toEqual(["Milestones", "Set up this board", "Import tasks", "Export tasks", "Share snapshot", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  await openGroup("Set up this board");
+  expect(inGroup("Set up this board")).toEqual(["Request forms", "Automatic steps", "Team rules", "Board settings"]);
 });
 
 it("opens the team's rules in Mini's own dialog", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  if (!menuRows().includes("Team rules")) await openGroup("Set up this board");
   await act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Team rules")?.click());
   expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "team-rules" } });
   expect(menuRows()).toEqual([]);
@@ -93,7 +99,9 @@ it("puts what brings tasks in and out under one name once the menu grows long", 
   labs.settings = { labsWalkBoard: true, labsWhoHasRoom: true, labsTasksFromList: true, labsSeveralTasks: true, labsPlanToday: true };
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Request forms", "Automatic steps", "Team rules", "Select tasks", "Import and share", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  // A menu opens with the group that was open last; pressing it again folds it.
+  if (inGroup("Set up this board").length) await openGroup("Set up this board");
+  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Select tasks", "Set up this board", "Import and share", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
   const group = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Import and share");
   expect(group?.getAttribute("aria-expanded")).toBe("false");
   await act(() => group?.click());
@@ -116,6 +124,11 @@ it("leaves the header New task to the empty state when the board is empty", asyn
   const news = [...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "New task");
   expect(news).toHaveLength(1);
   expect(news[0]?.closest(".tb-empty")).toBeTruthy();
+});
+
+it("says whose board an empty one is, for somebody whose tasks are in the workspace and not in the project", async () => {
+  await mount([], { project: { id: "prj_1", name: "Spring launch" }, workspace: { id: "ws_1", name: "Studio" } });
+  await vi.waitFor(() => expect(root.querySelector(".tb-empty")?.textContent).toContain("Add the first task for your team. This board is for Spring launch alone: Studio has its own."));
 });
 
 it("toggles the filters with F and lists it among the shortcuts", () => {
