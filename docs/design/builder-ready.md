@@ -167,7 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; eighteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; twenty are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -194,6 +194,9 @@ when they may be used, and what it brought), for a marketing team. It publishes 
 The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
 and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
 so whatever is written without a connection falls into its place later, and the last thing said holds.
+
+The sixteenth is **Rooms** (every room with its bookings along the hours, which one is free for the time somebody needs, and what has to be got
+ready), for an office, a practice, a school or a club house. Room planner (`tools.ts`) stays for whoever arranges the furniture of one.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -271,6 +274,9 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
   time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
   notice away on their own computer and isn't counted. The page says that everybody can see who has read what.
+- **What somebody says about a room is a record of its own.** In Rooms the last word counts, so somebody who may only add can say that a room is
+  ready or that something is missing. A second booking at the same time is refused with the rooms that are free then; where two were made at once on
+  two computers, the first stays and the other one shows under To get ready with a free room to move to. No booking names a patient or a visitor.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
