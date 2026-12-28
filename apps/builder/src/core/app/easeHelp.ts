@@ -167,14 +167,16 @@ function bootEase(win: Window & typeof globalThis) {
   let place: Place | null = null;
   const wordsOf = (el: Element) => tidy(el.getAttribute("aria-label") || el.textContent || (el as HTMLInputElement).name || (el as HTMLInputElement).placeholder);
   const ROW = "li,tr,.item,.tile,article,[data-id],[data-key]";
+  /** Which row of its list it is in; a part that is no row and in none counts among its own neighbours. */
+  const rowAt = (el: Element) => { const row = el.closest(ROW) || el; return row.parentElement ? Array.prototype.indexOf.call(row.parentElement.children, row) : -1; };
+  const nearest = (list: HTMLElement[], i: number) => list.slice().sort((a, b) => Math.abs(rowAt(a) - i) - Math.abs(rowAt(b) - i) || rowAt(b) - rowAt(a))[0] || null;
   const note = (el: Element | null) => {
     if (!el || el === doc.body || !el.matches) return;
     const h = el as HTMLInputElement, box = h.closest<HTMLElement>("dialog,[role=dialog]");
     const marks: [string, string][] = Array.from(h.attributes).filter((a) => a.name === "id" || a.name === "name" || a.name === "href" || (a.name.startsWith("data-") && a.value && !/^data-(?:mini|ease)/.test(a.name))).map((a) => [a.name, a.value]);
     let from = null, to = null;
     try { from = h.selectionStart; to = h.selectionEnd; } catch { /* not a field with a caret */ }
-    const row = h.closest(ROW), i = row?.parentElement ? Array.from(row.parentElement.children).indexOf(row) : -1;
-    place = { el: h, box, at: Date.now(), words: wordsOf(h), keys: marks, from, to, i };
+    place = { el: h, box, at: Date.now(), words: wordsOf(h), keys: marks, from, to, i: rowAt(h) };
     parents = [];
     for (let x: Element | null = h.parentElement; x && x !== doc.body; x = x.parentElement) parents.push(x as HTMLElement);
   };
@@ -193,14 +195,12 @@ function bootEase(win: Window & typeof globalThis) {
     const marks = p.keys.filter(([k, v]) => /^data-/.test(k) && v), like = marks.length ? same.filter((x) => marks.every(([k, v]) => x.getAttribute(k) === v)) : [];
     if (like.length === 1 && like[0]) return like[0];
     const kin = same.filter((x) => box.contains(x)), called = kin.filter((x) => wordsOf(x) === p.words);
-    if (p.i >= 0 && called.length > 1) return called[Math.min(p.i, called.length - 1)] || null;
-    if (called[0] && called.length === 1) return called[0];
-    // Its row went: the row that is there now, by the same kind of part.
-    const rows = p.i >= 0 ? kin.filter((x) => x.closest(ROW) && x.className === p.el.className) : [];
-    if (rows.length) return rows[Math.min(p.i, rows.length - 1)] || null;
+    if (called.length > 0 && (called.length > 1 || p.words.length > 1)) return nearest(called, p.i);
+    // Its row went: the same kind of part in the row that is there now.
+    const kind = kin.filter((x) => (x.classList[0] || "") === (p.el.classList[0] || "") && (x.closest(ROW) || p.el.closest(ROW) === null));
+    if (kind.length && p.el.classList.length && (p.el.closest(ROW) || kind.length > 1)) return nearest(kind, p.i);
     const back = before.filter((x) => x !== p.el && free(x)).pop();
     if (back) return back;
-    if (called[0]) return called[0];
     const first = all(CAN, box).find((x) => x.tabIndex >= 0 && free(x));
     if (first) return first;
     const head = all("h1,h2", box === doc.body ? doc : box).find(seen) || all("h1,h2,main").find(seen);
@@ -242,7 +242,7 @@ function bootEase(win: Window & typeof globalThis) {
     win.setTimeout(() => { if (voice) voice.textContent = text; }, 60);
   };
   const LIVE = '[role="status"],[role="alert"],[role="log"],[aria-live="polite"],[aria-live="assertive"],output';
-  const told = new WeakMap<Element, string>();
+  const told = new WeakMap<Element, { kind: string; at: number }>();
   /** A note that came up over the page, or the answer of a sum, with nothing to say so. `came` holds what was added or shown just now. */
   const speak = (changed: readonly Element[], came: readonly Element[]) => {
     for (const el of changed) {
@@ -254,8 +254,8 @@ function bootEase(win: Window & typeof globalThis) {
       // An answer is said to the person who pressed for it. A bar that is always there, a clock say, is no message.
       if (sum ? !keyed() : !came.some((x) => part?.contains(x))) continue;
       const text = tidy(part.textContent), kind = sum ? text : text.replace(/\d+/g, "");
-      if (text.length < 2 || text.length > 200 || told.get(part) === kind) continue;
-      told.set(part, kind);
+      if (text.length < 2 || text.length > 200 || (told.get(part)?.kind === kind && Date.now() - (told.get(part)?.at || 0) < 1500)) continue;
+      told.set(part, { kind, at: Date.now() });
       say(text);
       return;
     }

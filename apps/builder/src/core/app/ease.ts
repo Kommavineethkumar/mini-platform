@@ -582,6 +582,7 @@ function easeInFrame(
   };
   /** Parts of the page that a press may bring up: a step, a screen of a tab list of its own, a panel. */
   const parts = () => new Set(Array.from(doc.querySelectorAll<HTMLElement>("section, article, form, main > *, main > * > div, [id]")).filter((el) => !el.closest(CUT) && el.childElementCount > 0 && shown(el)));
+  const said = new Set<string>();
   const press = async (screen: string) => {
     for (let n = 0; n < cfg.presses && !late(); n++) {
       // What takes something away comes last: the rest needs it.
@@ -613,10 +614,10 @@ function easeInFrame(
       const fresh = notes().filter((el) => { const t = tidy(el.textContent); return !notesBefore.has(t) && t.length >= 4 && t.length <= 200; });
       // The page's own help says it a moment later.
       if (fresh.length) await wait(cfg.stepMs);
-      const aloud = tidy(doc.querySelector("[data-mini-voice]")?.textContent);
+      said.add(tidy(doc.querySelector("[data-mini-voice]")?.textContent));
       for (const el of fresh) {
         const text = tidy(el.textContent);
-        if (aloud && aloud === text) continue;
+        if (said.has(text)) continue;
         if (!el.closest("[role=status], [role=alert], [role=log], [aria-live=polite], [aria-live=assertive], output") && !el.querySelector("[role=status], [role=alert], [aria-live=polite], [aria-live=assertive], output")) add("said", el, screen, { what: text.slice(0, 60) });
       }
       for (const el of parts()) {
