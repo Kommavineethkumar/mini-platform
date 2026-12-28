@@ -257,6 +257,12 @@ what they thought and what should change, and who has to do a course again): a f
 sign up now and then. The places are worked out from the sign-ups, so two people who take the last one at the same time are both on the list and
 the second waits. Whoever was on a date that is called off waits for the next one. When a date moves, whoever signed up for the old one is asked whether the new one suits them. It sends nothing: the message to them is copied.
 
+For a sports club, or any team that plays, there is **Matches** (who can play and who is in the team, who drives and who needs a lift, and who
+brings the kit). An answer holds for the time and place it was given for, so when a match moves everybody is asked again. A seat goes to whoever
+asked first, and somebody who asked for a full car moves up when a seat gets free. A parent can answer for a child. Fees and who belongs to a
+team stay in Members and fees, whose groups give each team its players; pitches are booked in Rooms, and what the club lends is in the Equipment
+log.
+
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
 and says which lots to use first when an item has a use-by date; with one place, such as a supply cupboard, it leaves out what only compares places), **Daily numbers** (each branch enters its day, and everybody sees them together
