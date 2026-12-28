@@ -1,6 +1,6 @@
 // "Open now" (openNow.ts) and "New…" (make.ts) as the palette uses them: their groups in its list, and what a press on one of
 // their rows does. Palette.tsx holds the state; everything about these two is here.
-import { useCallback, useMemo } from "preact/hooks";
+import { useCallback, useEffect, useMemo } from "preact/hooks";
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
@@ -10,7 +10,10 @@ import type { RowAction } from "../picker/Actions";
 import type { Place } from "../picker/Place";
 import type { PaletteGroup } from "./bar";
 import { mayMake, newLabel } from "../../state/teamWrites";
-import { MAKE_MORE_ID, NOTES, makeItems, makeOf, makeVerb, newPath, placeMake, type MakePick } from "./make";
+import { openAdd, placesNow, placesTurn, wantPlaces } from "../../state/addOpen";
+import { activeTeamScope } from "../../state/itemDiscussions";
+import { MAKE_MORE_ID, NOTES, makeItems, makeOf, makeVerb, newPath, placeMake, wantsPlaces, type MakePick } from "./make";
+import { whereLine } from "../../state/addPlacesModel";
 import { goTo, openRowActions, openViews } from "./openNowLive";
 import { openNowItems, openOf, placeOpenNow, type OpenView } from "./openNow";
 import { quickOf } from "./quickAdd";
@@ -32,11 +35,15 @@ export function useNowNew(o: { on: boolean; standalone: boolean; q: string; acti
   // Only a personal workspace says here whether it has a folder.
   const mine = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value), folder = !mine || !!mine.folder;
   const all = moreFor.value === o.q, here = apps.value, phone = phoneMode.value;
+  // Where the person may add to the list of an app somebody made: asked for once the line could be about one.
+  const wants = o.on && wantsPlaces(o.q), turn = placesTurn.value, places = wants ? placesNow() : null, team = activeTeamScope.value?.label.workspace;
+  useEffect(() => { if (wants) void wantPlaces(); }, [wants, turn]);
   const made = useMemo(() => makeItems(o.on ? o.q : "", {
     actions: o.actions, app, now: Date.now(), usage: o.usage, folder, workspace: !isRuntimeWindow, newNote: mayMake(NOTES),
+    places: places?.places.map((p) => ({ appId: p.table.appId, app: p.table.app, table: p.table.table, one: p.table.one, where: whereLine(p, team) })),
     row: (id) => o.all.find((i) => i.id === id),
     others: here.flatMap((a) => { const label = app(a.id) ? newLabel(a) : null; return label ? [{ appId: a.id, app: a.manifest.name, label }] : []; }),
-  }, o.quick.map((i) => quickOf(i)?.quick.kind ?? ""), all), [o.on, o.q, o.actions, o.all, o.usage, o.quick, all, here, phone, folder]);
+  }, o.quick.map((i) => quickOf(i)?.quick.kind ?? ""), all), [o.on, o.q, o.actions, o.all, o.usage, o.quick, all, here, phone, folder, places, team]);
   return useCallback((groups) => placeMake(placeOpenNow(groups, made.items.length ? [] : open, o.q), made, o.q), [open, made, o.q]);
 }
 
@@ -88,3 +95,12 @@ export function runNowNew(it: PaletteItem, d: NowNewDeps): boolean {
 }
 /** The Actions menu of an open row; null for any other row. */
 export const nowNewActions = (it: PaletteItem, d: Pick<NowNewDeps, "close" | "push">, after: readonly RowAction[]): RowAction[] | null => openRowActions(it, d, after);
+/** An app's own "Add a loan" row where the workspace keeps the list: Mini's form, which writes it there. False where the app's own form does it. `send`: the floating launcher hands it to the main window. */
+export async function addShared(o: { appId: string; table: string; name: string; close: () => void; send?: (payload: Record<string, unknown>) => void }): Promise<boolean> {
+  const { appId, table, name, close, send } = o;
+  if (!(await import("../../state/addPlaces").then((m) => m.keptByTeam(appId, table)).catch(() => false))) return false;
+  close();
+  if (send) send({ kind: "make", make: "record", appId, table, ...(name ? { name } : {}) });
+  else openAdd({ app: appId, table, ...(name ? { name } : {}) });
+  return true;
+}

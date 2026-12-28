@@ -27,13 +27,13 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_TITLE_MAX = 120;
 
 /** What is made, small enough for the floating launcher to send to the main window. */
-export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "session" | "choose-folder"; name?: string; appId?: string; /** The kind of a session. (`kind` is the payload's own word.) */ session?: SessionKind; /** `choose-folder`: what is made once there is a folder for it. */ next?: "file" | "folder" }
+export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "session" | "choose-folder" | "record"; name?: string; appId?: string; /** The kind of a session. (`kind` is the payload's own word.) */ session?: SessionKind; /** `choose-folder`: what is made once there is a folder for it. */ next?: "file" | "folder"; /** The list of the app that a `record` goes in. */ table?: string }
 export interface MakeRow extends MakePick {
   /** Return opens a short form first: what is still missing is its name. */
   ask?: boolean;
 }
 export const makeOf = (it: PaletteItem | undefined): MakeRow | null => (it?.id.startsWith(PREFIX) ? (it.data as { make: MakeRow }).make : null);
-export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "set up a folder" : r.ask ? "name it" : r.make === "session" ? "open it" : "make it");
+export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "set up a folder" : r.ask ? "name it" : r.make === "session" ? "open it" : r.make === "record" ? "fill it in" : "make it");
 
 export interface MakeHere {
   actions: readonly ActionInfo[];
@@ -49,6 +49,8 @@ export interface MakeHere {
   newNote?: boolean;
   /** This window can make a workspace. */
   workspace: boolean;
+  /** The lists of apps made in Builder that the person may add to here (state/addPlacesModel.ts). `where`: the app, and who sees it. */
+  places?: readonly { appId: string; app: string; table: string; one: string; where: string }[];
   /** How often each action was used lately, by row id. */
   usage: ReadonlyMap<string, number>;
   now: number;
@@ -62,6 +64,8 @@ interface Maker {
   named?: boolean;
   /** Offered only once its word is begun, not for "new" alone. */
   quiet?: boolean;
+  /** A list of an app somebody made: two of them may keep a thing of one name, and then both are offered. */
+  made?: true;
   /** Rows elsewhere in the list that do the same. */
   twins: readonly string[];
 }
@@ -156,12 +160,25 @@ const othersOf = (here: MakeHere): Maker[] => here.others.filter((o) => !OWN.has
   item: () => make(`app:${o.appId}`, o.label, inApp(o.app), "plus", { make: "in-app", appId: o.appId }),
 }));
 
+/** "New loan Projector", "add loan Projector": something for the list of an app made in Builder. It opens a form that says where it goes. */
+const placesOf = (here: MakeHere): Maker[] => (here.places ?? []).map((p) => ({
+  words: [p.one.toLowerCase(), `${p.app} ${p.one}`.toLowerCase()], made: true, named: true, quiet: true, twins: [`launch:${p.appId}/add-${p.table}`],
+  item: (name) => make(`record:${p.appId}/${p.table}`, name ? `Add ${p.one}: ${clip(name)}` : `Add ${p.one}`, p.where, "plus", { make: "record", appId: p.appId, table: p.table, ...(name ? { name } : {}) }),
+}));
+
 /** What follows "new" ("new note Groceries", "new file todo.md"); null when it is not how the line begins. "Create a note" is an
  *  action's own name, which its own row answers. */
 export function readNew(typed: string): string | null {
   const m = /^\s*new(?:\s+(\S[\s\S]*?))?\s*$/i.exec(typed);
   return m ? (m[1] ?? "") : null;
 }
+/** The same after "add" ("add a loan Projector"), which only the lists of made apps answer: elsewhere "add" has rows of its own. */
+export function readAdd(typed: string): string | null {
+  const m = /^\s*add\s+(?:an?\s+)?(\S[\s\S]*?)\s*$/i.exec(typed);
+  return m ? (m[1] ?? "") : null;
+}
+/** Whether the places somebody can add to are asked for at all. */
+export const wantsPlaces = (typed: string): boolean => !!readNew(typed) || readAdd(typed) !== null;
 /** The words the maker goes by that `rest` begins with, and the name after them. */
 function nameAfter(m: Maker, rest: string): { words: string; name: string } | null {
   const low = rest.toLowerCase();
@@ -174,15 +191,15 @@ const NOTHING: Made = { items: [], named: false, twins: new Set() };
 
 /** The rows for what was typed. `quick`: the kinds the sentence rows ("Add") already offer for it, which are not said twice. */
 export function makeItems(typed: string, here: MakeHere, quick: readonly string[], all: boolean): Made {
-  const rest = readNew(typed);
+  const fresh = readNew(typed), rest = fresh ?? readAdd(typed);
   if (rest === null) return NOTHING;
-  const makers = [...MAKERS, ...othersOf(here)];
+  const makers = fresh === null ? placesOf(here) : [...MAKERS, ...othersOf(here), ...placesOf(here)];
   const of = (m: Maker, name: string) => { const item = m.item(name, here); return item ? [{ m, item }] : []; };
   let found: { m: Maker; item: PaletteItem }[], named = false;
-  const spelled = makers.flatMap((m) => { const n = nameAfter(m, rest); return n ? [{ m, ...n }] : []; }).sort((a, b) => b.words.length - a.words.length)[0];
-  if (spelled?.name) {
-    if (!spelled.m.named) return NOTHING;
-    found = of(spelled.m, spelled.name);
+  const spelled = makers.flatMap((m) => { const n = nameAfter(m, rest); return n ? [{ m, ...n }] : []; }).sort((a, b) => b.words.length - a.words.length), best = spelled[0];
+  if (best?.name) {
+    found = spelled.filter((x) => x.m.named && (x === best || (x.m.made && x.words.length === best.words.length))).flatMap((x) => of(x.m, x.name));
+    if (!found.length) return NOTHING;
     named = true;
   } else {
     const n = (m: Maker) => (rest ? Math.max(...m.words.map((w) => titleMatch(rest, w))) : 1);
@@ -191,7 +208,7 @@ export function makeItems(typed: string, here: MakeHere, quick: readonly string[
       .sort((a, b) => b.n - a.n || b.used - a.used || a.i - b.i).flatMap((x) => of(x.m, ""));
   }
   const items = found.map((x) => x.item).filter((i) => !quick.includes(quickOf(i)?.quick.kind ?? ""));
-  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named ? ["verb:note", "verb:task", `typed:launch:${MINI.notes}/jot`, `typed:launch:${MINI.teamboard}/add`] : [])]);
+  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named && fresh !== null ? ["verb:note", "verb:task", `typed:launch:${MINI.notes}/jot`, `typed:launch:${MINI.teamboard}/add`] : [])]);
   if (all || items.length <= MAKE_SHOWN + 1) return { items, named, twins };
   const left = items.slice(MAKE_SHOWN).map((i) => i.title.replace(/^New\s+/, "").replace(/…$/, "").toLowerCase());
   const said = `${left.slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}`;
