@@ -279,7 +279,7 @@ describe("the worker", () => {
     const [passport, first] = await dates();
     expect(passport).toMatchObject({ title: "Renew my passport", day: "2027-05-08", detail: "To do before Japan" });
     expect(first).toEqual({ id: `${t.id}/todo/${item.id}`, title: "Get a visa", day: "2027-05-10", detail: "To do before Tuscany", open: { view: "main", params: { trip: t.id, tab: "plan" } }, done: { label: "Mark done", said: "Marked done", action: "trips.todo.update.v1", input: { trip: t.id, item: item.id, done: true } } });
-    const r = await run("trips.todo.update.v1", first?.done?.input as never);
+    const done = first?.done, r = await run("trips.todo.update.v1", (done && "input" in done ? done.input : undefined) as never);
     expect((await dates()).map((d) => d.title)).toEqual(["Renew my passport"]);
     await undo(r.undo);
     expect(await dates()).toHaveLength(2);

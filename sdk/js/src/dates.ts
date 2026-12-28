@@ -17,6 +17,7 @@
 // Everything here is pure (no SDK, no DOM, no Intl), so a worker, a view and the tests share one copy. The parsers are the
 // boundary (INTEGRATION rule 4): they keep only what the spec names, drop what cannot be trusted and cap every count.
 import * as MINI from "@mini/types/appIds";
+import { recordOfKey } from "@mini/types/recordLinks";
 import { keptLine, parseKeptOpen, type KeptOpen } from "./kept";
 import { isRecord } from "./protocol";
 
@@ -58,7 +59,9 @@ export interface DateItem {
   /** It is the asker's own to do: their name is on it. In a team's workspace Home lists only those ("Your work across workspaces"). */
   yours?: true;
   /** Left out: nothing can be ticked off from outside. */
-  done?: DateDone;
+  done?: DateDone | DateRecordDone;
+  /** Left out: it stands where the app put it. */
+  move?: DateMove;
 }
 /**
  * How a person ticks this date off without opening the app: a chore that was done, a bill that was paid. `action` is one of the
@@ -73,6 +76,18 @@ export interface DateDone {
   action: string;
   input?: Record<string, unknown>;
 }
+/**
+ * A record a made app shares with its team is not changed by the app but by Mini's window, as the person looking at it: the date names
+ * the record (`record:<table>:<id>`) and what to set, and no action. Only an app that shares that table is taken at its word
+ * (docs/design/made-app-links.md).
+ */
+export interface DateRecordDone { label: string; said: string; record: string; set: Record<string, string | boolean> }
+/**
+ * How this date is put on another day from Schedule: `day` and `until` are the names of the record's own fields, and `timed` says that
+ * they hold a time as well. With `record`, a team's record; with `action`, one of the provider's own, as in `done`, given `input` and
+ * the fields.
+ */
+export type DateMove = { day: string; until?: string; timed?: true } & ({ record: string } | { action: string; input?: Record<string, unknown> });
 export interface DatesInput { from: string; to: string }
 export interface DatesList {
   dates: DateItem[];
@@ -122,11 +137,52 @@ export function parseAct(raw: unknown): { action: string; input?: Record<string,
   const params = parseKeptOpen({ view: "main", params: input })?.params;
   return params ? { action, input: params } : null;
 }
-function parseDateDone(raw: unknown): DateDone | null {
+const FIELD = /^[A-Za-z]\w{0,39}$/;
+/** The record of a team that a date is about, or null. */
+const recordIn = (raw: Record<string, unknown>): string | null => { const key = own(raw, "record"); return typeof key === "string" && recordOfKey(key) ? key : null; };
+function parseDateDone(raw: unknown): DateDone | DateRecordDone | null {
+  if (!isRecord(raw)) return null;
+  const label = keptLine(own(raw, "label"), 40), said = keptLine(own(raw, "said"), 40), record = recordIn(raw), set = own(raw, "set");
+  if (!label || !said) return null;
+  if (record) {
+    const to = isRecord(set) ? Object.entries(set).filter((e): e is [string, string | boolean] => FIELD.test(e[0]) && (typeof e[1] === "boolean" || keptLine(e[1], 120) === e[1])) : [];
+    return to.length === 1 ? { label, said, record, set: Object.fromEntries(to) } : null;
+  }
   const act = parseAct(raw);
-  if (!act || !isRecord(raw)) return null;
-  const label = keptLine(own(raw, "label"), 40), said = keptLine(own(raw, "said"), 40);
-  return label && said ? { label, said, ...act } : null;
+  return act && { label, said, ...act };
+}
+function parseDateMove(raw: unknown): DateMove | null {
+  if (!isRecord(raw)) return null;
+  const day = own(raw, "day"), until = own(raw, "until"), record = recordIn(raw), by = record ? { record } : parseAct(raw);
+  return typeof day === "string" && FIELD.test(day) && by ? { ...by, day, ...(typeof until === "string" && FIELD.test(until) && until !== day ? { until } : {}), ...(own(raw, "timed") === true ? { timed: true as const } : {}) } : null;
+}
+/** `HH:mm`, `minutes` later: the end of a timed one that stays on its day. Null when it would not. */
+const laterOn = (time: string, minutes: number): string | null => { const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes; return at < 1440 ? `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}` : null; };
+/**
+ * What to set to put a date on another day, or at another time: the record's fields, by name. What it runs over moves along. Null: it
+ * can't stand there, or it is there already.
+ */
+export function movedTo(it: Pick<DateItem, "day" | "until" | "time" | "minutes" | "move">, to: { day: string; time?: string; minutes?: number }): Record<string, string> | null {
+  const m = it.move, was = dayNumber(it.day), now = dayNumber(to.day);
+  if (!m || was === null || now === null) return null;
+  const time = m.timed ? to.time ?? it.time ?? "09:00" : "", minutes = to.minutes ?? it.minutes ?? 0;
+  const last = it.until ? new Date((dayNumber(it.until) ?? was) * DAY + (now - was) * DAY).toISOString().slice(0, 10) : to.day;
+  const start = m.timed ? `${to.day}T${time}` : to.day;
+  if (now === was && (!m.timed || time === it.time) && (to.minutes ?? it.minutes) === it.minutes) return null;
+  if (!m.until) return { [m.day]: start };
+  // The time a timed one over several days ends at is not known here: the app gives no move for one.
+  if (m.timed && it.until) return null;
+  const end = m.timed ? laterOn(time, minutes) : last;
+  return end === null ? null : { [m.day]: start, [m.until]: m.timed ? `${to.day}T${end}` : end };
+}
+
+/** What the record's fields say while a date stands where it is, by name: to change it only if nobody has since, and to put it back. */
+export function standsAt(it: Pick<DateItem, "day" | "until" | "time" | "minutes" | "move">): Record<string, string> | null {
+  const m = it.move;
+  if (!m) return null;
+  if (!m.timed || !it.time) return { [m.day]: it.day, ...(m.until && it.until && !m.timed ? { [m.until]: it.until } : {}) };
+  const end = m.until && it.minutes ? laterOn(it.time, it.minutes) : null;
+  return { [m.day]: `${it.day}T${it.time}`, ...(m.until && end ? { [m.until]: `${it.day}T${end}` } : {}) };
 }
 
 /**
@@ -160,6 +216,8 @@ export function parseDateItem(raw: unknown): DateItem | null {
     if (own(raw, "yours") === true) out.yours = true;
     const done = parseDateDone(own(raw, "done"));
     if (done) out.done = done;
+    const move = parseDateMove(own(raw, "move"));
+    if (move) out.move = move;
     return out;
   } catch {
     return null;

@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FOLDER = "app-actions";
 
 /** Ids of what Mini's own surfaces and its clock ask for. Builder leaves out the same (apps/builder/src/core/app/crossApp.ts). */
-const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|live)\.|^platform\.(?:guide|store)\.|\.(?:reminder\.(?:tick|sync|fire)|routine\.fire|trigger\.event)\./;
+const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|linked|live)\.|^platform\.(?:guide|store)\.|\.(?:reminder\.(?:tick|sync|fire)|routine\.fire|trigger\.event)\./;
 /** What an action's description says that makes it no use to another app: Labs, one app's own housekeeping, or a refusal. */
 export const NOT_FOR_APPS = [
   /\bLabs\b|^diagnostics?\b/i,
@@ -40,6 +40,7 @@ const FIRST = [
 const INTERFACES = {
   "kept.items": ["what it keeps about a page, a chat or a document", "../kept-items.md"],
   "dates.items": ["its dates, which Schedule shows", "../dates-items.md"],
+  "linked.items": ["its things that can be linked to another app's", "../linked-items.md"],
 };
 
 const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);

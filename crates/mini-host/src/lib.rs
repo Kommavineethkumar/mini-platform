@@ -23,6 +23,7 @@ pub mod app_update_stage; // a newer Mini fetched, checked against the release k
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
 pub mod app_limits; // which apps agents may use, only read, or not use: the person's choice, before every rule
+mod app_look; // a made app's new name and icon, before its new version is taken
 mod app_storage;
 mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;

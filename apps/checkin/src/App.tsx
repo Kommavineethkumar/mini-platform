@@ -93,6 +93,7 @@ import { useHandovers } from "./useHandovers";
 import { HoldingList } from "./HoldingList";
 import { OwnChecklist, SignoffList } from "./SignoffList";
 import { canShareSignoffs, useSignoffs } from "./useSignoffs";
+import { followAppNames } from "@mini/sdk/appNamesNow";
 import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
@@ -141,6 +142,9 @@ const updateOf = (params: unknown): string | null => {
 
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
+  // What people show with a check-in says which app it is in, by the name the app has now.
+  const [, setNamed] = useState(0);
+  useEffect(() => followAppNames(mini, () => setNamed((n) => n + 1)), []);
   const activeContext = useRef(ctx);
   const labs = useLabs();
   const [mode, setMode] = useState<Mode>("checkins");

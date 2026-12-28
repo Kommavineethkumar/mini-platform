@@ -6,17 +6,24 @@
 //
 // Not asked, and why: Reader's own list (it answers Reader and the person alone; PDFs are found through Files), Browser's history
 // (it asks the person every time; open tabs name a pasted address instead), and Creative (it has no list to ask for).
+// Apps made in Builder are asked too, for the records they share with the workspace (docs/design/made-app-links.md).
 import { keptLine, parseKeptList } from "@mini/sdk/kept";
+import { parseLinkedAnswer } from "@mini/sdk/linked";
 import { sourceKey, sourceUrl } from "@mini/sdk/source";
 import { taskLinkTitle } from "@mini/sdk/taskLink";
 import { parseItemLink } from "@mini/types/itemLink";
-import { WORK_APPS, forTeam, rec } from "./linkedWork";
+import { recordOfKey } from "@mini/types/recordLinks";
+import { SHARED_PARAM } from "@mini/types/sharedItem";
+import { WORK_APPS, forTeam, rec, wayTo } from "./linkedWork";
 import { dayWords } from "./listTasks";
 import { isDay } from "./plan";
 import { keyOf, readPrivateBack } from "./privateWork";
 import type { AnyWork } from "./privateWork";
+import { madeProviders } from "./recordsNow";
 import { pageTitle, thingIn } from "./taskLinks";
 
+/** The most actions that are looked through: a full Mini has well over a thousand, and an app made here comes with its own. */
+const ACTIONS_MOST = 5000;
 /** An app that has not answered by then shows nothing. */
 export const ANSWER_MS = 2500;
 /** With nothing typed: this many, the latest of every app. */
@@ -54,7 +61,7 @@ export interface Found { id: string; app: string; work: AnyWork; /** Where it is
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const rows = (out: unknown, key: string): Row[] => { const list = rec(out)?.[key]; return Array.isArray(list) ? list.slice(0, 500).flatMap((x) => { const r = rec(x); return r ? [r] : []; }) : []; };
+const rows = (out: unknown, key: string, most = 500): Row[] => { const list = rec(out)?.[key]; return Array.isArray(list) ? list.slice(0, most).flatMap((x) => { const r = rec(x); return r ? [r] : []; }) : []; };
 const time = (v: unknown): { at?: number } => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 8.64e15 ? { at: v } : {});
 const words = (v: unknown): { sub?: string } => { const sub = keptLine(v, 80); return sub ? { sub } : {}; };
 const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -72,7 +79,7 @@ function thing(place: Place, app: string, params: Row, title: unknown, more: { s
   if (place.team && "from" in work) {
     if (!mine && place.canShare) work = forTeam(work);
     else {
-      const back = readPrivateBack(app, { view: "main", params: work.back });
+      const back = readPrivateBack(app, { view: "main", params: wayTo(work).params });
       if (!back) return null;
       work = { app, title: name, back };
     }
@@ -160,6 +167,19 @@ const SOURCES: readonly Source[] = [
   } },
 ];
 
+/** The most made apps that are asked at once. */
+const MADE_MOST = 20;
+/**
+ * The records that made apps share with the workspace, by a word of their name. Only while something is typed, for that is all such an
+ * app can be asked, and only for a team: what is found is what everyone in the workspace can open.
+ */
+const madeSources = (actions: unknown): Source[] => madeProviders(actions).slice(0, MADE_MOST).map(({ appId, appName, action }) => ({ app: appId, asks: (a) => (a.q && a.place.team ? [{
+  action, input: { query: a.q, limit: MOST },
+  // A task is read by everyone on the board: where not all of them may see the record, the task says only its app. The person sees which it is.
+  // The word for how it stands tells two of the same name apart; without one, what it is does.
+  read: (out) => (parseLinkedAnswer(out) ?? []).map((r) => (recordOfKey(r.key) ? thing(a.place, appId, { [SHARED_PARAM]: r.key }, r.limited ? `A record in ${appName}` : r.title, words([...(r.limited ? [r.title] : []), r.state?.label ?? r.kind].join(" · "))) : null)),
+}] : []) }));
+
 /** What a typed or pasted text is, when it is a web address: the page, or why it cannot be one. Null for words. */
 export type Typed = { url: string } | { problem: string } | null;
 export function typedAddress(text: string): Typed {
@@ -212,8 +232,9 @@ export interface Finder {
 /** One for each time the dialog is open: the apps that would ask the person are remembered in it. */
 export function createFinder(client: FindClient, place: Place, now: () => number = Date.now): Finder {
   const held = new Set<string>();
-  let list: Promise<ReadonlySet<string>> | undefined;
-  const can = () => list ??= inTime(Promise.resolve().then(() => client.actions()), ANSWER_MS).then((r) => new Set(rows(r, "actions").map((a) => str(a.id))), () => new Set<string>());
+  let list: Promise<{ ids: ReadonlySet<string>; made: Source[] }> | undefined;
+  const here = () => list ??= inTime(Promise.resolve().then(() => client.actions()), ANSWER_MS).then((r) => ({ ids: new Set(rows(r, "actions", ACTIONS_MOST).map((a) => str(a.id))), made: madeSources(r) }), () => ({ ids: new Set<string>(), made: [] }));
+  const can = async () => (await here()).ids;
   /** One app's answer, or undefined. A call that waits for the person says so even when it is late. */
   const ask = async (app: string, action: string, input: unknown): Promise<unknown> => {
     if (held.has(app) || !(await can()).has(action)) return undefined;
@@ -224,9 +245,9 @@ export function createFinder(client: FindClient, place: Place, now: () => number
   return {
     canMakeNote: async () => (await can()).has(NEW_NOTE),
     async find(raw, onPart) {
-      const q = raw.trim().slice(0, QUERY_MAX), here = await can();
-      const asking: Asking = { q, typed: wordsOf(q), place, now: now(), has: (app) => [...here].some((id) => id.startsWith(`${app}.`)) };
-      const asks = SOURCES.flatMap((s) => s.asks(asking).map((x) => ({ ...x, app: s.app })));
+      const q = raw.trim().slice(0, QUERY_MAX), { ids, made } = await here();
+      const asking: Asking = { q, typed: wordsOf(q), place, now: now(), has: (app) => [...ids].some((id) => id.startsWith(`${app}.`)) };
+      const asks = [...SOURCES, ...made].flatMap((s) => s.asks(asking).map((x) => ({ ...x, app: s.app })));
       const parts: Found[][] = asks.map(() => []);
       await Promise.all(asks.map(async (x, i) => {
         const out = await ask(x.app, x.action, x.input);

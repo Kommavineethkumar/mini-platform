@@ -83,6 +83,12 @@ describe("an app with mini.onOpen", () => {
     vi.unstubAllGlobals();
   });
 
+  it("gets the record that stays when it is opened at one that was joined into it", async () => {
+    const p = await open(SILENT, { ...SEED, "tb:customers:c1": { ...SEED["tb:customers:c1"], "~:joined": ["old"] } }, { table: "customers", record: "old" });
+    expect(p.shown()).toContain("Bo Lind");
+    expect(p.shown()).not.toContain("joined");
+  });
+
   it("whose function fails is told so, and the record shows anyway", async () => {
     const p = await open(`${SILENT} mini.onOpen(function () { throw new Error("no such page"); });`, SEED, { table: "customers", record: "c1" });
     expect(p.posted.filter((m) => m.type === "app-error").map((m) => m.message)).toEqual(["no such page"]);
@@ -135,6 +141,20 @@ describe("an app without it", () => {
     expect([editing(), p.shown()?.includes("Bo Lind")]).toEqual([false, true]);
     escape();
     expect(p.shown()).toBeNull();
+  });
+
+  it("says why a sum has no answer, and what the records that belong to it come to", async () => {
+    const tables = { jobs: { one: "job", title: "name", fields: { name: "text!", sent: "date", days: "number", due: "worked: days days after sent" } }, parts: { one: "part", title: "what", fields: { what: "text!", job: "link: jobs", price: "number", amount: "number", cost: "worked: price times amount" } } };
+    const html = page('mini.table("jobs"); mini.table("parts");').replace(JSON.stringify(TABLES), JSON.stringify(tables));
+    const p = await open('mini.table("jobs"); mini.table("parts");', {
+      "tb:jobs:j1": rec("j1", { name: "Roof", sent: "2026-01-31", days: null }),
+      "tb:parts:p1": rec("p1", { what: "Tiles", job: "j1", price: 2.5, amount: 100 }), "tb:parts:p2": rec("p2", { what: "Nails", job: "j1", price: 0.1, amount: 3 }), "tb:parts:p3": rec("p3", { what: "Paint", job: "j1", price: 9 }),
+    }, { table: "jobs", record: "j1" }, html);
+    expect(p.shown()).toContain("DueDays is empty");
+    expect(p.shown()).toContain(`Cost: ${(250.3).toLocaleString()} (1 has no cost) \u00b7 Amount: 103 (1 has no amount)`);
+    p.write("tb:jobs:j1", rec("j1", { name: "Roof", sent: "2026-01-31", days: 30, updatedAt: 2 }));
+    await settle();
+    expect(p.shown()).toMatch(/Due(?!Days).*2026/);
   });
 
   it("Edit changes only what was changed, and says what does not fit", async () => {

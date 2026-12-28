@@ -41,6 +41,7 @@ export const PAPER_CSS = [
   `${P} :is(th,td):last-child{padding-right:0}`,
   `${P} thead th{border-bottom-color:var(--ink);color:var(--soft);font-weight:600;vertical-align:bottom}`,
   `${P} tbody th{font-weight:600}`,
+  `${P} .sum>*{border-top:1px solid var(--ink);border-bottom:0;font-weight:600}`,
   `${P} .n{text-align:right;white-space:nowrap}`,
   `${P} .d{white-space:nowrap}`,
   `${P} .u{overflow-wrap:anywhere;min-width:90px}`, // style-ok: on paper
@@ -141,9 +142,12 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
         // 33.7 under 26.35 reads as another size of number: as many places after the point as the longest has.
         const places = new Map(fields.filter((f) => f.type === "number").map((f) => [f.name, Math.min(6, Math.max(0, ...rows.map((r) => /\.(\d+)$/.exec(String(r[f.name] ?? ""))?.[1]?.length ?? 0)))]));
         const says = (f: TableField, v: unknown) => (typeof v === "number" && places.get(f.name) ? v.toLocaleString(undefined, { minimumFractionDigits: places.get(f.name), maximumFractionDigits: 10 }) : bulk.show(f, v));
+        // Under the last record what the numbers of all of them come to. In the picture of a first page that is not the last one there is none.
+        const sums = new Map(p.records.length > 1 && rows.length === p.records.length ? fields.flatMap((f) => { const got = tools.adding(p.t, f) === "sum" ? tools.total(f.name, rows) : null; return got?.count && got.sum !== null ? [[f, got.sum] as const] : []; }) : []);
         return el("div", { class: "part" }, ...title, el("table", {},
           el("thead", {}, el("tr", {}, ...fields.map((f) => el("th", { scope: "col", ...names(f) }, label(f))))),
-          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), says(f, r[f.name])))))))));
+          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), says(f, r[f.name])))))),
+            sums.size > 0 && el("tr", { class: "sum" }, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row" }, "Total") : el("td", names(f), sums.has(f) ? says(f, sums.get(f)) : "")))))));
       }
       return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, single ? null : el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
         const v = r[f.name];

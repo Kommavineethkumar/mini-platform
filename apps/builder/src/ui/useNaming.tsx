@@ -2,7 +2,7 @@ import { ToastStack } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { installedCopy, named, type Naming } from "../core/naming";
-import { sentEntry, withSent } from "../core/published";
+import { givenVersion, sentEntry, withSent } from "../core/published";
 import type { Draft } from "../core/types";
 import { NameIcon } from "./NameIcon";
 import { forLocalInstall, type InstalledApp, randomHex } from "./PublishMenu";
@@ -23,10 +23,12 @@ export interface NamingHost {
   keepSent: (d: Draft) => Promise<void>;
   installed?: () => Promise<InstalledApp[]>;
   install?: (name: string, base64: string, how?: { appId?: string; naming?: true }) => void;
+  /** Shares this app as its Share button does, or nothing when that button is not on screen. */
+  share?: (d: Draft) => (() => void) | undefined;
 }
 
 type Open = { draft: Draft; inMini: boolean };
-type Note = { text: string; sub?: string; warn?: true };
+type Note = { text: string; sub?: string; warn?: true; share?: () => void };
 
 export interface NamingControl {
   /** Opens the dialog for one of Builder's apps, or for the open one. */
@@ -76,11 +78,15 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
       const after = await named(before, to);
       if (after === before) return;
       await host.keep(after);
+      // Other people have it too: they see the new name once it is shared again, and nobody but its maker can do that.
+      const given = Boolean(givenVersion(after));
+      const team = () => { const share = host.share?.(after); setNote({ text: `Your team still sees the old ${after.name === before.name ? "icon" : "name"}.`, sub: "Share it again to change theirs.", ...(share ? { share } : {}) }); };
       const there = host.install && await have(before);
-      if (!there) return;
+      if (!there) { if (given) team(); return; }
       const copy = installedCopy(before, after, there.version);
       if (!copy) {
-        setNote({ text: "Your Mini still has the old name and icon.", sub: "Publish the app to change them there too." });
+        if (given) team();
+        else setNote({ text: "Your Mini still has the old name and icon.", sub: "Publish the app to change them there too." });
         return;
       }
       const next = forLocalInstall(copy.draft, randomHex());
@@ -88,6 +94,7 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
       const base64 = pkg.base64(pkg.installPackage(next));
       await host.keepSent({ ...next, sent: withSent(before.sent, await sentEntry(next, copy.turn)) });
       host.install?.(next.name, base64, { appId: next.id, naming: true });
+      if (given) team();
     } catch (e) {
       setNote({ text: "The name and icon could not be changed.", sub: e instanceof Error ? e.message : String(e), warn: true });
     }
@@ -111,7 +118,8 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
             onSave={(to) => { void save(open.draft, to); }} onClose={() => setOpen(null)} />
         )}
         {note && (
-          <ToastStack label="Name and icon" center items={[{ id: "naming", text: note.text, ...(note.sub ? { sub: note.sub } : {}), ...(note.warn ? { kind: "warn" as const, icon: "warn" } : {}), duration: 8000 }]}
+          <ToastStack label="Name and icon" center items={[{ id: "naming", text: note.text, ...(note.sub ? { sub: note.sub } : {}), ...(note.warn ? { kind: "warn" as const, icon: "warn" } : {}),
+            ...(note.share ? { actions: [{ label: "Share it now", run: () => { setNote(null); note.share?.(); } }] } : {}), duration: note.share ? 20000 : 8000 }]}
             onDismiss={() => setNote(null)} pauseOnHover />
         )}
       </>

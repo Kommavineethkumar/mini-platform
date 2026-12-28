@@ -10,6 +10,12 @@ import { AGENT_SETUP_SUFFIX } from "@mini/types/agentSetup";
 /** The rows an app gives Mini's launcher. Mini's own `platform.launcher.*` are for asking it to do things, so they stay. */
 const LAUNCHER = /^(?!platform\.)[^.]+\.launcher\./;
 
+/**
+ * The dates of an app the team made in Builder. Every one of them answers through `mayReadDates` (sdk/js/src/dates.ts), which
+ * refuses an agent, and their names are not known here. Mini's own are named below, where a test holds them to the manifests.
+ */
+const DATES_SUFFIX = ".dates.list.v1";
+
 export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // The person alone, or People itself (apps/people/src/access.ts). people.lookup.v1 is the one an agent has.
   "people.add.v1", "people.agent.set.v1", "people.agent.v1", "people.changes.v1", "people.connect.card.v1",
@@ -73,5 +79,5 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
 
 /** Whether an action is one no agent can use. */
 export function notForAgents(id: string): boolean {
-  return LAUNCHER.test(id) || id.endsWith(AGENT_SETUP_SUFFIX) || NOT_FOR_AGENTS.has(id);
+  return LAUNCHER.test(id) || id.endsWith(AGENT_SETUP_SUFFIX) || id.endsWith(DATES_SUFFIX) || NOT_FOR_AGENTS.has(id);
 }

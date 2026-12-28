@@ -148,7 +148,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev:is(.past, .cant) { --edge: 14%; }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 var(--bw-md) var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
-.schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .ev.dragging :is(.ev-body, .ov-body), .schedule-app .ov-chip.dragging { box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .ev.ov.dragging .ov-body, .schedule-app .ov-chip.dragging { background: var(--ground); }
 .schedule-app .drag-time { position: absolute; top: calc(100% + var(--sp-05)); left: 1px; padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .schedule-app .ev:has(> .drag-time) .ev-time { display: none; }
 .schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -1311,7 +1312,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- dates from your apps (Labs: labsAppDates) */
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
-.ad-row + .ad-row { border-top: 1px solid var(--hair); }
+.ad-row + .ad-row, .ad-app + .ad-app { border-top: 1px solid var(--hair); }
+.ad-team { display: flex; align-items: center; gap: var(--sp-3); min-height: 36px; padding: 0 0 var(--sp-1) calc(24px + var(--sp-3)); }
+.date-move { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.date-move > * { flex: 1 1 140px; }
 .ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }

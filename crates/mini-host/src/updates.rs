@@ -430,6 +430,12 @@ pub(crate) fn bundled_name(id: &str) -> Option<&'static str> {
     local_prepared().iter().find(|e| e["packageId"].as_str() == Some(id)).and_then(|e| e["name"].as_str())
 }
 
+/// Whether one of Mini's own apps goes by this name.
+pub(crate) fn is_bundled_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    local_prepared().iter().any(|e| e["name"].as_str().is_some_and(|n| n.to_lowercase() == name))
+}
+
 /// The connected portals' entries (fail-soft per portal), with the screenshot URLs filled in. Never cached: they depend on
 /// the network, the account and the context.
 async fn portal_entries(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
@@ -616,12 +622,20 @@ fn offers_recorded(state: &HostState, entries: &[Value], now: i64) -> (Vec<Value
     (list, seen)
 }
 
+/// The installed apps take the name and icon that is listed for them now (`app_look.rs`).
+fn follow_looks(state: &HostState, ctx: &Context, entries: &[Value]) {
+    if let Ok(visible) = apps::visible_apps(state, ctx) {
+        crate::app_look::follow(state, &visible, entries);
+    }
+}
+
 /// `GET /api/v1/updates`: what is on offer now, and the new versions still on probation.
 pub async fn list(state: &S, ctx: &Context) -> MiniResult<Value> {
     let now = now_ms();
     let entries = prepared(state, ctx, None, Want::Installed, CatalogFetch::Live).await?;
-    let st = state.clone();
+    let (st, ctx) = (state.clone(), ctx.clone());
     tokio::task::spawn_blocking(move || {
+        follow_looks(&st, &ctx, &entries);
         let probation = sweep_and_probation(&st, now);
         let (list, _) = offers_recorded(&st, &entries, now);
         json!({ "updates": list, "probation": probation, "checkedAt": now })
@@ -1063,6 +1077,7 @@ pub async fn update_now(
 pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
     let Ok(ctx) = state.current_context() else { return Vec::new() };
     let Ok(entries) = prepared(state, &ctx, None, Want::Installed, CatalogFetch::Live).await else { return Vec::new() };
+    follow_looks(state, &ctx, &entries);
     sweep(state, now);
     let (list, seen) = offers_recorded(state, &entries, now);
     let eff = policy::effective(state, &ctx);

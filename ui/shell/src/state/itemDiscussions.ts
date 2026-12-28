@@ -9,6 +9,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, Message, MiniEvent } from "@mini/types";
 import { LINES_MAX, NONE_OFF, offAfter, type Off } from "@mini/types/discussionTidy";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { recordOfKey } from "@mini/types/recordLinks";
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { HostError, api } from "../api/client";
 import { scopeFor } from "./collabScope";
@@ -43,7 +44,18 @@ export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
 export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; to?: SharedTo; note?: string; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
-  discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
+  discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: talkScope(v) }, ...o };
+}
+
+/**
+ * Where an item is discussed: where it is. The records of an app made in Builder are the whole workspace's, also with the app open in
+ * a project, so what is said and asked about one is too (docs/design/made-app-links.md).
+ */
+export function talkScope(v: Pick<SharedView, "scope" | "appId" | "key">): CollabScope {
+  const { scope } = v, tree = contexts.value;
+  if (scope.kind !== "project" || !tree || v.appId.startsWith("dev.mini.") || !recordOfKey(v.key) || !scope.account) return scope;
+  const ws = scopeFor({ ...tree, active: { account: scope.account, ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId } }, "team");
+  return ws?.kind === "workspace" ? ws : scope;
 }
 
 /** The team scope this window works in, or null in a personal workspace. */
@@ -73,7 +85,7 @@ export function markRead(scope: CollabScope, conversation: string, seq: number):
   marks.value = next;
   if (next !== now) try { ls?.setItem(MARKS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
-export const readSeq = (scope: CollabScope, conversation: string): number =>
+export const readSeq = (scope: Pick<CollabScope, "account" | "self">, conversation: string): number =>
   (scope.account && scope.self ? seqIn(marks.value[marksKey(scope.account, scope.self.id)], conversation) : 0);
 
 // ---------------------------------------------------------------- the index
@@ -89,9 +101,9 @@ export interface DiscussionIndex {
 }
 const indexes = signal<ReadonlyMap<string, DiscussionIndex>>(new Map());
 export const indexOf = (scope: Pick<CollabScope, "key">): DiscussionIndex | undefined => indexes.value.get(scope.key);
-export const entryOf = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): DiscussionEntry | undefined => indexOf(i.scope)?.entries.get(discussionEntryId(i.appId, i.key));
+export const entryOf = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): DiscussionEntry | undefined => indexOf(talkScope(i))?.entries.get(discussionEntryId(i.appId, i.key));
 /** The item has a discussion whose line left the index: the seq of the newest message the line knew. */
-export const offIndex = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): number | undefined => indexOf(i.scope)?.off.items.get(discussionEntryId(i.appId, i.key));
+export const offIndex = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): number | undefined => indexOf(talkScope(i))?.off.items.get(discussionEntryId(i.appId, i.key));
 
 function putIndex(scope: CollabScope, change: Partial<DiscussionIndex>): void {
   const cur = indexes.peek().get(scope.key) ?? { scope, head: 0, status: "loading" as const, entries: new Map(), off: NONE_OFF };
@@ -158,8 +170,8 @@ export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | 
   const e = untracked(() => entryOf(v));
   if (!e || e.title !== from || v.title === from) return;
   const next = { ...e, title: v.title };
-  const r = await writeCoreRoom(v.scope, "items", session, [{ op: "set", id: e.id, value: entryValue(next), ifSeq: e.seq }]);
-  if (r?.applied[0]) putWritten(v.scope, next, r.applied[0].seq);
+  const scope = untracked(() => talkScope(v)), r = await writeCoreRoom(scope, "items", session, [{ op: "set", id: e.id, value: entryValue(next), ifSeq: e.seq }]);
+  if (r?.applied[0]) putWritten(scope, next, r.applied[0].seq);
 }
 
 /** What a discussion's item is called once its owner has taken it back (state/takenBack.ts). What people said stays theirs. */
@@ -243,8 +255,12 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
   for (const v of sharedViews.value.values()) {
     // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
     if (v.discussion === false) continue;
-    const e = entryOf(v);
-    out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite || offIndex(v) !== undefined, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
+    const e = entryOf(v), { capabilities: { canWrite }, ...scope } = talkScope(v);
+    out.set(sharedRef(v.scope.key, v.appId, v.key), {
+      ...infoFor(e, canWrite || offIndex(v) !== undefined, e ? readSeq(scope, e.conversation) : 0, scope.self?.id),
+      // Whoever may only look can still open the task a record has.
+      ...(recordOfKey(v.key) ? { asks: canWrite ? ["approve", "board"] : ["board"] } : {}),
+    });
   }
   return out;
 });
@@ -350,7 +366,7 @@ export async function noteSaid(it: InboxItem, m: Pick<Message, "seq" | "at" | "c
 
 /** An item's name as it is known now: what its view says, else what the index has. Empty when nobody said. */
 export function titleOf(item: DiscussedItem): string {
-  for (const v of sharedViews.value.values()) if (v.scope.key === item.scope.key && v.appId === item.appId && v.key === item.key) return v.title;
+  for (const v of sharedViews.value.values()) if (v.appId === item.appId && v.key === item.key && talkScope(v).key === item.scope.key) return v.title;
   return entryOf(item)?.title ?? item.title;
 }
 
@@ -391,7 +407,7 @@ export function wireDiscussions(): void {
   effect(() => {
     const want = new Map<string, CollabScope>();
     if (activeTeamScope.value) want.set(activeTeamScope.value.key, activeTeamScope.value);
-    for (const v of sharedViews.value.values()) want.set(v.scope.key, v.scope);
+    for (const v of sharedViews.value.values()) for (const s of [v.scope, talkScope(v)]) want.set(s.key, s);
     const sheet = discussionSheet.value;
     if (sheet) { const s = sheet.mode === "item" ? sheet.item.scope : sheet.scope; want.set(s.key, s); }
     untracked(() => {
@@ -403,7 +419,11 @@ export function wireDiscussions(): void {
   effect(() => {
     const ask = sharedAsked.value;
     if (!ask) return;
-    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}), ...(ask.note ? { note: ask.note } : {}) } : {}); });
+    untracked(() => {
+      sharedAsked.value = null;
+      if (ask.act === "board") { void import("./recordBoard").then((m) => m.recordToBoard(ask.view)); return; }
+      openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}), ...(ask.note ? { note: ask.note } : {}) } : ask.act === "approve" ? { look: true } : {});
+    });
   });
   // A discussion of a workspace the person has left closes. Asked only when the workspace changes: one opened from the inbox is
   // for the workspace the window is about to show.

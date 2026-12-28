@@ -1,0 +1,263 @@
+// @vitest-environment happy-dom
+// A shared record of a made app and its task on the Board, kept saying the same by the Mini of whoever changed one of them, against a
+// small stand-in for the Portal and one made app that shares its leads.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Entry = { value: unknown; seq: number; by: string; at: number };
+type Task = { id: string; title: string; column: string; assignee: string | null; updatedAt: number };
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, calls: [] as string[], refuse: 0, viewer: false, barred: false, before: null as (() => void) | null }));
+const lead = vi.hoisted(() => ({
+  id: "local.leads.leads.list.v1", appId: "local.leads", appName: "Leads", sideEffect: "none", input: { type: "object", properties: { status: { type: "string", enum: ["New", "Talking", "Won"] } } },
+  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text", status: "choice", call: "date", worth: "number", often: "choice" }, repeats: { field: "often", date: "call", status: "status", done: ["Won"], open: "New", clear: { worth: null, photo: null } } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+}));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    const [, place = "", name = ""] = /collab\/(\w+\/[^/]+)\/([a-z0-9.-]+)(?:\/ops)?\?/.exec(path.replace("acc%2F", "")) ?? [], key = `${place} ${/app_id=([^&]+)/.exec(path)?.[1]} ${name}`;
+    portal.rooms[key] ??= {};
+    const room = portal.rooms[key];
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    if (portal.viewer) throw new m.HostError(403, { code: "forbidden", message: "no" } as never);
+    const b = portal.before; portal.before = null; b?.();
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (portal.barred) { rejected.push({ i, code: "not_yours" }); return; }
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
+      if (op.op === "set") room[op.id] = { value: op.value, seq: ++portal.seq, by: "u_ben", at: 1 }; else delete room[op.id];
+      portal.calls.push(`${op.op} ${name} ${op.id}`); applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  const NAMES: Record<string, string> = { todo: "To do", doing: "Doing", done: "Done" };
+  const call = async (_a: string, method: string, path: string, sent?: Record<string, unknown>) => {
+    if (path.endsWith("/members")) return { members: [{ userId: "u_priya", name: "Priya", role: "member" }] };
+    if (path.split("?")[0]?.endsWith("/board")) return { board: { columns: Object.entries(NAMES).map(([id, title]) => ({ id, title, name: title })), done: "done", doneColumn: "done" }, tasks: [] };
+    const id = /^tasks\/([^/]+)$/.exec(path)?.[1] ?? "", t = portal.tasks[id];
+    if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
+    if (method === "PATCH") {
+      portal.calls.push(`${id} to ${String(sent?.column)}`);
+      if (portal.refuse) throw new m.HostError(portal.refuse, { code: "needs_review", message: "A teammate has to look at it first." } as never);
+      Object.assign(t, { column: sent?.column });
+    }
+    return { task: structuredClone(t), comments: [], standing: { done: t.column === "done", columnName: NAMES[t.column] } };
+  };
+  return { ...m, req, api: { ...m.api, portal: call, actions: async () => [lead] } };
+});
+
+import type { RecordFields } from "@mini/types/sharedItem";
+import { linkOf, stored } from "../../../../apps/teamboard/src/linkedWork";
+import { recordAt, setFor, setRecord } from "./madeRecords";
+import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
+import { activeTeamScope } from "./itemDiscussions";
+import { contexts, status, toasts } from "./store";
+
+const APP = "local.leads", KEY = "record:leads:r1", TABLE = "k3y9k3y9.t-leads", LINKS = "k3y9k3y9.links";
+const tree = (role = "member", project?: string) => ({
+  active: { account: "acc", org: "org", workspace: "acc/ws", ...(project ? { project } : {}) }, local: [],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_ben", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Sales", role, projects: [{ id: "acc/pr", name: "Secret", role }] }] }] }],
+}) as never;
+const room = (app: string, name: string, place = "workspace/ws") => (portal.rooms[`${place} ${app} ${name}`] ??= {});
+const record = (o: object = {}, id = "r1") => { room(APP, TABLE)[id] = { value: { name: "Acme", status: "New", ...o }, seq: ++portal.seq, by: "u_ben", at: 1 }; };
+const said = (id = "r1") => room(APP, TABLE)[id]?.value as Record<string, unknown> | undefined;
+const link = () => room(APP, LINKS)["task:leads:r1"]?.value as Record<string, unknown> | undefined;
+const task = (column = "todo", o: Partial<Task> = {}) => { portal.tasks.t1 = { id: "t1", title: "Call Acme", column, assignee: null, updatedAt: 1, ...o }; };
+const WORK = { t: "work", v: 1, task: "t1", from: "made", title: "Acme", back: { app: APP, key: KEY }, at: 1 };
+const ops = (target: string, data: object, o: object = {}) => opsHeard({ type: "portal.collab.ops", mine: true, account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: target }, data, ...o } as never);
+const set = (id: string, value: unknown) => ({ ops: [{ op: "set", id, value, seq: ++portal.seq, by: "u_ben", at: 1 }] });
+const del = (id: string) => ({ ops: [{ op: "del", id, seq: ++portal.seq, by: "u_ben", at: 1 }] });
+const rest = () => vi.advanceTimersByTimeAsync(1000);
+const linked = async (place = "workspace/ws") => {
+  room("dev.mini.teamboard", "board.work", place)["w:1"] = { value: WORK, seq: ++portal.seq, by: "u_ben", at: 1 };
+  ops("dev.mini.teamboard/board.work", set("w:1", WORK), place.startsWith("project") ? { scope: { kind: "project", workspaceId: "ws", projectId: "pr" } } : {});
+  await rest(); portal.calls = [];
+};
+const moved = async (column: string, action = "task.moved", o: object = {}) => {
+  if (portal.tasks.t1) portal.tasks.t1.column = column;
+  taskHeard({ type: "portal.event", mine: true, account: "acc", orgId: "org", workspaceId: "ws", action, targetId: "t1", ...o } as never); await rest();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers(); linksSettle.ms = 10;
+  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], refuse: 0, viewer: false, barred: false, before: null });
+  status.value = "online" as never; toasts.value = []; contexts.value = tree();
+  missed({ type: "portal.resync" } as never);
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe("a record and its task on the Board", () => {
+  it("a record on the Board says so to everyone, and the task starts where the record is", async () => {
+    record({ status: "Talking" }); task("todo", { assignee: "user:u_priya" });
+    await linked();
+    expect(link()).toEqual({ v: 1, task: "t1", title: "Call Acme", column: "Doing", done: false, who: "Priya" });
+    expect(portal.tasks.t1?.column).toBe("doing");
+    expect(said()?.status).toBe("Talking");
+  });
+
+  it("a task moved on the Board sets the record's status, and that change moves nothing back", async () => {
+    record({ worth: 12 }); task(); await linked();
+    await moved("done");
+    expect(said()).toEqual({ name: "Acme", status: "Won", worth: 12 });
+    expect(link()).toMatchObject({ column: "Done", done: true });
+    portal.calls = []; ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("a status set in the app moves the task, and that move sets nothing back", async () => {
+    record(); task(); await linked();
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.tasks.t1?.column).toBe("done");
+    expect(link()).toMatchObject({ column: "Done", done: true });
+    portal.calls = []; await moved("done");
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("where the team lets only some change the record, the task moves alone, and who asks for the change is told at once", async () => {
+    record(); task(); await linked(); portal.barred = true;
+    await moved("done");
+    expect(said()?.status).toBe("New"); expect(portal.tasks.t1?.column).toBe("done");
+    const scope = activeTeamScope.peek();
+    expect(scope && (await setRecord(scope, APP, KEY, { status: "Won" }))).toEqual({ ok: false, why: "In Leads, you can't change this lead. Whoever manages the app says who can." });
+  });
+
+  it("leaves the record as it is when the Board says no, and says why", async () => {
+    record(); task(); await linked(); portal.refuse = 422;
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(said()?.status).toBe("Won"); expect(portal.tasks.t1?.column).toBe("todo");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Its task on the Board stays in To do: A teammate has to look at it first."]);
+  });
+
+  it("does nothing for what a teammate did: their own Mini does", async () => {
+    record(); task(); await linked();
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said()), { mine: false }); await rest();
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("keeps a teammate's change to the same record made in between", async () => {
+    record(); task(); await linked();
+    portal.before = () => { portal.before = () => record({ worth: 99 }); };
+    await moved("done");
+    expect(said()).toEqual({ name: "Acme", status: "Won", worth: 99 });
+  });
+
+  it("lets go of a task that was deleted, or that the record was taken off, and of a record that is gone", async () => {
+    record(); task(); await linked();
+    delete portal.tasks.t1; await moved("", "task.deleted");
+    expect(link()).toBeUndefined();
+    task(); await linked(); expect(link()).toBeDefined();
+    await moved("todo"); delete room("dev.mini.teamboard", "board.work")["w:1"];
+    ops("dev.mini.teamboard/board.work", del("w:1")); await rest();
+    expect(link()).toBeUndefined();
+    await linked(); expect(link()).toBeDefined();
+    delete room(APP, TABLE).r1; ops(`${APP}/${TABLE}`, del("r1")); await rest();
+    expect(link()).toBeUndefined();
+    expect(portal.tasks.t1).toBeDefined();
+  });
+
+  it("says nothing of a project's task but its column: not everyone who sees the record is in the project", async () => {
+    record(); task("doing", { title: "Hush hush", assignee: "user:u_priya" }); await linked("project/pr");
+    expect(link()).toEqual({ v: 1, task: "t1", title: "Acme", column: "To do", done: false, project: "pr" });
+  });
+
+  it("goes the whole round with the entry exactly as the Board keeps it, for a task that was there before", async () => {
+    record({ status: "New" }); task("doing");
+    const kept = linkOf("t1", { from: "made", title: "Acme", back: { app: APP, key: KEY } }, 5);
+    if (!kept) throw new Error("no link");
+    room("dev.mini.teamboard", "board.work")[kept.key] = { value: stored(kept), seq: ++portal.seq, by: "u_ben", at: 1 };
+    ops("dev.mini.teamboard/board.work", set(kept.key, stored(kept))); await rest();
+    // Linking says where the record is; it changes nothing in the app.
+    expect(said()?.status).toBe("New"); expect(portal.tasks.t1?.column).toBe("todo"); expect(link()).toMatchObject({ task: "t1", column: "To do" });
+    await moved("done"); expect(said()?.status).toBe("Won");
+    record({ status: "Talking" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.tasks.t1?.column).toBe("doing"); expect(link()).toMatchObject({ column: "Doing", done: false });
+    delete room("dev.mini.teamboard", "board.work")[kept.key]; ops("dev.mini.teamboard/board.work", del(kept.key)); await rest();
+    expect(link()).toBeUndefined(); expect(said()?.status).toBe("Talking");
+  });
+
+  it("goes with one task: another that has the record only shows it, and takes over once the first is gone", async () => {
+    record(); task(); await linked();
+    portal.tasks.t2 = { id: "t2", title: "Send contract", column: "done", assignee: null, updatedAt: 1 };
+    const second = { ...WORK, task: "t2" }, work = room("dev.mini.teamboard", "board.work");
+    work["w:2"] = { value: second, seq: ++portal.seq, by: "u_ben", at: 2 };
+    ops("dev.mini.teamboard/board.work", set("w:2", second)); await rest();
+    expect(link()).toMatchObject({ task: "t1" }); expect(portal.tasks.t2.column).toBe("done");
+    await moved("todo", "task.moved", { targetId: "t2" });
+    expect(said()?.status).toBe("New"); expect(portal.calls).toEqual([]);
+    delete portal.tasks.t1; delete work["w:1"]; ops("dev.mini.teamboard/board.work", del("w:1")); await rest();
+    expect(link()).toMatchObject({ task: "t2", title: "Send contract" }); expect(said()?.status).toBe("New");
+    // Both deleted, and what the Board keeps of them still there: nothing goes with it, and nothing turns in a circle.
+    work["w:1"] = { value: WORK, seq: ++portal.seq, by: "u_ben", at: 3 }; ops("dev.mini.teamboard/board.work", { ops: [] }, { mine: false });
+    delete portal.tasks.t2; await moved("", "task.deleted", { targetId: "t2" });
+    expect(link()).toBeUndefined();
+  });
+
+  it("a record on show catches up with a task that no Mini moved, and its own status stays", async () => {
+    record(); task(); await linked(); if (portal.tasks.t1) portal.tasks.t1.column = "done";
+    const scope = activeTeamScope.peek();
+    if (!scope) throw new Error("no team");
+    await recordShown({ scope, appId: APP, key: KEY });
+    expect(link()).toMatchObject({ column: "Done", done: true }); expect(said()?.status).toBe("New");
+    contexts.value = tree("viewer"); portal.calls = []; if (portal.tasks.t1) portal.tasks.t1.column = "todo";
+    const looks = activeTeamScope.peek(); if (looks) await recordShown({ scope: looks, appId: APP, key: KEY });
+    expect(portal.calls).toEqual([]);
+  });
+});
+
+describe("changing a shared record from outside its app", () => {
+  const here = () => { const s = activeTeamScope.peek(); if (!s) throw new Error("no team"); return s; };
+  it("sets what the table has, says what it was, and refuses the rest", async () => {
+    record({ call: "2027-03-01" });
+    expect((await recordAt(APP, KEY))?.table.many).toBe("leads");
+    expect(await setRecord(here(), APP, KEY, { call: "2027-03-04" }, { call: "2027-03-01" })).toEqual({ ok: true, was: { call: "2027-03-01" } });
+    expect(await setRecord(here(), APP, KEY, { call: "2027-03-05" }, { call: "2027-03-01" })).toMatchObject({ ok: false, moved: true });
+    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }] as RecordFields[]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    expect(await setRecord(here(), "local.other", KEY, { call: "2027-03-05" })).toMatchObject({ ok: false });
+    expect(said()).toMatchObject({ call: "2027-03-04", status: "New" });
+    expect(await setRecord(here(), APP, KEY, { call: null })).toEqual({ ok: true, was: { call: "2027-03-04" } });
+    expect(said()).not.toHaveProperty("call");
+  });
+
+  it("keeps the moment a time is, whoever wrote it where: a change of something else leaves it as it was kept", async () => {
+    record({ meet: "2031-03-03T14:30", "~at:meet": "2031-03-03T14:30+05:30" });
+    expect(await setRecord(here(), APP, KEY, { status: "Talking" })).toMatchObject({ ok: true });
+    expect(said()).toMatchObject({ status: "Talking", meet: "2031-03-03T14:30", "~at:meet": "2031-03-03T14:30+05:30" });
+  });
+
+  it("finishes one that comes back as the app itself does: the next one with it, and gone again when it is opened again", async () => {
+    const all = room(APP, TABLE);
+    const start = () => { for (const k of Object.keys(all)) delete all[k]; record({ call: "2031-03-03", worth: 5, often: "Every week", photo: { id: "f1" }, addedBy: "Kim", addedById: "u_kim", createdAt: 1 }); };
+    start();
+    expect(await setRecord(here(), APP, KEY, { status: "Won" })).toEqual({ ok: true, was: { status: "New" } });
+    expect(said()).toMatchObject({ status: "Won", often: "Does not repeat", worth: 5, call: "2031-03-03" });
+    expect(said("r1_r2")).toEqual({ name: "Acme", status: "New", call: "2031-03-10", worth: null, photo: null, often: "Every week", addedBy: "Ben", addedById: "u_ben", createdAt: expect.any(Number) });
+    expect(await setRecord(here(), APP, KEY, { status: "New" })).toMatchObject({ ok: true });
+    expect(Object.keys(all)).toEqual(["r1"]); expect(said()).toMatchObject({ status: "New", often: "Every week" });
+    // Mini knows nothing of a photo, and the next one starts without it all the same. A comment on the next one, and it stays.
+    await setRecord(here(), APP, KEY, { status: "Won" });
+    room(APP, "k3y9k3y9.comments").c1 = { value: { t: "leads", r: "r1_r2", text: "Call before noon" }, seq: ++portal.seq, by: "u_ben", at: 1 };
+    await setRecord(here(), APP, KEY, { status: "Talking" });
+    expect(Object.keys(all)).toEqual(["r1", "r1_r2"]); expect(said()).toMatchObject({ status: "Talking", often: "Does not repeat" });
+    // A teammate finished it at the same moment: one next one between them, and theirs is kept.
+    start(); portal.before = () => { record({ status: "Won", often: "Does not repeat", call: "2031-03-03" }); record({ name: "Theirs" }, "r1_r2"); };
+    expect(await setRecord(here(), APP, KEY, { status: "Won" })).toMatchObject({ ok: true });
+    expect(said("r1_r2")).toMatchObject({ name: "Theirs" }); expect(Object.keys(all)).toEqual(["r1", "r1_r2"]);
+    // Somebody only changed it meanwhile: it is finished with their change, and the next one has it too.
+    start(); portal.before = () => record({ name: "Acme Ltd", call: "2031-03-04", often: "Every week" });
+    expect(await setRecord(here(), APP, KEY, { status: "Won" })).toMatchObject({ ok: true });
+    expect([said()?.name, said("r1_r2")?.name, said("r1_r2")?.call]).toEqual(["Acme Ltd", "Acme Ltd", "2031-03-11"]);
+    // Where the team lets only some change it, nothing comes after it either.
+    start(); portal.barred = true;
+    expect(await setRecord(here(), APP, KEY, { status: "Won" })).toMatchObject({ ok: false });
+    expect(Object.keys(all)).toEqual(["r1"]);
+  });
+
+  it("is only for Mini's own apps, and never for someone who may only look", async () => {
+    record();
+    const ask = { app: APP, key: KEY, fields: { status: "Won" } };
+    for (const app of [{ id: "local.leads" }, { id: "com.example.crm", firstParty: false }, { id: "dev.mini.fake" }, { id: "local.x", firstParty: true }]) expect(await setFor(app, undefined, ask)).toEqual({ ok: false, why: "Only Mini's own apps can change another app's records." });
+    contexts.value = tree("viewer");
+    expect(await setFor({ id: "dev.mini.schedule", firstParty: true }, undefined, ask)).toEqual({ ok: false, why: "You can look at this and not change it." });
+    expect(said()?.status).toBe("New");
+    contexts.value = tree();
+    expect(await setFor({ id: "dev.mini.schedule", firstParty: true }, undefined, ask)).toEqual({ ok: true, was: { status: "New" } });
+  });
+});

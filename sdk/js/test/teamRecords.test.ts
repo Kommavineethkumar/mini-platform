@@ -135,6 +135,16 @@ describe("off until someone turns it on", () => {
     expect(await rowsOf(lee)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
+  it("somebody who joins may bring their own along: only what is not there, and nobody else's is written over", async () => {
+    const o = office(), sam = await o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
+    await sam.share({ copy: true });
+    const kim = o.person("kim", "member", { mine: { deals: [{ id: "a", value: { name: "Kim's Acme" } }, { id: "k", value: { name: "Birch" } }] } }), k = await kim.open();
+    await k.share({ copy: true }); await settle();
+    expect(k.state()).toMatchObject({ using: "team", sharedBy: "Sam" });
+    for (const t of [k, sam]) expect((await rowsOf(t)).map((r) => (r.value as { name: string }).name).sort()).toEqual(["Acme", "Birch"]);
+    expect(kim.mine.rows("deals")).toHaveLength(2);
+  });
+
   it("a viewer or guest cannot turn it on", async () => {
     for (const role of ["viewer", "guest"] as const) {
       const o = office(), t = await o.person("vi", role).open();
@@ -1125,6 +1135,17 @@ describe("what people say about a record", () => {
     await expect(kim.comment("deals", "a", "Why?")).rejects.toThrow("Someone removed this record.");
     await kim.store("deals").set("a", { name: "Acme" }); await settle();
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
+  });
+
+  it("goes along with a record that was joined into another, and back to its own when that is undone", async () => {
+    const { sam, kim } = await both();
+    await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    await kim.comment("deals", "a", "On the old one"); await sam.comment("deals", "b", "On the new one"); await settle();
+    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle();
+    for (const t of [sam, kim]) expect(t.comments("deals", "b").map((c) => c.text)).toEqual(["On the old one", "On the new one"]);
+    expect(kim.comments().map((c) => c.id)).toEqual(["b", "b"]);
+    await sam.store("deals").set("a", { name: "Acme" }); await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    expect([lines(sam, "a"), lines(sam, "b")]).toEqual([["Kim: On the old one"], ["me: On the new one"]]);
   });
 
   it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {

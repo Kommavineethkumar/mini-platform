@@ -11,7 +11,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
   whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
-- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Somebody with nothing of their own
+- Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Who already made records of their own,
+  and may add here, can also press **Open them with my 3 records**: what is not there yet goes along, nobody else's is written over,
+  and their own copy stays. Somebody with nothing of their own
   sees the app's examples until then, so the question says "You don't see them yet": a name put on an example would tell nobody. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop
@@ -76,7 +78,8 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   Where not everyone may see the records ([who can do what](#who-can-do-what)), these places call it what it is, "A request", and not its name.
 - **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
   view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
-- Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
+- Naming someone in a comment with an "@" puts it in their inbox in Mini, and an answer there stands with the comments (`made-app-links.md`). A name
+  without one tells them in the app only; when they do not have it open, the line says so and points to handing it over.
 - Putting a teammate's name on a record ("Owner: Ben") does the same: **You put Ben's name on Acme.** with **Hand it to Ben…** and **Not now**, for two
   minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
 - Several records given one after another, or together, are one offer: **You put Ben's name on 5 deals.** with **Hand them to Ben…**. The form opens on the
@@ -91,7 +94,8 @@ While records are shared, the one a person has open is a shared item of Mini's, 
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
 - Whoever is sent a record and still keeps their own in this app reads "What you opened is in the records Asha shares with Design.", with
   **Open the shared records** and **Not now**. Nothing is joined without the press. When the records are not shared any more, it says that.
-- The talk about a record stays in the app's comments. Mini's own discussion of the item holds only what goes with a hand-over or a look.
+- The talk about a record is one conversation in two places: the app's comments and, once somebody is named or something is handed over or asked,
+  Mini's own discussion of the item. Each person's Mini brings what they say along.
 
 ## How it works
 

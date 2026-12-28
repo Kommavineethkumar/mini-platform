@@ -157,6 +157,7 @@ import type { Place, PlaceHost } from "./picker/Place";
 import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed, understoodFirst } from "./picker/named";
 import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/appThings";
+import { useRecordThings } from "./picker/recordThings";
 import { FoundStrip, useFoundIn } from "./palette/FoundStrip";
 import { InstantCard, PastCard } from "./palette/InstantCard";
 import { KeptDetail } from "./palette/KeptDetail";
@@ -402,7 +403,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
     out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${owner}` : owner, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : []), a.id].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
-    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...everydayWords(a.id)], data: { appId: a.id } });
+    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...(a.nameBefore ? [a.nameBefore] : []), ...everydayWords(a.id)], data: { appId: a.id } });
     const views = a.manifest.views.filter(v => !isTeamFrameReader(a.id, v.id));
     for (const v of views) {
       if (v.title === a.manifest.name && views.length === 1) continue;
@@ -836,7 +837,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // What apps find among their own things, for those the person lets see what is typed (picker/appThings.ts).
   const searches = useMemo(() => appSearches(offeredHere(apps.value, (x) => x.id, needsComputerApp, phoneMode.value), actions, custom), [apps.value, actions, custom, phoneMode.value]);
   const oneApp = only?.things, asksOne = useMemo(() => (oneApp ? searches.filter((s) => s.appId === oneApp) : searches), [oneApp, searches]);
-  const things = useAppThings({ on: (everything || !!oneApp) && !showsLock(protection.value), q, searches: asksOne, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
+  const asked = useAppThings({ on: (everything || !!oneApp) && !showsLock(protection.value), q, searches: asksOne, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
+  // And what Mini finds itself in the records of the apps people made (picker/recordThings.ts).
+  const things = useRecordThings({ on: everything || !!oneApp, locked: showsLock(protection.value), q, asked, searches: asksOne, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
   // The searches the person kept, and what is new in them (palette/useKeptSearches.ts).
   const kept = useKeptSearches({ on: (everything || !!only) && !showsLock(protection.value), q, place: only, places: placeFilter.here, searches, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, rows: searchRows, make: crossItems, say: (t) => setSaid(t), push, pop,
     fill: (words, at) => { setSel(0); if (at) placeFilter.take(at, words); else { if (placeFilter.place) placeFilter.off(words); setQ(words); } input.current?.focus(); } });

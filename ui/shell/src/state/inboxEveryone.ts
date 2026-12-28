@@ -1,7 +1,7 @@
 // What teammates asked everybody in a workspace or project and this person has not answered yet: polls (pollsStore.ts) and look backs
 // (lookBackStore.ts). The inbox lists them for every place of the team it shows (frame/InboxEveryone.tsx), and the bell counts them. A
 // row goes when it is answered or written, when it closes, or when the person takes it out; Home keeps showing it. Beside these stand the
-// events a teammate put this person on in Schedule (inboxInvites.ts): asked of them by name, and answered here the same way.
+// events a teammate put this person on in Schedule, and the times they are asked about there (inboxInvites.ts), answered here the same way.
 //
 // The place in front is followed by askedRoom.ts. The others are read when the inbox opens, and again when something is asked there.
 import { computed, effect, signal, untracked } from "@preact/signals";
@@ -17,7 +17,7 @@ import { audienceContext, lockedNow } from "./audience";
 import { scopeFor } from "./collabScope";
 import { readCoreRoom, roomClosed } from "./coreRooms";
 import { inboxOpen, inboxTeam } from "./inbox";
-import { INVITE_ROOMS, answerInvite, invitesHere, invitesOf, readInvites, resetInvitesForTests, type Invite } from "./inboxInvites";
+import { INVITE_ROOMS, answerInvite, answerTimes, invitesHere, invitesOf, readInvites, resetInvitesForTests, timesOf, type Invite, type TimeAsk } from "./inboxInvites";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { openLooks, waitsForWords } from "./lookBackStore";
@@ -26,7 +26,7 @@ import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { connection, contexts, eventTaps, openView, switchContext, toast } from "./store";
 
-type What = { kind: "poll"; poll: Counted } | { kind: "look"; look: Looked } | { kind: "invite"; invite: Invite };
+type What = { kind: "poll"; poll: Counted } | { kind: "look"; look: Looked } | { kind: "invite"; invite: Invite } | { kind: "times"; times: TimeAsk };
 export type EveryoneAsk = What & { key: string; scope: CollabScope; /** Who asks, by the name the place has for them. */ by: string; /** A team rule asks: nobody chose to, so whoever set it off is asked too. */ rule: boolean; via?: string | undefined; asked: number; until?: number | undefined };
 
 // ------------------------------------------------------------------ what every place holds
@@ -79,7 +79,7 @@ export async function refreshEveryone(): Promise<void> {
 
 /** What was taken out of the inbox without an answer, on this computer. Opened again, or asked anew, it is another one. */
 const skipped = seenEnds("mini.inbox.skipped.v1");
-const markOf = (a: EveryoneAsk): string => JSON.stringify([a.key, a.scope.self?.id, a.kind === "poll" ? a.poll.poll.seq : a.kind === "look" ? a.look.look.seq : a.invite.start]);
+const markOf = (a: EveryoneAsk): string => JSON.stringify([a.key, a.scope.self?.id, a.kind === "poll" ? a.poll.poll.seq : a.kind === "look" ? a.look.look.seq : a.kind === "times" ? a.times.id : a.invite.start]);
 
 /** The answers being sent, what stopped one, and what was answered from here while its place has not been read again. */
 const sending = signal<ReadonlyMap<string, readonly number[]>>(new Map()), stopped = signal<ReadonlyMap<string, string>>(new Map()), sent = signal<ReadonlySet<string>>(new Set());
@@ -96,17 +96,21 @@ function asksIn(scope: CollabScope, entries: Entries, t: number): EveryoneAsk[] 
   ].filter((a) => (a.rule || byOf(a) !== me) && !sent.value.has(a.key) && !skipped.has(markOf(a)));
 }
 /** Who asks, by the id the Portal has for them. */
-const byOf = (a: EveryoneAsk): string => (a.kind === "poll" ? a.poll.poll.by : a.kind === "look" ? a.look.look.by : a.invite.host.id);
+const byOf = (a: EveryoneAsk): string => (a.kind === "poll" ? a.poll.poll.by : a.kind === "look" ? a.look.look.by : a.kind === "times" ? a.times.asker.id : a.invite.host.id);
 /** The events that wait for this person, the soonest first. */
 const invitesAt = (scope: CollabScope, t: number): EveryoneAsk[] => invitesOf(scope, t).map((invite): EveryoneAsk => ({
   kind: "invite", invite, key: `invite ${scope.key} ${invite.eventId} ${invite.day}`, scope, by: nameIn(scope, invite.host.id, invite.host.name), rule: false, asked: invite.start, until: invite.start,
 })).filter((a) => !skipped.has(markOf(a)));
-/** Events to answer, the soonest first, and then what was asked of everybody, the newest first. Nothing while Mini is locked or shown to others: the words are a teammate's. */
+/** The times this person is asked about, the soonest first. */
+const timesAt = (scope: CollabScope, t: number): EveryoneAsk[] => timesOf(scope, t).map((times): EveryoneAsk => ({
+  kind: "times", times, key: `times ${scope.key} ${times.id}`, scope, by: nameIn(scope, times.asker.id, times.asker.name), rule: false, asked: times.times[0]?.start ?? t, until: times.times[0]?.start,
+})).filter((a) => !skipped.has(markOf(a)));
+/** Events and times to answer, the soonest first, and then what was asked of everybody, the newest first. Nothing while Mini is locked or shown to others: the words are a teammate's. */
 export const everyoneAsks = computed<EveryoneAsk[]>(() => {
   void now.value;
   const front = askedRoom.value, t = Date.now();
   if (lockedNow.value || audienceContext.value.presenting) return [];
-  const invites = places.value.flatMap((scope) => invitesAt(scope, t)).sort((a, b) => a.asked - b.asked || (a.key < b.key ? -1 : 1));
+  const invites = places.value.flatMap((scope) => [...invitesAt(scope, t), ...timesAt(scope, t)]).sort((a, b) => a.asked - b.asked || (a.key < b.key ? -1 : 1));
   return [...invites, ...places.value.flatMap((scope) => asksIn(scope, front?.scope.key === scope.key && (front.status === "ready" || front.entries.size) ? front.entries : rooms.value.get(scope.key) ?? new Map(), t))
     .sort((a, b) => b.asked - a.asked || (a.key < b.key ? -1 : 1))];
 });
@@ -145,27 +149,32 @@ export async function answerAsk(a: EveryoneAsk, picked: readonly number[]): Prom
 export const ANSWERS: readonly Answer[] = ["yes", "maybe", "no"];
 const SAID: Record<Answer, string> = { yes: "You said you are coming.", maybe: "You said maybe.", no: "You said you can’t come." };
 /** Answers an event where it is listed, the way Schedule itself does. True once there is nothing left to answer; else `askState` says why not. */
-export async function answerComing(a: EveryoneAsk, answer: Answer): Promise<boolean> {
-  if (a.kind !== "invite" || sending.peek().has(a.key)) return false;
-  const { scope, key } = a;
+export const answerComing = async (a: EveryoneAsk, answer: Answer): Promise<boolean> => a.kind === "invite" && inSchedule(a, [ANSWERS.indexOf(answer)], SAID[answer], () => answerInvite(a.scope, a.invite, answer));
+/** Says which of the offered times work, by when they start. None picked: none of them does. */
+export const answerWhich = async (a: EveryoneAsk, picked: readonly number[]): Promise<boolean> => a.kind === "times"
+  && inSchedule(a, picked, picked.length ? `You said ${list.format(a.times.times.flatMap((x) => (picked.includes(x.start) ? [x.label] : [])))} ${picked.length === 1 ? "works" : "work"}.` : "You said none of the times works.", () => answerTimes(a.scope, a.times, picked));
+async function inSchedule(a: EveryoneAsk, what: readonly number[], said: string, answer: () => ReturnType<typeof answerInvite>): Promise<boolean> {
+  if (sending.peek().has(a.key)) return false;
+  const { key } = a;
   stopped.value = having(stopped, key, undefined);
-  sending.value = having(sending, key, [ANSWERS.indexOf(answer)]);
-  const { why, gone, back } = await answerInvite(scope, a.invite, answer);
+  sending.value = having(sending, key, what);
+  const { why, gone, back } = await answer();
   sending.value = having(sending, key, undefined);
   if (gone && why) { toast(why, { icon: "warn", private: true }); return true; }
   if (why || !back) { stopped.value = having(stopped, key, `Not sent. ${why ?? ""}`.trim()); return false; }
-  toast(SAID[answer], { icon: "check", private: true, action: "Undo", undo: true, onAction: () => void back().then((no) => { if (no) toast(`Not taken back. ${no}`, { icon: "warn" }); }) });
+  toast(said, { icon: "check", private: true, action: "Undo", undo: true, onAction: () => void back().then((no) => { if (no) toast(`Not taken back. ${no}`, { icon: "warn" }); }) });
   return true;
 }
 
-/** Opens the event in Schedule, the poll with what others picked, or the look back to write in. One of another place opens there. */
+/** Opens the event or the offered times in Schedule, the poll with what others picked, or the look back to write in. One of another place opens there. */
 export async function openAsk(a: EveryoneAsk): Promise<void> {
   const { scope } = a;
   inboxOpen.value = false;
   if (!isFront(scope)) await switchContext({ ...(scope.account ? { account: scope.account } : {}), ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}) });
   const at = activeTeamScope.peek();
   if (at?.key !== scope.key) return;
-  if (a.kind === "invite") openView({ appId: MINI.schedule, viewId: "main", params: { eventId: a.invite.eventId, day: a.invite.day } });
+  if (a.kind === "times") openView({ appId: MINI.schedule, viewId: "main", params: { whichTime: a.times.id } });
+  else if (a.kind === "invite") openView({ appId: MINI.schedule, viewId: "main", params: { eventId: a.invite.eventId, day: a.invite.day } });
   else if (a.kind === "poll") openPolls(at, { at: a.poll.poll.key }); else openLooks(at, { at: a.look.look.id, write: true });
 }
 

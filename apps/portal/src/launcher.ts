@@ -8,7 +8,7 @@
 //
 // Pure apart from the reads passed in. What teammates wrote (names, titles) is checked field by field and drawn as text.
 import type { LauncherAction, LauncherAnswer, LauncherItem, LauncherSection, LauncherTag } from "@mini/types";
-import { appNameFromId } from "@mini/types/appNames";
+import { appNameFromId, isMiniAppId, noteAppNames } from "@mini/types/appNames";
 import { itemLink } from "@mini/types/itemLink";
 import { launcherLineOk } from "@mini/types/launcher";
 import { looksLikeSecret } from "./approvalCard";
@@ -48,6 +48,8 @@ export interface LauncherReads {
   projects(workspace: string): Promise<unknown>;
   /** The team shelf of a workspace or project, or its index of discussions, as Mini keeps them. */
   room(place: Place, room: "shelf" | "items"): Promise<unknown>;
+  /** The apps here, by id and by the name they have now. Read only when a row is in an app that Mini did not make. */
+  apps?(): Promise<unknown>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -249,6 +251,8 @@ export async function findScreen(input: unknown, org: string, read: LauncherRead
     .sort(nearest(q)).slice(0, q ? LAUNCHER_CAPS.projects : LAUNCHER_CAPS.own);
   const places = [...q].length >= TEAM_LETTERS ? placesOf(tree.workspaces) : [], asked = places.slice(0, TEAM_PLACES);
   const [at, [people, pages], team] = await Promise.all([standings(found, read), others, teamsWork(asked, tree.me, read)]);
+  // An app made in Builder may have a new name, which its id doesn't say.
+  if (read.apps && team.items.some((i) => !isMiniAppId(i.app))) noteAppNames(await read.apps().catch(() => null));
   // Finished and archived projects stay findable, after the ones that are going on.
   const closed = (p: Project) => { const s = at.get(p.id)?.status; return Number(isStatus(s) && isClosed({ status: s })); };
   const projects = [...found].sort((a, b) => closed(a) - closed(b)).map((p) => projectItem(p, at.get(p.id), now));

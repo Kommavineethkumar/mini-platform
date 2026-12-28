@@ -328,3 +328,22 @@ describe("everything of one canvas board that is on a task", () => {
     await expect(linked({ from: "canvas" }, refused)).rejects.toMatchObject({ code: "forbidden" });
   });
 });
+
+describe("a shared record of a made app", () => {
+  const LEAD: Work = { from: "made", title: "Acme", back: { app: "local.leads", key: "record:leads:r1" } };
+  it("is asked about by name, or by its own app as it opens it, and a task is made from it with its link", async () => {
+    const p = fakePortal();
+    const { task, linked } = await create({ title: "Call Acme", work: { ...about(LEAD), title: "Acme" } }, p.ctxFor({ kind: "agent" } as WorkerCtx["actor"]));
+    expect(linked).toBe(true);
+    expect((await ask(about(LEAD), p.ctxFor())).tasks.map((t) => t.id)).toEqual([task.id]);
+    expect((await ask({ back: { view: "main", params: { sharedItem: "record:leads:r1" } } }, p.ctxFor(app("local.leads")))).tasks.map((t) => t.id)).toEqual([task.id]);
+    expect((await ask({ from: "made", back: { app: "local.leads", key: "record:leads:r2" } }, p.ctxFor())).total).toBe(0);
+  });
+  it("is named by its own app alone, and refused before a task is made when it cannot be read", async () => {
+    const p = fakePortal(), work = { ...about(LEAD), title: "Acme" };
+    await expect(create({ title: "Call Acme", work }, p.ctxFor(app("local.other")))).rejects.toMatchObject({ code: "forbidden" });
+    for (const back of [{ app: "dev.mini.notes", key: "record:leads:r1" }, { app: "local.leads", key: "mine:1" }, { app: "local.leads" }]) await expect(create({ title: "Call Acme", work: { ...work, back } }, p.ctxFor())).rejects.toMatchObject({ code: "invalid_input" });
+    expect(p.tasks).toEqual([]);
+    expect((await create({ title: "Call Acme", work }, p.ctxFor(app("local.leads")))).linked).toBe(true);
+  });
+});

@@ -6,6 +6,8 @@ import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
 import { reviveTour, samePart, stillWritten, TOUR_FILE, TOUR_KEY, TOUR_LIMITS, TOUR_NAME, type Tour, tourAboutOf, tourKit, type TourConfig, tourSteps, tourWay, type TourStep } from "../src/core/app/tour";
+import { TOUR_LANGUAGES, tourWords } from "../src/core/app/tourWords";
+import { WORD_LANGUAGES } from "../src/core/app/words";
 import { draftOf } from "../src/core/blueprints";
 import { type KvAll, parcelOf, takeApp } from "../src/core/carry";
 import { revive } from "../src/core/edit";
@@ -87,6 +89,27 @@ describe("the steps an app works out for itself", () => {
   it("leave out what this person can't press or see", () => {
     const win = page(LEADS.replace('id="add"', "data-mini-off").replace('type="search"', 'type="search" disabled'));
     expect(kit(win).suggest().map((s) => s.title)).toEqual(["Welcome to Leads", "Its screens", "Leads"]);
+  });
+  it("are in the app's own language, and find its parts by it", async () => {
+    const own = tourWords("de") ?? undefined, win = page(`<h1>Kunden</h1><button role="tab" aria-selected="true">Tafel</button><button role="tab">Personen</button>
+      <button>Erneuern und mehr</button><button>Kunde hinzufügen</button><input aria-label="Kunden suchen"><input aria-label="Suchen: Kunden">`);
+    const k = kit(win, { name: "Kunden", about: "Wer kaufen könnte.", many: "kunden", own });
+    expect(k.suggest().map((s) => `${s.title}: ${s.text}`)).toEqual(["Willkommen bei Kunden: Wer kaufen könnte.", "Die Ansichten: Hier wechseln Sie zwischen “Tafel” und “Personen”.",
+      "Kunde hinzufügen: Hier geht es los, wenn Sie etwas hinzufügen möchten.", "Etwas finden: Ein paar Buchstaben genügen, um nur Passendes zu sehen.", "Kunden: Hier finden Sie: Kunden."]);
+    k.run({ asked: true, end: () => {} });
+    expect(card(win)).toMatchObject({ count: "1 von 5", buttons: ["Überspringen", "Weiter"] });
+    press(win, "Überspringen");
+    expect(root(win)?.querySelector(".note")?.textContent).toContain("Zum erneuten Ansehen");
+  });
+  it("have words in every language Mini has words for, with the same places in them", () => {
+    expect([...TOUR_LANGUAGES].sort()).toEqual([...WORD_LANGUAGES].sort());
+    const places = (w: string) => (w.match(/\{\d\}/g) ?? []).sort().join();
+    for (const code of TOUR_LANGUAGES) {
+      const w = tourWords(code);
+      expect(w?.add.length && w.find.length, code).toBeTruthy();
+      for (const [en, said] of Object.entries(w?.said ?? {})) { expect(said, `${code}: ${en}`).not.toBe(""); expect(places(said), `${code}: ${en}`).toBe(places(en)); }
+    }
+    expect(tourWords("en")).toBeNull();
   });
   it("are none for a page with nothing to say", () => {
     expect(kit(page("<main><p>Hi</p></main>"), { about: "" }).suggest()).toEqual([]);
@@ -258,6 +281,11 @@ describe("a made app", () => {
     expect(unzipStored(installPackage(await made(TOUR)))["ui/tour.js"]).toContain('"One place for leads."');
     // What a file says runs as it is: nothing in a step may end it.
     expect(() => new Function(files["ui/tour.js"] ?? "")).not.toThrow();
+  });
+  it("speaks the language of the app's page", async () => {
+    const d = await made();
+    if (d.app) d.app.html = d.app.html.replace(/<html[^>]*>/, "").replace(/^/, '<html lang="de">');
+    expect(tourAboutOf(d, d.app?.html ?? "").own?.said.Next).toBe("Weiter");
   });
   it("has none when its maker turned it off", async () => {
     const files = unzipStored(installPackage(await made({ off: true, steps: STEPS })));

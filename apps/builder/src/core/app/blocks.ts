@@ -180,7 +180,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
   };
   for (const name of Object.keys(t.fields)) {
-    if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
+    const out = skip && skip.includes(name);
+    // The one a record is called by stays, unless the app fills it in itself.
+    if ((out || (t.hidden && t.hidden.includes(name))) && (name !== t.title || (out && !/!/.test(String(t.fields[name]))))) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
@@ -931,9 +933,9 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   return (key, all, draw) => {
     const left = all.length - (drawn[key] = drawn[key] || 100), parts = all.slice(0, drawn[key]).flatMap((x) => draw(x));
     if (left <= 0) return parts;
-    const item = miniEl(parts[0].tagName === "LI" ? "li" : "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
+    const tag = parts[0].tagName, item = miniEl({ LI: "li", TR: "tr" }[tag] || "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
     more.addEventListener("click", () => { drawn[key] += 100; again(); });
-    item.append(more);
+    (tag === "TR" ? item.appendChild(miniEl("td", "", null, { colspan: "99" })) : item).append(more);
     return [...parts, item];
   };
 }`,
@@ -967,7 +969,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     const v = r[f], k = kind(f);
     if (k === "yesno") return v ? "Yes" : "No";
     if (v === null || v === undefined || v === "") return "";
-    if (k === "date") return say.date(v);
+    if (k === "date" || (k === "worked" && /(day|month)s (after|before) /.test(t.fields[f]))) return say.date(v);
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);

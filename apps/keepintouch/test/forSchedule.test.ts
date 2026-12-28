@@ -46,7 +46,7 @@ it("puts a hello that is late today, and one put off on its later day", async ()
 it("is noted by Schedule that they talked, and taken back", async () => {
   await run("keepintouch.person.add.v1", { name: "Ravi", every: "month" });
   const hello = async () => (await dates("2026-12-01", "2027-06-01")).find((d) => d.title === "Say hello to Ravi");
-  const before = await hello(), { action, input } = before?.done ?? { action: "" };
+  const before = await hello(), done = before?.done, { action, input } = done && "action" in done ? done : { action: "", input: undefined };
   expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
   const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
   expect((await hello())?.id).toBe(before?.id);

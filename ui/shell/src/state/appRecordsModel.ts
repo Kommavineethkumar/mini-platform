@@ -79,7 +79,7 @@ const sign = (v: unknown): string => {
 };
 
 /** The entry with every field under the name it has now. */
-export function settled(e: CoreEntry, { kind, moved }: Pick<Declared, "kind" | "moved">): CoreEntry {
+export function settled(e: CoreEntry, { kind, moved }: { kind: { fields: readonly { name: string; options?: readonly string[] }[] }; moved?: Earlier }): CoreEntry {
   if (!isObj(e.value)) return e;
   // Its times on this person's clock (sdk/types/recordTimes.ts).
   const kept = timesHere(e.value), value = { ...kept };

@@ -4,6 +4,7 @@ import { computed, signal } from "@preact/signals";
 import { mayInvite, placeOf, readInvited } from "./comingStore";
 import { PORTAL_APP, bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
+import { keepListHere, listHere } from "./listHere";
 import { offerKnown } from "./starters";
 import { appById, connection, openView } from "./store";
 import { alone } from "./teamSize";
@@ -23,10 +24,8 @@ export function openInvite(mail?: string): boolean {
 // ------------------------------------------------------------------ on Home
 
 const KEY = "mini.invite.no.v1", KEPT = 100;
-const ls = typeof localStorage === "undefined" ? undefined : localStorage;
-const read = (): string[] => { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); return Array.isArray(v) ? v.filter((i): i is string => typeof i === "string") : []; } catch { return []; } };
 /** The places this person said "Not now" in, on this computer. */
-const no = signal<readonly string[]>(read());
+const no = signal<readonly string[]>(listHere(KEY));
 /** The place whose invites were read, and whether one of theirs still waits for its person. */
 const asked = signal<{ place: string; waiting: boolean } | null>(null);
 
@@ -38,8 +37,8 @@ export const inviteOffer = computed(() => {
 export function noInviteNow(): void {
   const place = placeOf(activeTeamScope.peek());
   if (!place) return;
-  no.value = [...new Set([...read(), ...no.peek(), place])].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(no.peek())); } catch { /* kept for this window */ }
+  no.value = [...new Set([...listHere(KEY), ...no.peek(), place])].slice(-KEPT);
+  keepListHere(KEY, no.peek());
 }
 /** Read whom this person invited here. Only for somebody the line could be for. */
 export async function lookInvites(): Promise<void> {
@@ -54,4 +53,4 @@ export async function lookInvites(): Promise<void> {
 }
 
 /** For tests: forget everything this window holds. */
-export function resetInviteForTests(): void { asked.value = null; no.value = read(); }
+export function resetInviteForTests(): void { asked.value = null; no.value = listHere(KEY); }

@@ -106,7 +106,7 @@ describe("the card of an item", () => {
     expect(splitThings(ops, here)[0]).not.toHaveProperty("shape.thing");
     expect(splitThings(ops, null)).toBe(ops);
     expect([thingOf(shape, true), thingOf(shape, false)]).toEqual([null, ITEM]);
-    expect(wentPlain([shape], here)).toContain("Only tasks can stay live on a shared board");
+    expect(wentPlain([shape], here)).toContain("Only tasks and records from your team's apps can stay live on a shared board");
   });
 });
 

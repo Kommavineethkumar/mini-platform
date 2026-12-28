@@ -4,11 +4,12 @@
 // board's room and never sent to the portal. So is a person's own note, which their team never had (findWork.ts). Pure: what is read, how it is kept, and the words; usePrivateWork.ts keeps it.
 import { parseKeptOpen } from "@mini/sdk/kept";
 import { sha256Hex } from "@mini/sdk/sha256";
+import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { cannotRead } from "./boardParts";
 import { bare } from "./core";
 import type { Ctx } from "./core";
-import { FULL_TASK, TASK_ID, WORK_APPS, WORK_PER_TASK, isTitle, only, openAt, openWork, readBack, rec, siteOf, workKey } from "./linkedWork";
-import type { OpenHost, Work, WorkApp, WorkLink } from "./linkedWork";
+import { FULL_TASK, TASK_ID, WORK_APPS, WORK_PER_TASK, isAppId, isTitle, madeBack, only, openAt, openWork, readBack, rec, siteOf, wayTo, workKey } from "./linkedWork";
+import type { MadeBack, OpenHost, Work, WorkApp, WorkLink } from "./linkedWork";
 import type { KvStore } from "./personal";
 import { isDay } from "./plan";
 
@@ -23,8 +24,7 @@ export const isPrivate = <W extends AnyWork>(w: W): w is Extract<W, PrivateWork>
 export const PRIVATE_PER_BOARD = 200;
 export const FULL_PRIVATE = `This board holds ${PRIVATE_PER_BOARD} links that only you see. Remove some that are no longer needed, then try again.`;
 
-const APP_ID = /^(?=.{1,100}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
-export const isAppId = (v: unknown): v is string => typeof v === "string" && APP_ID.test(v);
+export { isAppId };
 export const BOARD = "dev.mini.teamboard";
 
 /** The event of Schedule a link of either kind is about, or null. */
@@ -33,10 +33,17 @@ export function eventOf(w: AnyWork): string | null {
   const id = w.app === WORK_APPS.schedule.id ? w.back.params.eventId : null;
   return typeof id === "string" ? id : null;
 }
-/** Whether the board already shares the event that a private link is about. Then the shared one says it all. */
+/** The record of a made app that a link of either kind is about, or null. */
+export function recordOf(w: AnyWork): MadeBack | null {
+  if (!isPrivate(w)) return "key" in w.back ? w.back : null;
+  return w.back.view === "main" && only(w.back.params, [SHARED_PARAM]) ? madeBack(w.app, w.back.params[SHARED_PARAM]) : null;
+}
+/** What both kinds of link can be about, and the team may have added already. */
+const aboutBoth = (w: AnyWork): string | null => { const id = eventOf(w), r = id === null ? recordOf(w) : null; return id ?? (r && `${r.app} ${r.key}`); };
+/** Whether the board already shares the event or the record that a private link is about. Then the shared one says it all. */
 export const sharedToo = (w: PrivateWork, there: readonly AnyLink[] | undefined): boolean => {
-  const id = eventOf(w);
-  return id !== null && !!there?.some((l) => !isPrivate(l) && eventOf(l) === id);
+  const about = aboutBoth(w);
+  return about !== null && !!there?.some((l) => !isPrivate(l) && aboutBoth(l) === about);
 };
 
 type Params = Record<string, unknown>;
@@ -180,7 +187,7 @@ export async function changePrivate(store: KvStore, key: string, edit: (links: r
 
 export type AnyLinksByTask = ReadonlyMap<string, readonly AnyLink[]>;
 const oldestFirst = (a: AnyLink, b: AnyLink) => a.at - b.at || (a.key < b.key ? -1 : 1);
-/** Both kinds by task, oldest first. An event that is there both ways is one row, the shared one. */
+/** Both kinds by task, oldest first. An event or a record that is there both ways is one row, the shared one. */
 export function allLinks(shared: AnyLinksByTask, mine: readonly PrivateLink[]): AnyLinksByTask {
   if (!mine.length) return shared;
   const out = new Map<string, AnyLink[]>([...shared].map(([task, links]) => [task, [...links]]));
@@ -205,7 +212,7 @@ export function faceOf(w: AnyWork, names: AppNames): WorkFace {
     const k = known(w.app), at = w.app === WORK_APPS.browser.id && typeof w.back.params.url === "string" ? siteOf(w.back.params.url) : "";
     return { app: w.app, icon: k?.icon ?? "box", name: names.get(w.app) ?? k?.name ?? "Another app", ...(at ? { site: at } : {}) };
   }
-  const app = WORK_APPS[w.from], site = "url" in w.back ? siteOf(w.back.url) : "";
+  const app = wayTo(w), site = "url" in w.back ? siteOf(w.back.url) : "";
   return { app: app.id, icon: app.icon, name: names.get(app.id) ?? app.name, ...(site ? { site } : {}) };
 }
 

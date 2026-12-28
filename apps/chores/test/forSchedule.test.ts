@@ -36,7 +36,7 @@ it("gives the day each chore is next due, a late one today, and none that is pau
 it("is marked done by Schedule, once a day, and taken back", async () => {
   await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-18" });
   const one = async () => (await dates("2026-12-01", "2027-12-01"))[0];
-  const before = await one(), { action, input } = before?.done ?? { action: "" };
+  const before = await one(), done = before?.done, { action, input } = done && "action" in done ? done : { action: "", input: undefined };
   expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
   const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
   expect(await one()).toMatchObject({ id: before?.id, day: "2026-12-27" });

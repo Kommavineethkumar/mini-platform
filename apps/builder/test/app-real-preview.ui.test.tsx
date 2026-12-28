@@ -120,8 +120,7 @@ describe("Use my data", () => {
     // Still the version they pressed it for, until the new one is kept.
     expect(locked()).toBe(true);
     await press("Allow");
-    await vi.waitFor(() => expect(button("Use my data")).toBeDefined());
-    expect(locked()).toBe(false);
+    await vi.waitFor(() => { expect(button("Use my data")).toBeDefined(); expect(locked()).toBe(false); });
     expect(root.querySelector(".bd-real")?.textContent).toContain("This is not your own data yet.");
     await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label^="Undo"], button[title^="Undo"]')?.click(); });
     expect(locked()).toBe(false);

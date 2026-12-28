@@ -21,7 +21,7 @@ export const STYLES = { tracker: "board #6d4fd8 regular sans soft", desk: "list-
   // style-ok: as above
   invoice: "list-detail #24507a regular rounded soft", split: "dashboard #0e6d78 regular rounded soft", habits: "focus #35713b regular rounded soft",
   // style-ok: the apps for a team (together.ts), as above
-  launch: "dashboard #4560c4 regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft", frontdesk: "dashboard #8a4f7d regular sans soft" } as const;
+  launch: "dashboard #4560c4 regular sans soft", starters: "list-detail #127d58 regular sans soft", incident: "focus #52678c regular sans soft", runsheet: "list-detail #95479f regular sans soft", access: "list-detail #22728a regular sans soft", interviews: "list-detail #1a7386 regular sans soft", support: "list-detail #b83a66 regular sans soft", helpers: "focus #a34a1c regular sans soft", purchases: "list-detail #8c5a1f regular sans soft", signoffs: "list-detail #6a55c9 regular sans soft", legal: "list-detail #3f6476 regular sans soft", branches: "dashboard #3f7a4a regular sans soft", daily: "dashboard #8a5a14 regular sans soft", shifts: "dashboard #3d62a8 regular sans soft", oncall: "focus #5a6b16 regular sans soft", frontdesk: "dashboard #8a4f7d regular sans soft" } as const;
 
 /** Places on the colour wheel, by what they are for. Status words use the same ones in every app: grey is not begun, blue is under way, amber waits, green is done. */
 export const HUE = { grey: null, red: 25, orange: 50, amber: 75, lime: 125, green: 150, teal: 190, blue: 250, indigo: 275, violet: 300, pink: 350 } as const;
@@ -109,6 +109,8 @@ export interface ReadyLinked {
   every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */
   notes?: boolean;
+  /** They are there without the record too: removing it leaves them. */
+  stays?: boolean;
 }
 export interface ReadyPage {
   sub?: Js;
@@ -119,6 +121,8 @@ export interface ReadyPage {
   facts: readonly (string | readonly [string, Js])[];
   /** Fields with longer words. */
   texts: ReadyPage["facts"];
+  /** The next steps as buttons, the likely one first: [words, what it changes, whether it goes on to the comments to say why]. */
+  acts?: Js;
   lists?: readonly ReadyLinked[];
 }
 
@@ -152,6 +156,8 @@ export interface ReadySpec {
   check?: Readonly<Record<string, Js>>;
   /** What else changes with a change, by table. */
   after?: Readonly<Record<string, Js>>;
+  /** Fields the form leaves out, by table, since the app fills them in itself (`after`). */
+  own?: Readonly<Record<string, readonly string[]>>;
   widget: Js;
   /** Each reminder: { date, set, text }. */
   reminders?: Js;

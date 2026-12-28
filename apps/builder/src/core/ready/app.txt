@@ -23,8 +23,7 @@ const line = (...parts) => parts.filter(Boolean).join(" · ");
 const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} and ${all.length - 2} more` : all.join(by));
 //#end
 
-/** What a table keeps, as the declaration has it now: kinds, a choice's words, what each field is called, and how
- * one is shown. tableFields() is Mini's, as fields() and board() are. */
+/** What a table keeps now: kinds, a choice's words, names of fields, how one is shown. tableFields() is Mini's. */
 const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
 
 // Dates are kept as "2026-03-31", so they sort and compare as text.
@@ -48,7 +47,7 @@ function nearWords(date) {
 //#often
 /** "every week", for work that comes back. */
 const often = (repeats) => (!repeats || repeats === "Does not repeat" ? "" : repeats.toLowerCase());
-/** When a finished one comes back. Mini has added it already, and Undo takes it away. */
+/** When a finished one comes back. Mini has added it already. */
 function nextWords(table, r) {
   const next = TABLES[table].next(r.id);
   return next ? `. Next: ${dateWords(SHOW[table].due(next))}` : "";
@@ -60,7 +59,7 @@ function dueGroup(date) {
   const n = daysTo(date);
   return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
 }
-/** One line of the widget, which opens its record. The date is written out, to stay right while the app is closed. */
+/** One line of the widget. Its date is written out, to stay right while the app is closed. */
 const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
 const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
 const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
@@ -88,7 +87,7 @@ const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 /** A big table is read once as the page is drawn, not for every row. */
 const { once, whileRead } = readsOnce();
 const rows = (table) => [...once(table, () => TABLES[table].all())];
-/** The records of a table that belong to one record: linked("tasks", "project", id). */
+/** Records that belong to one: linked("tasks", "project", id). */
 const linked = (table, field, id) => [...(once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
 function nameOf(table, id) {
   return id ? once(`the ${table} ${id}`, () => TABLES[table].get(id)?.[WORDS[table].title] ?? "") : "";
@@ -102,14 +101,13 @@ const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].
 
 /** Saves a change, and what goes with it (AFTER). */
 function change(table, id, values, opened) {
-  const extra = AFTER[table] ? AFTER[table](values, TABLES[table].get(id) || {}) : {};
-  return TABLES[table].update(id, { ...values, ...extra }, opened);
+  return TABLES[table].update(id, { ...values, ...AFTER[table]?.(values, TABLES[table].get(id) || {}) }, opened);
 }
 /** Removes a record and what belongs to it. Undo puts all of it back. */
 function remove(table, id) {
   const name = short(titleOf(table, TABLES[table].get(id)));
   const gone = [];
-  for (const list of PAGES[table]?.lists || []) for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
+  for (const list of PAGES[table]?.lists || []) /*#stays*/if (!list.stays) /*#end*/for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
   gone.push([table, TABLES[table].remove(id)]);
   if (page && page.id === id) page = null;
   undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
@@ -130,7 +128,7 @@ const tint = tintsBy(HUES);
 /** For the eye only: the words beside it say the same. */
 const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
 //#face
-/** A person as a circle with their initials. Nobody yet is an empty one. */
+/** A person: a circle with initials. Nobody yet: an empty one. */
 function face(name) {
   const words = (name || "").replace(/^the /i, "").split(/[\s,&]+/).filter((w) => /^\p{L}/u.test(w));
   if (!words.length) return unread(make("span", "face nobody"));
@@ -142,7 +140,7 @@ function face(name) {
 const faces = (names, most = 3) => make("span", "faces", ...names.slice(0, most).map(face), names.length > most ? unread(make("span", "sub", `+${names.length - most}`)) : null);
 //#end
 //#mark
-/** The picture of a kind (MARKS), or a first letter. `by`: what its colour goes by. */
+/** A kind's picture (MARKS), or a first letter. `by`: what colours it. */
 function mark(kind, by = kind) {
   const el = unread(tint(make("span", "mark"), by || ""));
   /*#marks*/if (MARKS[kind]) el.innerHTML = `<svg viewBox="0 0 24 24"><use href="#mark-${MARKS[kind]}"></use></svg>`; else /*#end*/el.textContent = ([...(by || "")][0] || "").toUpperCase();
@@ -151,7 +149,7 @@ function mark(kind, by = kind) {
 }
 //#end
 //#sign
-/** The picture of a word, in front of it as a heading. `plain`: its colour alone. */
+/** A word's picture, before it as a heading. `plain`: its colour alone. */
 const sign = (words, plain) => /*#marks*/MARKS[words] && !plain ? mark(words) : /*#end*/Object.hasOwn(HUES, words) ? unread(tint(make("span", "dot"), words)) : null;
 //#end
 //#leaf
@@ -226,7 +224,7 @@ function steps(table, r) {
 /** A photo as a picture, any other file by its name; a press opens it. miniFile() is Mini's. */
 const attached = (file) => (file ? miniFile(file) : "");
 //#end
-/** A record as a row. `from`: the table whose page it stands on, which the row need not name. */
+/** A record as a row. `from`: the table whose page it stands on. */
 function row(table, r, from) {
   const show = SHOW[table], ticks = show.tick/*#tickon*/ && [undefined, view].includes(show.tickOn)/*#end*/, done = show.done/*#tickon*/ && (ticks || !show.tick)/*#end*/ ? show.done(r) : false;
   const li = make("li", `item row${done ? " done" : ""}${show.words ? " words" : ""}`);
@@ -244,7 +242,7 @@ function row(table, r, from) {
   const lead = show.lead?.(r, from);
   if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
@@ -253,7 +251,7 @@ function row(table, r, from) {
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
-/** Rows, under headings by `group`. `all`: what the headings count, when only a part is drawn. */
+/** Rows, under headings by `group`. `all`: what the headings count. */
 function list(table, records, { group, from, cards, all = records } = {}) {
   const by = group || (() => ""), every = partsBy(all, by);
   return [...partsBy(records, by)].map(([name, some]) => make("section", "part",
@@ -267,15 +265,15 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 let page = null;
 /** Whether an open record stands beside its list, in a wide window. */
 const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
-/** The page that was open when its table went for a moment, as in sharing. */
+/** The page that was open when its table went, as in sharing. */
 let wasAt = null;
-/** The button's words as the page has them. A view of other records names its own. */
+/** The button's own words, for a view of its records. */
 const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
-/** A filter goes by a field, or by what a function says of a record. */
+/** A filter goes by a field or by a function. */
 const filterOf = (by) => (typeof by === "string" ? (r) => r[by] : by);
-/** What is typed and picked above a list, by view, and how many rows it shows. */
+/** What is typed and picked above a list, and how many rows it shows. */
 const asked = {};
 /** A long list, a part at a time. */
 function firstOf(key, table, records, how) {
@@ -470,10 +468,10 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search. With a form open here, Mini shows the record. */
+/** Pressed in Mini's search. With a form open, Mini shows it. */
 mini.onOpen((r, table) => {
   if ($("editor").open) return false;
-  // What has no page of its own is on the page of the record it belongs to.
+  // With no page of its own, it is on that of the record it belongs to.
   const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
   openRecord(...(on[0] || [table, r.id]));
 });
@@ -498,6 +496,14 @@ function drawRecord() {
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+//#acts
+  // The next steps. One that asks for a reason opens the comments.
+  if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
+    const b = button(words, i ? "" : "primary", () => { change(table, id, values); if (why) mini.comments?.(table, id)?.open(); });
+    b.dataset.key = `act ${i}`;
+    return b;
+  }));
+//#end
   $("record-edit").hidden = !mini.can("edit", table, id);
   const said = mini.comments?.(table, id), n = said?.count;
   for (const name of ["open", "hand", "history"]) {
@@ -553,12 +559,12 @@ $("note-form").addEventListener("submit", (e) => {
 //#end
 
 // ---- Adding and editing ----
-/** What the form is open on: { table, id, opened }, and what to add after it: { table, by }. */
+/** The form's record: { table, id, opened }, and what to add after it: { table, by }. */
 let editing = null;
 let form = null;
 function edit(table, id, given = {}, then = null) {
 //#first
-  // A task needs a project. With none of the person's own yet, that one is asked for first.
+  // A task needs a project: with none yet, that is asked for first.
   const first = !id && FIRST[table];
   if (first && !given[first.by] && !rows(first.table).some((r) => !r.demo)) return edit(first.table, null, {}, { table, by: first.by, given });
 //#end
@@ -571,7 +577,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...(FRESH[table] ? FRESH[table]() : {}), ...given });
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
 //#money
   // Picked once for the whole app, below.
   for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
@@ -587,7 +593,7 @@ $("editor-form").addEventListener("submit", (e) => {
     const wrong = CHECK[table]?.(values, id);
     if (wrong) throw new Error(wrong);
     if (id) change(table, id, values, opened);
-    const added = id ? null : TABLES[table].add({ ...values, ...(AFTER[table] ? AFTER[table](values, {}) : {}) });
+    const added = id ? null : TABLES[table].add({ ...values, ...AFTER[table]?.(values, {}) });
     $("editor").close();
     if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
   } catch (err) {
@@ -616,8 +622,8 @@ function tellMini() {
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
   save("widget", widget(own));
 //#remind
-  // At nine on the day. A date set later than that on the day itself needs none.
-  const at = (date) => new Date(`${date}T09:00`).getTime();
+  // At nine on the day; none for a date set later than that.
+  const at = (date) => +new Date(`${date}T09:00`);
   save("reminders", reminders(own)
     .filter((x) => x.date >= today() && at(x.date) > x.set)
     .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 100)

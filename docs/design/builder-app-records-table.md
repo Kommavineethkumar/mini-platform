@@ -35,10 +35,20 @@ It opens the same table with just what the list shows, in the list's order, so t
   in (one like Owner or Assignee is offered, "No field" is a choice). The name is put in as one act with its Undo; then the window
   closes and Mini's own "Hand to a teammate" opens on the first record, with a note about the others. Nothing is sent before the person
   presses there.
-- **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces.
-  One group at a time, side by side, up to five; the one with most in it is offered. Its empty fields are filled from the others, what
-  is lost is crossed out, links to the others point at it, the others go. Nothing is made one without a press. "Leave them" hides a
-  group until the app is closed.
+- **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces;
+  then names that are almost the same ("Acme Ltd" and "Acme"), which the screen says to look at closely. One group at a time, side by
+  side, up to five. The one with most in it is on top. Where they differ every value is a choice, the first one's to begin with (long
+  text and lists can keep both), empty fields are filled from the others, and what is not chosen is crossed out. Nothing is made one
+  without a press. "Leave them" is remembered on this computer, and "Show the ones you left" brings them back. Two to five ticked rows
+  can be made one the same way ("Join into one…").
+
+What comes of two records together is held against the table's "checks": the start of one with the end of another is said and not
+saved, while what one of them had for long is no reason to refuse.
+
+**What pointed at a record that was joined into another** finds the one that stays. Links in the app's own tables are changed with it.
+What the app cannot change (a link from another app, a comment, a link someone kept) still holds the old id, so the record that stays
+notes the ids it took in under `~:joined` (`core/app/joined.ts`, at most 60). Opening an old id, the talk about it and a link from
+another app go by that note. Rows other apps read carry it as `_was`. Undo takes the note back, so each record has its own again.
 
 Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
 
@@ -54,6 +64,8 @@ order they stand in.
   removed does not come back. Shared records go out with the record they started from, and the Portal merges the fields. Undo puts back
   only the fields the act changed, and only where nobody changed that field again.
 - The same-one-twice screen is drawn again when one of its records changes, and a press on what is no longer true is refused.
+- **Only who may change every record of a group can make it one**, those that link to the others included, by the Portal's word where
+  records are shared. Anyone else sees the comparison with the reason, and no button to press.
 - While records are shared the acts need a connection and a role that may change them; else the table can only be looked at.
 - Where a person may only add, an act is for the ticked records they added. The number on its button is of those, and the line says how
   many of the ticked ones stay as they are. Links to what they delete are emptied in their own records, and left in those of others.

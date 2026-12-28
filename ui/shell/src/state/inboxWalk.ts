@@ -112,7 +112,7 @@ function did(s: Stop, what: Did, way: Way, undo?: () => Promise<boolean>): void 
   if (undo) { undos.set(s.id, undo); undoable.value = [...undoable.peek().filter((x) => x !== s.id), s.id]; }
   to(dealt(walk.peek(), s.id, what), way);
 }
-const titleOf = (c: Card | null): string => c?.row?.title ?? (c?.ask ? (c.ask.kind === "poll" ? c.ask.poll.poll.question.text : c.ask.kind === "look" ? c.ask.look.look.about : c.ask.invite.title) : "It");
+const titleOf = (c: Card | null): string => c?.row?.title ?? (c?.ask ? (c.ask.kind === "poll" ? c.ask.poll.poll.question.text : c.ask.kind === "look" ? c.ask.look.look.about : c.ask.kind === "times" ? c.ask.times.title : c.ask.invite.title) : "It");
 
 /** Done with it: read, or for what was asked of everybody, out of the inbox. */
 export function markDone(): void {
