@@ -228,7 +228,7 @@ export function makeRecord(tables: readonly TableSpec[], t: TableSpec, given: Re
     if (!m) { m = new Map((rows.get(name) ?? []).map((r) => [r.id, r])); maps.set(name, m); }
     return tools.over(m);
   };
-  const fields = tools.make([...tables], t, given, from, over, true);
+  const fields = tools.rules(t, tools.make([...tables], t, given, from, over, true), from);
   const now = Date.now();
   const last = rows.get(t.name)?.at(-1)?.createdAt ?? 0;
   return from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
