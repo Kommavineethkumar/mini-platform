@@ -11,6 +11,7 @@ import { toast } from "../state/store";
 import { PARTS, RECAP_WORDS, chosen, likelyWeek, mergeLines, saysNothing, startOff, tickOf, weekChoices, type Lines, type Part, type Recap } from "../state/weekRecap";
 import { closeWeek, dropRecap, readWeek, shareRecap, undoRecap, weekSheet, type KeptRecap, type WeekRead } from "../state/weekRecapStore";
 import { WeekLines } from "./WeekLines";
+import { ChooseMade, useMade } from "./WeekMade";
 import "./week.css";
 
 export function WeekDialog() {
@@ -19,8 +20,8 @@ export function WeekDialog() {
 }
 
 /** What a person has done to a week's lines, kept while they look at another week. */
-interface Form { words: string; off: ReadonlySet<string> }
-const same = (a: Form, b: Form): boolean => a.words === b.words && a.off.size === b.off.size && [...a.off].every((x) => b.off.has(x));
+interface Form { words: string; off: ReadonlySet<string>; /** What they chose of the team's apps, once they did. */ made?: ReadonlySet<string> }
+const alike = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
 /** So many lines of a part show at once; the rest is one press away. */
 const SHOWN = 6;
 
@@ -44,8 +45,12 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
 
   const recap = read?.recaps.find((r) => r.week === week) ?? null, offered = read?.offer(week) ?? null, form = !!read && may && (!recap || edit);
   const lines = offered && mergeLines(recap?.lines ?? null, offered), blank: Form = { words: recap?.words ?? "", off: offered ? startOff(recap?.lines ?? null, offered) : new Set() };
-  const mine = forms[week] ?? blank, changed = !same(mine, blank), says = lines && { words: mine.words, lines: chosen(lines, mine.off) }, nothing = !says || saysNothing(says);
-  const change = (next: Partial<Form>) => { setForms({ ...forms, [week]: { ...mine, ...next } }); setError(undefined); };
+  // What the apps had that week comes a moment later. Beside a recap that is there it starts out unticked, as Mini's lines do.
+  const found = useMade(scope, week, null, !form || scope.kind !== "workspace"), usual = new Set(recap ? recap.made : found?.parts.map((p) => p.mark));
+  const mine = forms[week] ?? blank, made = mine.made ?? usual, changed = mine.words !== blank.words || !alike(mine.off, blank.off) || !alike(made, usual), says = lines && { words: mine.words, lines: chosen(lines, mine.off), made: [...made] }, nothing = !says || saysNothing(says);
+  const missing = [...(read?.missing ?? []), ...(found?.missed ? ["all of your team's apps"] : [])];
+  // What stands ticked of the apps is held once somebody writes, so a teammate's recap that comes in does not untick it.
+  const change = (next: Partial<Form>) => { setForms({ ...forms, [week]: { ...mine, ...(found && { made }), ...next } }); setError(undefined); };
   const tick = (texts: readonly string[], on: boolean) => { const off = new Set(mine.off); for (const x of texts) if (on) off.delete(x); else off.add(x); change({ off }); };
   const forget = () => { const { [week]: _gone, ...rest } = forms; setForms(rest); };
   const leave = () => { forget(); setEdit(false); setError(undefined); go.current = ".week-said h3"; };
@@ -64,7 +69,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
       // What a teammate wrote comes into the form beside what this person has there, so that saving it loses neither.
       const theirs = (await again())?.recaps.find((r) => r.week === week);
       if (!live.current) return;
-      if (theirs && theirs.seq !== recap?.seq && theirs.words !== mine.words) change({ words: [theirs.words, mine.words].filter(Boolean).join("\n\n").slice(0, RECAP_WORDS) });
+      if (theirs && theirs.seq !== recap?.seq) change({ made: new Set([...theirs.made, ...made]), ...(theirs.words !== mine.words && { words: [theirs.words, mine.words].filter(Boolean).join("\n\n").slice(0, RECAP_WORDS) }) });
       setError(why); setEdit(true);
     } finally { if (live.current) setBusy(false); }
   };
@@ -90,8 +95,9 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
           ) : <>
             <TextArea label="In your own words" rows={3} value={mine.words} maxLength={RECAP_WORDS} disabled={busy} onInput={(words) => change({ words })} placeholder="What went well, what was hard, what comes next" />
             {PARTS.map(([part, title]) => <Choose key={part} part={part} title={title} lines={lines[part]} off={mine.off} busy={busy} all={all.has(part)} onAll={() => setAll(new Set([...all, part]))} onTick={tick} />)}
-            {PARTS.every(([p]) => !lines[p].length) && <p class="week-hint">Nothing was finished, decided or planned that week.</p>}
-            {read.missing.length > 0 && <p class="week-hint">Mini could not read {read.missing.join(" and ")}, so that is left out.</p>}
+            {scope.kind === "workspace" && <ChooseMade read={found} on={made} busy={busy} onTick={(mark, on) => { const next = new Set(made); if (on) next.add(mark); else next.delete(mark); change({ made: next }); }} />}
+            {PARTS.every(([p]) => !lines[p].length) && !(scope.kind === "workspace" && (!found || found.parts.length > 0)) && <p class="week-hint">Nothing was finished, decided or planned that week.</p>}
+            {missing.length > 0 && <p class="week-hint">Mini could not read {missing.join(" and ")}, so that is left out.</p>}
             {recap && <Button class="week-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRecap(scope, recap as Recap), "Recap taken out")}>Take this recap out</Button>}
           </>}
         </div>

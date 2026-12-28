@@ -40,6 +40,12 @@ export function placeFor(from: Asker): { scope: CollabScope; context: { workspac
   return scope && scope.kind === "workspace" && scope.capabilities.canRead ? { scope, context } : null;
 }
 export type Place = NonNullable<ReturnType<typeof placeFor>>;
+/** The same for a part of Mini itself that already knows the workspace. */
+export function placeOfScope(scope: CollabScope): Place | null {
+  if (scope.kind !== "workspace" || !scope.capabilities.canRead) return null;
+  const org = contexts.peek()?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId), at = org?.workspaces.find((w) => w.id === `${scope.account}/${scope.workspaceId}` || w.id === scope.workspaceId);
+  return at ? { scope, context: { workspace: at.id, account: scope.account, org: scope.orgId } } : null;
+}
 
 // ---------------------------------------------------------------- which apps share what
 interface Shares { at: number; found: Promise<Shared[] | null> }
