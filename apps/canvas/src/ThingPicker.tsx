@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, Spinner } from "@mini/kit";
 import { offered } from "./boardTasks";
-import { findThings, offeredKinds, type Found, type ReadAt } from "./thingReads";
+import { findThings, offeredKinds, RECORDS_AWAY, type Found, type ReadAt } from "./thingReads";
 import { cannotRead, thingIcon, thingKey, THINGS, type Offered, type Thing, type ThingKind } from "./things";
 import "./thingPicker.css";
 
@@ -72,18 +72,22 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
     else if (e.key === "ArrowUp") { e.preventDefault(); if (n) setActive(keys[current < 0 ? n - 1 : (current - 1 + n) % n] ?? null); }
     else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) choose(current); }
   };
+  // Records of the team's own apps are named only where this Mini can list them.
+  const records = kinds?.includes("record") === true;
+  const searches = shared ? (records ? "Search tasks and records" : "Search tasks") : records ? "Search tasks, notes, events, files, chats and records" : "Search tasks, notes, events, files and chats";
   const nothing = !settled ? null : !kinds?.length
     ? shared ? "Board is off or not installed here, so there is nothing to add to a shared board." : "Board, Notes, Schedule, Files and the Agent are off or not installed here, so there is nothing to add."
     : rows.length || groups.some((g) => g.unread || (g.note && !typed)) ? null
-    : typed ? `Nothing matches “${typed}”. Try another word.` : "Nothing here yet. Tasks, notes, events and files you make show up here.";
+    : typed ? `Nothing matches “${typed}”. Try another word.`
+    : shared ? `Nothing here yet. ${records ? "Tasks on this board's own Board and records from your team's apps" : "Tasks on this board's own Board"} show up here.` : "Nothing here yet. Tasks, notes, events and files you make show up here.";
   let i = -1;
   return (
     <Dialog title="Add from your apps" sub={shared ? why : "Each one becomes a card that shows how it is now."} width={520} onClose={onClose} class="thing-picker" first=".thing-search" footer={
       <><span class="thing-count" role="status">{added.size ? `${added.size} added` : ""}</span><Button kind="primary" onClick={onClose}>Done</Button></>
     }>
       <input class="inp thing-search" type="text" role="combobox" autocomplete="off" autocapitalize="off" spellcheck={false}
-        aria-label={shared ? "Search tasks" : "Search tasks, notes, events, files and chats"} aria-expanded="true" aria-controls="canvas-thing-list" aria-autocomplete="list" aria-activedescendant={current >= 0 ? rowId(current) : undefined}
-        placeholder={shared ? "Search tasks" : "Search tasks, notes, events, files and chats"} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(null); }} onKeyDown={onKey} />
+        aria-label={searches} aria-expanded="true" aria-controls="canvas-thing-list" aria-autocomplete="list" aria-activedescendant={current >= 0 ? rowId(current) : undefined}
+        placeholder={searches} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(null); }} onKeyDown={onKey} />
       <div ref={list} id="canvas-thing-list" class="thing-list" role="listbox" aria-label="Things to add" aria-busy={!settled}>
         {groups.map((g) => (!g.rows.length && !g.note ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a group of options in a listbox is a role, not a fieldset
@@ -112,4 +116,4 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
 }
 
 /** "Notes can't be read now. Try again in a moment." */
-const unread = (kind: ThingKind): string => { const s = cannotRead(kind); return s.is === "unread" ? `${s.why}. Try again in a moment.` : ""; };
+const unread = (kind: ThingKind): string => { if (kind === "record") return RECORDS_AWAY; const s = cannotRead(kind); return s.is === "unread" ? `${s.why}. Try again in a moment.` : ""; };

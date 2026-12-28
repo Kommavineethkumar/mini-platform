@@ -82,7 +82,7 @@ describe("Canvas live cards for Builder apps and Creative sessions", () => {
     expect(states.get(thingKey(sessionThing))).toEqual({ is: "unread", why: "Creative is off or not installed", off: true });
 
     // Shared boards never offer Builder apps or Creative sessions, and strip them to plain boxes.
-    expect(offeredKinds(new Set([READS.app, READS.session, READS.task]), true)).toEqual(["task"]);
+    expect(offeredKinds(new Set([READS.app, READS.session, READS.task]), true)).toEqual(["task", "record"]);
     const shared = { workspace: "ws_1", project: "p1" };
     for (const thing of [appThing, sessionThing]) {
       const shape: BoxShape = { kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 240, h: 112, rot: 0, fill: "neutral", stroke: "neutral", text: thing.title, thing };

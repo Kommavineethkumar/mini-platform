@@ -5,7 +5,8 @@
 // cards already on a board show their stored title and still open.
 //
 // They are read when the board opens, when there is a card not read yet, when the person comes back to this view and once a minute
-// while it is in sight. Nothing is read while nobody can see it, or while there is no card.
+// while it is in sight. Nothing is read while nobody can see it, or while there is no card. A record of an app the team made is read again
+// as soon as Mini says that somebody changed it.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type Kv } from "@mini/sdk";
@@ -28,14 +29,14 @@ import { ThingPicker } from "./ThingPicker";
 import { readThings } from "./thingReads";
 import { addedWords, linkedThings, rowsWanted, rowThings, settleThings } from "./thingsIn";
 import {
-  cardGrid, isLive, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, startSize, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, thingWords, whereFrom,
-  type CardGrid, type ItemThing, type Offered, type Thing, type ThingPlace, type ThingState,
+  cardGrid, isLive, keptOn, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, startSize, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, thingWords, whereFrom,
+  type CardGrid, type ItemThing, type Offered, type RecordThing, type Thing, type ThingPlace, type ThingState,
 } from "./things";
 import { ThingWays, type Way } from "./ThingWays";
 import type { Pt } from "./transform";
 import { canShowMore, useInsides } from "./useInsides";
-import { movedTo } from "./taskMove";
-import { useTaskMoves, type TaskMovesNow } from "./useTaskMoves";
+import { recordNames } from "./recordMove";
+import { standsAt, useTaskMoves, type TaskMovesNow } from "./useTaskMoves";
 import { anyGoing } from "./workCards";
 import { useWorkCards } from "./useWorkCards";
 
@@ -49,6 +50,8 @@ const CANVAS = "dev.mini.canvas";
 const ASK_MS = 5000;
 const NOT_ADDED = "That could not be added to this board.";
 const EACH_MS = 60_000;
+/** A teammate typing in a record writes it again and again: it is read once they rest this long. */
+const HEARD_MS = 300;
 /** The Agent's own cards, while any of its work is going. */
 const WORK_MS = 4000;
 
@@ -142,6 +145,8 @@ export function useThings(host: ThingsHost): Things {
     let alive = true, busy = false, again = false, read = 0, last: { at: string; asked: Set<string> } | null = null;
     /** When a task was last moved from here: an answer that was on its way by then is older than that. */
     const changed = new Map<string, number>();
+    /** The records that somebody changed since they were read. */
+    const stale = new Set<string>();
     /** Lays what was found over what is known. */
     const take = (at: string, found: ReadonlyMap<string, ThingState>, actions: Offered, since: number) => setKnown((was) => {
       const old = was.at === at ? was.states : NONE, next = new Map(old);
@@ -157,15 +162,18 @@ export function useThings(host: ThingsHost): Things {
       if (alive && now.current.at === at && found.get(thingKey(t))?.is === "known") take(at, found, actions, since);
     };
     const keep = (k: string, s: ThingState) => { changed.set(k, Date.now()); setKnown((was) => ({ ...was, states: new Map(was.states).set(k, s) })); };
-    const load = async (why: "new" | "back" | "minute" | "work"): Promise<void> => {
+    const load = async (why: "new" | "back" | "minute" | "work" | "changed"): Promise<void> => {
       const { on, at, here, board, want } = now.current;
       if (!alive || !on || !here || !want.size || !onScreen()) return;
       const asked = last?.at === at ? last.asked : new Set<string>(), fresh = [...want.keys()].filter((k) => !asked.has(k));
+      const due = [...stale].filter((k) => want.has(k));
+      if (why === "changed" && !due.length) return;
       if (!fresh.length && (why === "new" || (why === "back" && Date.now() - read < AGAIN_MS))) return;
       if (busy) { if (why === "new") again = true; return; }
       busy = true;
       // A card just put down is asked about by itself; everything else waits for its minute.
-      const keys = why === "new" ? fresh : why === "work" ? [...want].flatMap(([k, t]) => (t.kind === "work" || t.kind === "setup" ? [k] : [])) : [...want.keys()];
+      const keys = why === "new" ? fresh : why === "changed" ? due : why === "work" ? [...want].flatMap(([k, t]) => (t.kind === "work" || t.kind === "setup" ? [k] : [])) : [...want.keys()];
+      for (const k of keys) stale.delete(k);
       if (why === "back" || why === "minute" || !asked.size) read = Date.now();
       last = { at, asked: new Set([...asked, ...keys]) };
       const since = Date.now(), actions = await offered();
@@ -174,9 +182,11 @@ export function useThings(host: ThingsHost): Things {
       if (!alive) return;
       if (now.current.at === at) take(at, found, actions, since);
       if (why !== "new") lookAgain.current();
-      if (again) { again = false; void load("new"); }
+      if (again) { again = false; void load("new"); } else if (stale.size) void load("changed");
     };
-    return { load, one, keep, start: () => { alive = true; }, stop: () => { alive = false; }, forget: () => { last = null; } };
+    /** Somebody changed records of this app, these or any of them; without an app, records of any. */
+    const heard = ({ app, keys }: { app?: string; keys?: readonly string[] }) => { for (const [k, t] of now.current.want) if (t.kind === "record" && (!app || (t.app === app && (!keys || keys.includes(t.key))))) stale.add(k); };
+    return { load, one, keep, heard, start: () => { alive = true; }, stop: () => { alive = false; }, forget: () => { last = null; } };
   }, []);
   useEffect(() => { self.start(); return self.stop; }, [self]);
   // Switched off, what was read is dropped; switched on again, it is asked afresh.
@@ -185,7 +195,7 @@ export function useThings(host: ThingsHost): Things {
   useEffect(() => { void self.load("new"); }, [self, on, at, keys]);
   useEffect(() => {
     if (!on) return;
-    const back = () => { void self.load("back"); };
+    const back = () => { void self.load("back").then(() => self.load("changed")); };
     let first = true, off = () => {}, stop = () => {};
     try {
       off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off;
@@ -193,6 +203,13 @@ export function useThings(host: ThingsHost): Things {
     } catch { /* not hosted yet */ }
     window.addEventListener("focus", back);
     return () => { off(); stop(); window.removeEventListener("focus", back); };
+  }, [self, on]);
+
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout> | undefined, stop: (() => void) | undefined;
+    try { stop = (mini.shared as Partial<typeof mini.shared> | undefined)?.onRecords?.((c) => { self.heard(c); clearTimeout(timer); timer = setTimeout(() => { void self.load("changed"); }, HEARD_MS); }); } catch { /* not hosted yet */ }
+    return () => { clearTimeout(timer); stop?.(); };
   }, [self, on]);
 
   const working = useMemo(() => anyGoing(read.values()), [read]);
@@ -204,8 +221,8 @@ export function useThings(host: ThingsHost): Things {
   const moves = useTaskMoves({
     at, board, state: (k) => read.get(k), keep: self.keep, again: self.one, open: (t) => show(t), say: (text, ok) => live.current.say(text, ok), focus: () => live.current.focus(),
   });
-  // A task on its way stands where it is going.
-  const states = useMemo(() => (!moves.going.size ? read : new Map([...read].map(([k, s]) => { const to = moves.going.get(k); return [k, to && s.is === "known" ? movedTo(s, to) : s] as const; }))), [read, moves.going]);
+  // A task, or a record's status, on its way stands where it is going.
+  const states = useMemo(() => (!moves.going.size ? read : new Map([...read].map(([k, s]) => { const to = moves.going.get(k); return [k, to && s.is === "known" ? standsAt(s, to) : s] as const; }))), [read, moves.going]);
   const sight = on && cards.size ? host.view() : null;
   const { inside, get: getInside, again: lookInside } = useInsides({
     at: on && here ? at : "", cards: useMemo(() => [...cards].map(([id, thing]) => ({ shape: host.doc.get(id) as Shape, thing })), [cards]), states, offered: acts, read: () => (now.current.here ? { board: now.current.board } : null),
@@ -223,9 +240,9 @@ export function useThings(host: ThingsHost): Things {
   /** Its app is off or not installed, so there is nothing to open it in. */
   const off = (t: Thing): boolean => { const s = stateOf(t); return s?.is === "unread" && s.off === true; };
   /** A team's shared item, by its key: its app gets that and nothing else (CONTRACT § 5, "Shared items"). */
-  const openShared = (t: ItemThing, away: boolean) => {
+  const openShared = (t: ItemThing | RecordThing, away: boolean) => {
     const at = contextNow() as Context | null;
-    try { mini.shared.openItem({ app: t.app, key: t.id, ...(away && at && t.place ? { context: { account: at.account, ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.place.project ? { project: t.place.project } : {}) } as Context } : {}) }); }
+    try { mini.shared.openItem({ app: t.app, key: t.kind === "record" ? t.key : t.id, ...(away && at && t.place ? { context: { account: at.account, ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.place.project ? { project: t.place.project } : {}) } as Context } : {}) }); }
     catch { live.current.say(`${thingWords(t).appName} could not be opened.`, false); }
   };
   const startBy = useRef<(t: Extract<Thing, { kind: "setup" }>) => void>(() => {});
@@ -238,6 +255,7 @@ export function useThings(host: ThingsHost): Things {
     if (t.kind === "item" && t.shared) { openShared(t, !!here && whereFrom(t, here) === "project"); return; }
     // What is gone cannot be opened: its app is, where it may be in a bin or under another name.
     if (state?.is === "gone") { try { mini.ui.openView({ app, view: "main", params: {} }); } catch { say(`${appName} could not be opened.`, false); } return; }
+    if (t.kind === "record") { openShared(t, false); return; }
     if (t.kind === "task") { const why = openTask(board, t.id); if (why) say(why, false); return; }
     const is = t.kind === "event" && state?.is === "known" && state.day ? { ...t, day: state.day } : t;
     const go = (known: Offered) => {
@@ -310,10 +328,10 @@ export function useThings(host: ThingsHost): Things {
   };
   const sizeLabel = !canSize || !picked ? null : large(picked, shape) ? "Show less" : "Show more";
 
-  // Where its task stands, and the columns it could: whoever may change this board, the Board says who may move it.
-  const stood = picked ? stateOf(picked) : undefined, stands = picked?.kind === "task" && on && stood?.is === "known" && !elsewhere(picked) ? stood.moves : undefined;
-  const columns: ContextRow[] = !stands || picked?.kind !== "task" ? [] : stands.columns.map((c) => ({ label: c.name, before: "Move to", now: c.id === stands.at, ...(c.there && c.id !== stands.at ? { sub: "on the Board" } : {}), run: () => { moves.move(picked, c); } }));
-  const column = stands?.columns.find((c) => c.id === stands.at)?.name;
+  // Where its task stands, and the columns it could: whoever may change this board, the Board says who may move it. So with a record's status.
+  const stood = picked ? stateOf(picked) : undefined, record = picked?.kind === "record", stands = (picked?.kind === "task" || record) && on && stood?.is === "known" && !elsewhere(picked) ? stood.moves : undefined;
+  const columns: ContextRow[] = !stands || (picked?.kind !== "task" && picked?.kind !== "record") ? [] : stands.columns.map((c) => ({ label: c.name, before: record ? "Change to" : "Move to", now: c.id === stands.at, ...(c.there && c.id !== stands.at ? { sub: "on the Board" } : {}), run: () => { moves.move(picked, c); } }));
+  const column = stands && (stands.columns.find((c) => c.id === stands.at)?.name ?? (record ? (stood?.is === "known" && stood.state) || "Set status" : undefined));
 
   // The picker. What is added goes left to right in rows, in places nothing is in yet (things.ts `nextPlace`).
   const [adding, setAdding] = useState(false);
@@ -321,8 +339,8 @@ export function useThings(host: ThingsHost): Things {
   const row = useRef<{ grid: CardGrid; n: number } | null>(null);
   const start = () => { row.current = null; setAdding(true); };
   useEffect(() => { if (!canAdd) setAdding(false); }, [canAdd]);
-  const put = (t: Thing): boolean => {
-    const { view, near, put, reveal } = live.current, seen = view(), { grid, n } = row.current ?? { grid: cardGrid(seen ?? { x: 0, y: 0, ...THING_CARD }), n: 0 };
+  const put = (given: Thing): boolean => {
+    const t = keptOn(given, shared), { view, near, put, reveal } = live.current, seen = view(), { grid, n } = row.current ?? { grid: cardGrid(seen ?? { x: 0, y: 0, ...THING_CARD }), n: 0 };
     const place = nextPlace(grid, n, (r) => { const gap = THING_CARD.apart; return placeTaken(r, near({ x: r.x - gap, y: r.y - gap, w: r.w + gap * 2, h: r.h + gap * 2 })); }, startSize(t)), { at } = place;
     if (!put(thingCards([t]), { x: at.x + at.w / 2, y: at.y + at.h / 2 }, addedWords([t]))) return false;
     row.current = { grid, n: place.n + 1 };
@@ -336,16 +354,17 @@ export function useThings(host: ThingsHost): Things {
   boardNow.current = on && !host.readOnly && !host.hidden ? `${at}|${host.scope?.key ?? ""}|${host.board ?? ""}` : "";
   const settled = (things: readonly Thing[]) => settleThings(things, {
     shared: isShared, team: ctx?.account !== undefined && ctx.account !== PERSONAL_ACCOUNT_ID,
+    names: recordNames,
     ask: () => mini.call<unknown>(LIST_TASKS, { limit: LIST_MAX }, { ...(board ? { context: { ...board } } : {}), timeoutMs: ASK_MS }),
   });
   const putAll = async (things: readonly Thing[], to: Pt | null): Promise<PagesAnswer> => {
     const was = boardNow.current, got = await settled(things);
     if (!was || boardNow.current !== was) return { ok: false, reason: "The board changed, so nothing was added. Try again." };
     if ("why" in got) return { ok: false, reason: got.why };
-    const [only, more] = got.things, view = live.current.view();
+    const kept = got.things.map((t) => keptOn(t, shared)), [only, more] = kept, view = live.current.view();
     if (only && !more && !to) { row.current = null; return put(only) ? { ok: true } : { ok: false, reason: NOT_ADDED }; }
     const middle = to ?? (view ? { x: view.x + view.w / 2, y: view.y + view.h / 2 } : { x: 0, y: 0 });
-    return live.current.put(thingCards(got.things, got.things.length > 4 ? 3 : 2), middle, addedWords(got.things)) ? { ok: true } : { ok: false, reason: NOT_ADDED };
+    return live.current.put(thingCards(kept, kept.length > 4 ? 3 : 2), middle, addedWords(kept)) ? { ok: true } : { ok: false, reason: NOT_ADDED };
   };
   const takeRows = async (rows: readonly TakenRow[], to: Pt | null): Promise<PagesAnswer> => {
     if (!on || !here) return { ok: false, reason: "Turn on Cards from your other apps in Settings › Advanced › Labs, then add it again." };
@@ -366,9 +385,9 @@ export function useThings(host: ThingsHost): Things {
   const names = columns.filter((c) => !c.now).map((c) => c.label).join("\n");
   useEffect(() => {
     if (!names) return;
-    const undo = names.split("\n").map((name) => commands.register({ id: `thing.move.${name}`, label: `Move to ${name}`, keywords: ["task", "column", "board", "state", "status", "card"], enabled: (c: CommandContext) => !c.presenting && c.selection.length === 1, run: () => go.current.find((c) => c.label === name)?.run() }));
+    const undo = names.split("\n").map((name) => commands.register({ id: `thing.move.${name}`, label: `${record ? "Change to" : "Move to"} ${name}`, keywords: ["task", "column", "board", "state", "status", "card"], enabled: (c: CommandContext) => !c.presenting && c.selection.length === 1, run: () => go.current.find((c) => c.label === name)?.run() }));
     return () => { for (const u of undo) u(); };
-  }, [names]);
+  }, [names, record]);
   const act = useRef({ open: () => {}, size: () => {}, start });
   act.current = { open: () => { if (only !== undefined) open(only); }, size: () => { if (only !== undefined) void resize(only); }, start };
   useEffect(() => {
@@ -384,10 +403,12 @@ export function useThings(host: ThingsHost): Things {
     return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
   }, [on]);
 
+  /** What its buttons call it: a record's name now, since a project's board keeps it by its app alone. */
+  const called = (t: Thing): string => { const s = stateOf(t); return (t.kind === "record" && s?.is === "known" && s.title) || t.title; };
   const ways: Way[] = only === undefined || !picked || (!label && !agent.ways.length) ? [] : [
     ...agent.ways,
-    ...(column && picked ? [{ key: "state", label: column, name: `${column}: move ${picked.title} to another column`, menu: "Move to another column", rank: 1, choices: columns }] : []),
-    ...(label ? [{ key: "open", label, name: `${label}: ${picked.title}`, icon, rank: agent.ways.length ? 4 : 0, press: () => { open(only); } }] : []),
+    ...(column && picked ? [{ key: "state", label: column, name: record ? `${column}: change the status of ${called(picked)}` : `${column}: move ${picked.title} to another column`, menu: record ? "Change its status" : "Move to another column", rank: 1, choices: columns }] : []),
+    ...(label ? [{ key: "open", label, name: `${label}: ${called(picked)}`, icon, rank: agent.ways.length ? 4 : 0, press: () => { open(only); } }] : []),
     ...(sizeLabel ? [{ key: "size", label: sizeLabel, name: `${sizeLabel} of ${picked.title}`, rank: agent.ways.length ? 6 : 2, press: () => { void resize(only); } }] : []),
   ];
   return {
@@ -395,7 +416,7 @@ export function useThings(host: ThingsHost): Things {
     name: (id) => { const t = cards.get(id); return t ? thingName(t, stateOf(t), 120) : null; },
     open,
     row: only !== undefined && label ? { label, icon, run: () => { open(only); } } : null,
-    rows: [...agent.rows, ...(columns.length ? [{ label: "Move to…", icon: "columns", run: () => {}, choices: columns }] : []), ...(only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [])],
+    rows: [...agent.rows, ...(columns.length ? [{ label: record ? "Change status…" : "Move to…", icon: "columns", run: () => {}, choices: columns }] : []), ...(only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [])],
     notice: moves.notice,
     add: canAdd ? start : null,
     rowsInto: on && here ? rowsWanted(isShared) : null,

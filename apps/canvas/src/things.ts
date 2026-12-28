@@ -1,5 +1,6 @@
 // Things of other apps on a board (docs/design/canvas-things.md): a task, a note, an event or a file as a live card, and anything else
-// an app lists in Mini's sidebar (a chat, a board, a folder) as a card that only opens it. The shape is an ordinary rectangle with one
+// an app lists in Mini's sidebar (a chat, a board, a folder) as a card that only opens it. A record of an app the team made in Builder
+// is a live card too, on a shared board as well: it is the workspace's own. The shape is an ordinary rectangle with one
 // more field, `thing`: which thing it is, and its title as it was when it was put there. The shape's `text` holds the same title, so
 // an older build draws a plain box with it.
 //
@@ -12,6 +13,8 @@ import { parseSource } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { appWords } from "@mini/types/itemDiscussion";
 import { isAppId } from "@mini/types/pageDrop";
+import type { RecordCard } from "@mini/types/recordCard";
+import { recordOfKey } from "@mini/types/recordLinks";
 import type { CopiedShapes } from "./boardClipboard";
 import type { SetupRow, WorkRow } from "@mini/types/agentWork";
 import { between } from "./fractional";
@@ -38,8 +41,10 @@ export interface SetupThing extends Titled { kind: "setup"; id: string; part?: "
 export interface AppThing extends Titled { kind: "app"; id: string }
 /** A personal session in Creative (personal boards only). */
 export interface SessionThing extends Titled { kind: "session"; id: string }
+/** A record that an app made in Builder shares with the workspace: that app, the record's key there, and what the app was called. */
+export interface RecordThing extends Titled { kind: "record"; app: string; key: string; from?: string }
 /** The kinds that are read again to say how they are now (thingReads.ts). */
-export type LiveThing = TaskThing | NoteThing | EventThing | FileThing | WorkThing | SetupThing | AppThing | SessionThing;
+export type LiveThing = TaskThing | NoteThing | EventThing | FileThing | WorkThing | SetupThing | AppThing | SessionThing | RecordThing;
 export type ThingKind = LiveThing["kind"];
 /** Anything else an app lists: a card with its title and its app that opens it. Nothing is asked about it. */
 export interface ItemThing extends Titled {
@@ -132,6 +137,12 @@ export const THINGS: { readonly [K in ThingKind]: KindRow<Extract<Thing, { kind:
     word: "Session", app: "dev.mini.creative", appName: "Creative", icon: "users", shared: false,
     read: byId, ref: (t) => t.id, open: (t) => main("dev.mini.creative", { session: t.id }), gone: "No longer in Creative",
   },
+  // Which app it is in differs from one record to the next, so `rowOf` says that. The workspace's own, so a shared board may have it.
+  record: {
+    word: "Record", app: "", appName: "This record", icon: "grid", shared: true,
+    read: (raw) => (isAppId(raw.app) && line(raw.key, ID_MAX) && recordOfKey(raw.key) ? { app: raw.app, key: raw.key, ...(line(raw.from, 60) ? { from: raw.from } : {}) } : null),
+    ref: (t) => JSON.stringify([t.app, t.key]), open: (t) => main(t.app, { sharedItem: t.key }), gone: "No longer in the app", many: "From apps your team made",
+  },
 };
 export const THING_KINDS = Object.keys(THINGS) as readonly ThingKind[];
 
@@ -160,8 +171,11 @@ const rowIn = (t: ItemThing) => {
   const rows = Object.hasOwn(APP_ROWS, t.app) ? APP_ROWS[t.app] : undefined, live = THING_KINDS.find((k) => THINGS[k].app === t.app);
   return { word: rows?.word ?? (live ? THINGS[live].word : "Item"), icon: rows?.icon, ...(t.shared ? null : rows?.params(t.id)) };
 };
+/** What the app of a record is called: as it was when the card was made, else by its id. */
+export const recordApp = (t: RecordThing): string => t.from ?? appWords(t.app);
 /** Any kind's row, for one thing: an item's is made from the app it is in. */
 function rowOf(t: Thing): KindRow<Thing> {
+  if (t.kind === "record") { const appName = recordApp(t); return { ...(THINGS.record as unknown as KindRow<Thing>), app: t.app, appName, gone: `No longer in ${appName}` }; }
   if (isLive(t)) return THINGS[t.kind] as unknown as KindRow<Thing>;
   const { word, icon, params } = { params: undefined, ...rowIn(t) }, appName = sentAppName(t.app) ?? appWords(t.app);
   return {
@@ -188,6 +202,8 @@ export function readThing(given: unknown): Thing | null {
       if (appId) raw = { ...given, kind: "app", id: appId };
     }
   }
+  // So was a record of an app the team made.
+  if (isObj(given) && given.kind === "item" && given.shared === true && recordOfKey(given.id)) raw = { ...given, kind: "record", key: given.id };
   if (!isObj(raw) || typeof raw.kind !== "string" || (raw.kind !== "item" && !Object.hasOwn(THINGS, raw.kind)) || !line(raw.title, TITLE_MAX)) return null;
   const own = raw.kind === "item" ? readItem(raw) : THINGS[raw.kind as ThingKind].read(raw), { place } = raw;
   if (!own || (place !== undefined && !(isObj(place) && line(place.workspace, ID_MAX) && (place.project === undefined || line(place.project, ID_MAX))))) return null;
@@ -242,9 +258,10 @@ export const thingIcon = (t: Thing): string => (t.kind !== "file" ? rowOf(t).ico
 export const sharedPlace = (scope: CollabScope | undefined): ThingPlace | null =>
   !scope || scope.kind === "personal" ? null : { workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}) };
 export type Where = "here" | "project" | "workspace";
-/** Whether a thing is from this place, or from another project or workspace. One that does not say is from here. */
+const bare = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
+/** Whether a thing is from this place, or from another project or workspace. One that does not say is from here. A record is all of its workspace's. */
 export const whereFrom = (t: Thing, here: ThingPlace): Where =>
-  !t.place || (t.place.workspace === here.workspace && t.place.project === here.project) ? "here" : t.place.workspace === here.workspace ? "project" : "workspace";
+  t.kind === "record" ? (!t.place || bare(t.place.workspace) === bare(here.workspace) ? "here" : "workspace") : !t.place || (t.place.workspace === here.workspace && t.place.project === here.project) ? "here" : t.place.workspace === here.workspace ? "project" : "workspace";
 
 /**
  * The ops as they may be written: a `thing` that does not read is taken off, and so is, on a board other people can open (`shared`,
@@ -271,9 +288,16 @@ export function splitThings(ops: DocOp[], shared: ThingPlace | null): DocOp[] {
 export function wentPlain(shapes: Iterable<Shape>, shared: ThingPlace | null): string | null {
   const lost = !shared ? [] : [...shapes].flatMap((s) => { const t = thingOf(s, false); return t && !(rowOf(t).shared && whereFrom(t, shared) === "here") ? [t] : []; });
   if (!lost.length) return null;
-  const why = lost.some((t) => !rowOf(t).shared) ? "Only tasks can stay live on a shared board" : "Only tasks from this board's own Board can stay live here";
+  const why = lost.some((t) => !rowOf(t).shared) ? "Only tasks and records from your team's apps can stay live on a shared board"
+    : lost.some((t) => t.kind !== "record") ? "Only tasks from this board's own Board can stay live here" : "Only records from this workspace can stay live here";
   return `${why}, so ${lost.length === 1 ? "this was added as a plain box" : "these were added as plain boxes"}.`;
 }
+
+/**
+ * A thing as it is kept on a board. Everyone who can open a project's board sees the words that are kept on it, and somebody may be in the
+ * project and not in the workspace, so there a record is kept by its app alone, and its card says the rest to whoever may read it.
+ */
+export const keptOn = (t: Thing, shared: ThingPlace | null): Thing => (t.kind === "record" && shared?.project ? { ...t, title: oneTitle(`A record in ${recordApp(t)}`) } : t);
 
 /** The size of a new card, and the space between several: the button under one fits in it. */
 export const THING_CARD = { w: 240, h: 112, apart: 32 } as const;
@@ -359,12 +383,15 @@ export interface KnownThing {
   calls?: true;
   /** The Agent's work or setup behind the card, and what a large card says of it: both came with the answer, so nothing more is asked (workCards.ts). */
   work?: WorkRow; setup?: SetupRow; inside?: InsideWords;
+  /** The record behind the card, as Mini reads it for this person (recordMove.ts). */
+  record?: RecordCard;
 }
 /**
  * `waiting`: not asked yet, or the answer is on its way. `gone`: its app answered and it is certainly not there. `unread`: anything
- * else, with why in words, and `off` when its app is not here to open it either. `was` is what was known before.
+ * else, with why in words, and `off` when its app is not here to open it either. `shut`: it is not this person's to read any more, so what was
+ * known of it goes too. `was` is what was known before.
  */
-export type ThingState = { is: "waiting" } | KnownThing | { is: "gone"; was?: KnownThing } | { is: "unread"; why: string; off?: true; was?: KnownThing };
+export type ThingState = { is: "waiting" } | KnownThing | { is: "gone"; was?: KnownThing } | { is: "unread"; why: string; off?: true; shut?: true; was?: KnownThing };
 export const WAITING: ThingState = { is: "waiting" };
 export const cannotRead = (kind: ThingKind): ThingState => ({ is: "unread", why: `${THINGS[kind].appName} can't be read now` });
 /** Mini lists only the actions of apps that are on, so an app that is off and one that is not there look the same. */
@@ -373,8 +400,9 @@ export const fromElsewhere = (where: Where): ThingState => ({ is: "unread", why:
 
 /** What came of a new look, beside what was known: an answer that did not come keeps the last one. */
 export const nextState = (was: ThingState | undefined, now: ThingState): ThingState => {
+  if (now.is === "unread" && now.shut) return now;
   const known = was?.is === "known" ? was : was?.is === "unread" || was?.is === "gone" ? was.was : undefined;
-  return (now.is === "unread" || now.is === "gone") && known ? { ...now, was: known } : now;
+  return (now.is === "unread" || now.is === "gone") && known ? { ...now, was: now.was ?? known } : now;
 };
 
 /** What a card shows: its title, the muted words under it, and at its foot the app it opens in with its icon, and a pill or when it was edited. */
@@ -384,8 +412,8 @@ export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offere
   // Nothing is asked about an item, so its muted words say what it is.
   if (!isLive(t)) return { ...base, line: rowOf(t).word, gone: false };
   // What is gone, or whose app is off, opens nowhere else: the foot names the app the words are about.
-  if (state.is === "gone") return { ...base, app: THINGS[t.kind].appName, line: THINGS[t.kind].gone, gone: true };
-  if (state.is === "unread") return { ...base, ...(state.off ? { app: THINGS[t.kind].appName } : {}), line: state.why, gone: false };
+  if (state.is === "gone") return { ...base, app: rowOf(t).appName, line: rowOf(t).gone, gone: true };
+  if (state.is === "unread") return { ...base, ...(state.off ? { app: rowOf(t).appName } : {}), line: state.why, gone: false };
   return {
     ...base, line: known?.line ?? "", ...(known?.late ? { late: known.late } : {}),
     ...(known?.state ? { pill: { text: known.state, done: known.done === true, ...(known.calls ? { calls: true } : {}) } } : {}), ...(known?.when ? { when: known.when } : {}), gone: false, ...(known?.work ? { far: true as const } : {}),
@@ -400,8 +428,9 @@ export function thingName(t: Thing, state: ThingState = WAITING, most = TITLE_MA
   const row = rowOf(t), face = isLive(t) ? thingFace(t, state) : { ...thingFace(t), line: "" }, chars = [...face.title];
   const title = chars.length > most ? `${chars.slice(0, most).join("").trimEnd()}…` : face.title;
   const small = (s: string) => s.charAt(0).toLowerCase() + s.slice(1), inApp = `in ${row.appName}`, said = face.line.startsWith(row.appName) ? face.line : small(face.line);
-  return `${row.word}: ${[title, ...(state.is === "gone" || state.is === "unread" ? [said] : [...(face.pill ? [face.pill.text] : []), ...(face.late ? [small(face.late)] : []), ...(face.when ? [small(face.when)] : []), inApp])].join(", ")}`;
+  const word = (state.is === "known" && state.record?.kind) || row.word;
+  return `${word}: ${[title, ...(state.is === "gone" || state.is === "unread" ? [said] : [...(face.pill ? [face.pill.text] : []), ...(face.late ? [small(face.late)] : []), ...(face.when ? [small(face.when)] : []), inApp])].join(", ")}`;
 }
 
-/** Why a shared board is offered tasks only. */
-export const SHARED_WHY = "Other people can open this board, so only tasks from its own Board can go on it. Notes, events and files stay on your own boards.";
+/** Why a shared board is offered these only. */
+export const SHARED_WHY = "Other people can open this board, so only tasks from its own Board and records from your team's apps can go on it. Notes, events and files stay on your own boards.";

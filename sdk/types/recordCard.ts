@@ -85,3 +85,24 @@ export function parseLooked(raw: unknown): Looked[] | null {
 export const withChoice = (r: RecordCard, to: RecordChoice): RecordCard => (r.status ? { ...r, status: { ...r.status, value: to.value, label: to.label, done: to.done } } : r);
 /** The choice its status is now, or null when it is none of them. */
 export const choiceOf = (r: RecordCard): RecordChoice | null => r.status?.choices.find((c) => c.value === r.status?.value) ?? null;
+
+// ---------------------------------------------------------------- in words, the same on every card
+
+const dayAt = (day: string): Date => new Date(`${day}T00:00`);
+/** "Call today 9:30 AM", "Call 30 Dec", "Renewal 4 Jan 2028": the year only when it is another one. */
+export function recordDateWords(d: RecordDate, now: number): string {
+  const day = dayAt(d.day), today = new Date(now), off = Math.round((day.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
+  if (Number.isNaN(day.getTime())) return "";
+  const on = off === 0 ? "today" : off === 1 ? "tomorrow" : off === -1 ? "yesterday" : day.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+  return `${d.label} ${on}${d.time ? ` ${new Date(`${d.day}T${d.time}`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}`;
+}
+/** What it is and its dates, in one line: "Lead · Call 30 Dec". */
+export const recordLine = (r: RecordCard, now: number): string => [r.kind, ...r.dates.map((d) => recordDateWords(d, now))].filter(Boolean).join(" · ");
+/** Why a card can't say how its record is now. `app`: what the app is called. "" while it can. */
+export function lookedWhy(l: Looked, app: string): string {
+  if (l.is === "gone") return `No longer in ${app}`;
+  if (l.is === "closed") return "Not shared with you now";
+  if (l.is === "noApp") return `${app} is off or not installed`;
+  const was = l.is === "away" && l.record?.status?.label;
+  return l.is !== "away" ? "" : was ? `Was ${was}. Can't be read now` : "Can't be read now";
+}
