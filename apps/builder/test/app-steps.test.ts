@@ -83,9 +83,9 @@ describe("one person", () => {
     expect(() => jobs.update("a", { status: "Done" })).toThrow("Still to do before this job is finished: Keys returned.");
   });
   it("is not finished by what the app does by itself while something is left to do", async () => {
-    const jobs = { ...JOBS, fields: { ...JOBS.fields, paid: "yesno" }, rules: { "paid: yes": { status: "Done", repeats: "Every week" } } };
+    const jobs = { ...JOBS, fields: { what: "text!", status: JOBS.fields.status, paid: "yesno", next: "text" }, rules: { "paid: yes": { status: "Done", next: "Send the bill" } } };
     const { jobs: table, steps } = api(await alone([job("a", { paid: false }), job("b", { paid: false })], html({ jobs, notes: NOTES })));
-    expect(table.update("a", { paid: true })).toMatchObject({ paid: true, status: "Planned", repeats: "Every week" });
+    expect(table.update("a", { paid: true })).toMatchObject({ paid: true, status: "Planned", next: "Send the bill" });
     for (const s of steps("b")?.list ?? []) steps("b")?.set(s.id, true);
     expect(table.update("b", { paid: true })).toMatchObject({ paid: true, status: "Done" });
   });
