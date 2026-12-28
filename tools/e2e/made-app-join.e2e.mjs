@@ -171,11 +171,22 @@ try {
     await asha.view.getByRole("combobox", { name: "What Priya can do" }).or(asha.view.getByRole("button", { name: "What Priya can do" })).first().click();
     await asha.view.getByRole("option", { name: /^Can add/ }).click(); await asha.view.waitForTimeout(1500); await asha.picture("7-who-can");
     await asha.view.keyboard.press("Escape");
+    // Priya is writing a comment on the one that goes: what she wrote goes along to the one that stays.
+    await bar(priya).getByRole("button", { name: "Comment", exact: true }).click(); await bar(priya).getByRole("button", { name: /^Birch Garden Ltd/ }).click();
+    await bar(priya).getByRole("textbox").fill("Is the gate still on the left?");
     await ben.press("Records"); await ben.press("Find the same one twice"); await ben.says("The same customer twice");
     await ben.press("Join into one");
     for (const p of [asha, ben, priya, lee]) { await p.sees("#list", ["Birch Gardens, Bergen, 555 0101", "Elm Street Bakery, Oslo"]); await p.sees("#visits", ["Mow the lawn for Birch Gardens", "Trim the hedge for Birch Gardens"]); }
     must((await priya.frame().evaluate((id) => window.nameAt(id), ids[0])) === "Birch Gardens", "the old id finds nothing for Priya");
     await ben.picture("8-shared-joined");
+    await until("Priya's comment to be about the one that stayed", async () => /Comments on Birch Gardens/.test(await bar(priya).innerText()));
+    must((await bar(priya).getByRole("textbox").inputValue()) === "Is the gate still on the left?", "what Priya was writing is gone");
+    await priya.picture("8-comment-goes-along");
+    await bar(priya).getByRole("textbox").press("Control+Enter");
+    await until("Ben to see Priya's comment", async () => /1 comment/.test(await bar(ben).innerText().catch(() => "")) || /1 comment/.test(await ben.frame().locator("body").innerText()));
+    // The words of welcome of a new app lie over the page.
+    const met = priya.button("Got it"); if (await met.isVisible()) await met.click();
+    await bar(priya).getByRole("button", { name: "Back", exact: true }).click(); await bar(priya).getByRole("button", { name: "Close", exact: true }).click();
     await ben.press("Undo");
     for (const p of [asha, ben, priya, lee]) { await p.sees("#list", BEFORE); await p.sees("#visits", VISITS); }
   });

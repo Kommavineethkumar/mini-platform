@@ -54,6 +54,8 @@ export interface Views {
   onChange(fn: () => void): void;
   /** Every name a field of the table has had, today's first, and the words of its choice that are called something else today. */
   field?(name: string): { names: string[]; was: Record<string, string> };
+  /** The record a view goes by, or the one it was joined into. */
+  linked?(name: string, id: string): string;
 }
 /** A field of the table as far as a view goes by it (records.ts `TableField`). */
 export interface ViewField { name: string; moved?: readonly { name: string }[]; was?: Record<string, string> }
@@ -61,7 +63,7 @@ export interface ViewField { name: string; moved?: readonly { name: string }[]; 
 export const VIEW_LIMITS = { own: 30, name: 40, state: 4000 } as const;
 
 /** Serialised into the page (records.ts): nothing here may come from outside. */
-export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null, fields: (table: string) => readonly ViewField[] = () => [], word: "view" | "template" = "view"): (table: string) => Views {
+export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null, fields: (table: string) => readonly ViewField[] = () => [], word: "view" | "template" = "view", nowId: (table: string, field: string, id: string) => string = (_t, _f, id) => id): (table: string) => Views {
   type Kept = { id: string; name: string; state: ViewState };
   type Theirs = Kept & { table: string; by: string; rev: number };
   const subs = new Set<() => void>();
@@ -203,6 +205,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
       const f = all.find((x) => x.name === name) ?? all.find((x) => x.moved?.some((o) => o.name === name)) ?? all.find((x) => x.name.toLowerCase() === low);
       return { names: f ? [f.name, ...(f.moved ?? []).map((o) => o.name)] : [], was: { ...f?.was } };
     },
+    linked: (name, id) => nowId(table, name, id),
   });
 }
 
@@ -358,7 +361,9 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   const names = (k) => (api && api.field ? api.field(k).names : []), oldest = (k) => (names(k)[0] === k ? names(k).filter((n) => names(n)[0] === k).at(-1) : k), today = (k) => (o.keys().includes(k) ? k : names(k).find((n) => o.keys().includes(n)));
   const turn = (s, name, word) => ({ ...s, ...(s.by ? { by: Object.fromEntries(Object.entries(s.by).map(([k, x]) => [name(k) || k, word(k, x)])) } : {}), ...(s.sort ? { sort: s.sort.replace(/[^-].*/, (k) => name(k) || k) } : {}) });
   const out = (s) => turn(s, oldest, (k, x) => x);
-  const fit = (v) => ({ ...v, odd: Object.keys(v.state.by || {}).some((k) => !today(k)), state: turn(v.state, (k) => today(k) || names(k)[0], (k, x) => { const was = api.field ? api.field(k).was : {}; return Object.hasOwn(was, x) ? was[x] : x; }) });
+  // A linked record that was joined into another is that one now, in what is on screen as in what was kept.
+  const go = (k, x) => (api && api.linked ? api.linked(today(k) || k, x) : x), along = (s) => turn(s, (k) => k, go);
+  const fit = (v) => ({ ...v, odd: Object.keys(v.state.by || {}).some((k) => !today(k)), state: turn(v.state, (k) => today(k) || names(k)[0], (k, x) => { const was = api.field ? api.field(k).was : {}; return Object.hasOwn(was, x) ? was[x] : go(k, x); }) });
   const all = () => (api ? api.list() : []).filter((v) => (v.state.at || "") === (o.at || "")).map(fit), one = () => all().find((v) => v.id === at && !v.odd) || null;
   const hold = (id) => {
     at = id;
@@ -443,6 +448,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();
+      if (stood) { stood = along(stood); took = JSON.stringify(along(JSON.parse(took))); }
       const v = at ? one() : null;
       if (v && JSON.stringify(v.state) !== took) {
         if (same(now(), stood || first)) take(v, true);

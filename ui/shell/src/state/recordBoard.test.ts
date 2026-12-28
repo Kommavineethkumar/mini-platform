@@ -5,7 +5,7 @@ import type { Context } from "@mini/types";
 import { beforeEach, expect, it, vi } from "vitest";
 import { linkOf, readAddWork, stored } from "../../../../apps/teamboard/src/linkedWork";
 
-const h = vi.hoisted(() => ({ opened: [] as { appId: string; params?: Record<string, unknown>; context?: Context }[], links: {} as Record<string, unknown>, away: false, declared: true }));
+const h = vi.hoisted(() => ({ opened: [] as { appId: string; params?: Record<string, unknown>; context?: Context }[], links: {} as Record<string, unknown>, leads: {} as Record<string, unknown>, away: false, declared: true }));
 vi.mock("./store", async (orig) => ({ ...(await orig<object>()), openView: (o: (typeof h.opened)[number]) => { h.opened.push(o); return o.context ? null : "v1"; } }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -13,7 +13,7 @@ vi.mock("../api/client", async (orig) => {
     output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } };
   const req = async (_m: string, path: string) => {
     if (h.away) throw new m.HostError(503, { code: "offline", message: "away" } as never);
-    return { head: 1, entries: path.includes("k3y9k3y9.links") && path.includes("workspace/acc%2Fws/") ? Object.fromEntries(Object.entries(h.links).map(([id, value]) => [id, { value, seq: 1, by: "u_ben", at: 1 }])) : {} };
+    return { head: 1, entries: path.includes("k3y9k3y9.t-leads") ? h.leads : path.includes("k3y9k3y9.links") && path.includes("workspace/acc%2Fws/") ? Object.fromEntries(Object.entries(h.links).map(([id, value]) => [id, { value, seq: 1, by: "u_ben", at: 1 }])) : {} };
   };
   return { ...m, req, api: { ...m.api, actions: async () => (h.declared ? [list] : []) } };
 });
@@ -38,7 +38,7 @@ const task = (o: object = {}) => { h.links["task:leads:r1"] = { v: 1, task: "t1"
 const said = () => toasts.value.map((t) => t.text);
 
 beforeEach(() => {
-  Object.assign(h, { opened: [], links: {}, away: false, declared: true });
+  Object.assign(h, { opened: [], links: {}, leads: {}, away: false, declared: true });
   status.value = "online" as never; toasts.value = []; contexts.value = tree(); apps.value = [app(BOARD), app(APP)] as never;
   for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
 });
@@ -94,4 +94,12 @@ it("says that it could not read a record its app does not declare, and still ope
   h.declared = true; h.away = true; for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
   await press();
   expect(h.opened).toMatchObject([{ params: { addWork: { title: "Acme" } } }]);
+});
+
+it("opens the task that was made for a record which was joined into this one", async () => {
+  task();
+  h.leads = { r2: { value: { name: "Acme Ltd", "~:joined": ["r1"] }, seq: 1, by: "u_ben", at: 1 } };
+  await press("record:leads:r2");
+  expect(h.opened.filter((o) => (o as { params?: { addWork?: unknown } }).params?.addWork)).toEqual([]);
+  expect(h.opened.length).toBeGreaterThan(0);
 });

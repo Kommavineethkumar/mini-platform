@@ -190,6 +190,24 @@ describe("a person's own choice", () => {
     expect(heard()).toEqual([expect.stringMatching(/^ben: Acme, visit today at .*(?:15|3).00.*\(Leads\)$/)]);
   });
 
+  it("stays with a record that was joined into another, which is not told a second time either", async () => {
+    // Priya asked about the first one, and Ben has heard of it.
+    await at("priya"); await setLead(scopeOf("priya"), APP, KEY, 1); await at("ben");
+    expect(heard()).toEqual(["ben: Acme, due today (Leads)"]);
+    vi.setSystemTime(new Date(2026, 11, 28, 11)); put("r2", { name: "Acme Ltd", owner: "Ben Ode", due: "2026-12-30", "~:joined": ["r1"] }); write("sara", APP, `${TEAM}.t-leads`, [{ op: "del", id: "r1" }]);
+    vi.setSystemTime(new Date(2026, 11, 30, 11)); await everybody();
+    expect(heard()).toHaveLength(1);
+    // Under the old link and the new one it is the same choice, and a new one is kept for the one that stayed.
+    const now = KEY.replace("r1", "r2");
+    for (const key of [KEY, now]) { await at("priya"); expect(await remindersOf(scopeOf("priya"), APP, key)).toMatchObject({ title: "Acme Ltd", lead: 1 }); }
+    await setLead(scopeOf("priya"), APP, KEY, -1);
+    expect(await remindersOf(scopeOf("priya"), APP, now)).toMatchObject({ lead: -1 });
+    await at("ben"); await setLead(scopeOf("ben"), APP, now, -1);
+    put("r2", { name: "Acme Ltd", owner: "Ben Ode", due: "2027-01-04", "~:joined": ["r1"] });
+    vi.setSystemTime(new Date(2027, 0, 4, 10)); await everybody();
+    expect(heard()).toHaveLength(1);
+  });
+
   it("is gone with the record, and with its date", async () => {
     await at("ben");
     put("r1", { owner: "Ben Ode" }); expect(await remindersOf(scopeOf("ben"), APP, KEY)).toBeNull();

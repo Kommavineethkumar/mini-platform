@@ -208,6 +208,14 @@ describe("the same one twice", () => {
     expect((get("people", "a") as unknown as Record<string, unknown>)[JOINED_FROM]).toEqual(["c", "b"]);
     expect([joinedInto(rows("people"), "c")?.id, joinedInto(rows("people"), "z")]).toEqual(["a", undefined]);
   });
+  it("takes over what Mini keeps beside the fields of the ones that go, and leaves with them where they stood", () => {
+    const { bulk } = kept({ people: [
+      rec("people", "a", { name: "A", "~:labels": ["VIP"], "~:no": 4 }), rec("people", "b", { name: "B", "~:labels": ["Late", "VIP"], "~:pin": true, "~:no": 7, "~:at": "m", "~at:name": 5 }),
+      rec("people", "c", { name: "C", "~:old": { at: 1, by: "x" }, "~:s.1": { by: "Ana" }, "~:labels": ["New"] }),
+    ] });
+    const [move] = bulk.join(spec("people"), "a", ["a", "b", "c"]).moves, marks = Object.fromEntries(Object.entries(move?.to ?? {}).filter(([k]) => k.startsWith("~")));
+    expect(marks).toEqual({ "~:labels": ["VIP", "Late", "New"], "~:no": 4, "~:pin": true, "~:s.1": { by: "Ana" }, [JOINED_FROM]: ["b", "c"] });
+  });
 });
 
 describe("a table as large as it may be", () => {

@@ -447,7 +447,16 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     };
     // Which it was joined from, and which those were: whatever knew one of them finds this one.
     const said = (r: AppRecord) => { const v = joined && (r as Record<string, unknown>)[joined.field]; return Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : []; };
-    if (joined) edit(t.name, kept, { ...filled, [joined.field]: Array.from(new Set([...said(kept), ...others.flatMap((r) => [...said(r), r.id])])).slice(-joined.most) });
+    // What Mini keeps beside the fields of the others (a pin, a tick at a step, labels) is about this one now: lists stay whole, and
+    // what this one says itself stands. What says where one record stands (its place, its number, put away) goes with that record.
+    const beside: Record<string, unknown> = {};
+    if (joined) for (const r of others) for (const [k, v] of Object.entries(r)) {
+      if (!k.startsWith("~:") || k === joined.field || /^~:(at|no|old)$/.test(k)) continue;
+      const own = beside[k] ?? (kept as Record<string, unknown>)[k];
+      if (tools.blank(own)) beside[k] = v;
+      else if (Array.isArray(own) && Array.isArray(v)) beside[k] = [...own, ...v.filter((x) => !own.some((o) => same(o, x)))];
+    }
+    if (joined) edit(t.name, kept, { ...filled, ...beside, [joined.field]: Array.from(new Set([...said(kept), ...others.flatMap((r) => [...said(r), r.id])])).slice(-joined.most) });
     else if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
     let links = 0;
     for (const { o, f } of linksTo(t))

@@ -694,7 +694,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     for (const [t, room] of opened) {
       const had = [...shown.keys()].filter((k) => k.startsWith(`${t}/`)).map((k) => k.slice(t.length + 1));
       track(t, room, new Set([...had, ...room.entries().map((e) => e.id)]));
-      room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") call(tableSubs.get(t) ?? []); look(); });
+      // One that went, or took in another, can be the one whose comments are open: that is told also when it is no news.
+      room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") { call(tableSubs.get(t) ?? []); if (e.removed.length || e.entries.some((x) => joinedFrom(x.value).length)) call(stateSubs); } look(); });
       room.subscribe("presence", () => { look(); meets.came(); });
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
@@ -1397,11 +1398,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   /** Something said about a shared record: in a talk (`re`), or decided in a meeting (`meet`). */
   async function speak(t: string, id: string, said: string, { re, meet }: { re?: string | undefined; meet?: string }) {
     const text = words(said), room = talkable();
-    if (!roomOf(t)?.get(id)) throw new Error("Someone removed this record.");
+    // About one that was joined into another a moment ago: it is said about that one.
+    const on = joinedHomes(rooms ?? new Map())(t, id);
+    if (!on) throw new Error("Someone removed this record.");
     await spare(room);
     // An answer to an answer goes on in the same talk.
     const to = re === undefined ? undefined : readComment(room.get(re)?.value)?.re ?? re;
-    try { await room.update(newKey("c-"), { t, r: id, text, ...(to ? { re: to } : {}), ...(meet ? { meet } : {}), ...signed() }); } catch (e) { throw plain(e); }
+    try { await room.update(newKey("c-"), { t, r: on, text, ...(to ? { re: to } : {}), ...(meet ? { meet } : {}), ...signed() }); } catch (e) { throw plain(e); }
   }
 
   const linked = (table: string, id: string): RecordLinks => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }, joinedFrom(roomOf(table)?.get(id)?.value), me().id) : NO_LINKS; };

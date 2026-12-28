@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // A team going through its shared records together: the rules, and what people see.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isRunning, leftOf, markedLater, meetingValue, movedTo, newMeeting, readMeeting, stepFrom, sumOf, sumText, teamMeets, type Meeting } from "../src/teamMeet";
+import { asJoined, isRunning, leftOf, markedLater, meetingValue, movedTo, newMeeting, readMeeting, stepFrom, sumOf, sumText, teamMeets, type Meeting } from "../src/teamMeet";
 import { mountMeetings, type MeetTeam, type MeetView } from "../src/teamMeetView";
+import { homeIn } from "../src/joinedRecords";
 import type { KeptThing, TeamKept } from "../src/teamKept";
 import type { TeamComment, TeamState } from "../src/teamRecords";
 
@@ -39,6 +40,16 @@ describe("the rules of a meeting", () => {
     expect(sum).toEqual({ decided: [{ id: "a", said: [{ text: "Buy it", by: "Asha" }] }, { id: "b", said: [{ text: "Ask\nagain", by: "Ben" }] }], later: ["b"], none: ["c"], missed: ["d"] });
     expect(sumText(m, sum, (id) => id.toUpperCase(), "3 May")).toBe("Requests\n3 May, led by Asha Rao\n\nDecided\n- A: Buy it (Asha)\n- B: Ask again (Ben)\n\nFor next time\n- B\n- D\n\nTalked about, nothing decided\n- C");
   });
+  it("takes two that were made one as one: gone through once, with what was put off and talked about of both", () => {
+    const m = markedLater(movedTo(start(["a", "b", "c", "d"]), 2, NOW), 2, true, NOW), home = (id: string) => (id === "c" ? "a" : id), now = asJoined(m, home), there = (id: string) => id !== "c";
+    expect(now.ids).toEqual(["a", "b", "a", "d"]);
+    expect([stepFrom(now, 1, 1, there), stepFrom(now, 2, -1, there), stepFrom(now, 0, 1, there)]).toEqual([3, 1, 1]);
+    expect(leftOf(now)).toEqual(["a", "b", "d"]);
+    expect(sumOf(now, [{ id: "a", text: "Buy it", by: "Asha" }], there)).toEqual({ decided: [{ id: "a", said: [{ text: "Buy it", by: "Asha" }] }], later: ["a"], none: [], missed: ["b", "d"] });
+    // Nothing was joined, or it was taken back: the meeting is what it was.
+    expect(asJoined(m, (id) => id)).toBe(m);
+    expect(asJoined(m, () => undefined)).toBe(m);
+  });
   it("says who is there in the room that is open anyway", () => {
     const set = vi.fn(), peers = [{ id: "ben", name: "Ben Cole", live: { meet: "m-1" } }, { id: "priya", name: "Priya" }, { id: "asha", name: "Asha Rao", live: { meet: "m-1" } }];
     let room: unknown;
@@ -70,7 +81,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(
 /** What the Portal has, for everyone in the test. */
 function portal() {
   const meets = new Map<string, { value: object; rev: number }>(), comments: (TeamComment & { who: string })[] = [], subs = new Set<() => void>(), present = new Map<string, string | null>();
-  const records = ["a", "b", "c"].map((id, i) => ({ table: "requests", id, value: { title: { a: "Projector", b: "Chairs", c: "Heater" }[id] ?? id, createdAt: i }, at: NOW }));
+  const records = ["a", "b", "c"].map((id, i) => ({ table: "requests", id, value: { title: { a: "Projector", b: "Chairs", c: "Heater" }[id] ?? id, createdAt: i } as Record<string, unknown>, at: NOW }));
   return { meets, comments, records, subs, present, tell: () => { for (const s of [...subs]) s(); } };
 }
 type Hub = ReturnType<typeof portal>;
@@ -78,7 +89,7 @@ function person(hub: Hub, me: { id: string; name: string }, o: { state?: Partial
   let state = { using: "team", talk: true, opening: false, readOnly: false, offline: false, removed: false, ...o.state } as TeamState;
   const team = {
     state: () => state, onState: (cb: () => void) => { hub.subs.add(cb); return () => hub.subs.delete(cb); }, me: () => me, records: () => hub.records,
-    comments: (_t?: string, id?: string) => hub.comments.filter((c) => id === undefined || c.id === id).map((c) => ({ ...c, mine: c.who === me.id })),
+    comments: (_t?: string, id?: string) => hub.comments.map((c) => ({ ...c, id: homeIn(hub.records, c.id)?.id ?? c.id })).filter((c) => id === undefined || c.id === id).map((c) => ({ ...c, mine: c.who === me.id })),
     decide: vi.fn(async (table: string, id: string, text: string, meet: string) => { hub.comments.push({ key: `c${hub.comments.length}`, table, id, text, meet, by: me.name, who: me.id, mine: true, at: Date.now() }); hub.tell(); }),
     uncomment: vi.fn(async (key: string) => { hub.comments.splice(hub.comments.findIndex((c) => c.key === key), 1); hub.tell(); }),
     meets: {
@@ -183,6 +194,33 @@ describe("a meeting, as people see it", () => {
     asha.view.offer()?.run(); await settle();
     expect(asha.root.querySelector("label.pick")?.textContent).toMatch(/^Left from Requests, .*2$/);
     expect(asha.dialog().textContent).toContain("Earlier meetings");
+  });
+  it("goes on with two of its records made one, keeps what was decided about both, and gives each its place again when that is undone", async () => {
+    const { hub, asha, ben } = await both(), row = (id: string) => hub.records.find((r) => r.id === id) as (typeof hub.records)[number], ids = () => asha.names(asha.dock());
+    await asha.write("Rent one"); await asha.press("Save and go on");
+    await ben.write("Ask for two prices");
+    // Somebody joins the chairs into the projector while Ben is writing about them.
+    const chairs = row("b"), was = row("a").value;
+    row("a").value = { ...was, "~:joined": ["b"] }; hub.records.splice(1, 1); hub.tell(); await settle();
+    expect(ben.text()).toContain("Projector");
+    expect(ben.text()).not.toContain("somebody removed");
+    expect(ben.root.querySelector("textarea")?.value).toBe("Ask for two prices");
+    await ben.press("Save decision");
+    expect(hub.comments.map((c) => [c.id, c.text])).toEqual([["a", "Rent one"], ["a", "Ask for two prices"]]);
+    expect(asha.text()).toContain("Decided: Rent one");
+    await asha.press("All 3");
+    expect(ids().filter((x) => /^(Projector|Chairs|Heater)/.test(x))).toEqual(["ProjectorNow · Decided", "Heater", "Projector"]);
+    await asha.press("Hide list");
+    await asha.press("Next time");
+    expect(asha.dock().querySelector("[data-key=later]")?.getAttribute("aria-pressed")).toBe("true");
+    await asha.press("Next");
+    expect(asha.open).toHaveBeenLastCalledWith("requests", "c");
+    // What is kept still says which it began with.
+    expect(at(hub)).toMatchObject({ ids: ["a", "b", "c"], at: 2, later: [1] });
+    row("a").value = was; hub.records.splice(1, 0, chairs); hub.tell(); await settle();
+    await asha.press("Back");
+    expect(asha.open).toHaveBeenLastCalledWith("requests", "b");
+    expect(asha.text()).toContain("Chairs");
   });
   it("can be led on by someone else, and two presses at once end where the first one went", async () => {
     const { hub, asha, ben } = await both();

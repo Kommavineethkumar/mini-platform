@@ -39,7 +39,9 @@ function workspace() {
 const local = (m = new Map<string, string>()) => ({ m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) });
 let store = local();
 let known: ViewField[] = [];
-const keeper = (team: () => TeamViews | null = () => null) => viewKeeper({ addEventListener: () => {} }, store, VIEW_LIMITS, team, () => (team() ? "Office" : null), () => known, "template");
+/** Clients that were joined into another (records.ts `nowId`). */
+let goneInto: Record<string, string> = {};
+const keeper = (team: () => TeamViews | null = () => null) => viewKeeper({ addEventListener: () => {} }, store, VIEW_LIMITS, team, () => (team() ? "Office" : null), () => known, "template", (_t, f, id) => (f === "client" ? (goneInto[id] ?? id) : id));
 
 // ---- the form ------------------------------------------------------------------------------------------
 
@@ -115,6 +117,22 @@ describe("what a new record starts from", () => {
     expect($("#form .mk-start [role=status]").textContent).toBe("Fills in: Name, Kind, Client, Cost, Due, Seen, Ready");
     start("Blank");
     expect(form.dirty()).toBe(false);
+  });
+
+  it("names the client that stayed where the one it was kept with was joined into another, and that one again when it comes back", async () => {
+    await open();
+    await api.save({ name: "Laptop", state: { set: { kind: "Laptop", client: "c1" } } });
+    const all = rows.clients;
+    rows.clients = [{ id: "c2", name: "Birch" }];
+    goneInto = { c1: "c2" };
+    try {
+      await open();
+      start("Laptop");
+      expect(form.read()).toMatchObject({ kind: "Laptop", client: "c2" });
+    } finally { rows.clients = all as Row[]; goneInto = {}; }
+    await open();
+    start("Laptop");
+    expect(form.read()).toMatchObject({ kind: "Laptop", client: "c1" });
   });
 
   it("leaves what was typed and what the app gave, and the next one takes back only what the last one filled in", async () => {

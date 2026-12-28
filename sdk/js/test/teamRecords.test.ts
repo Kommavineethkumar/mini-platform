@@ -1276,11 +1276,18 @@ describe("what people say about a record", () => {
     const { sam, kim } = await both();
     await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
     await kim.comment("deals", "a", "On the old one"); await sam.comment("deals", "b", "On the new one"); await settle();
-    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle();
+    // What is drawn beside the records hears of it once both have arrived, news or not.
+    let drawn: string[] = [];
+    const off = kim.onState(() => { drawn = kim.records().filter((r) => r.table === "deals").map((r) => r.id).sort(); });
+    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle(); off();
+    expect(drawn).toContain("b"); expect(drawn).not.toContain("a");
     for (const t of [sam, kim]) expect(t.comments("deals", "b").map((c) => c.text)).toEqual(["On the old one", "On the new one"]);
     expect(kim.comments().map((c) => c.id)).toEqual(["b", "b"]);
+    // Somebody was still writing about the one that went: it is said about the one that stayed.
+    await kim.comment("deals", "a", "Still writing"); await settle();
+    expect(lines(sam, "b").at(-1)).toBe("Kim: Still writing");
     await sam.store("deals").set("a", { name: "Acme" }); await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
-    expect([lines(sam, "a"), lines(sam, "b")]).toEqual([["Kim: On the old one"], ["me: On the new one"]]);
+    expect([lines(sam, "a"), lines(sam, "b")]).toEqual([["Kim: On the old one"], ["me: On the new one", "Kim: Still writing"]]);
   });
 
   it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {

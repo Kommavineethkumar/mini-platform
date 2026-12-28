@@ -166,8 +166,12 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const picks = by.map((f) => {
     const e = miniEl("select", "field", null, { "aria-label": f.label, "data-k": "by:" + f.name }), p = { f, e, want: "" };
     p.fill = () => {
-      const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
-      const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
+      let was = p.want || e.value;
+      const to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
+      const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list], home = to && was && !list.some((x) => x[0] === was) ? mini.table(to.key).get(was) : null;
+      // Joined into another record while it was picked: that one is picked now.
+      if (home) was = String(home.id);
+      if (home && p.want) p.want = was;
       if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? titleOf(f, p.want) || f.label + ": not here any more" : p.want]);
       const key = JSON.stringify(all);
       if (e.miniKey === key) {
