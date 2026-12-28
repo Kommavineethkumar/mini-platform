@@ -74,8 +74,8 @@ const budget: ReadySpec = {
   id: "budget", name: "Monthly budget", icon: "wallet", style: STYLES.budget,
   description: "What you spend each month in each category, and what is left.",
   tables: {
-    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number" } },
-    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories" } },
+    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number", currency: "text" } },
+    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories", currency: "text" } },
   },
   main: "spending",
   views: {

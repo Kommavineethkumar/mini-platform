@@ -100,7 +100,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
-  link, and the helpers `money` (with a currency to pick at the foot of the app), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
 
 ## Tools and games
 
@@ -113,7 +113,7 @@ before use; the rest is changed by asking.
 
 ## Made for a team
 
-Most apps can be shared; nine are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; ten are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
@@ -122,8 +122,9 @@ keeps the record: it gives and takes nothing by itself and says so with "To do b
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
 was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
 person wrote. The eighth is **Helpers** (what there is to do, how many people it takes, and who signed up), for a school, a club or volunteers:
-a few people plan and many come now and then.
-The ninth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
+a few people plan and many come now and then. The ninth is **Purchases** (who asks to buy something, who says yes, what each
+budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
+The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
 agency or somebody who works alone.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:

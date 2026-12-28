@@ -1,4 +1,4 @@
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, signoffs) share: the look and the script of people, forms,
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
@@ -17,11 +17,15 @@ const WINDOWS = `<dialog class="dialog" id="editor" aria-labelledby="editor-name
 </dialog>
 <datalist id="people"></datalist>`;
 
+/** Whether a page has text to copy. One without goes without the window for it. */
+const copies = (page: string): boolean => page.includes("copyText(");
+
 /** A function or a value of one line in together.txt, with the line that says what it is. */
 const PIECE = /^(?:\/\*\*.*\*\/\n)?(?:function (\w+)\((?:.*\}|[\s\S]*?\n\})|const (\w+) = .*;)\n/gm;
 /** The script without what this page never uses, so an app has no more in it than it needs. */
 function usedBy(page: string): string {
   let all = script.trim();
+  if (!copies(page)) all = all.replace(/\/\/ ---- Copying as text ----\n[\s\S]*?(?=\/\/ ---- Drawing)/, "");
   for (let was = ""; was !== all; ) {
     was = all;
     all = all.replace(PIECE, (piece, fn?: string, value?: string) => ((page + was).match(new RegExp(`\\b${fn ?? value}\\b`, "g"))?.length === 1 ? "" : piece));
@@ -33,6 +37,6 @@ function usedBy(page: string): string {
 const seenIn = (app: string): string => look.trim().split("\n").filter((rule) => (rule.split("{")[0] ?? "").split(",").some((at) => (at.match(/\.[a-z][\w-]*/g) ?? []).every((name) => new RegExp(`(?<![.\\w-])${name.slice(1)}(?![\\w-])`).test(app)))).join("\n");
 
 export const together = (page: string): string => {
-  const app = page.replace("<!--together-->", () => WINDOWS).replace("//together", () => usedBy(page));
+  const app = page.replace("<!--together-->", () => (copies(page) ? WINDOWS : WINDOWS.replace(/<dialog class="dialog" id="copy"[\s\S]*?<\/dialog>\n/, ""))).replace("//together", () => usedBy(page));
   return app.replace("/*together*/", () => seenIn(app));
 };
