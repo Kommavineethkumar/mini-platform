@@ -143,17 +143,8 @@ function steps(table, r) {
 }
 //#end
 //#photo
-const files = {};
-/** A kept photo as a picture, any other file as a link that saves it. Each is read once. */
-function attached(file) {
-  if (!file) return "";
-  const picture = file.type.startsWith("image/");
-  const el = make(picture ? "img" : "a", picture ? "photo" : "", ...(picture ? [] : [file.name]));
-  if (picture) el.alt = file.name;
-  else el.download = file.name;
-  (files[file.id] ||= mini.fileUrl(file)).then((src) => { el[picture ? "src" : "href"] = src; }, () => el.replaceWith("This file could not be opened."));
-  return el;
-}
+/** A kept photo as a picture, any other file by its name; a press opens it large. miniFile() is Mini's. */
+const attached = (file) => (file ? miniFile(file) : "");
 //#end
 /** A record as a row. `from` is the table whose page it stands on, so the row need not name that again. */
 function row(table, r, from) {

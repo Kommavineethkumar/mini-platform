@@ -351,6 +351,16 @@
           "origin": { "type": "string", "maxLength": 100, "description": "The app here that the other one says it was copied from." },
           "at": { "type": "string", "maxLength": 64, "description": "The version that app had when the person was asked. When it has another one now, nothing is kept." },
           "both": { "type": "boolean", "description": "Put it together with what was changed here. Refused when the two do not fit in one page." },
+          "same": {
+            "type": "object",
+            "description": "Not a copy: the very app, for the person who looks after it now. It keeps its id, its version and its shared records.",
+            "properties": {
+              "id": { "type": "string", "maxLength": 100 },
+              "version": { "type": "string", "maxLength": 40 },
+              "teamKey": { "type": "string", "maxLength": 16 }
+            },
+            "required": ["id", "version"]
+          },
           "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
           "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
         },

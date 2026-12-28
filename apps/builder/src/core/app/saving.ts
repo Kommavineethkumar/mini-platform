@@ -365,7 +365,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (v === null || v === undefined || v === "" || depth > 6) return "";
     if (Array.isArray(v)) return v.map((x) => lines(x, depth + 1)).filter(Boolean).join(v.some((x) => x && typeof x === "object") ? "\n\n" : ", ");
     if (typeof v !== "object") return String(v);
-    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo"];
+    const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo", "broughtIn"];
     return Object.entries(v)
       .filter(([k]) => !own.includes(k))
       .map(([k, x]) => [k.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase(), lines(x, depth + 1)] as const)
@@ -531,6 +531,56 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       (all.find((b) => b.textContent === had && !b.disabled) ?? all.find((b) => !b.disabled))?.focus();
     }
   }
+
+  // ---- What is being typed (CONTRACT § 5, `typing`): a new version of the app waits for it, so nobody loses half a form ----
+  // A form or a dialog holds what was put in it until it is sent, emptied or put away. Outside of one, words count while the caret is
+  // in them: an app saves those as they are left.
+  type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  const HOLDER = "form,dialog,[role=dialog],[role=alertdialog]";
+  const began = new Map<Element, string>();
+  let typing = false, check: ReturnType<typeof setInterval> | undefined;
+  const wordsIn = (el: Element): string => ("value" in el ? String((el as Field).value) : el.textContent ?? "").trim();
+  const fieldOf = (event: Event): Element | null => {
+    const el = (event.composedPath?.()[0] ?? event.target) as Element | null;
+    if (el?.nodeType !== 1 || el.closest("[data-mini-saves]")) return null;
+    if ((el as HTMLElement).isContentEditable) return el.closest("[contenteditable]") ?? el;
+    if (/^(?:TEXTAREA|SELECT)$/.test(el.tagName)) return el;
+    return el.tagName === "INPUT" && !/^(?:button|submit|reset|image|hidden|file|checkbox|radio|range|color|search)$/.test((el as HTMLInputElement).type) ? el : null;
+  };
+  const held = (el: Element, from: string): boolean => {
+    if (!el.isConnected || wordsIn(el) === from || wordsIn(el) === "" || el.getClientRects?.().length === 0) return false;
+    return el.closest(HOLDER) !== null || (el.tagName !== "SELECT" && el.contains((el.getRootNode() as Document | ShadowRoot).activeElement));
+  };
+  const look = () => {
+    const now = Array.from(began).some(([el, from]) => held(el, from));
+    // The word that it is over waits for the next look: what was typed is on its way to Mini by then, and that is said first.
+    if (now !== typing) {
+      typing = now;
+      try {
+        win.parent.postMessage({ mini: 1, type: "typing", on: now }, "*");
+      } catch {
+        // A detached frame has nowhere to report to.
+      }
+    }
+    for (const el of Array.from(began.keys())) if (!el.isConnected) began.delete(el);
+    if (now && !check) check = setInterval(look, 1000);
+    if (!now && check) {
+      clearInterval(check);
+      check = undefined;
+    }
+  };
+  // What stood in it before the first key: `beforeinput` comes with the old words still there.
+  const start = (event: Event) => {
+    const el = fieldOf(event);
+    if (el && !began.has(el)) began.set(el, wordsIn(el));
+  };
+  for (const kind of ["focusin", "beforeinput"]) doc.addEventListener(kind, start, true);
+  for (const kind of ["input", "change"]) doc.addEventListener(kind, () => { if (!typing) look(); }, true);
+  // Sent, or put back: what stands in its fields now is where the next change starts from.
+  for (const kind of ["submit", "reset"]) doc.addEventListener(kind, (event) => {
+    const form = event.target as Element | null;
+    setTimeout(() => { for (const el of Array.from(began.keys())) if (form?.contains(el)) began.set(el, wordsIn(el)); }, 0);
+  }, true);
 
   queue.watch(draw);
   // An app that redraws its page takes the line out with it, and a dialog that opens would cover it.
