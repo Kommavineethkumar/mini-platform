@@ -349,6 +349,11 @@ describe("saving and putting back", () => {
     await h.open();
     await h.title("Records");
     await h.press("Deals (2)");
+    await h.title("Print or save deals");
+    await h.press("Save as .csv instead");
+    await wait(() => expect(p.saved).toHaveLength(1));
+    await h.press("Back");
+    await h.title("Records");
     expect(await p.saved[0]?.text()).toContain("Name,Stage,Value,Firm\r\nAcme,Won,5,'=Harbor\r\nBirch,New,,\r\n");
     await h.press("Save a copy of everything");
     await wait(() => expect(p.saved).toHaveLength(2));

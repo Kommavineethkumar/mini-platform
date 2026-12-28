@@ -3,8 +3,8 @@
 // the light colours, and opens the computer's own print window, where a PDF is one of the choices. Where a page has no way to print,
 // the same part is saved as a web page of its own, which any browser prints.
 //
-// `printer` is serialised into the page with `toString()`: it may not reference anything outside its own body. Mini's own reports
-// print with it too (reportsPanel.ts).
+// `printer` is serialised into the page with `toString()`: it may not reference anything outside its own body. Mini's own windows in
+// a made app print with it too (reportsPanel.ts, takeOutPanel.ts).
 
 /** `mini.print` in a script. */
 export const PRINT_USE = /(?<![\w$.])mini\s*\.\s*print(?![\w$])/;
