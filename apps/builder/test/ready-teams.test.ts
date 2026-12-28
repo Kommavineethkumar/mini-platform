@@ -171,6 +171,28 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#yours")).toMatch(/^You are in reserve for/);
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  it("lets somebody who may only add say no to a line an organiser wrote", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(helpers).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =").replace("mini.can?.(", "window.can?.("), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { jobs, names } = (win as unknown as { kept: Record<"jobs" | "names", { add(v: object): { id: string }; get(id: string): Record<string, unknown> | null; all(): Array<Record<string, unknown>> }> }).kept, by = hands(win);
+      const cake = jobs.add({ what: "Cake stall", at: `${day(6)}T11:00`, until: "13:00", needed: 1 }).id;
+      const theirs = names.add({ title: "Cake stall", job: cake, who: "Tom Reed", since: "2026-01-01" }).id;
+      names.add({ title: "Cake stall", job: cake, who: "Vic Stone", since: "2026-01-02" });
+      const locked = new Set(names.all().map((n) => String(n.id)));
+      (win as unknown as { can: unknown }).can = (what: string, table: string, id?: string) => what === "add" ? table === "names" : !!id && table === "names" && !locked.has(id);
+      await drawn();
+      expect(by.text("#yours h2")).toBe("Cake stall");
+      await by.press("I can't come: Cake stall");
+      expect(by.text("#yours")).toBe("");
+      expect(names.get(theirs)?.state).not.toBe("Can't come"); // The organiser's line stays as it was: the last word counts.
+      expect(names.all()).toHaveLength(3);
+      expect(by.text("#days .places")).toMatch(/Enough people/);
+      expect(by.text("#days .places")).not.toMatch(/reserve/);
+      await by.press("Put me in reserve: Cake stall");
+      expect(by.text("#yours")).toMatch(/^You are in reserve for/);
+      expect(names.all().filter((n) => n.who === "Tom Reed" && n.state === "Coming").length).toBeGreaterThan(0);
+    } finally { await close(); }
+  });
   it("says which job is at the same time, copies what is open, and thanks and plans again what is over", { timeout: 60_000 }, async () => {
     const { win, close } = await openApp(composePage(helpers).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Tom Reed") });
     try {
