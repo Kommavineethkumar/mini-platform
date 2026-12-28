@@ -18,7 +18,7 @@ const WINDOWS = `<dialog class="dialog" id="editor" aria-labelledby="editor-name
 <datalist id="people"></datalist>`;
 
 /** A function or a value of one line in together.txt, with the line that says what it is. */
-const PIECE = /^(?:\/\*\*.*\*\/\n)?(?:function (\w+)\((?:.*\}|[^]*?\n\})|const (\w+) = .*;)\n/gm;
+const PIECE = /^(?:\/\*\*.*\*\/\n)?(?:function (\w+)\((?:.*\}|[\s\S]*?\n\})|const (\w+) = .*;)\n/gm;
 /** The script without what this page never uses, so an app has no more in it than it needs. */
 function usedBy(page: string): string {
   let all = script.trim();
