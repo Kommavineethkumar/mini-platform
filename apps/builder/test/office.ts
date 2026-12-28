@@ -141,5 +141,12 @@ export function office(d: Draft, on: { levels?: true; /** A Portal that keeps wh
     people.push(self);
     return self;
   }
-  return { rooms, person, portal, say, changed, text: () => JSON.stringify([...rooms.values()]) };
+  /** Something the Mini of one of them writes by itself, outside the app. */
+  const write = (by: string, name: string, id: string, value: unknown) => {
+    const room = rooms.get(name) ?? { head: 0, entries: {} };
+    rooms.set(name, room);
+    room.entries[id] = { value, seq: ++room.head, at: Date.now(), by };
+    for (const p of people) p.send({ type: "host.event", event: { type: "portal.collab.ops", orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `acme.deals/${name}` }, data: { head: room.head, roomGeneration: "initial" } } });
+  };
+  return { rooms, person, portal, say, changed, write, text: () => JSON.stringify([...rooms.values()]) };
 }

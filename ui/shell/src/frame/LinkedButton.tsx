@@ -1,7 +1,7 @@
 // The count beside a pane's name when what it shows is linked to items of other apps. Nothing shows until something is; "Linked
 // items" in View options, and in the command bar, starts one.
 import { Icon } from "@mini/kit";
-import { closeLinkedSheet, linkableOf, linkedOf, linkedSheet, openLinkedSheet } from "../state/linkedItems";
+import { closeLinkedSheet, linkableOf, linkedNotes, linkedOf, linkedSheet, openLinkedSheet } from "../state/linkedItems";
 import { paletteOpen, focused } from "../state/store";
 import "./discussionButton.css";
 
@@ -10,10 +10,10 @@ export const LINKED_ITEMS = "Linked items";
 export const LINKED_COMMAND = "linked.items";
 
 export function LinkedButton({ itemId }: { itemId: string }) {
-  const v = linkableOf(itemId), n = (v && linkedOf(v)?.rows.length) || 0;
+  const v = linkableOf(itemId), items = (v && linkedOf(v)?.rows.length) || 0, notes = (v && linkedNotes(v)?.notes.length) || 0, n = items + notes;
   if (!v || !n) return null;
   const on = linkedSheet.value, open = !!on && on.appId === v.appId && on.key === v.key;
-  const label = `${n} linked ${n === 1 ? "item" : "items"}`;
+  const label = [items && `${items} linked ${items === 1 ? "item" : "items"}`, notes && `${notes} ${notes === 1 ? "note" : "notes"} about this`].filter(Boolean).join(", ");
   return (
     <button type="button" class="ph-talk" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (open) closeLinkedSheet(); else openLinkedSheet(v); }}>
       <Icon name="link" size={14} /><span>{n > 99 ? "99+" : n}</span>

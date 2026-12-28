@@ -89,7 +89,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
 | `since.ts` | What a ready-made app has gained since a copy was taken (below). |
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
-| `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 25 specs; `specs.ts` puts them together. |
+| `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The specs of the lists; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
 | `picture.ts` | The line pictures of kinds of things, and the larger one on an empty screen, drawn for these apps. |
 | `teams.ts`, `together.ts` | The apps made for a team (below): their entries, and the part that all of them share (`together.txt`, `together-look.txt`). |
@@ -101,8 +101,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **41 to 48 KB each,** under the 48 KB (49,152 bytes) from which Builder warns about an app's size. `test/ready.test.ts` holds them to it, so a
-  new part of the shared script or styles goes between `//#name` and `//#end` when not every app needs it.
+- **41 to 53 KB each,** some 36 KB of it the shared script and styles, so Builder warns about the size of one from 56 KB (48 KB for a page with no
+  such script). `test/ready.test.ts` holds them to it, so a new part of the shared script or styles goes between `//#name` and `//#end` when not
+  every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `files` field for several photos or
@@ -110,6 +111,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+- **Customer accounts is for a team that looks after customers it already has.** An account has its health, renewals, meetings and follow-ups. A
+  renewal set to Renewed adds the next one a year later (`Renewed` is one of the words in `sdk/types/recordLinks.ts` that finish a record), and a
+  follow-up added on a meeting takes that meeting's account.
 - **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
@@ -148,7 +152,7 @@ before use; the rest is changed by asking.
 All of them have the soft look of the apps that Builder makes (the word `soft` in a style, `app/kitLook.ts`): the page has a pale wash of the
 app's colour at the top, white cards have round corners and a soft shadow in place of a grey line, and what is large is a light tone with deep
 words, never a solid block. `STYLES` in `spec.ts` gives each its colour. A page that draws a card of its own takes the class `panel`, or the
-tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share the rest, so one that is changed is changed in all of them:
+tones `--accent-light`, `--accent-mid` and `--accent-deep`. The lists share the rest, so one that is changed is changed in all of them:
 
 - **Colour means something.** A spec names the colour of each status or kind in `hues`, as a place on the colour wheel (`null` is grey). The same
   word has the same colour in a list, on the board, over a group and on its own page. A word that stands for no kind keeps the accent.
