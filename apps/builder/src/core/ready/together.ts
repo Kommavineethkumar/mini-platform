@@ -1,4 +1,4 @@
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support) share: the look and the script of people, forms,
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
