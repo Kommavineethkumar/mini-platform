@@ -1,6 +1,7 @@
 // A team updates one by one: the records an app made in Builder shares, with a real Portal and a real Mini for each person,
 // some of today and some from before (tools/e2e/two-people.ts, `mini: "older"`). Whatever the mix, nobody loses what they wrote.
 // Skips itself unless MINI_E2E_BINARY and MINI_E2E_OLDER are both there: docs/dev/TESTING.md, "Old and new Minis together".
+import { timesHere } from "@mini/types/recordTimes";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -314,6 +315,34 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     await asha.r.past.putBack("deals", [{ id: "acme", value: row("Acme", "Call Lee"), base: null }]);
     await same("the record, back at both", [asha, ben], { acme: row("Acme", "Call Lee"), beta: row("Beta") });
   }), 240_000);
+  it.each(VERSIONS)("a time that a teammate in another country put in, with a Portal that is %s and an older Mini between them", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const was = process.env.TZ, at = (zone: string) => { process.env.TZ = zone; };
+    try {
+      at("Asia/Kolkata");
+      const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened), acme = { ...row("Acme"), visit: "2026-12-29T02:30" };
+      await a.r.share({ copy: false });
+      await a.r.store("deals").set("acme", acme);
+      await joined(b);
+      const seen = async (s: Awaited<ReturnType<typeof sit>>) => (await s.rows()).acme as Record<string, unknown> | undefined;
+      await until("it at Ben's", async () => (await seen(b))?.visit === acme.visit, WAIT);
+      // He changes another word of it, with all that his version was given.
+      const his = (await seen(b)) as Record<string, unknown>;
+      await b.r.store("deals").set("acme", { ...his, note: "Bring the plan" }, his);
+      await until("his word at Asha's", async () => (await seen(a))?.note === "Bring the plan", WAIT);
+      expect(await seen(a)).toEqual({ ...acme, note: "Bring the plan" });
+      a.r.close();
+      at("Europe/London");
+      const inLondon = await sit(t, "Asha", opened);
+      await until("the same moment in London", async () => (await seen(inLondon))?.visit === "2026-12-28T21:00", WAIT);
+      // He puts it at another time: that stands as he wrote it.
+      const now = (await seen(b)) as Record<string, unknown>;
+      await b.r.store("deals").set("acme", { ...now, visit: "2026-12-30T09:00" }, now);
+      await until("his time in London", async () => (await seen(inLondon))?.visit === "2026-12-30T09:00", WAIT);
+      expect([a.lost, b.lost, inLondon.lost]).toEqual([[], [], []]);
+      expect([b.r.clashes(), inLondon.r.clashes()]).toEqual([[], []]);
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  }), 240_000);
+
   it("an app that shows what a record was before, in a Mini that cannot ask for it yet", () => withTeam({ ben: "older", portal: "newer" }, async (t, opened) => {
     const a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened, "newer");
     await a.r.share({ copy: false });
@@ -393,11 +422,11 @@ describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newe
   };
   type Storage = ReturnType<typeof storage>;
   /** Opens the app as that Builder makes it, does something in it and closes it again. */
-  async function run<T>(s: Storage, by: Version, act: (leads: Table) => T): Promise<T> {
+  async function run<T>(s: Storage, by: Version, act: (leads: Table) => T, html = by === "older" ? WAS : NOW): Promise<T> {
     const { appBootSource } = await moduleOf<typeof Runtime>(by, "apps/builder/src/core/app/runtime.ts"), { surfacesOf } = await moduleOf<typeof Surfaces>(by, "apps/builder/src/core/app/surfaces.ts");
     const win = new Window();
     Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });
-    new Function("window", "document", appBootSource(surfacesOf(by === "older" ? WAS : NOW)))(win, win.document);
+    new Function("window", "document", appBootSource(surfacesOf(html)))(win, win.document);
     const mb = (win as unknown as { __mb: { kv(h: unknown): void; start(fn: (l: unknown, s: unknown, m: { table(n: string): Table }) => void): Promise<void>; flush(): Promise<void> } }).__mb;
     mb.kv(s.host);
     let out: T | undefined;
@@ -418,6 +447,19 @@ describe.skipIf(!hasOlder)("two versions of one app, made by an older and a newe
     expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
     await run(s, "older", (l) => l.restore(l.remove(id) as Rec));
     expect(await run(s, "newer", one)).toMatchObject({ mobile: "3", photo: { id: "mb0photo01" } });
+  });
+
+  it("what stands beside a time says which moment it is, until the older version writes another time there", async () => {
+    const VISIT = page({ company: "text!", visit: "datetime", notes: "long" }), s = storage(), { id } = await run(s, "newer", (l) => l.add({ company: "Acme", visit: "2026-12-29T02:30" }), VISIT);
+    const key = [...s.kv.keys()].find((k) => k.endsWith(id)) as string, kept = () => s.kv.get(key) as Record<string, unknown>;
+    // As a teammate's change arrives here.
+    s.kv.set(key, { ...kept(), "~at:visit": "2026-12-29T02:30+05:30" });
+    expect(await run(s, "older", one, VISIT)).toMatchObject({ visit: "2026-12-29T02:30" });
+    await run(s, "older", (l) => l.update(id, { notes: "Bring the plan" }), VISIT);
+    expect(kept()).toMatchObject({ visit: "2026-12-29T02:30", "~at:visit": "2026-12-29T02:30+05:30", notes: "Bring the plan" });
+    await run(s, "older", (l) => l.update(id, { ...one(l), visit: "2026-12-30T09:00" }), VISIT);
+    expect(timesHere(kept())).toMatchObject({ visit: "2026-12-30T09:00", notes: "Bring the plan" });
+    expect(await run(s, "newer", one, VISIT)).toMatchObject({ visit: "2026-12-30T09:00", notes: "Bring the plan" });
   });
 
   it("a word that became a record of another app: the older version goes on with its name", async () => {
