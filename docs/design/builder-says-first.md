@@ -82,4 +82,4 @@ each other already. The model is not asked, and gets no more text.
 - What a person answered in a copy of their own is known while Builder is open. After that the same is said once more.
 - Who uses the app, and how many, is not asked or said.
 
-Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`, `test/own-copy.test.ts`, `test/own-copy.ui.test.tsx`; as four people in Mini's window, `tools/e2e/builder-update-team.e2e.mjs`.
+Tests: `test/say-first.test.ts`, `test/say-first.ui.test.tsx`, `test/own-copy.test.ts`, `test/own-copy.ui.test.tsx`; in Mini's window, `tools/e2e/builder-update-team.e2e.mjs` (four people) and `tools/e2e/builder-own-copy.e2e.mjs` (three).
