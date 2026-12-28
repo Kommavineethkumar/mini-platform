@@ -1,7 +1,7 @@
 // What an app made in Builder says of its shared records, and what one of them holds, read as somebody else's words.
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "./coreRooms";
-import { checkedFields, declaredKinds, movedOn, readSharing, rememberedKey, toRecord } from "./appRecordsModel";
+import { alongside, checkedFields, declaredKinds, movedOn, readSharing, rememberedKey, settled, toRecord, type Declared } from "./appRecordsModel";
 import { made } from "./appRecordsFixture";
 import type { AppRecordKind } from "@mini/types/appRecords";
 
@@ -74,5 +74,36 @@ describe("a change", () => {
     expect(movedOn(kind, now, { status: "New" })?.name).toBe("status");
     expect(movedOn(kind, now, { status: "Doing", due: "" })).toBeUndefined();
     expect(movedOn(kind, now, undefined)).toBeUndefined();
+  });
+});
+
+describe("a field with another name than before", () => {
+  const said = { table: "repairs", one: "repair", many: "repairs", title: "name", fields: { name: "text", status: "choice", takenBy: "text", cost: "number" } };
+  const d = declaredKinds("local.repairs", "Repair desk", made({ "x-record": { ...said, moved: { takenBy: ["owner", "who"], cost: [], "no field": ["x"], status: ["__proto__"] } } }))[0] as Declared;
+  const shows = (value: unknown) => toRecord(d.kind, settled(entry(value), d))?.fields.takenBy;
+  /** As the list changes a record: what the app keeps then. */
+  const change = (value: Record<string, unknown>, takenBy: string) => ({ ...(settled(entry(value), d).value as object), takenBy, ...alongside({ takenBy }, d.moved) });
+
+  it("shows what was put in under the names it had", () => {
+    expect(shows({ name: "Printer", owner: "Asha" })).toBe("Asha");
+    expect(shows({ name: "Printer", who: "Omar" })).toBe("Omar");
+    expect(shows({ name: "Printer", owner: "Asha", takenBy: "" })).toBe("Asha");
+    expect(shows({ name: "Printer", owner: "Asha", takenBy: "Ravi" })).toBe("Ravi");
+    expect(shows({ name: "Printer" })).toBeUndefined();
+  });
+  it("changes it for every version of the app, and lets the later change stand, whichever version made it", () => {
+    const now = change({ name: "Printer", owner: "Asha", who: "Omar" }, "Mina");
+    expect(now).toMatchObject({ takenBy: "Mina", owner: "Mina", who: "Mina" });
+    expect(shows(now)).toBe("Mina");
+    expect(shows({ ...now, owner: "Ravi" })).toBe("Ravi");
+    expect(shows(change({ ...now, owner: "Ravi" }, "Lee"))).toBe("Lee");
+    expect(shows(change(now, ""))).toBe("");
+    // Another field changed: nothing is said about this one.
+    expect(alongside({ status: "Done" }, { takenBy: ["owner"] })).toEqual({});
+  });
+  it("leaves one that was of another kind to the app", () => {
+    expect(d.kind.fields.find((f) => f.name === "cost")).toMatchObject({ type: "other", fixed: true });
+    expect(toRecord(d.kind, settled(entry({ name: "Printer", price: "12 kg" }), d))?.fields).not.toHaveProperty("cost");
+    expect(d.moved).toEqual({ takenBy: ["owner", "who"], cost: [], status: [] });
   });
 });

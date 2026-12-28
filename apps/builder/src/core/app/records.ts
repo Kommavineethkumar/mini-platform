@@ -1432,7 +1432,16 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
 }
 
 /** The table in the words of its declaration, for an app that offers it to the person: Recipes ("When a customer is added", apps/recipes/src/made.ts). */
-const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])) });
+const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])), ...earlierNames(t) });
+/**
+ * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
+ * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.
+ */
+function earlierNames(t: TableSpec): { moved?: Record<string, string[]> } {
+  const words = (f: TableField) => (f.type === "long" ? "text" : f.type);
+  const all = t.fields.flatMap((f) => (f.moved?.length ? [[f.name, f.moved.every((o) => words(o) === words(f)) ? f.moved.map((o) => o.name) : []] as const] : []));
+  return all.length ? { moved: Object.fromEntries(all) } : {};
+}
 
 /** The filters a list takes: words, then what each kind of field can be narrowed by. */
 function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
@@ -1703,7 +1712,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       let out = own.filter((r) => tests.every((test) => test(r)));
       if (find.length > 0)
         out = out.filter((r) => {
-          const { createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
+          const { id: _id, createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
+          for (const f of t.fields) if (f.type === "link") delete words[f.name]; // an id has any letters in it, and the name of the record stands beside it
           const said = Object.values(words).map((v) => (Array.isArray(v) ? v.join(" ") : v && typeof v === "object" ? String((v as { name?: unknown }).name ?? "") : String(v ?? ""))).join(" ").toLowerCase();
           return find.every((w) => said.includes(w));
         });

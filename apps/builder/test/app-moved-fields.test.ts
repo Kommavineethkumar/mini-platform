@@ -6,10 +6,11 @@ import { describe, expect, it } from "vitest";
 import { commit } from "../src/core/app/history";
 import { keepAsk, lossesBetween } from "../src/core/app/keeps";
 import { carryMoved, movedTo } from "../src/core/app/moved";
-import { type AppRecord, RECORD_LIMITS, recordTools, readTables, tablesOf } from "../src/core/app/records";
+import { type AppRecord, RECORD_LIMITS, recordManifestActions, recordTools, readTables, sharedManifestActions, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { readOfferedSharedData, sharedDataWorkerSource } from "../src/core/app/sharedData";
 import { surfacesOf } from "../src/core/app/surfaces";
+import { alongside, declaredKinds, settled } from "../../../ui/shell/src/state/appRecordsModel";
 
 const page = (fields: Record<string, string>, more: object = {}) =>
   `<!doctype html><html><head><title>Leads</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ leads: { one: "lead", title: "company", ...more, fields } })}</script><script>const leads = mini.table("leads"); leads.all();</script></body></html>`;
@@ -257,6 +258,24 @@ describe("what another app is offered by itself", () => {
     const offered = (html: string) => readOfferedSharedData(html, tablesOf(html)).sets.flatMap((s) => s.fields.map((f) => f.source ?? f.id));
     expect(offered(page({ company: "text!", reach: "text" }))).toContain("reach");
     expect(offered(page({ company: "text!", reach: "text" }, { moved: { reach: "phone" } }))).not.toContain("reach");
+  });
+});
+
+describe("a list of Mini's own over several apps", () => {
+  it("reads and changes a moved field as the app does", () => {
+    const [t1] = tablesOf(V1), [t2] = tablesOf(V2), tools = recordTools(RECORD_LIMITS);
+    const d = declaredKinds("local.leads", "Leads", [...recordManifestActions("leads", "Leads", [t2 as never]), ...sharedManifestActions("leads", "Leads", [t2 as never], "k3y1")])[0];
+    if (!d) throw new Error("The app says nothing of its records");
+    expect(d.moved).toEqual({ mobile: ["phone"] });
+    const start = { id: "a", createdAt: 1, updatedAt: 1, company: "Acme", phone: "a number that is longer than what is kept as it is", notes: "" };
+    const list = (value: object) => settled({ id: "a", value, seq: 1, by: "u", at: 1 }, d).value as Record<string, unknown>;
+    const made = (t: typeof t1, r: object, patch: object) => { const from = tools.read(t as never, r) as AppRecord; return { ...from, ...tools.make([t as never], t as never, patch, from, () => []) }; };
+    const byList = { ...list(start), mobile: "2", ...alongside({ mobile: "2" }, d.moved) };
+    for (const r of [start, byList, made(t2, start, { mobile: "3" }), made(t1, byList, { phone: "4" }), made(t2, byList, { mobile: "" }), made(t2, start, { notes: "x" })]) {
+      expect(list(r).mobile).toBe(tools.read(t2 as never, r)?.mobile);
+    }
+    expect(tools.read(t2 as never, byList)?.mobile).toBe("2");
+    expect(tools.read(t1 as never, byList)?.phone).toBe("2");
   });
 });
 
