@@ -690,7 +690,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const write = async () => {
       try { await (next.size ? host.kv.set(clashKey(s), { round, rows: [...next.values()] }, workspace()) : host.kv.delete(clashKey(s), workspace())); } catch { /* storage is full, or the workspace moved on: known while the app stays open */ }
     };
-    await (clashesKept = clashesKept.then(write));
+    clashesKept = clashesKept.then(write);
+    await clashesKept;
     host.post?.("collab.local", { room: CONTROL, scopeKey: s.key, payload: { k: "clash" } });
   }
   /** A change was not taken because somebody else changed the same record. True when it is looked after here, and nothing has to be given back. */

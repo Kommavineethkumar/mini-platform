@@ -1001,7 +1001,7 @@ describe("back from being offline, where someone changed the same record", () =>
     for (const id of ["a", "b"]) await kim.store("deals").set(id, { ...start, stage: "Won" }, start);
     await settle();
     const room = o.room("t-deals"), set = kimP.host.host.kv.set;
-    for (const id of ["a", "b"]) room!.set(id, { ...start, stage: "Lost" }).by = "sam";
+    for (const id of ["a", "b"]) { const row = room?.set(id, { ...start, stage: "Lost" }); if (row) row.by = "sam"; }
     let nth = 0;
     kimP.host.host.kv.set = (async (...a: Parameters<typeof set>) => { if (String(a[0]).endsWith("/clash") && nth++ === 0) await new Promise((r) => setTimeout(r, 200)); return set(...a); }) as typeof set;
     o.state.up = true;
