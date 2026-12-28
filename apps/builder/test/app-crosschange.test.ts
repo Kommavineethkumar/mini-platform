@@ -72,7 +72,8 @@ describe("in the page", () => {
     mb.kv({ cap, ...(preview ? { dump: () => ({}) } : {}) });
     let change: ((id: string, input?: unknown) => Promise<unknown>) | undefined;
     await mb.start((_l, _s, m) => { change = m.change as typeof change; });
-    return { change: change!, close: () => win.happyDOM.close() };
+    if (!change) throw new Error("the page has no mini.change");
+    return { change, close: () => win.happyDOM.close() };
   }
   const calls = (cap: ReturnType<typeof vi.fn>) => cap.mock.calls.filter((c) => c[0] === "actions.invoke").map((c) => (c[2] as { action: string }).action);
 
