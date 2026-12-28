@@ -168,6 +168,11 @@ describe("shopping", () => {
     type(s, "2 onions\n200 g flour\n3 Onions\n0.5 kg flour\n1 cup flour\n1 (400 g) tin tomatoes\n1 tin (400 g) tomatoes\n2 tins tomatoes");
     expect(texts(s)).toEqual(["Onions, 5", "Flour, 700 g + 1 cup", "Tomatoes, 2 tins (400 g) + 2 tins"]);
   });
+  it("adds up spoons, cups and millilitres, and says many pinches in spoons", () => {
+    const s = empty();
+    type(s, "1.2 l milk\n1 cup milk\n2 tbsp milk\n8 fl oz water\n1 cup water\n6 pinches salt\n6 pinches salt\n1 tsp cumin\n2 pinches cumin\n3 pinches saffron\n1 (400 ml) tin coconut milk\n1 cup coconut milk");
+    expect(texts(s)).toEqual(["Milk, 1.47 l", "Water, 2 cups", "Salt, ¾ tsp", "Cumin, 1 tsp", "Saffron, 3 pinches", "Coconut milk, 1 tin (400 ml) + 1 cup"]);
+  });
   it("takes typed lists with commas, and leaves a comma inside one thing alone", () => {
     const s = empty();
     type(s, "milk, bread, 6 eggs\npaneer, cubed\nbirthday card, blue");

@@ -11,6 +11,7 @@
 import { stepPlanOf } from "@mini/types/recordSteps";
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
+import { QUICK_CSS, type QuickAsk } from "./quickActs";
 import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { stepsView } from "./steps";
@@ -61,7 +62,7 @@ export function openRecordBootSource(tables: readonly TableSpec[], html: string)
   const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
   const json = (of: unknown) => JSON.stringify(of).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // The window stands over the app's page, so it speaks the app's language and writes a day the way that page does (language.ts).
-  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,${tables.some((t) => stepPlanOf(t.fields, t.steps)) ? `(${stepsView.toString()})` : "null"},(${bootBeside.toString()})(window)))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
+  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,${tables.some((t) => stepPlanOf(t.fields, t.steps)) ? `(${stepsView.toString()})` : "null"},(${bootBeside.toString()})(window),${json(QUICK_CSS)}))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
 }
 
 /** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
@@ -130,11 +131,11 @@ interface TableApi {
   onChange(fn: () => void): () => void;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
-function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, makeSteps: typeof stepsView | null, beside: Beside) {
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, makeSteps: typeof stepsView | null, beside: Beside, quickCss: string) {
   const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   mb.plug((host, _local, fail, mini) => {
@@ -286,6 +287,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The way here: a press on a linked record goes one further, Back one less. */
   let trail: Array<{ t: TableSpec; id: string }> = [];
   let editing = false;
+  /** What one press did to the record that is shown (quickActs.ts), with its Undo: a message below would be behind this window. */
+  let did: { id: string; text: string; undo: (() => void) | null } | null = null;
   /** It was opened during a meeting or stands beside the page, so it is no modal window. */
   let beside = false;
   const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
@@ -299,6 +302,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     for (const s of stop) s();
     stop = [];
     trail = [];
+    did = null;
     editing = false;
     if (dialog.open) dialog.close();
     holder.remove();
@@ -425,6 +429,19 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (each?.length) for (const line of each) s.append(el("span", line, "more"));
       else if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
       body.append(s);
+    }
+    if (did && did.id !== r.id) did = null;
+    const acts = mini().quick?.(t.name, r, { most: 3, words: true, said: (text, undo) => { did = { id: r.id, text, undo }; if (trail.length) draw(); } });
+    if (acts && (!acts.hidden || did)) {
+      const line = el("div", "", "acts");
+      line.append(acts);
+      if (did) {
+        const { text, undo } = did, words = el("span", text);
+        words.setAttribute("role", "status");
+        line.append(words);
+        if (undo) line.append(button("Undo", () => { did = null; undo(); draw(); }, "link"));
+      }
+      body.prepend(line);
     }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
     const foot = el("footer");

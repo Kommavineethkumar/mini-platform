@@ -251,7 +251,7 @@ function drawOne() {
   $("one-line").replaceChildren(...[state, !isDone(r) && r.again && make("span", isAgain(r) ? "bad" : "sub", `Again ${nearly(r.again)}`), taker("requests", r.id, r.who, r.title, () => changeAll("requests", [[r.id, { who: me() }]], `Yours: ${short(r.title)}`)), make("div", "line2 acts",
     isDone(r) ? changer("Open it again", "quiet", "requests", r.id, () => changeAll("requests", [[r.id, { state: WAITS, ended: "" }]], "Open again"), `state ${r.id}`) : changer("Finish", "quiet", "requests", r.id, () => finish(r), `state ${r.id}`),
     changer("Change", "quiet", "requests", r.id, () => edit("requests", { id: r.id }), `change ${r.id}`), ...talk("requests", r))].filter(Boolean));
-  const bubble = (us, words, photo, ...under) => { const li = make("li", "", words && make("p", "words", words), photo && miniFile(photo), make("p", "sub", ...under)); li.toggleAttribute("data-us", us); return li; };
+  const bubble = (us, words, photo, ...under) => { const li = make("li", "", words && make("div", "words", mini.long(words)), photo && miniFile(photo), make("p", "sub", ...under)); li.toggleAttribute("data-us", us); return li; };
   $("said").replaceChildren(bubble(false, r.text, r.photo, make("span", "", line(r.from, whenWords(cameOf(r))))), ...saidIn(r).map((m) => {
     const us = m.side === "Us", from = us && m.answer && TABLES.answers.get(m.answer);
     return bubble(us, m.text, null, make("span", "", line(us ? m.who || "We" : r.from, whenWords(m.at))), from && make("span", "", `From “${short(from.title)}”`),

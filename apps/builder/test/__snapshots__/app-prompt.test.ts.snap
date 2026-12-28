@@ -67,13 +67,13 @@ In the script (not async; Mini saves):
 - A record's page has buttons for mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?(), answer?() }: "Add to the Board", "Ask for approval", "Answer", beside task.column, approval.state ("asked", "approved", "changes") and approval.lines (who answered); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 - Give tracked work a choice "status" with one for finished ("Done") and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".
 
-EVERYDAY USE (of every app that keeps records, seldom asked for)
-- Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
-- A list that can pass ten records has a finder and longList(), its filters and first sort chosen for the job: due, open or largest first.
-- Records with a stage or a day: recordViews beside their list, not a second view.
-- What one press changes (done, next stage) changes in place, shows at once and can be pressed back.
-- Work that is not a table (a text, a drawing) saves with save() after each change and has its own Undo button.
-- Opened again, the app is as it was left: every record, setting and the open view.
+EVERYDAY USE (of every app with records, seldom asked for)
+- Every record can be added, changed, removed: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
+- A list that can pass ten has a finder and longList(), its filters and first sort for the job: due, open or largest first.
+- Records with a stage or a day: recordViews beside the list, no second view.
+- In an English app, end each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
+- Work not in a table (a text, a drawing): save() after each change, with its own Undo.
+- Opened again, the app is as it was left: records, settings, view.
 
 THE PAGE
 - One primary button per view. What is pressed is at least 28px high.

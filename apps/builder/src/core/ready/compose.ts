@@ -4,6 +4,7 @@
 // Pure: no DOM, no Preact.
 import type { AppHeader } from "../app/format";
 import { applyStyle } from "../app/look";
+import { quickPlans } from "../app/quickActs";
 import { styleOf } from "../app/planread";
 import { sanitize } from "../app/sanitize";
 import { deriveCaps } from "../app/permissions";
@@ -226,6 +227,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   // Helpers an app's own words call.
   for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/], ["often", /\boften\(/],
     ["face", /\b(?:face|faces|weekStrip)\(/], ["faces", /\b(?:faces|weekStrip)\(/], ["week", /\bweekStrip\(/], ["mark", /\bmark\(/], ["leaf", /\bleaf\(/], ["ring", /\bring\(/], ["cover", /\bcover\(/], ["mix", /\bmixBar\(/]] as const) if (call.test(own)) uses.add(part);
+  if (Object.keys(quickPlans(tables)).length) uses.add("press");
   if (Object.values(spec.views).some((v) => v.top && v.kind !== "summary")) uses.add("top");
   if (spec.marks) uses.add("mark").add("marks");
   if ((spec.hues || spec.marks) && Object.values(spec.views).some((v) => v.kind === "list" && v.group)) uses.add("sign");
