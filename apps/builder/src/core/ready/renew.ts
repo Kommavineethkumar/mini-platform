@@ -22,7 +22,6 @@ export interface Copy { html: string; header: AppHeader }
 export interface News { comes: string[]; goes: string[]; softer: boolean }
 export interface Renewed { html: string; header: AppHeader; news: News; idea: Idea }
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 const text = (x: unknown) => JSON.stringify(x) ?? "";
 const isMap = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
