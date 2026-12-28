@@ -124,14 +124,14 @@ HARD RULES
 - Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
 - Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
-- Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
+- Attach events in the script, never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
 - Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat) and undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
 - The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII, so a table then says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
-- mini.notify("short text"): a notification. From the page only while the app is open; a scheduled job's is shown also while it is closed.
+- mini.notify("short text"): a notification. From the page only while the app is open; from a scheduled job also while it is closed.
 - await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address and site as plain text inside the call. The person is asked to allow each site.
 - await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press or a scheduled job only; on a button, with a "Thinking…" state.
 - await mini.use("<action id>", input): reads from another app, only with an id the brief names.

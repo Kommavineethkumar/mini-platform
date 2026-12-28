@@ -467,7 +467,9 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     }
     const n = note();
     if (!n) {
-      host?.remove();
+      // Nothing was ever shown, so there is nothing to put away.
+      if (!host) return;
+      host.remove();
       drawn = "";
       above();
       hidden = "";
