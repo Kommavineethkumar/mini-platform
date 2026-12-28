@@ -578,12 +578,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     focusNext = false;
   }
 
+  // An app that was closed opens at the record before anybody knows whether the records are shared: until that was asked, it waits.
+  let looked = false;
+  void Promise.resolve(team.checked).then(() => { looked = true; });
   const bring = () => {
     const s = team.state();
     if (gone || !toOpen || s.opening) return;
     if (s.using === "team") { const to = toOpen; toOpen = null; app.open?.(to.table, to.record); }
     else if (!s.shared && s.available) { toOpen = null; team.say("That record is not shared any more, so it cannot be opened here."); }
-    else if (!s.available) toOpen = null;
+    else if (looked && !s.available) toOpen = null;
   };
   const off = team.onState(() => { bring(); void count().then(draw); });
   // An app that rewrites its page takes the line out with it: put it back.
