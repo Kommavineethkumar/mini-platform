@@ -347,7 +347,7 @@ describe("the actions the Agent and other apps call", () => {
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first."]);
+    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first.", "It can open websites in your browser when you press a link."]);
     expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 

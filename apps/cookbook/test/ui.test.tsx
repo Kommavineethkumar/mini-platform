@@ -355,7 +355,9 @@ describe("cooking", () => {
   it("says how much goes in at each step, for as many as they cook for", async () => {
     await open({ dish: await curry(), cook: true });
     expect(needs()).toEqual(["1 tbsp oil half of it", "1 onion chopped"]);
+    expect(text()).not.toContain("The times in the steps");
     await write("People", "4");
+    expect(text()).toContain("The times in the steps are for 2. A larger pot takes longer.");
     expect(text()).toContain("Ingredients for 4"); expect(needs()).toEqual(["2 tbsp oil half of it", "2 onions chopped"]);
     await press("Next step"); expect(needs()).toEqual(["800 g tinned tomatoes", "oil some of the 4 tbsp"]);
     await press("Next step"); expect(needs()).toEqual([]);

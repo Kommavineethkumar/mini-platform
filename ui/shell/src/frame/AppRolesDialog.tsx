@@ -6,7 +6,7 @@ import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Listbox, Skeleton, Wai
 import type { TeamLevel } from "@mini/sdk/team-roles";
 import { SaidWhenSettled } from "../pages/common/said";
 import { LEVEL, LEVELS_FOR_ALL, LEVELS_FOR_ONE, LEVELS_TO_LOOK, forProject, maySay, mineSays, outOfReach, personRows, roleDone, type AppRoles, type ForProject, type PersonRow } from "../state/appRoles";
-import { closeWhoCanDo, readApp, readProject, rolesSheet, sayLevels, sayRole, type RolesSheet } from "../state/appRolesStore";
+import { closeWhoCanDo, namesGo, readApp, readProject, rolesSheet, sayLevels, sayRole, type RolesSheet } from "../state/appRolesStore";
 import { openHand, type Left } from "../state/handWorkStore";
 import { connection, toast } from "../state/store";
 import { namesOf, type Lists } from "../state/whoCanSee";
@@ -58,6 +58,7 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
     busy.current = false;
     if (live.current) { setSaving(null); setError(why); } else if (why) toast(why, { icon: "warn" });
     if (why) return;
+    namesGo(it, app, now);
     const level = can ?? now?.roles?.all ?? "edit", words = (l: TeamLevel) => roleDone(name, names.workspace, person?.looks && l !== "none" ? "view" : l, who);
     toast(words(level), { action: "Undo", undo: true, onAction: () => void (async () => {
       const before = await readApp(it).catch(() => null), no = before ? await sayRole(it, before, was, who) : "Mini could not reach your team's Portal. Try again.";
@@ -69,11 +70,11 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
   const keepTo = async (app: AppRoles, f: ForProject) => {
     if (busy.current || !project) return;
     busy.current = true; setSaving(SAME); setError(null);
-    const was = app.roles?.all ?? "edit", why = await sayLevels(it, app, f.all, f.people);
-    await again();
+    const was = app.roles?.all ?? "edit", why = await sayLevels(it, app, f.all, f.people), now = await again();
     busy.current = false;
     if (live.current) { setSaving(null); setError(why); } else if (why) toast(why, { icon: "warn" });
     if (why) return;
+    namesGo(it, app, now);
     toast(f.without.length ? `${andOf(f.without)} can see the records in ${name} now` : `Only the people of ${project.name} ${app.shared ? `can see the records in ${name} now` : `will see the records in ${name}`}`, { action: "Undo", undo: true, onAction: () => void (async () => {
       const before = await readApp(it).catch(() => null), no = before ? await sayLevels(it, before, was, f.people.map((p) => ({ ...p, can: p.was }))) : "Mini could not reach your team's Portal. Try again.";
       toast(no ?? "It is as it was before", no ? { icon: "warn" } : {});

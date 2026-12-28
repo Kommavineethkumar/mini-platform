@@ -174,7 +174,7 @@ function drawOne(c) {
   const all = talksOf(c), { yes, no, left, words } = answers(c), shut = isClosed(c), j = TABLES.jobs.get(c.job), what = made(c);
   $("one-name").textContent = c.name;
   $("one-stage").textContent = line(stageOf(c), c.source);
-  $("one-note").textContent = c.note;
+  $("one-note").replaceChildren(c.note ? mini.long(c.note) : "");
   $("one-note").hidden = !c.note;
   const page = c.page && make("a", "button quiet", "Their work");
   if (page) { page.href = c.page; page.target = "_blank"; page.rel = "noopener noreferrer"; }
@@ -184,7 +184,7 @@ function drawOne(c) {
     : shut ? [isDue(shut) ? "Your answer is missing" : mineWhen(shut), "You see what the others think once you have said it yourself."]
       : !all.length ? ["Nobody has talked to them yet", "Add an interview: what it is about, and who talks to them."] : [words, left ? "You decide once everybody has said what they think." : `${j?.lead || "Whoever leads this job"} decides.`];
   const act = (label, name, press) => changer(label, name, "candidates", c.id, press, label);
-  $("verdict").replaceChildren(make("div", "", make("h3", "", title), c.why && make("p", "", c.why), make("p", "sub", why)), make("div", "toolbar",
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), c.why && make("div", "", mini.long(c.why)), make("p", "sub", why)), make("div", "toolbar",
     what === "Offer" && [act("They said yes", "primary", () => decided(c, { decision: "Hired", decidedOn: today(), told: true }, "Hired")), act("They said no", "", () => ask(c, "Said no"))],
     what === "Not now" && !c.told && knowsIt(c),
     what && act("Open it again", "quiet", () => decided(c, { decision: "Open", why: "", decidedBy: "", decidedOn: "", told: false }, "Open again")),

@@ -239,7 +239,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people."
           },
           "measures": {
@@ -411,7 +411,7 @@
           "serves": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "How many people it is for (4 without it)."
           },
           "minutes": {
@@ -644,7 +644,7 @@
           "serves": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "How many people it is for (4 without it)."
           },
           "minutes": {
@@ -1295,7 +1295,7 @@
                 "serves": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 100,
+                  "maximum": 1000,
                   "description": "How many people it is for (4 without it)."
                 },
                 "minutes": {
@@ -1640,7 +1640,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people."
           }
         }
@@ -1804,7 +1804,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people. Without it, as each dish says."
           },
           "shopping": {

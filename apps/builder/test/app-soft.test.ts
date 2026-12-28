@@ -2,7 +2,7 @@
 // their title and the page from moving sideways.
 import { describe, expect, it } from "vitest";
 import { LOOK_CSS, SELECT_CSS } from "../src/core/app/kitLook";
-import { blocksFor } from "../src/core/app/kit";
+import { appKitCss, blocksFor } from "../src/core/app/kit";
 
 const css = LOOK_CSS.join("\n");
 /** The declarations of the first rule whose selector starts with this. */
@@ -30,6 +30,8 @@ describe("the soft look, in twenty different apps", () => {
     expect(SELECT_CSS).toContain("select.field:where(:not([multiple],[size]))");
     expect(SELECT_CSS).toContain(":dir(rtl)");
     expect(blocksFor("fields({});")).toContain(JSON.stringify(SELECT_CSS).slice(1, -1));
+    // Also in an app made in the days before the soft look.
+    expect(appKitCss('<head><style data-mini-style="focus blue regular sans"></style></head>')).toContain(SELECT_CSS);
   });
 
   it("a picker is as wide as what is in it, and a view never wider than the page", () => {

@@ -12,6 +12,7 @@ import {
   ABOUT_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, YES, answerProblems, answerTo, cleanName, formLine, formOfKey, formOrder, formText, headProblem, isFormTime, isNamed, nameTaken,
   type Answers, type AskOf, type Named,
 } from "@mini/types/requestForm";
+import { misfit, readSays, startsWith } from "@mini/types/recordSays";
 import { upper, type MadeField, type MadeTable, type MadeType } from "@mini/sdk/madeRecords";
 import type { SharedTable } from "./madeRecords";
 
@@ -107,13 +108,15 @@ export function madeFormProblem(id: string, value: unknown, app: string, key: st
   if (asks[0]?.id !== into.title || asks[0].need !== true || !first || !NAMES.has(first.type)) return "the first question names the record";
   return (into.required ?? []).every((r) => asks.some((a) => a.id === r && a.need === true)) ? null : "what every record needs is asked for";
 }
+/** What the app says of its fields is read like everything that others write: what fits no field of the table is left out. */
+const heard = ({ says, ...into }: SharedTable): SharedTable => { const fit = readSays(says, into.fields); return fit ? { ...into, says: fit } : into; };
 export const readMadeForms = (entries: Iterable<CoreEntry>, app: string, key: string): MadeForm[] =>
-  [...entries].flatMap((e) => (madeFormProblem(e.id, e.value, app, key) ? [] : [{ ...(e.value as MadeFormEntry), id: e.id, seq: e.seq }])).sort(formOrder);
+  [...entries].flatMap((e) => (madeFormProblem(e.id, e.value, app, key) ? [] : [{ ...(e.value as MadeFormEntry), into: heard((e.value as MadeFormEntry).into), id: e.id, seq: e.seq }])).sort(formOrder);
 
 /** What a table keeps, left behind when a form of it is removed: whoever asked for something with it, without the app, still sees how it goes. */
 export const keptTable = (into: SharedTable) => ({ id: `table.${into.table}`, value: { v: 1 as const, into } });
 export const readKeptTables = (entries: Iterable<Pick<CoreEntry, "id" | "value">>, app: string, key: string): SharedTable[] =>
-  [...entries].flatMap(({ id, value: v }) => (isObj(v) && v.v === 1 && !tableProblem(v.into, app, key) && id === `table.${(v.into as SharedTable).table}` ? [v.into as SharedTable] : []));
+  [...entries].flatMap(({ id, value: v }) => (isObj(v) && v.v === 1 && !tableProblem(v.into, app, key) && id === `table.${(v.into as SharedTable).table}` ? [heard(v.into as SharedTable)] : []));
 
 /** Mini's own list of the apps that have forms: ids only, so nobody learns a name there of something they may not open. */
 export const placed = (app: string, key: string) => ({ v: 1 as const, app, key });
@@ -175,7 +178,7 @@ export function madeFormOf(d: FormDraft, t: SharedTable, tables: readonly Shared
 const intoOf = (t: SharedTable): SharedTable => ({
   appId: t.appId, app: t.app, team: t.team, table: t.table, one: t.one, many: t.many, title: t.title, list: "",
   fields: t.fields.map((f) => ({ name: f.name, words: f.words || f.name, type: f.type, ...(f.options ? { options: [...f.options] } : {}) })),
-  ...(t.required?.length ? { required: [...t.required] } : {}), ...(t.moved ? { moved: t.moved } : {}),
+  ...(t.required?.length ? { required: [...t.required] } : {}), ...(t.moved ? { moved: t.moved } : {}), ...(t.says ? { says: t.says } : {}),
 });
 export const sameMadeForm = (a: MadeFormEntry, b: MadeFormEntry): boolean => JSON.stringify([madeDraft(a), a.into]) === JSON.stringify([madeDraft(b), b.into]);
 
@@ -216,6 +219,12 @@ export function madeAnswerProblems(f: MadeFormEntry, answers: Answers, today: st
     const { type } = fieldOf(f, a), v = raw(f, a, answers);
     if (out[a.id]) { if (type === "link") out[a.id] = "Pick one."; else if (type === "datetime") out[a.id] = "Pick a day and a time."; continue; }
     const why = v && unfit(type, v);
+    if (why) out[a.id] = why;
+  }
+  // What the app's own form would not take either, in its words: beside the question it is about.
+  const { fields, says } = f.into, to = { ...startsWith(says, fields), ...answerFields(f, answers, "") };
+  for (const a of says ? f.asks : []) {
+    const said = says?.[a.id]?.checks, why = said && !out[a.id] && misfit({ [a.id]: { checks: said } }, fields, to, []);
     if (why) out[a.id] = why;
   }
   return out;

@@ -86,8 +86,8 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
     totals: (t: TableSpec, list: AppRecord[]): string[] =>
       [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
-        const got = tools.total(f.name, list);
-        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+        const got = tools.total(f.name, list), each = tools.apart(t, f, list, undefined, own ? here || undefined : undefined);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own && each.length > 0 ? each.join(", ") : own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got, each)}`] : [];
       }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
@@ -95,6 +95,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
       if (v === null || v === undefined || v === "") return "";
       if (f.type === "yesno") return own?.words[v === true ? "Yes" : "No"] ?? (v === true ? "Yes" : "No");
       if (f.type === "link") return linked(String(f.table), String(v));
+      if (f.repeat) return own?.words[String(v)] ?? String(v);
       if (f.type === "date" || f.type === "datetime") return day(String(v));
       if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
       if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
@@ -115,8 +116,9 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
+  why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -196,6 +198,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "dd{margin:0;overflow-wrap:anywhere}",
     "p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}",
     "section{display:grid;gap:var(--sp-1,4px)}",
+    ".why{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--sp-1,4px) var(--sp-3,12px);color:var(--muted);font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+    ".why p{flex:1 1 12rem}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",
     "button.main{border-color:transparent;background:var(--accent);color:var(--on-accent,Canvas)}",
@@ -233,7 +237,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const holder = doc.createElement("mini-record");
   const root = holder.attachShadow({ mode: "closed" });
   const style = doc.createElement("style");
-  style.textContent = CSS;
+  style.textContent = CSS + (mini().long?.css ?? "");
   const dialog = doc.createElement("dialog");
   dialog.setAttribute("aria-labelledby", "title");
   root.append(style, dialog);
@@ -344,7 +348,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (!v) continue;
       if (f.type === "long") {
         const s = el("section");
-        s.append(el("h3", words.label(f)), el("p", v));
+        s.append(el("h3", words.label(f)), mini().long?.(v) ?? el("p", v));
         long.push(s);
         continue;
       }
@@ -361,6 +365,15 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     }
     if (list.childElementCount) body.append(list);
     body.append(...long);
+    // What it did by itself, and the way back.
+    const why = mini().table(t.name).why?.(r.id);
+    if (why) {
+      const s = el("div", "", "why");
+      const wrong = (err: unknown) => { s.replaceChildren(el("p", err instanceof Error ? err.message : "That could not be put back.")); };
+      s.append(el("p", why.text));
+      if (mini().can?.("edit", t.name, r.id) ?? true) s.append(button("Undo", () => { try { why.undo(); draw(); } catch (err) { wrong(err); } }, "link"));
+      body.append(s);
+    }
     // What belongs to it: the visits of a customer.
     for (const o of tables) {
       const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
@@ -562,7 +575,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (f.type === "choice" || f.type === "link") {
         const pick = doc.createElement("select");
         const to = tables.find((o) => o.name === f.table);
-        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
+        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, f.repeat ? say(o) : o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
         if (f.type === "link" && (!f.required || !v)) options.unshift(["", say("None")]);
         // A link to a record that is gone stays what it was until something else is picked.
         if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), say("One that was deleted")]);
@@ -589,7 +602,12 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       } else {
         const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : f.type === "record" ? String((v as Other)?.name ?? "") : String(v);
         field.value = text;
-        box.append(name, field);
+        const long = f.type === "long" ? mini().long : null, bar = long?.(field, long.words.map((w) => say(w)));
+        if (bar) {
+          const top = el("div", "", "mini-write");
+          top.append(name, bar);
+          box.append(top, field);
+        } else box.append(name, field);
         if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
         take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }

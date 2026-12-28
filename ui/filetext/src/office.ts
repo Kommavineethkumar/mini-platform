@@ -5,7 +5,7 @@
 // PowerPoint's Selection Pane (cNvPr hidden), and Word runs with a direct w:vanish. That is the whole list. NOT skipped: hidden or
 // filtered Excel rows and columns, and Word text hidden through a style (w:rStyle / w:pStyle with w:vanish in styles.xml). So whoever
 // words a message for the person (the office-attach phase) must not promise that hidden text is never sent.
-// Layout, comments, tracked insertions, charts, pictures, links and embedded objects are not read. Invisible Unicode (tag
+// Layout, comments, tracked insertions, charts, links and embedded objects are not read, and pictures only for a page that shows the file (`look`). Invisible Unicode (tag
 // characters, bidi overrides, zero-width marks) is removed. The result is untrusted file content: whoever uses it must treat it as
 // data, never as instructions.
 //
@@ -35,6 +35,8 @@ const MAX_TOTAL_BYTES = 40 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
 const MAX_SHEETS = 20;
 const MAX_ROWS = 200;
+/** Pictures of one document or slide that are shown. */
+const MAX_PICTURES = 60;
 const MAX_COLS = 30;
 /** One cell is cut to this many characters as soon as it is read, so a huge shared string used by many cells cannot multiply. */
 const MAX_CELL_CHARS = 500;
@@ -63,6 +65,17 @@ export type OfficeText = {
   /** Set only when text was dropped. Reading stops once the output passes the limit, so this is at least that many characters, not always the whole length. */
   cutFrom?: number;
 };
+
+/** One piece of a file for a page that shows it (show/office.ts), in the order of the file. All of it is somebody else's text. */
+export type OfficePart =
+  | { is: "title" | "text" | "note" | "more"; text: string }
+  /** An entry of a list: its dot or number, and how deep it stands. */
+  | { is: "item"; text: string; mark: string; level: number }
+  /** A row of a table. `first`: a table starts here. */
+  | { is: "row"; cells: string[]; first: boolean }
+  /** A sheet or a slide starts here. */
+  | { is: "part"; text: string }
+  | { is: "picture"; alt: string; read(): Promise<Uint8Array> };
 
 export const isOfficeName = (name: string) => /\.(docx|xlsx|pptx)$/i.test(name);
 
@@ -186,6 +199,17 @@ function flow(el: Element, out: string[]) {
 }
 const paraText = (p: Element) => { const o: string[] = []; flow(p, o); return o.join(""); };
 
+interface Pic { id: string; alt: string }
+/** The pictures of one paragraph or shape, each by the relationship that names its file. */
+function picsOf(el: Element, out: Pic[], alt = "") {
+  for (const c of kids(el)) {
+    if (NOT_TEXT.has(c.localName)) continue;
+    if (c.localName === "blip") { const id = attr(c, "embed"); if (id) out.push({ id, alt }); continue; }
+    const own = kids(c).flatMap((k) => (k.localName === "docPr" ? [k] : /^nv/.test(k.localName) ? kids(k, "cNvPr") : []))[0];
+    picsOf(c, out, attr(own, "descr") || alt);
+  }
+}
+
 /** Plain text of a shared string or an inline string. */
 function textOf(el: Element | undefined): string {
   let s = "";
@@ -198,15 +222,18 @@ function textOf(el: Element | undefined): string {
 
 // ---- The words, with a limit
 
-function collector(max: number) {
+function collector(max: number, look?: (part: OfficePart) => void) {
   const lines: string[] = [];
   let size = 0, real = 0;
   return {
     get full() { return size > max; },
+    /** A picture: nothing to read, and still something to show. */
+    picture(part: OfficePart) { look?.(part); real++; },
     /** A header (`content` false) does not count as text found. */
-    add(line: string, content = true) {
+    add(line: string, content = true, part?: OfficePart) {
       const l = cleanText(line);
       if (!l.trim()) return;
+      if (look && part) look(part);
       size += l.length + (lines.length ? 1 : 0);
       lines.push(l);
       if (content) real++;
@@ -237,16 +264,44 @@ function cellText(el: Element): string {
 }
 const rowText = (tr: Element) => kids(tr, "tc").map(cellText).join("\t");
 
-function wordLines(body: Element, out: Out) {
+/** What showing a Word file needs beyond its words: its pictures, and the dots and numbers of its lists. */
+interface WordLook { picture(pic: Pic): void; mark(list: string, level: number): string; /** The list a style puts its paragraphs in. */ styled: ReadonlyMap<string, Element> }
+
+function wordLines(body: Element, out: Out, look?: WordLook) {
   for (const c of kids(body)) {
     if (out.full) return;
     if (c.localName === "p") {
       const text = paraText(c);
       const style = attr(first(c, "pPr", "pStyle"), "val") ?? "";
-      out.add(text.trim() && /^(Title|Heading ?\d)$/i.test(style) ? `# ${text}` : text);
-    } else if (c.localName === "tbl") for (const tr of kids(c, "tr")) out.add(rowText(tr));
-    else if (c.localName === "sdt") { const inner = first(c, "sdtContent"); if (inner) wordLines(inner, out); }
+      const title = Boolean(text.trim()) && /^(Title|Heading ?\d)$/i.test(style);
+      const list = look && !title ? first(c, "pPr", "numPr") ?? look.styled.get(style) : undefined, id = attr(first(list, "numId"), "val");
+      const level = Math.min(8, Math.max(0, Number(attr(first(list, "ilvl"), "val")) || 0)), shown = cleanText(text);
+      out.add(title ? `# ${text}` : text, true, look && list && id && id !== "0" && text.trim() ? { is: "item", text: shown, mark: look.mark(id, level), level } : { is: title ? "title" : "text", text: shown });
+      if (look) { const pics: Pic[] = []; picsOf(c, pics); pics.forEach(look.picture); }
+    } else if (c.localName === "tbl") kids(c, "tr").forEach((tr, i) => {
+      out.add(rowText(tr), true, { is: "row", cells: look ? kids(tr, "tc").slice(0, MAX_COLS).map((tc) => cleanText(cellText(tc))) : [], first: i === 0 });
+      if (look) { const pics: Pic[] = []; picsOf(tr, pics); pics.forEach(look.picture); }
+    });
+    else if (c.localName === "sdt") { const inner = first(c, "sdtContent"); if (inner) wordLines(inner, out, look); }
   }
+}
+
+const styledLists = (styles: Element | undefined) => new Map(kids(styles, "style").flatMap((s) => { const list = first(s, "pPr", "numPr"); return list ? [[attr(s, "styleId") ?? "", list] as const] : []; }));
+
+/** Counts the numbered lists of a file, from its `word/numbering.xml`. */
+function listMarks(numbering: Element | undefined): WordLook["mark"] {
+  const dots = new Map<string, Set<number>>(), of = new Map<string, string>(), counts = new Map<string, number[]>();
+  for (const a of kids(numbering, "abstractNum")) dots.set(attr(a, "abstractNumId") ?? "", new Set(kids(a, "lvl").flatMap((l) => (attr(first(l, "numFmt"), "val") === "bullet" ? [Number(attr(l, "ilvl"))] : []))));
+  for (const n of kids(numbering, "num")) of.set(attr(n, "numId") ?? "", attr(first(n, "abstractNumId"), "val") ?? "");
+  return (list, level) => {
+    const kind = of.get(list);
+    if (kind === undefined || dots.get(kind)?.has(level)) return "\u2022";
+    const at = counts.get(list) ?? [];
+    at.length = level + 1;
+    at[level] = (at[level] ?? 0) + 1;
+    counts.set(list, at);
+    return `${at[level]}.`;
+  };
 }
 
 // ---- PowerPoint
@@ -271,6 +326,18 @@ function notesText(el: Element, out: string[]) {
   }
 }
 
+/** A slide as it is shown: its title, its words, its tables row by row, and its pictures. */
+function slideParts(el: Element, add: (line: string, part: OfficePart) => void, picture: (pic: Pic) => void, title = false) {
+  for (const c of kids(el)) {
+    const n = c.localName;
+    if (n === "Fallback" || hiddenShape(c) || (n === "sp" && phType(c) === "sldNum")) continue;
+    if (n === "p") { const text = cleanText(paraText(c)); add(text, { is: title ? "title" : "text", text }); }
+    else if (n === "tbl") kids(c, "tr").forEach((tr, i) => { const cells = kids(tr, "tc").slice(0, MAX_COLS).map((tc) => { const o: string[] = []; slideText(tc, o); return cleanText(flat(o.join(" "))); }); add(cells.join("\t"), { is: "row", cells, first: i === 0 }); });
+    else if (n === "pic") { const pics: Pic[] = []; picsOf(c, pics, attr(first(c, "nvPicPr", "cNvPr"), "descr")); pics.forEach(picture); }
+    else slideParts(c, add, picture, n === "sp" ? /^(title|ctrTitle)$/.test(phType(c) ?? "") : title);
+  }
+}
+
 // ---- Excel
 
 const colIndex = (ref: string | undefined) => {
@@ -286,9 +353,49 @@ function cellValue(c: Element, shared: string[]): string {
   return v;
 }
 
+/**
+ * How a sheet writes its numbers, for a page that shows them: a day is kept as a count of days and a share as 0.4, so the plain value
+ * says little. Days, times, percents and rounded or grouped numbers with their currency; any other format shows the value. Days and
+ * numbers are written the way this device writes them.
+ */
+function sheetFormats(styles: Element | undefined, from1904: boolean): (cell: Element, value: string) => string {
+  const BUILT_IN: Readonly<Record<string, string>> = { 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 14: "d/m/y", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm", 19: "h:mm:ss", 20: "h:mm", 21: "h:mm:ss", 22: "d/m/y h:mm", 37: "#,##0", 38: "#,##0", 39: "#,##0.00", 40: "#,##0.00", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss" };
+  const own = new Map(kids(first(styles, "numFmts"), "numFmt").map((f) => [attr(f, "numFmtId") ?? "", attr(f, "formatCode") ?? ""]));
+  const codes = kids(first(styles, "cellXfs"), "xf").map((x) => { const id = attr(x, "numFmtId") ?? ""; return own.get(id) ?? BUILT_IN[id] ?? ""; });
+  const written = new Map<string, Intl.DateTimeFormat>();
+  const day = (options: Intl.DateTimeFormatOptions, at: number) => { const key = Object.values(options).join(); let f = written.get(key); if (!f) written.set(key, f = new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" })); return f.format(at); };
+  return (cell, value) => {
+    const n = Number(value), type = attr(cell, "t");
+    if (!value || !Number.isFinite(n) || (type && type !== "n")) return value;
+    const code = (codes[Number(attr(cell, "s") ?? 0)] ?? "").slice(0, 200).split(";")[0] ?? "";
+    const plain = Number.isInteger(n) ? value : String(Number(n.toPrecision(12)));
+    if (!code || /general|@/i.test(code)) return plain;
+    // What is written as it stands, apart from the pattern: a currency or a unit.
+    const sign = /\[\$([^\]-]{0,8})[^\]]*\]/.exec(code)?.[1] ?? "";
+    const pattern = code.replace(/"[^"]*"|\\.|\[\$[^\]]*\]|[_*]./g, "");
+    if (/\[h+\]/i.test(pattern)) { const min = Math.round(Math.abs(n) * 1440); return `${n < 0 ? "-" : ""}${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`; }
+    const bare = pattern.replace(/\[[^\]]*\]/g, "");
+    if (/[dyhs]|m/i.test(bare)) {
+      const at = Math.round((n + (from1904 ? 1462 : 0) - 25569) * 86_400) * 1000;
+      if (!(Math.abs(at) < 8e14)) return plain;
+      const days = /[dy]|mmm/i.test(bare), time = /[hs]/i.test(bare);
+      return day({ ...(days ? { dateStyle: "medium" as const } : {}), ...(time ? { timeStyle: "short" as const } : {}), ...(!days && !time ? { dateStyle: "medium" as const } : {}) }, at);
+    }
+    if (!/[0#?]/.test(bare)) return plain;
+    const digits = Math.min(10, /\.([0#?]+)/.exec(bare)?.[1]?.length ?? 0), least = Math.min(digits, /\.(0*)/.exec(bare)?.[1]?.length ?? 0);
+    const of = (x: number) => x.toLocaleString(undefined, { minimumFractionDigits: least, maximumFractionDigits: digits, useGrouping: bare.includes(",") });
+    if (bare.includes("%")) return `${of(n * 100)}%`;
+    if (/e\+|\//i.test(bare)) return plain;
+    const [before = "", after = ""] = code.replace(/\[[^\]]*\]/g, "").split(/[0#?](?:.*[0#?])?/).map((s) => [...s.matchAll(/"([^"]*)"|\\(.)|([$\u20ac\u00a3\u00a5\u20b9])/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "").join(""));
+    const lead = code.indexOf("[$") > code.search(/[0#?]/) ? "" : sign, tail = lead ? "" : sign;
+    return `${n < 0 ? "-" : ""}${lead}${before}${of(Math.abs(n))}${after}${tail ? ` ${tail}` : ""}`;
+  };
+}
+
 // ---- The file
 
-export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_CHARS, engine?: OfficeEngine): Promise<OfficeText> {
+/** `look`: told each piece as it is read, for a page that shows the file rather than its words alone. */
+export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_CHARS, engine?: OfficeEngine, look?: (part: OfficePart) => void): Promise<OfficeText> {
   const name = file.name ?? "";
   if (file.size === 0) throw refuse(OFFICE_ERRORS.empty);
   if (file.size > MAX_FILE_BYTES) throw refuse(OFFICE_ERRORS.tooBig);
@@ -307,11 +414,12 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
 
   const cap = { entry: engine?.part ?? MAX_PART_BYTES, total: engine?.total ?? MAX_TOTAL_BYTES, used: { n: 0 } };
   const dec = new TextDecoder();
-  const text = async (part: string): Promise<string | undefined> => {
+  const raw = async (part: string): Promise<Uint8Array | undefined> => {
     const e = entries.get(part);
     if (!e) return undefined;
-    try { return dec.decode(await unzipEntry(bytes, e, cap, engine?.inflate)); } catch (err) { throw worded(err); }
+    try { return await unzipEntry(bytes, e, cap, engine?.inflate); } catch (err) { throw worded(err); }
   };
+  const text = async (part: string): Promise<string | undefined> => { const b = await raw(part); return b && dec.decode(b); };
   const xml = async (part: string): Promise<Element | undefined> => {
     const t = await text(part);
     return t === undefined ? undefined : parseXml(t, engine);
@@ -337,13 +445,24 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
 
   const types = await text("[Content_Types].xml");
   if (types && /macroEnabled/i.test(types)) throw refuse(OFFICE_ERRORS.macro);
-  const out = collector(maxChars);
+  const out = collector(maxChars, look);
+  /** Shows the pictures a part names, each read when it is asked for. */
+  const pictures = async (part: string) => {
+    const at = await relTargets(part);
+    let shown = 0;
+    return (pic: Pic) => {
+      const file = at.get(pic.id)?.part;
+      if (file && ++shown <= MAX_PICTURES) out.picture({ is: "picture", alt: cleanText(pic.alt).slice(0, 300), read: async () => (await raw(file)) ?? new Uint8Array() });
+    };
+  };
 
   if (kind === "word") {
     const body = first(await xml("word/document.xml"), "body");
-    if (body) wordLines(body, out);
+    if (body) wordLines(body, out, look && { picture: await pictures("word/document.xml"), mark: listMarks(await xml("word/numbering.xml")), styled: styledLists(await xml("word/styles.xml")) });
   } else if (kind === "sheet") {
-    const listed = kids(first(await xml("xl/workbook.xml"), "sheets"), "sheet").map((s, i) => ({
+    const book = await xml("xl/workbook.xml");
+    const written = look && sheetFormats(await xml("xl/styles.xml"), /^(1|true)$/i.test(attr(first(book, "workbookPr"), "date1904") ?? ""));
+    const listed = kids(first(book, "sheets"), "sheet").map((s, i) => ({
       name: attr(s, "name") || `Sheet ${i + 1}`, hidden: /^(hidden|veryHidden)$/.test(attr(s, "state") ?? ""), id: relId(s),
     }));
     const map = await relTargets("xl/workbook.xml");
@@ -353,7 +472,7 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
     const shared = kids(await xml("xl/sharedStrings.xml"), "si").map(textOf);
     for (const s of picks.slice(0, MAX_SHEETS)) {
       if (out.full) break;
-      out.add(`## ${s.name}`, false);
+      out.add(`## ${s.name}`, false, { is: "part", text: cleanText(s.name) });
       let shown = 0, left = 0;
       for (const r of kids(first(await xml(s.part), "sheetData"), "row")) {
         const cells: string[] = [];
@@ -363,16 +482,16 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
           const i = colIndex(attr(c, "r"));
           pos = i >= 0 ? i : pos + 1;
           // The first cell of a column wins, and a cell is cut before anything scans it.
-          if (pos < MAX_COLS && cells[pos] === undefined) cells[pos] = flat(cellValue(c, shared).slice(0, MAX_CELL_CHARS));
+          if (pos < MAX_COLS && cells[pos] === undefined) { const v = cellValue(c, shared).slice(0, MAX_CELL_CHARS); cells[pos] = flat(written ? cleanText(written(c, v)) : v); }
         }
         const line = Array.from(cells, (x) => x ?? "").join("\t").replace(/\t+$/, "");
         if (!line.trim()) continue;
-        if (shown < MAX_ROWS) { out.add(line); shown++; } else left++;
+        if (shown < MAX_ROWS) { out.add(line, true, { is: "row", cells: look ? line.split("\t") : [], first: shown === 0 }); shown++; } else left++;
         if (out.full) break;
       }
-      if (left) out.add(`${left} more row${left === 1 ? "" : "s"}`, false);
+      if (left) { const words = `${left} more row${left === 1 ? "" : "s"}`; out.add(words, false, { is: "more", text: words }); }
     }
-    if (picks.length > MAX_SHEETS) { const more = picks.length - MAX_SHEETS; out.add(`${more} more sheet${more === 1 ? "" : "s"}`, false); }
+    if (picks.length > MAX_SHEETS) { const more = picks.length - MAX_SHEETS; const words = `${more} more sheet${more === 1 ? "" : "s"}`; out.add(words, false, { is: "more", text: words }); }
   } else {
     const map = await relTargets("ppt/presentation.xml");
     let parts = kids(first(await xml("ppt/presentation.xml"), "sldIdLst"), "sldId").flatMap((s) => { const id = relId(s); const p = id ? map.get(id)?.part : undefined; return p ? [p] : []; });
@@ -382,15 +501,16 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
       if (out.full) break;
       const slide = await xml(part);
       if (!slide || /^(0|false)$/i.test(attr(slide, "show") ?? "")) continue;
-      out.add(`## Slide ${i + 1}`, false);
+      out.add(`## Slide ${i + 1}`, false, { is: "part", text: `Slide ${i + 1}` });
       const lines: string[] = [];
-      slideText(slide, lines);
+      if (look) slideParts(slide, (line, piece) => { if (!out.full) out.add(line, true, piece); }, await pictures(part));
+      else slideText(slide, lines);
       for (const l of lines) out.add(l);
       const notes = [...(await relTargets(part)).values()].find((r) => r.type.endsWith("/notesSlide"));
       const noteLines: string[] = [];
       const notesRoot = notes && (await xml(notes.part));
       if (notesRoot) notesText(notesRoot, noteLines);
-      if (noteLines.length) out.add(`Notes: ${noteLines.map((l) => flat(l).trim()).join(" ")}`);
+      if (noteLines.length) { const said = noteLines.map((l) => flat(l).trim()).join(" "); out.add(`Notes: ${said}`, true, { is: "note", text: cleanText(said) }); }
     }
   }
   return { label: officeLabel(name), kind, ...out.finish() };

@@ -73,6 +73,13 @@
 }
 :root[data-platform="linux"] input[type="search"]::-webkit-search-cancel-button:hover { background-color: var(--ink); }
 @supports (-webkit-nbsp-mode: space) {
+  /* An empty tick box is drawn white, also in the dark, where it reads as a filled one. No weight, so a box with its own look keeps it. */
+  :where(:root[data-platform="linux"]) :where(input[type="checkbox"]:not(:checked, :indeterminate)) {
+    appearance: none; width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: var(--r-xs); background: var(--field); /* style-ok: the size WebKitGTK gives a tick box */
+  }
+  :where(:root[data-platform="linux"]) :where(input[type="radio"]:not(:checked)) {
+    appearance: none; width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: var(--r-round); background: var(--field); /* style-ok: the size WebKitGTK gives a tick box */
+  }
   /* The calendar mark, so a date field looks like one. A background cannot take a token's colour, so it is a mid grey per scheme. */
   :root[data-platform="linux"] :is(.inp[type="date"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]) {
     --picker-w: 16px; background-repeat: no-repeat; background-position: right var(--sp-25) center; background-size: 16px 16px; /* style-ok: a drawn control glyph, not text */

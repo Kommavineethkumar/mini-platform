@@ -181,6 +181,23 @@ it("a workspace the person left goes with what it said", async () => {
   expect(root.textContent).not.toContain("Send the plan");
 });
 
+it("an organisation the person left or signed out of goes with what waited there, and is not asked again", async () => {
+  type Tree = { accounts: { id: string; status?: string; orgs: { id: string; name: string; workspaces: { id: string; name: string; projects: object[] }[] }[] }[] };
+  const first = (tree() as Tree).accounts[0], more = (id: string, name: string) => ({ ...must(first), id, orgs: [{ id: `org-${id}`, name, role: "member", workspaces: [{ id: `${id}/w`, name, role: "member", projects: [] }] }] });
+  const with2 = (...accounts: object[]) => ({ ...(tree() as object), accounts: [first, ...accounts] }) as never;
+  notes = [given("Check the draft", { workspaceId: null, taskId: null })]; tasks = [];
+  contexts.value = with2(more("b", "Beta"), more("c", "Gamma"));
+  await show();
+  expect(rows()).toHaveLength(3);
+  // Out of one, and signed out of the other, whose workspaces Mini still lists.
+  act(() => { contexts.value = with2({ ...more("c", "Gamma"), status: "signed_out" }); });
+  expect(rows()).toHaveLength(1);
+  asked = [];
+  await again();
+  expect(rows()).toHaveLength(1);
+  expect(asked.some((a) => /org-[bc]/.test(a))).toBe(false);
+});
+
 it("asks and draws nothing with the lab off or while presenting", async () => {
   labAcrossDay.value = false;
   await show();

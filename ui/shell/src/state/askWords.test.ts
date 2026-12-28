@@ -133,3 +133,11 @@ describe("where the shell says it", () => {
     expect(eventLine({ ...e, kind: "intent.delivered", summary: "Zapper sent acme.zap to Zap (it) (Zap it)" }, {})).toBe("Sent something to Zap (it)");
   });
 });
+
+test("two apps from Builder with one name ask by who shares each, not by Builder's name and not by the second name", () => {
+  const made = (sharedBy: string) => app(`Request desk (${sharedBy})`, "Made in Builder", { firstParty: false, source: "portal:acct_1", ownName: "Request desk", sharedBy });
+  apps["local.a"] = made("Priya");
+  apps["local.b"] = made("Noor");
+  expect([askingApp("local.a"), askingApp("local.b")]).toEqual(["Request desk by Priya", "Request desk by Noor"]);
+  expect(askSentence(request({ from: "local.a" }))).toMatch(/^Request desk by Priya wants to /);
+});

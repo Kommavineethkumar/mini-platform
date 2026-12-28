@@ -98,6 +98,11 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers());
 
 describe("editor", () => {
+  it("keeps Save in sight under a form that is taller than the window", () => {
+    const css = /miniCss\("editor", (".*")\);/.exec(blocksFor("editor();"))?.[1] ?? '""';
+    expect(JSON.parse(css)).toMatch(/\.mk-edit \.mk-end\{[^}]*position:sticky;bottom:-24px/);
+  });
+
   it("adds a record with the values it was given, and says who is told", () => {
     const onDone = vi.fn();
     b.editor("leads", { stage: "Talking", place: "map:3" }, { onDone });
@@ -352,6 +357,8 @@ describe("with thousands of records", () => {
     expect(rows()).toHaveLength(250);
     // The button that was pressed is gone: the first of the new rows has the keyboard.
     expect(more.hidden).toBe(true);
+    // An app made before styles has no rule for hidden, so the button says it itself.
+    expect(more.style.display).toBe("none");
     expect(document.activeElement?.textContent).toBe("Firm 200");
   });
 

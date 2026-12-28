@@ -2487,6 +2487,10 @@
             "live": {
               "type": "boolean",
               "description": "The workspace itself was read, not a copy on this device"
+            },
+            "closed": {
+              "type": "boolean",
+              "description": "The person who asks may not see these records"
             }
           }
         },

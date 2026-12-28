@@ -13,14 +13,16 @@ import { usePages } from "../../../../tools/e2e/page-of";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
-const as = vi.hoisted(() => ({ call: null as Call | null }));
+const as = vi.hoisted(() => ({ call: null as Call | null, actions: [] as object[], said: [] as string[] }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: unknown) => {
     try { return await as.call?.(method, path.replace(/^\/api\/v1/, ""), body); }
     catch (e) { throw new m.HostError(Number(/\b(4\d\d|5\d\d)\b/.exec(String(e))?.[1] ?? 500), { code: "failed", message: String(e) } as never); }
   };
-  return { ...m, req, api: { ...m.api, actions: async () => [] } };
+  const portal = (account: string, method: string, path: string, body?: unknown) => req(method, `/portal/${account}/${path}`, body);
+  const invoke = async ({ input }: { input: { text: string } }) => { as.said.push(input.text); return { status: "ok", output: {} }; };
+  return { ...m, req, api: { ...m.api, portal, invoke, actions: async () => as.actions } };
 });
 import type { SharedTable } from "./madeRecords";
 usePages();
@@ -63,7 +65,7 @@ it.skipIf(!hasOlder)("a rule by which one app the team made changes another: a w
 // ---- a request form of an app made in Builder, filled in with a Mini of today, and what is asked for handled in the app by one of before
 
 const APP = "local.desk", KEY = "k7d2", PACK = "apps/builder/src/core";
-const HTML = `<!doctype html><html><head><title>Desk</title></head><body><main></main><script type="application/json" data-mini-tables>{"requests":{"one":"request","title":"what","fields":{"what":"text!","details":"long","due":"date","status":"choice: New, Doing, Done"}}}</script><script>mini.table("requests");</script></body></html>`;
+const HTML = `<!doctype html><html><head><title>Desk</title></head><body><main></main><script type="application/json" data-mini-tables>{"requests":{"one":"request","title":"what","fields":{"what":"text!","details":"long","due":"date","owner":"text","status":"choice: New, Doing, Done"}}}</script><script>mini.table("requests");</script></body></html>`;
 const TABLE: SharedTable = {
   appId: APP, app: "Desk", team: KEY, table: "requests", one: "request", many: "requests", title: "what", required: ["what"], list: "desk.requests.v1",
   fields: [{ name: "what", words: "what", type: "text" }, { name: "details", words: "details", type: "long" }, { name: "due", words: "due", type: "date" }, { name: "status", words: "status", type: "choice", options: ["New", "Doing", "Done"] }],
@@ -75,12 +77,18 @@ async function pack(file: string): Promise<string> {
   return file;
 }
 
-it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request form, with a Portal that is %s: what is asked for is a record that a teammate from before works on, and who asked sees how it stands", async (portal) => {
-  const dir = mkdtempSync(join(tmpdir(), "request-form-")), t = await team({ people: [{ name: "Asha", role: "admin" }, { name: "Ben", mini: "older" }, "Cleo"], apps: [], portal });
+/** The table as the list action of the app tells Mini of it. */
+const LIST = {
+  id: "local.desk.requests.list.v1", appId: APP, appName: "Desk", sideEffect: "none", input: { type: "object", properties: { status: { type: "string", enum: ["New", "Doing", "Done"] } } },
+  output: { type: "object", "x-record": { one: "request", many: "requests", title: "what", team: KEY, fields: { what: "text", details: "long", due: "date", owner: "text", status: "choice" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+};
+/** Ben has the app, made and run by a Mini of before, and shares its records. `be`: Mini's window of today is that person's. */
+async function desk(portal: Version) {
+  const dir = mkdtempSync(join(tmpdir(), "older-and-newer-")), t = await team({ people: [{ name: "Asha", role: "admin" }, { name: "Ben", mini: "older" }, "Cleo"], apps: [], portal });
   let records: Records.TeamRecords | undefined;
-  const [{ activeTeamScope }, { formsIn, requestSeen, saveForm, sayOnRequest, sendAnswers }, { blankMadeForm, formsRoom }, { apps, contexts }, { readTeamRoom }] = await Promise.all([import("./itemDiscussions"), import("./madeForms"), import("./madeFormsModel"), import("./store"), import("./coreRooms")]);
+  const end = async () => { records?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); };
   try {
-    const ben = t.of("Ben");
+    const [{ activeTeamScope }, { apps, contexts }] = await Promise.all([import("./itemDiscussions"), import("./store")]), ben = t.of("Ben");
     await ben.install(await pack(join(dir, "desk.minipkg")));
     const m = await ben.mini(APP), { openTeamRecords } = await ben.module<typeof Records>("sdk/js/src/teamRecords.ts");
     records = await openTeamRecords({ kv: m.kv, scope: () => m.collab.scope(), workspace: () => ben.context.workspace, appId: () => APP, onScope: () => () => {}, request: (method: string, path: string, body?: unknown) => m.request(method, path, body), hostEvent: (type: string, cb: never) => m.on(type, cb) } as unknown as CollabHost,
@@ -95,6 +103,14 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request form, with a P
       if (!scope) throw new Error("no team");
       return scope;
     };
+    return { t, be, records, end };
+  } catch (e) { await end(); throw e; }
+}
+
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request form, with a Portal that is %s: what is asked for is a record that a teammate from before works on, and who asked sees how it stands", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  try {
+    const [{ formsIn, requestSeen, saveForm, sayOnRequest, sendAnswers }, { blankMadeForm, formsRoom }, { readTeamRoom }] = await Promise.all([import("./madeForms"), import("./madeFormsModel"), import("./coreRooms")]);
     // Asha has the app and makes a form; Cleo has no such app, and fills it in.
     let scope = await be("Asha");
     const draft = { ...blankMadeForm(TABLE, [TABLE]), name: "Ask the desk" };
@@ -117,5 +133,84 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a request form, with a P
     await rows.remove("r-1");
     await until("that it is gone", async () => (await formsIn(scope)).mine.find((r) => r.now?.gone), 30_000);
     expect((await readTeamRoom(scope, APP, formsRoom(KEY))).map((e) => e.id)).toContain(form.id);
-  } finally { records?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { await end(); }
+}, 180_000);
+
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a due date that a teammate from before wrote, with a Portal that is %s: Mini tells whom it is for once, on one of their computers, and again only for another day", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  as.actions = [LIST]; as.said = [];
+  try {
+    const { forgetDue, tellDue } = await import("./recordDue"), { eventTaps } = await import("./store"), { readAnew } = await import("./sameRead");
+    for (const f of eventTaps) f({ type: "apps.changed" } as never);
+    const day = (n: number) => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const rows = records.store("requests"), first = { what: "New chairs", owner: "Cleo", due: day(1), status: "New" };
+    await rows.set("r-1", first as never);
+    /** Every computer of that person starts with nothing read. */
+    const looks = async (name: string) => { await be(name); forgetDue(); readAnew(); await tellDue(); };
+    await until("the first word", async () => { await looks("Cleo"); return as.said.length > 0; }, 30_000);
+    await looks("Asha"); await looks("Cleo"); await looks("Cleo");
+    expect(as.said).toEqual(["New chairs, was due yesterday (Desk)"]);
+    const now = (await rows.load()).find((r) => r.id === "r-1")?.value;
+    await rows.set("r-1", { ...(now as object), due: day(2) } as never, now as never);
+    await until("the other day", async () => { await looks("Cleo"); return as.said.length > 1; }, 30_000);
+    // Done by the teammate from before: nobody hears of it any more.
+    const then = (await rows.load()).find((r) => r.id === "r-1")?.value;
+    await rows.set("r-1", { ...(then as object), due: day(0), status: "Done" } as never, then as never);
+    await records.checked; await looks("Cleo"); await looks("Asha");
+    expect(as.said).toHaveLength(2);
+  } finally { as.actions = []; await end(); }
+}, 180_000);
+
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a record and its task, with a Portal that is %s: what a teammate from before does to one of them stays, and the next change of status here brings the two together", async (portal) => {
+  const { t, be, records, end } = await desk(portal);
+  as.actions = [LIST];
+  try {
+    // One after the other: these know each other, and all at once each waits for the next.
+    const { eventTaps } = await import("./store"), { putTask } = await import("./firstDayStore"), { readTeamRoom, writeTeamRoom } = await import("./coreRooms"), { setRecord, WORK_ROOM } = await import("./madeRecords"), { STARTER_APPS } = await import("./starterApps"), { placePath } = await import("./starters");
+    const { linksSettle, missed, opsHeard, recordShown } = await import("./recordLinks"), { linksRoom, recordKeyOf, recordsRoom } = await import("@mini/types/recordLinks");
+    for (const f of eventTaps) f({ type: "apps.changed" } as never);
+    linksSettle.ms = 10;
+    const rows = records.store("requests"), key = recordKeyOf({ table: "requests", id: "r-1" }), room = recordsRoom(KEY, "requests"), BOARD = STARTER_APPS.task.id;
+    await rows.set("r-1", { what: "New chairs", status: "New" } as never);
+    const scope = await be("Asha"), ben = t.of("Ben");
+    const heard = (target: string, ops: object[]) => opsHeard({ type: "portal.collab.ops", mine: true, account: scope.account, orgId: scope.orgId, scope: { kind: "workspace", workspaceId: scope.workspaceId }, target: { id: target }, data: { ops } } as never);
+    const record = async () => (await readTeamRoom(scope, APP, room)).find((e) => e.id === "r-1"), said = async () => (await record())?.value as Record<string, unknown> | undefined;
+    const link = async () => { missed({ type: "portal.resync" } as never); return (await readTeamRoom(scope, APP, linksRoom(KEY)))[0]?.value as Record<string, unknown> | undefined; };
+    await until("the record", record, 30_000);
+    const put = await putTask(scope, "New chairs"), work = { t: "work", v: 1, task: put.id, from: "made", title: "New chairs", back: { app: APP, key }, at: Date.now() };
+    const wrote = await writeTeamRoom(scope, BOARD, WORK_ROOM, "test", [{ op: "set", id: "w-1", value: work }]);
+    heard(`${BOARD}/${WORK_ROOM}`, [{ op: "set", id: "w-1", value: work, seq: wrote?.applied[0]?.seq, by: scope.self?.id, at: Date.now() }]);
+    await until("the task on the record", async () => { const l = await link(); return l?.task === put.id && l.says === "New"; }, 30_000);
+    // Ben moves the task on his Board, which leaves the record as it was. Opened here, the record says where its task is and keeps its own word.
+    const task = async (method: string, body?: unknown) => ((await ben.call(method, `/portal/${ben.account}/tasks/${put.id}`, body)) as { task: { column: string } }).task;
+    const { board } = (await ben.call("GET", `/portal/${ben.account}/${placePath(scope)}/board`)) as { board: { columns: { id: string; name: string }[] } };
+    const column = (name: string) => board.columns.find((c) => c.name.toLowerCase().includes(name))?.id ?? "";
+    await task("PATCH", { column: column("done"), base: { column: (await task("GET")).column } });
+    await recordShown({ scope, appId: APP, key });
+    expect(await link()).toMatchObject({ task: put.id, done: true, says: "New" });
+    expect(await said()).toEqual({ what: "New chairs", status: "New" });
+    // Something else of the record is changed here: the task stays where Ben put it.
+    const change = async (fields: object) => {
+      expect(await setRecord(scope, APP, key, fields as never)).toMatchObject({ ok: true });
+      const e = await record();
+      heard(`${APP}/${room}`, [{ op: "set", ...e }]);
+      await new Promise((r) => setTimeout(r, 500));
+    };
+    await change({ owner: "Cleo" });
+    expect((await task("GET")).column).toBe(column("done"));
+    // He sets the status in his app, where no Mini moves the task along: the next change here does.
+    const had = await until("the words at Ben's", async () => { const r = (await rows.load()).find((x) => x.id === "r-1")?.value as Record<string, unknown> | undefined; return r?.owner ? r : undefined; }, 30_000);
+    await rows.set("r-1", { ...had, status: "Doing" } as never, had as never);
+    await until("his status", async () => (await said())?.status === "Doing", 30_000);
+    await change({ owner: "Asha" });
+    expect((await task("GET")).column).toBe(column("doing") || column("progress"));
+    expect(await said()).toEqual({ what: "New chairs", status: "Doing", owner: "Asha" });
+    expect(await link()).toMatchObject({ task: put.id, says: "Doing" });
+    // He takes the record out. The task is the team's work and stays.
+    await rows.remove("r-1");
+    await until("that it is gone", async () => !(await record()), 30_000);
+    await recordShown({ scope, appId: APP, key });
+    expect(await link()).toBeUndefined();
+    expect((await task("GET")).column).toBe(column("doing") || column("progress"));
+  } finally { as.actions = []; await end(); }
 }, 180_000);

@@ -21,6 +21,12 @@ describe("names after an @", () => {
     expect(at("@be and more", people, 0)).toBeNull();
   });
 
+  it("no list for a name that is written out and can be nobody else, which would only stand over the button", () => {
+    expect(at("Moved to noon @asha")).toBeNull();
+    expect(at("@Asha Rao")).toBeNull();
+    expect(at("@ben")).toEqual(["Ben", "Olga"]);
+  });
+
   it("two people with one first name are written out whole", () => {
     const two = [...people, { id: "c", name: "Ben Lee" }];
     expect(at("@ben", two)).toEqual(["Ben Lee", "Ben Ode", "Olga"]);

@@ -1,7 +1,7 @@
 // The same records as a list, on a board and on a calendar (docs/design/builder-app-kit.md, "List, board and calendar"). An app that
 // lists records calls `recordViews` once at each redraw, after drawing its own list. Which ways there are comes from the table: a
 // choice that says how far something is makes a board, a date makes a calendar. Moving a record in either changes it, with Undo
-// (blocks.ts `board`, `month`). Where there is only one way, no switch shows. A saved view (views.ts) keeps the way too: the finder
+// (blocks.ts `board`, `month`). A field is known by its name in the languages that name fields in Latin letters. Where there is only one way, no switch shows. A saved view (views.ts) keeps the way too: the finder
 // reads and sets it with `miniWay` and hears of a change by the page's "mini-way". The rules for blocks are in blocks.ts.
 // Pure: no DOM at module level, no Preact.
 
@@ -42,8 +42,8 @@ export const WAYS_BLOCKS: Readonly<Record<string, string>> = {
     const some = s.fields.filter((x) => x.shown && type.test(x.type));
     return some.find((x) => first.test(x.name)) || (never && some.find((x) => !never.test(x.name)));
   };
-  const by = field(o.by, /^choice$/, /stage|status|state$|progress|phase|step/i), date = field(o.date, /^date(time)?$/, /due|deadline|when|start|visit|^(date|day|on)$/i, /birth|born|creat|added|updat|chang|done|finish|clos|end|until/i);
-  const end = date && field(o.end, /^date(time)?$/, /start|from|begin/i.test(date.name) ? /^(end|until|till|to|finish|last)/i : /^$/);
+  const by = field(o.by, /^choice$/, /stage|status|state$|progress|phase|step|etap|estado|situa|stato$|fase$|statut|avancement|stadium|fortschritt|durum|asama|tahap/i), date = field(o.date, /^date(time)?$/, /due|deadline|when|start|visit|^(date|day|on|datum|tag|fecha|data|d[ií]a|jour|giorno|dag|tarih)$|f(ae|ä)llig|termin|frist|beginn|venc|vto$|plazo|limite|inicio|inizio|prazo|scaden|echeance|debut|verval|tanggal/i, /birth|born|creat|added|updat|chang|done|finish|clos|end|until|geburt|erstell|bis$|naci|naiss|nasci|crea|cree|cria|fin[ei]?$|fim$|hasta|dogum/i);
+  const end = date && field(o.end, /^date(time)?$/, /start|from|begin|inicio|inizio|debut|desde/i.test(date.name) ? /^(end|until|till|to|finish|last|bis|hasta)|(fin|fine|fim|ende)$/i : /^$/);
   const names = { list: "List", board: "Board", month: "Calendar" }, ways = [o.list && "list", by && "board", date && "month"].filter(Boolean), first = o.first === "calendar" ? "month" : o.first, start = ways.includes(first) ? first : ways[0], kept = miniWay(s.key);
   const way = !table.all().length ? "list" : ways.includes(kept) ? kept : start;
   for (const n of [].concat(o.list || [])) {

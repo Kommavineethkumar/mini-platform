@@ -52,6 +52,23 @@ describe("the class register", () => {
       expect(kept.months.all()[0]?.marks).toBe("");
     });
   });
+  it("takes the names out of rows copied from a spreadsheet, and leaves out who is here already", { timeout: 60_000 }, async () => {
+    const names = async (text: string, more = "") => {
+      let out: string[] = [];
+      await open(async (at, kept) => {
+        await own(at, text);
+        if (more) { await at.press("People"); await at.type("#add-names", more); await at.send("#add-form"); }
+        out = kept.people.all().map((r) => String(r.name));
+      });
+      return out;
+    };
+    expect(await names("Section\tFirst name\tSurname\tMobile\nJuniors\tDina\tHolm\t07700 900123\nSeniors\tEmre\tKaya\t")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("Pupil\tClass\nDina Holm\t4B\nEmre Kaya\t4B")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("1\tDina\tHolm\n2\tEmre\tKaya\n3\tFinn\tO'Hara")).toEqual(["Dina Holm", "Emre Kaya", "Finn O'Hara"]);
+    expect(await names("Dina\tJuniors\nEmre\tJuniors\nFinn\tSeniors\nGil\tSeniors")).toEqual(["Dina", "Emre", "Finn", "Gil"]);
+    expect(await names("1. Dina Holm\n2. Emre Kaya")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("Dina Holm\nEmre Kaya", "dina holm\nEmre Kaya\nZoya Rahman")).toEqual(["Dina Holm", "Emre Kaya", "Zoya Rahman"]);
+  });
   it("keeps a note beside a mark and a note for the day, and clears the day with one press", { timeout: 60_000 }, async () => {
     await open(async (at, kept) => {
       await own(at, "Ana\nBo");

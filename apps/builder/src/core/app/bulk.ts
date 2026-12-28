@@ -29,8 +29,8 @@ export interface Twins {
 /** What the person chose for a field: the record whose value stays, or "+" for all of them together. */
 export type Picked = Record<string, string>;
 
-/** `joined`: where a record says which it was joined from (joined.ts). */
-export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }) {
+/** `joined`: where a record says which it was joined from (joined.ts). `me`: who is making the change, where records are shared. */
+export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }, me: () => string = () => "") {
   /** Kinds a person can set here. Any other (a file, one worked out from others, one newer than this) is only shown. */
   const CAN = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"];
   const canSet = (f: TableField) => CAN.includes(f.type) && !f.works;
@@ -176,7 +176,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         else {
           const to = { ...from, ...tools.along(t, { [f.name]: next[f.name] }, from), updatedAt: Date.now() };
           // Finished here like anywhere else. Set back, it is set back alone: Undo takes both.
-          const got = tools.roll(t, from, to, (k) => now.get(k));
+          const got = tools.roll(t, from, to, (k) => now.get(k), me());
           plan.moves.push({ table: t.name, from, to: got.stays ?? got.to });
           if (got.next) plan.moves.push({ table: t.name, from: null, to: got.next });
         }

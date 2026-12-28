@@ -129,7 +129,8 @@ node tools/team-live.mjs down
 
 Everyone has a Mini of their own and Mini's real shell in a Chromium window: an admin, two members, somebody who may only look and a
 guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them, and `--made-html /tmp/board.html` apps
-from pages you wrote (`local.liveboard`). A script gets the people and presses what a person would press:
+from pages you wrote (`local.liveboard`). `--shelf tools/fixtures/thirty-made-apps.json` has the people share the apps of a list, as a team
+that has made many does. A script gets the people and presses what a person would press:
 
 ```js
 export default async ({ who, check, until, must }) => {
@@ -172,6 +173,9 @@ await t.portal.start("newer");         // after t.portal.stop()
   each of those: the older page may just lack the button that the test presses, and only what somebody loses is a fault.
 * An app's own page as each version has it, one beside the other: `page-of.ts`, used in `apps/tables/test/older-and-newer.integration.test.ts`
   and in Board's.
+* What only Mini's window does (rules, request forms, due dates, a record and its Board task) is in `ui/shell/src/state/olderAndNewer.e2e.test.ts`.
+  Two computers of one person, one of them from before: `await t.join({ name: "Laptop", sameAs: "Kim", mini: "older" })`, used in
+  `apps/builder/test/own-devices.integration.test.ts`.
 * Without `MINI_E2E_OLDER` such a test is skipped (`hasOlder`), so CI does not run it: run it when you change what people share.
 * `MINI_E2E_OLDER_BINARY` names the older binary where it is not in that folder's own `target/debug`. Never build two checkouts into one
   `CARGO_TARGET_DIR`: Cargo takes the crates of one for the other's, and both binaries are then the same version.
