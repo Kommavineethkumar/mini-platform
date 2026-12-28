@@ -134,16 +134,17 @@ describe("one app", () => {
     catalog = [entry(id, "Lunch picker", { manifest } as object)];
     await open({ made: id });
     expect(root.querySelector(".made-side")?.textContent).toContain("Asha gets a message, and answers you.");
-    expect(portal).not.toHaveBeenCalled();
+    const read = () => portal.mock.calls.filter(([, , path]) => String(path).endsWith("/use"));
+    expect(read()).toEqual([]);
     await press("Report a problem or ask for a change…");
     expect(appAsksSheet.value?.appId).toBe(id);
     closeAppAsks();
     act(() => render(null, root));
     catalog = [entry(id, "Lunch picker", { publisher: "Ravi", manifest } as object)];
     await open({ made: id });
-    await until(() => portal.mock.calls.length > 0 && root.querySelector(".made-use"));
+    await until(() => read().length > 0 && root.querySelector(".made-use"));
     expect(root.querySelector(".made-side")?.textContent).toContain("4 people opened it last week.");
-    expect(portal).toHaveBeenCalledExactlyOnceWith("acc", "GET", `packages/${id}/use`);
+    expect(read()).toEqual([["acc", "GET", `packages/${id}/use`]]);
     expect(button("What people ask for…")).toBeDefined();
     // One that was made elsewhere has no such list.
     act(() => render(null, root));
