@@ -225,4 +225,44 @@ describe("in a team", () => {
     const room = [...o.rooms].find(([name]) => name.endsWith(".t-visits"))?.[1];
     expect(Object.keys(room?.entries ?? {}).sort()).toEqual([id, `${id}_r2`].sort());
   });
+  /** What a teammate's version that does not know "comes back" writes: the record done, everything else as it was. */
+  const finishedBefore = (o: Awaited<ReturnType<typeof team>>["o"], by: string, id: string, more: object = {}) => {
+    const [name, room] = [...o.rooms].find(([n]) => n.endsWith(".t-visits")) ?? [], was = room?.entries[id];
+    if (!name || !room || !was) throw new Error("not shared");
+    room.entries[id] = { ...was, value: { ...(was.value as object), status: "Done", ...more }, seq: ++room.head, at: Date.now(), by };
+    o.changed(name, room.head, "older");
+  };
+  const slow = (what: () => void) => vi.waitFor(what, { timeout: 8000, interval: 20 });
+  it("one finished with an earlier version of the app comes back too, once, and stays with whom it was", async () => {
+    const { o, sam, kim, id } = await team();
+    finishedBefore(o, "Ana", id, { outcome: "Fine" });
+    for (const p of [sam, kim]) await slow(() => expect(p.list()).toBe(BOTH));
+    await new Promise((r) => setTimeout(r, 500));
+    for (const p of [sam, kim]) {
+      expect(says(api(p).visits)).toEqual([`${id} Done 2030-01-07 Does not repeat`, `${id}_r2 Planned 2030-01-14 Every week`]);
+      expect(api(p).visits.get(id)).toMatchObject({ outcome: "Fine", addedBy: "Sam" });
+      expect(api(p).visits.next(id)).toMatchObject({ outcome: "", addedBy: "Sam", addedById: "Sam" });
+      expect(p.bar()).toContain("Shared with Sales");
+    }
+  }, 15_000);
+  it("not one that is opened again at once, nor by somebody who may not change it", async () => {
+    const { o, sam, kim, id } = await team({ levels: true });
+    finishedBefore(o, "Ana", id);
+    await wait(() => expect(kim.list()).toContain("Done"));
+    finishedBefore(o, "Ana", id, { status: "Planned" });
+    await new Promise((r) => setTimeout(r, 3500));
+    for (const p of [sam, kim]) expect(says(api(p).visits)).toEqual([`${id} Planned 2030-01-07 Every week`]);
+    o.say("Sam", "view");
+    await wait(() => expect(api(kim).can("edit", id)).toBe(false));
+    sam.portal = "down";
+    finishedBefore(o, "Ana", id);
+    await wait(() => expect(kim.list()).toContain("Done"));
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(kim.list()).toBe("Boiler:Done:2030-01-07");
+  }, 15_000);
+  it("one finished while nobody looked comes back when the app is opened; old work that was brought in finished does not", async () => {
+    const p = await alone([visit("a", { status: "Done", updatedAt: 9_000_000 }), visit("b", { status: "Done" })]), { visits } = api(p);
+    await slow(() => expect(says(visits)).toContain("a_r2 Planned 2030-01-14 Every week"));
+    expect(says(visits).sort()).toEqual(["a Done 2030-01-07 Does not repeat", "a_r2 Planned 2030-01-14 Every week", "b Done 2030-01-07 Every week"]);
+  }, 15_000);
 });

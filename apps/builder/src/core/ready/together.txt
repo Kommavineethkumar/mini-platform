@@ -75,8 +75,8 @@ function remove(table, id) {
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
 /** Changes several records with one Undo: [[id, values], ...]. */
-function changeAll(table, changes, said) {
-  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
+function changeAll(table, changes, said, opened) {
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values, opened)]);
   if (!said) return;
   undoToast(said, () => takeBack(done));
   told = { changes, done, line: document.querySelector("[data-mini-toast]") };
