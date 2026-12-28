@@ -163,7 +163,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
   const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
   return [
-    "// ---- What this app keeps, and how each thing looks --------------------------------------",
+    "// ---- What this app keeps, and how each thing looks --------",
     `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
     '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
@@ -190,7 +190,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
 
 /** Examples come in the order of the tables, so one that a link points at is there first. */
 const examples = (spec: ReadySpec) => [
-  "// ---- Examples ------------------------------------------------------------------------------",
+  "// ---- Examples --------",
   "// They show until the person adds a first record of their own, and are never saved.",
   ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all)});`),
 ].join("\n");
@@ -204,7 +204,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
-  for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
+  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   // Helpers an app's own words call.
   for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/],

@@ -9,7 +9,8 @@ export async function runApp(html: string, seed: Record<string, string>, look?: 
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
   Object.defineProperty(win, "parent", { configurable: true, value: { postMessage: (message: unknown) => sent.push(message) } });
-  const doc = smokeDoc(html, seed, "chan", { settleMs: everyday ? 30 : 0, stepMs: 0 }, undefined, everyday);
+  // With `look`, the run waits until after it: on a busy computer it could have pressed something by then.
+  const doc = smokeDoc(html, seed, "chan", { settleMs: look ? 60 : everyday ? 30 : 0, stepMs: 0 }, undefined, everyday);
   win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
   const w = win as unknown as Record<string, unknown>;
   // happy-dom has no Option constructor; every browser does.
