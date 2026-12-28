@@ -113,11 +113,15 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
 
 - `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
   Anything over 2 MB after that is refused in a sentence. `await mini.fileUrl(kept)` gives the address for an `<img>` or a download.
+- `mini.viewFile(kept, all)` opens a file in Mini's own viewer (`core/app/fileView.ts`): a picture large, and at its full size on a
+  press; text and `.csv` to read; the name alone for the rest, since a made app's page may not draw a PDF or play a film. Save is
+  always there. With `all`, the files beside it, the arrow keys go from one to the next. Mini's form (`fields`), a record's page in a
+  ready-made app and Mini's own window of a record use it. A form takes a file from the button, a drop or a paste.
 - It is written when a record that names it is saved, so a cancelled form leaves nothing. A file no record names goes when the app
   opens a day or more later, so Undo still finds it. Nothing is cleaned up in an app whose records were ever shared.
 - The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
   required.
-- Shared records carry only the note of the file. The file stays on the computer of who added it, and a teammate is told so.
+- The files of shared records go to the workspace with them, and a teammate opens them like their own (`builder-team-data.md`, "Files").
 
 ## What a person changed by hand
 

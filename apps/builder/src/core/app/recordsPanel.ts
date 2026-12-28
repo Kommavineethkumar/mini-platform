@@ -883,7 +883,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
             for (const r of io.rows(t.name)) {
               const id = (r[f.name] as { id?: string } | null)?.id;
               if (!id || files[id]) continue;
-              // A teammate's file is on their computer. 80 MB of them is as much as one file takes well.
+              // 80 MB of them is as much as one file takes well.
               const address = size < 80_000_000 ? await io.file.url(r[f.name]).catch(() => "") : "";
               size += address.length;
               if (address) files[id] = address;

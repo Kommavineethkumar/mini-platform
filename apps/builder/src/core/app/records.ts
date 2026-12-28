@@ -18,6 +18,7 @@ import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
+import { fileViewer } from "./fileView";
 import { launcherUndoId } from "./launch";
 import { BROUGHT_IN } from "./broughtIn";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
@@ -364,7 +365,7 @@ export function tableProblems(html: string, script: string): string[] {
   const out = [...read.problems];
   const known = new Set(read.tables.map((t) => t.name));
   const uses = TABLE_USE.test(script);
-  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile() or mini.fileUrl(), but no table has a field of type "file". Declare one, like "receipt": "file".');
+  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file". Declare one, like "receipt": "file".');
   if (uses && !read.declared) {
     out.push(`The script uses mini.table(), but the page declares no tables. Add <script type="application/json" ${TABLES_ATTR}>{ "<table>": { "one": "...", "title": "...", "fields": { ... } } }</script> before the app's script.`);
     return out;
@@ -812,6 +813,10 @@ export interface RecordStore {
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
+  /** The files kept on this computer: those of records that are shared go along. */
+  ownFiles?: ReturnType<typeof fileKeeper>["own"];
+  /** The file of a shared record that is not on this computer. Null while the records are private. */
+  teamFile?(note: unknown): Promise<string> | null;
   /**
    * Many changes at once, settled when all of them are kept. `saved` hears of each part as it is kept, so that a caller can
    * take back what was, should the rest not go through. `sure` false: no answer came for this part, so it may be kept.
@@ -846,7 +851,7 @@ export interface RecordsIo {
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
-  file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void };
+  file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
   /** Calls `fn` after any change, whoever made it. */
   onChange(fn: () => void): void;
   /** What the window itself remembers from one time to the next, on this device. */
@@ -975,8 +980,9 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
+  const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records" };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},${viewer});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -985,7 +991,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, viewer: typeof fileViewer | null) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1015,6 +1021,13 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
   };
   let store: RecordStore | null = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
+  const fileUrl = (kept: unknown): Promise<string> => (files as NonNullable<typeof files>).url(kept, (note) => store?.teamFile?.(note) ?? null);
+  let showing: ReturnType<typeof fileViewer> | null = null;
+  const viewFile = (kept: unknown, all?: unknown): boolean => {
+    if (!viewer) return false;
+    showing ??= viewer(win.document, fileUrl);
+    return showing(kept, all);
+  };
   let loaded = false;
   const load = async () => {
     for (const t of cfg.tables) {
@@ -1291,7 +1304,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
-          ...(files ? { file: { url: files.url, put: files.put } } : {}),
+          ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           onChange: (fn) => {
             const before = drawn;
             drawn = () => {
@@ -1308,7 +1321,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!apis.has(t.name)) apis.set(t.name, api(t));
           return apis.get(t.name);
         },
-        ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl: files.url } : {}),
+        ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, viewFile } : {}),
         people: () => store?.people?.() ?? [],
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));
@@ -1327,6 +1340,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const own = makeStore(host, cfg.prefix, queue);
       own.lost = (_table, record, why) => say(why, record);
       files = makeFiles ? makeFiles(host, queue) : null;
+      if (files) own.ownFiles = files.own;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}) })), read: (saved: unknown) => tools.read(t, saved) }]))).catch(() => own);
