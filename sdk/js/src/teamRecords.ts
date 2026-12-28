@@ -11,6 +11,7 @@
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
 import { NO_LINKS, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
+import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
@@ -22,6 +23,7 @@ import { addClash, asksOf, readClashes, takeApart, wantedIn, withMine, type Clas
 import { teamPast, type TeamPast } from "./teamPast";
 import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
+import { onThisClock, type TimedRoom } from "./teamTimes";
 
 export type RecordValue = Record<string, unknown>;
 /** `at`: when it was last changed, where the store knows. It is not part of the value: two people's edits of one record would otherwise always collide on it. */
@@ -213,6 +215,8 @@ export interface TeamRecordsOptions {
 const KEY_RE = /^[a-z0-9]{2,16}$/;
 const TABLE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const RETRY_MS = 30_000;
+/** One answer that failed is mostly a moment's trouble, and until it is read again nobody is told of the team's records: the first looks come sooner. */
+const SOON_MS = [2_000, 5_000, 15_000];
 /** Away for longer than this, and what changed meanwhile is new. Coming back sooner is the same visit. */
 const AWAY_MS = 30 * 60_000;
 /** The records have to be on screen this long to count as seen: an agent's look at them does not. */
@@ -236,6 +240,11 @@ const BARRED = "These records are shared, but not with you.";
 /** Two people changed the same words of a record. Who was first is what the other one wants to know. */
 const FIRST = " changed this first, so your change was not saved.";
 const changedFirst = (who: string) => `${who || "Someone else"}${FIRST}`;
+/** Two people did the same thing: finished one task and made the same next one, say. Who wrote it, and when, is not what they did. */
+const alike = (mine: unknown, theirs: unknown): boolean => {
+  const said = (v: unknown) => { const { createdAt: _at, updatedAt: _on, addedBy: _by, addedById: _id, ...rest } = v as RecordValue; return rest; };
+  return isRecord(mine) && isRecord(theirs) && sameData(said(mine), said(theirs));
+};
 const OFFLINE = "You are offline. Try again when you are connected.";
 /** How long the line says that the connection is back, and what that brought. */
 const BACK_MS = 20_000;
@@ -342,7 +351,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   let known: Remembered = {};
   let offline = false, removed = false, notice: string | undefined;
   /** Shared rooms that are open, one per table, while this person uses the team's records. */
-  let rooms: Map<string, CollabRoom<RecordValue, unknown>> | null = null;
+  let rooms: Map<string, TimedRoom> | null = null;
   let using: "mine" | "team" = "mine";
   /** What people say about the records, in a room beside the tables. Null where it could not be opened: the records do without. */
   let talk: CollabRoom<RecordValue, unknown> | null = null;
@@ -458,11 +467,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   // ---- what the Portal says about sharing
 
-  let retry: ReturnType<typeof setTimeout> | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null, failed = 0;
   let visible = true;
   const later = () => {
     if (retry || closed || !visible) return;
-    retry = setTimeout(() => { retry = null; void check(); }, RETRY_MS);
+    retry = setTimeout(() => { retry = null; void check(); }, offline ? SOON_MS[failed++] ?? RETRY_MS : RETRY_MS);
   };
   /** The newest read wins; an older answer that arrives late changes nothing. */
   let reads = 0;
@@ -500,7 +509,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       canManage: caps ? caps.canManage === true : role === "owner" || role === "admin",
     }));
     if (mine !== reads || team !== s) return;
-    offline = false; removed = false;
+    offline = false; removed = false; failed = 0;
     stoppedAt = known.sharing?.on === false && isRecord(entry) && typeof entry.at === "number" ? entry.at : Number.POSITIVE_INFINITY;
     narrow(s);
     // An app may offer these names, and draws by who can do what, so it draws again when they change.
@@ -609,14 +618,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const stoodAt = new Map<string, number>();
   /** The tables, and what is said about them. */
   const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
-  async function openRooms(): Promise<Map<string, CollabRoom<RecordValue, unknown>>> {
+  async function openRooms(): Promise<Map<string, TimedRoom>> {
     if (rooms) return rooms;
     if (team && !known.cached) await amend(team, (k) => ({ ...k, cached: true }));
-    const opened = new Map<string, CollabRoom<RecordValue, unknown>>();
+    const opened = new Map<string, TimedRoom>();
     if (team) await remember(team);
     try {
       // Who has the app open is said once, in the room of its first table.
-      await Promise.all(tables.map(async (t, i) => { opened.set(t, await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", ...(i ? { presenceMs: 0 } : {}), maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") })); }));
+      await Promise.all(tables.map(async (t, i) => { opened.set(t, onThisClock(await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", ...(i ? { presenceMs: 0 } : {}), maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") }))); }));
     } catch (e) { for (const r of opened.values()) r.close(); throw e; }
     if (closed) { for (const r of opened.values()) r.close(); return opened; }
     for (const [t, room] of opened) {
@@ -627,11 +636,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k)) notice = wasFirst(there); call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
           held.refused(t, w.id);
+          if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
           if (w.code !== "conflict") notice = why;
@@ -686,7 +696,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       was = readWas(await host.kv.get(wasKey(s), ws), round);
       for (const t of tables) {
         const prefix = `collab/v1/t/${s.key}/${roomName(t)}/e/`;
-        for (const [k, row] of await readKvPrefix(host.kv, prefix, ws)) if (isRecord(row) && row.tomb !== true && isRecord(row.value)) shown.set(`${t}/${k.slice(prefix.length)}`, row.value);
+        for (const [k, row] of await readKvPrefix(host.kv, prefix, ws)) if (isRecord(row) && row.tomb !== true && isRecord(row.value)) shown.set(`${t}/${k.slice(prefix.length)}`, timesHere(row.value));
       }
       recalled = true;
     } catch { /* the workspace moved on, or nothing is kept: then a change is named without what it was */ }
@@ -1241,8 +1251,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       await settle();
     }),
     people: () => (using === "team" ? Object.entries(known.people ?? {}).filter(([id]) => levelOf(known.roles ?? null, id) !== "none").map(([id, name]) => { const version = known.versions?.[id]; return { id, name, ...(version ? { version } : {}) }; }).sort((a, b) => a.name.localeCompare(b.name)) : []),
-    async now(t, id, value) {
-      const s = team, room = roomOf(t);
+    async now(t, id, given) {
+      const s = team, room = roomOf(t), value = given && room ? room.sentAs(id, given) : given;
       if (!s || using !== "team") throw new Error("These records are not shared.");
       if (!room) throw new Error(OPENING);
       if (room.readOnly) throw new Error(READ_ONLY);
@@ -1274,6 +1284,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       throw new Error(code === "conflict" ? wasFirst(room.get(id)) : code === "forbidden" ? READ_ONLY : code === "not_yours" ? notYours() : "The change was not saved. Try again.");
     },
     past: teamPast({
+      sent: (t, id, value) => roomOf(t)?.sentAs(id, value) ?? value,
       me: () => team?.self?.id ?? "",
       nameOf: (id) => known.people?.[id] ?? "",
       async ask(method, t, action, query, body) {

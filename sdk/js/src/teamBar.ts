@@ -14,7 +14,9 @@ import { atLeast, everyoneSees, type TeamRoles } from "./teamRoles";
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk" | "files" | "waiting" | "clash";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
 export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string; /** This person opened a shared record while they use their own: puts that away. `unsure`: it was not among their own, so it may be a shared one. */ later?: () => void; unsure?: boolean; /** The person's own comment after which they handed the record over. */ handed?: string;
-  /** This person just put somebody's name on a shared record: which one, and what puts the offer to hand it over away. */ given?: { on: { table: string; id: string }; to: readonly Named[]; done(): void } }
+  /** This person just put teammates' names on shared records: which ones, and what puts the offer to hand these over away. */ given?: { rows: readonly Given[]; done(rows: readonly Given[]): void } }
+/** A record, and the teammates whose names were just put on it. */
+interface Given { on: { table: string; id: string }; to: readonly Named[] }
 /** Somebody of the team by name. No id: two of them have that name, so Mini lets the person choose. */
 type Named = { name: string; id?: string };
 interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true; /** The person goes on in the app: the line stays as it is and leaves the keyboard alone. */ leaves?: true }
@@ -33,7 +35,7 @@ export interface BarApp { words?: TableWords; /** The version of the app that is
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void;
   /** The record whose comments are open, or none: teammates see who has it open. */ onShow?(on: BarAt["on"] | null): void;
   /** Mini's own window with who changed what: of one record, or of all of them. */ history?(on?: NonNullable<BarAt["on"]>): void;
-  /** Whether this person can hand a record to a teammate now, and Mini's own window for it. */ can?(on: NonNullable<BarAt["on"]>): boolean; hand?(on: NonNullable<BarAt["on"]>, to?: SharedTo): void;
+  /** Whether this person can hand a record to a teammate now, and Mini's own window for it. */ can?(on: NonNullable<BarAt["on"]>): boolean; hand?(on: NonNullable<BarAt["on"]>, to?: SharedTo, note?: string): void;
   /** Opens the record's task on the Board (or adds one), or asks a teammate to approve it. */ ask?(on: NonNullable<BarAt["on"]>, act: "board" | "approve"): void;
   /** The person changed a shared record by hand and the Portal has it: `cb` looks whom they put on it. `was`: none for a new one. */ onKept?(cb: (on: NonNullable<BarAt["on"]>, was: TeamChange["value"] | undefined, now: TeamChange["value"]) => void): void;
   /** The person opened Mini's form to hand a record over, from anywhere in the app: the line's own offer for it is done. */ onHand?(cb: (on: NonNullable<BarAt["on"]>) => void): void;
@@ -51,6 +53,8 @@ const FIELDS = 2;
 const NEWS_MS = 10_000;
 /** How long the line offers to hand a record to somebody whose name was just put on it. The record's own page always does. */
 const GIVEN_MS = 120_000;
+/** The most records that the note of a hand-over of several names. */
+const ALSO = 8;
 
 /** "3 new changes", "1 new comment", "2 new changes and 1 comment". */
 const newOf = (all: number, said: number) => (said === all ? n(said, "new comment") : n(all - said, "new change") + (said ? ` and ${n(said, "comment")}` : ""));
@@ -108,6 +112,34 @@ function peopleOn(team: Pick<TeamRecords, "people" | "me">, w: TableWords[string
   return [...names.values()];
 }
 const sharedTo = (p: Named | undefined): SharedTo | undefined => (p?.id ? { id: p.id, name: p.name } : undefined);
+/** Who can be handed what of these: only what still has their name, and nobody who has the app open, as they see it come. */
+function offersOf(s: TeamState, team: Pick<TeamRecords, "records">, app: BarApp, given: readonly Given[]): { who: Named; rows: (Given & { title: string })[] }[] {
+  const all = new Map<string, { who: Named; rows: (Given & { title: string })[] }>(), records = team.records();
+  for (const g of given) {
+    const r = app.can?.(g.on) ? records.find((x) => x.table === g.on.table && x.id === g.on.id) : undefined;
+    if (!r) continue;
+    const row = { ...g, title: titleOf(r.table, r.value, app.words) };
+    for (const who of g.to) if (!s.here.includes(who.name) && fieldsWith(who.name, app.words?.[r.table], r.value).length) {
+      const name = plainName(who.name), held = all.get(name);
+      if (held) held.rows.push(row); else all.set(name, { who, rows: [row] });
+    }
+  }
+  return [...all.values()].map((o) => { const rows = o.rows.filter((r) => !o.rows.some((x) => isAbout(records, app.words, r.on, x.on))); return rows.length ? { ...o, rows } : o; });
+}
+/** What an app writes down about a hand-over names the teammate too, and links to the record it is about: only that one is handed over. */
+function isAbout(records: readonly Pick<TeamChange, "table" | "id" | "value">[], words: TableWords | undefined, a: Given["on"], b: Given["on"]): boolean {
+  const v = records.find((x) => x.table === a.table && x.id === a.id)?.value;
+  return !!v && !!words?.[a.table]?.fields?.some((f) => f.type === "link" && f.table === b.table && v[f.name] === b.id);
+}
+/** The note that goes with the first of several: the hand-over opens on one record, and the others are in it. The whole workspace can read a
+    note, so it names them only where everyone may see the records. */
+function alsoOf(rows: readonly (Given & { title: string })[], words: TableWords | undefined, named: boolean): string | undefined {
+  const [first] = rows, titles = rows.map((r) => r.title), more = titles.length - ALSO;
+  if (!first) return undefined;
+  if (named) return `Also yours now: ${more > 0 ? `${titles.slice(0, ALSO).join(", ")} and ${more} more` : namesOf(titles)}.`;
+  const w = rows.every((r) => r.on.table === first.on.table) ? words?.[first.on.table] : undefined;
+  return `Also yours now: ${rows.length} more ${rows.length === 1 ? w?.one || "record" : w?.many || `${w?.one || "record"}s`}.`;
+}
 /** The one teammate whose name is on this record: undefined where it is nobody, or more than one. */
 export function personOn(team: Pick<TeamRecords, "people" | "me" | "records">, words: TableWords | undefined, on: { table: string; id: string }): SharedTo | undefined {
   const r = team.records().find((x) => x.table === on.table && x.id === on.id), all = r ? peopleOn(team, words?.[on.table], r.value) : [];
@@ -378,14 +410,15 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         { label: "Close", go: "none" },
       ],
     };
-    const { given } = at, { hand } = app, put = given && hand && app.can?.(given.on) ? team.records().find((r) => r.table === given.on.table && r.id === given.on.id) : undefined;
-    // Only while it still says so, and not for somebody who has the app open: they see it come.
-    const to = given && put ? given.to.filter((p) => !s.here.includes(p.name) && fieldsWith(p.name, app.words?.[put.table], put.value).length) : [];
-    if (given && put && to.length) return {
-      icon: "team", quiet: true, text: `You put ${namesOf(to.map((p) => `${firstName(p.name)}'s`))} name${to.length === 1 ? "" : "s"} on ${titleOf(put.table, put.value, app.words)}.`,
-      more: "Hand it over to put it in their inbox too.",
-      choices: [...to.slice(0, 2).map((p) => ({ label: `Hand it to ${firstName(p.name)}…`, leaves: true as const, run: async () => { given.done(); hand?.(given.on, sharedTo(p)); } })), { label: "Not now", run: async () => given.done() }],
-    };
+    const { given } = at, { hand } = app, sent = given && hand ? offersOf(s, team, app, given.rows) : [], first = sent[0]?.rows[0];
+    if (given && first) {
+      const all = [...new Set(sent.flatMap((o) => o.rows))], tables = new Set(all.map((r) => r.on.table)), w = tables.size === 1 ? app.words?.[first.on.table] : undefined;
+      return {
+        icon: "team", quiet: true, text: `You put ${namesOf(sent.map((o) => `${firstName(o.who.name)}'s`))} name${sent.length === 1 ? "" : "s"} on ${all.length === 1 ? first.title : `${all.length} ${w?.many || `${w?.one || "record"}s`}`}.`,
+        more: all.length === 1 ? "Hand it over to put it in their inbox too." : "Hand them over to put that in their inbox too.",
+        choices: [...sent.slice(0, 2).map(({ who, rows }) => ({ label: `Hand ${rows.length === 1 ? "it" : "them"} to ${firstName(who.name)}…`, leaves: true as const, run: async () => { given.done(rows); const [one, ...rest] = rows; if (one) hand?.(one.on, sharedTo(who), alsoOf(rest, app.words, everyoneSees(team.roles()))); } })), { label: "Not now", run: async () => given.done(given.rows) }],
+      };
+    }
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
     const fresh = s.news ? team.news() : [], yours = fresh.filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))), named = yours.length;
@@ -421,7 +454,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
 }
 
 const CSS = [
-  "[data-mini-team-bar]{display:block;font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
+  "[data-mini-team-bar]{display:block;font:400 calc(13px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);color:var(--muted,#71717a)}",
   "body>[data-mini-team-bar]{padding:10px 16px 0}",
   "[data-mini-team-bar] .mt-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}",
   "[data-mini-team-bar] svg{flex:none;width:16px;height:16px}",
@@ -462,7 +495,7 @@ const CSS = [
   "[data-mini-team-bar] li button:not(.mt-act):hover{text-decoration:underline}",
   "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:calc(16px*var(--text-scale,1))}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
 ].join("\n");
 
 /**
@@ -493,9 +526,12 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   const drafts = new Map<string, string>();
   /** A shared record that somebody sent this person, until it is open here. */
   let toOpen: { table: string; record: string; unsure?: boolean } | null = null;
-  /** Whom this person just put on a record, for a while: the offer to hand it to them. */
-  let given: { on: { table: string; id: string }; to: Named[] } | null = null, fades: ReturnType<typeof setTimeout> | undefined;
-  const give = (next: typeof given) => { given = next; clearTimeout(fades); if (next) fades = setTimeout(() => { given = null; draw(); }, GIVEN_MS); };
+  /** Whom this person just put on which records, for a while: the offer to hand them over. */
+  let given: Given[] = [], fades: ReturnType<typeof setTimeout> | undefined;
+  const same = (a: Given["on"], b: Given["on"]) => a.table === b.table && a.id === b.id;
+  const give = (next: Given[]) => { given = next; clearTimeout(fades); if (next.length) fades = setTimeout(() => { given = []; draw(); }, GIVEN_MS); };
+  /** These are handed over or let go, and what was written down about them with them. */
+  const settled = (all: readonly Given["on"][]) => give(given.filter((g) => !all.some((on) => same(g.on, on) || isAbout(team.records(), app.words, g.on, on))));
   let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null, names: NamePicker | null = null;
   /** What the person pressed in the app to get to the comments: they go on from there when they close them. */
   let came: Element | null = null;
@@ -555,7 +591,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     if (panel !== "none" || Date.now() > newsBy) newsBy = 0;
     if (newsBy && s.using === "team" && s.news) { panel = "news"; most = ROWS; newsBy = 0; focusNext = true; }
     const writing = panel === "talk" ? `say ${at.on?.table}/${at.on?.id}` : "find";
-    const v = barView(s, panel, mine, team, app, Date.now(), most, { ...at, text: () => drafts.get(writing) ?? "", ...(toOpen ? { later: () => { toOpen = null; }, unsure: !!toOpen.unsure } : {}), ...(given ? { given: { ...given, done: () => give(null) } } : {}) });
+    const v = barView(s, panel, mine, team, app, Date.now(), most, { ...at, text: () => drafts.get(writing) ?? "", ...(toOpen ? { later: () => { toOpen = null; }, unsure: !!toOpen.unsure } : {}), ...(given.length ? { given: { rows: given, done: (rows) => settled(rows.map((r) => r.on)) } } : {}) });
     app.onShow?.(panel === "talk" && s.using === "team" && at.on ? at.on : null);
     const on = doc.activeElement, hadFocus = !!on && bar.contains(on), held = hadFocus ? on.getAttribute("data-key") : null;
     // The box stays where it is while everything around it is drawn again: what someone is writing is not touched.
@@ -715,15 +751,16 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   app.onKept?.((on, was, now) => {
     const to = peopleOn(team, app.words?.[on.table], now, was);
     if (gone || !to.length) return;
-    give({ on, to });
+    // One after another, as when somebody's work is passed on: one offer for all of them.
+    give([...given.filter((g) => !same(g.on, on)), { on, to }]);
     draw();
   });
   app.onMine?.(() => { if (!gone && panel === "share" && !busy) void count().then(draw); });
   app.onHand?.((on) => {
     // Handed over since they wrote it: the comments do not suggest it again until they write another.
     if (!gone && at.on?.table === on.table && at.on.id === on.id) { const last = team.comments(on.table, on.id).at(-1); at = { ...at, ...(last ? { handed: last.key } : {}) }; draw(); }
-    if (gone || given?.on.table !== on.table || given.on.id !== on.id) return;
-    give(null); draw();
+    if (gone || !given.some((g) => same(g.on, on))) return;
+    settled([on]); draw();
   });
   app.onSent?.((to) => {
     toOpen = to;

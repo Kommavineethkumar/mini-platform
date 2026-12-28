@@ -150,6 +150,21 @@ describe("filling one in without the app", () => {
     expect(words()).toContain("Your requests");
     expect(row("My screen flickers")?.textContent).toContain("New");
   });
+  it("says which moment a time in it is, and shows it on the reader's own clock", async () => {
+    await make();
+    // The same form with a day and a time asked for.
+    const e = must(room("forms")[formId()]), v = e.value as { asks: { id: string }[]; into: { fields: MadeField[] } };
+    e.value = { ...v, asks: [...v.asks.filter((a) => a.id !== "due"), { id: "due", label: "By when?" }], into: { ...v.into, fields: v.into.fields.map((x) => (x.name === "due" ? { ...x, type: "datetime" } : x)) } };
+    delete portal.rooms[`${APP}/${KEY}.forms`]?.["table.requests"];
+    await as("u_priya"); await open(); await click(row("Ask for help")); await type("What do you need?", "A room"); await type("By when?", "2026-03-31T10:00"); await click(button("Send request"));
+    const sent = record()[1].value as Record<string, string>;
+    expect(sent.due).toBe("2026-03-31T10:00");
+    expect(sent["~at:due"]).toMatch(/^2026-03-31T10:00[+-]\d\d:\d\d$/);
+    // Somebody whose clock is elsewhere set it again: 23:30 in Kiribati is 09:30 the same day in UTC.
+    sent.due = "2026-04-02T23:30"; sent["~at:due"] = "2026-04-02T23:30+14:00"; readAnew();
+    await click(button("See it"));
+    expect(words()).toContain(new Date("2026-04-02T09:30Z").toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" }));
+  });
   it("does not add a second one when the answer was lost on the way and it is sent again", async () => {
     await make(); await as("u_priya"); await open(); await click(row("Ask for help")); await type("What do you need?", "A lamp");
     portal.lost = true;

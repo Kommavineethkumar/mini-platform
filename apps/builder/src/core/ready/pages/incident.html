@@ -7,7 +7,7 @@
 <style>
 /*together*/
 
-/* How it stands, to be read from across the room. */
+/* How it stands, read from across the room. */
 .now { display: grid; gap: 16px; padding: 24px; background: linear-gradient(color-mix(in srgb, var(--tone) 9%, var(--card)), var(--card) 65%); }
 .now[data-level="Everything is down"] { --tone: var(--danger); }
 .now[data-level="Part of it is down"] { --tone: var(--wait); }
@@ -20,7 +20,7 @@
 .facts dd { display: flex; align-items: center; min-height: 29px; margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .facts dd.large { font-size: 24px; line-height: 1.2; }
 .facts .person { font-size: inherit; }
-/* The four stages, as one line that fills. */
+/* The four stages. */
 .stages { display: grid; align-items: start; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .stages button { min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .stages button::before { content: ""; display: block; height: 8px; margin-bottom: 8px; border-radius: 4px; background: var(--rest); }
@@ -29,14 +29,14 @@
 .stages [aria-pressed="true"] { font-weight: 600; }
 @media (max-width: 300px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .calm { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
-.calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+.calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: var(--faint); color: var(--good); }
 .calm svg { width: 28px; }
 .calm .button { margin-top: 10px; }
 
 .post { display: grid; gap: 10px; }
 .post textarea { min-height: 76px; }
 .post .toolbar .field { flex: 0 1 180px; width: 180px; }
-/* What happened, the newest first. */
+/* The past. */
 .line { margin: 14px 0 0; padding: 0; list-style: none; }
 .line > li { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 26px; padding-bottom: 18px; }
 .line > li::before { content: ""; position: absolute; inset-inline-start: 83px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }

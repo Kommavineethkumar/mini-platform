@@ -10,6 +10,7 @@
 //   node tools/team-live.mjs down
 //
 //   --people Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest    who is in it (these when left out); the first one is the admin
+//   --people Asha:org-admin@Asia/Kolkata,Tom@Europe/London    where their computers are: each sees the times of that zone
 //   --apps notes,schedule,teamboard                           Mini's own apps for everyone (a usual set when left out)
 //   --made desk,equipment                                     ready-made apps of Builder for everyone, as `local.live<id>` (none when left out)
 //   --made-html board.html,parts.html                         apps from pages you wrote, as `local.live<file name>`: the page's title is their name
@@ -63,7 +64,7 @@ export async function madePackages(ids, dir, pages = []) {
 }
 
 async function up(o) {
-  const people = o.people.split(",").map((p) => { const [name, role = "member"] = p.split(":"); if (!ROLES.includes(role)) throw new Error(`${name}: a role is one of ${ROLES.join(", ")}.`); return { name, ...(role === "member" ? {} : { role }) }; });
+  const people = o.people.split(",").map((p) => { const [who, zone] = p.split("@"), [name, role = "member"] = who.split(":"); if (!ROLES.includes(role)) throw new Error(`${name}: a role is one of ${ROLES.join(", ")}.`); return { name, ...(role === "member" ? {} : { role }), ...(zone ? { zone } : {}) }; });
   process.env.MINI_E2E_BINARY ??= join(ROOT, "target/debug/mini");
   if (!existsSync(process.env.MINI_E2E_BINARY)) throw new Error("There is no mini here yet: pnpm build && cargo build -p mini --no-default-features");
   const tmp = mkdtempSync(join(tmpdir(), "mini-team-live-")), { loadTs } = await import("./team-window.mjs"), { chromePath } = await import("./chrome-path.mjs"), { chromium } = await import("playwright-core");
@@ -86,7 +87,7 @@ async function up(o) {
   const live = async (p) => {
     await p.call("PUT", "/settings", { onboarding: { done: true } });
     for (const m of made) await install(p, m.file);
-    const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
+    const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, ...(people.find((x) => x.name === p.name)?.zone ? { timezoneId: people.find((x) => x.name === p.name).zone } : {}) });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on("pageerror", (e) => says.push(`${p.name}: ${e.message}`));

@@ -144,6 +144,8 @@ export interface NoteEditorProps {
   deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
   /** A new note with the same words (App.tsx `copyNote`). */
   onCopyNote: () => void;
+  /** Take the note to another workspace of theirs. Absent: there is none, or they may not. */
+  onMoveAway?: (() => void) | undefined;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
   files: Pick<NoteFiles, "written" | "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
@@ -230,13 +232,10 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
 
 /** A line that Preview draws as something of its own: a record of an app the team made, or a part of another note. */
 const drawLine = (line: string, n: number) => drawRecord(line) ?? drawPart(line, n);
-/** The app a fact is from, or the very thing in it. One that is in another workspace says so and opens nothing. */
+/** The app a fact is from, or the very thing in it. One in another workspace of theirs opens there; Mini says so when it is nobody's they are in. */
 const openApp = ({ app, item }: Place) => {
   if (item) {
-    const here = mini.context, bare = (id: string | undefined) => (id ?? "").slice((id ?? "").lastIndexOf("/") + 1);
-    if (item.workspace && bare(here?.workspace) !== item.workspace) { void mini.ui.toastError("That item is in another workspace. Switch to it, then open the link again."); return; }
-    const { project: _, ...place } = here ?? { workspace: "" };
-    if (mini.shared?.openItem({ app, key: item.key, ...(item.workspace ? { context: { ...place, ...(item.project ? { project: item.project } : {}) } } : {}) })) return;
+    if (mini.shared?.openItem({ app, key: item.key, ...(item.workspace ? { context: { workspace: item.workspace, ...(item.project ? { project: item.project } : {}) } } : {}) })) return;
   }
   try { mini.ui.openView({ app, view: "main" }); } catch { void mini.ui.toastError("That app could not be opened. Try again."); }
 };
@@ -244,7 +243,7 @@ const openApp = ({ app, item }: Place) => {
 export function NoteEditor({
   refs,
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
-  showAs, whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
+  showAs, whereKept, back, startNew, startFrom, startKind, onMoveAway, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeWithUndo, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, start, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, liveParts, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -457,7 +456,7 @@ export function NoteEditor({
               </button>}
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
                 surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={mayWriteHere(mini) ? onAddToTask : undefined} onDelete={onDelete} changeKind={changeKind} onLook={current && look.start ? () => look.start?.(current, document.querySelector<HTMLElement>('.editor .editor-actions button[aria-label="More"]')) : undefined} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onForSomeone={forSomeone.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSteps={workThrough} onMakeApp={makeApp} onMakeCards={makeCards} onSources={cited.start} openTogether={openTogether} onGather={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} support={support} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} layOut={layOutRow(ownNote, onBoards, hasBody(draft), flush, () => selRef.current.kind === "note" && selRef.current.id === ownNote)} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
-                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} going={previewing ? undefined : going} onCalm={calm.start} onPresent={present.start} onAloud={aloud.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} onMoveAway={current && sel.kind === "note" ? onMoveAway : undefined} going={previewing ? undefined : going} onCalm={calm.start} onPresent={present.start} onAloud={aloud.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {forSomeone.sheet}
               {boardSend.sheet}

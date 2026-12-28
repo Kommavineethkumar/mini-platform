@@ -5,6 +5,7 @@ import type { CollabScope, Context } from "@mini/types";
 import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import { repeatRules } from "@mini/types/recordRepeat";
+import { recordTimes, type RecordTimes } from "@mini/types/recordTimes";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
 import { anyName, appLine, changesFor, type MadeAction, type MadeTable, madeTables, recordName, tableOf } from "@mini/sdk/madeRecords";
 import { everyoneSees, readRoles } from "@mini/sdk/team-roles";
@@ -56,8 +57,9 @@ export async function recordAt(app: string, key: string): Promise<{ table: Share
 
 /** Records are the whole workspace's, also for an app that is open in one of its projects. */
 export const recordScope = (scope: CollabScope | null | undefined): CollabScope | null => (scope && scope.kind !== "personal" ? workspaceOf(scope) : null);
-export async function readRecord(scope: CollabScope, table: SharedTable, id: string): Promise<(CoreEntry & { value: Record<string, unknown> }) | null> {
-  const e = (await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table))).find((x) => x.id === id), now = e && asNow(table, e);
+/** One record as it is now. `times` hears how its times were kept, so that they go back with the moment they are (sdk/types/recordTimes.ts). */
+export async function readRecord(scope: CollabScope, table: SharedTable, id: string, times: RecordTimes = recordTimes()): Promise<(CoreEntry & { value: Record<string, unknown> }) | null> {
+  const e = (await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table))).find((x) => x.id === id), now = e && asNow(table, isObj(e.value) ? { ...e, value: times.here(id, e.value) } : e);
   return now && isObj(now.value) ? { ...now, value: now.value } : null;
 }
 
@@ -114,7 +116,7 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
     if (!scope.capabilities.canWrite) return no(LOOK_ONLY);
     // A teammate may save the same record in between: it is read again, and only what is asked for is set.
     for (let tries = 0; tries < 3; tries++) {
-      const now = await readRecord(scope, table, on.id);
+      const times = recordTimes(), now = await readRecord(scope, table, on.id, times);
       if (!now) return no(`This ${table.one} is not there any more.`);
       if (expect && !Object.entries(expect).every(([f, v]) => same(now.value[f], v))) return no(`Somebody has changed this ${table.one} since.`, true);
       const was = Object.fromEntries(Object.keys(fields).map((f) => { const v = now.value[f]; return [f, typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : null]; }));
@@ -123,7 +125,7 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       for (const f of emptied) delete value[f];
       const room = recordsRoom(table.team, table.table), as = doer.rule ? ruleSession : session;
       const comes = await comesBack(scope, table, on.id, now.value, value);
-      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: on.id, value: comes.value, ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: comes.next.value, ifSeq: 0 }] : [])]);
+      const r = await writeTeamRoom(scope, table.appId, room, as, [{ op: "set", id: on.id, value: times.sent(on.id, comes.value), ifSeq: now.seq }, ...(comes.next ? [{ op: "set" as const, id: comes.next.id, value: times.sent(comes.next.id, comes.next.value), ifSeq: 0 }] : [])]);
       const kept = r?.applied.find((a) => a.i === 0), next = comes.next && r?.applied.find((a) => a.i === 1);
       if (kept) {
         if (doer.rule) for (const a of next ? [kept, next] : [kept]) wroteIt(table.appId, a.i ? String(comes.next?.id) : on.id, a.seq);
@@ -163,7 +165,7 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
     if (!scope.capabilities.canWrite || !scope.self) return no(LOOK_ONLY);
     const now = Date.now(), id = doer.id ?? newRecordId(now), value = freshRecord(t, set, scope.self, now);
     const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
-    const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value, ifSeq: 0 }]);
+    const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value: recordTimes().sent(id, value), ifSeq: 0 }]);
     if (r?.applied[0]) { if (doer.rule) wroteIt(t.appId, id, r.applied[0].seq); return { ...done, seq: r.applied[0].seq }; }
     if (barred(r)) return no(`In ${t.app}, you can't add ${t.many}. Whoever manages the app says who can.`);
     const there = await readRecord(scope, t, id);

@@ -5,6 +5,7 @@
 import type { CollabScope } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { commentsRoom, linksRoom, recordsRoom } from "@mini/types/recordLinks";
+import { recordTimes } from "@mini/types/recordTimes";
 import { FORM_CHANGED, FORM_FAILED, FORM_GONE, FORM_NOT_SENT, MAX_FORMS, formOrder, newFormId, type Answers } from "@mini/types/requestForm";
 import { appLine, recordName } from "@mini/sdk/madeRecords";
 import { atLeast, isLevel, type TeamLevel } from "@mini/sdk/team-roles";
@@ -145,7 +146,7 @@ export async function sendAnswers(scope: CollabScope, form: MadeForm, answers: A
     if (!now) return { ok: false, why: FORM_NOT_SENT, now: null };
     if (now.shut || now.at !== form.at) return { ok: false, why: now.shut ? "" : "This form was changed while it was open, so your request was not sent yet. Check your answers, then send it.", now: withTable(now, await tables()) };
     const at = Date.now(), set = answerFields(form, answers, me.name), title = String(set[into.title] ?? "");
-    const r = await writeTeamRoom(scope, into.appId, recordsRoom(into.team, into.table), session, [{ op: "set", id, value: freshRecord(into, set, me, at), ifSeq: 0 }]);
+    const r = await writeTeamRoom(scope, into.appId, recordsRoom(into.team, into.table), session, [{ op: "set", id, value: recordTimes().sent(id, freshRecord(into, set, me, at)), ifSeq: 0 }]);
     if (barred(r)) return { ok: false, why: `In ${into.app}, you can't add ${into.many}. Whoever manages the app says who can.` };
     if (!r?.applied[0] && !(await seen(scope, into.appId, recordsRoom(into.team, into.table)))?.some((e) => e.id === id && e.by === me.id)) return { ok: false, why: `${into.app} did not take it.` };
     const on = { table: into.table, id }, request = madeRequest(on, title, me.id, form, at);

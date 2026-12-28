@@ -7,7 +7,7 @@ const ALL = "made.all";
 /** Nothing in a personal workspace: there is no team there. */
 export const madePaletteCommands = () => {
   const team = activeTeamScope.value;
-  return team ? [{ name: ALL, title: `Made in ${placeName(team)}`, sub: "Apps your team made, ready to add or still in the making", keywords: ["team", "apps", "made", "shared", "builder", "library", "add", "workspace"], icon: "users", available: () => !isRuntimeWindow }] : [];
+  return team ? [{ name: ALL, title: `Made in ${placeName(team)}`, sub: "Apps your team made, ready to add or still in the making", keywords: ["team", "apps", "made", "shared", "builder", "library", "add", "workspace", "project", "group"], icon: "users", available: () => !isRuntimeWindow }] : [];
 };
 export function runMadeCommand(name: string): boolean {
   if (name !== ALL || !activeTeamScope.peek()) return false;

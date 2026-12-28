@@ -2,6 +2,7 @@
 // what and when, and what goes back. The Portal keeps it (crates/mini-portal/src/service/collab_past.rs); a Portal from before that
 // says nothing of it, and then the app offers none. Putting something back is an ordinary change to the record as it is now, so a
 // teammate's newer change to another field stays, and one to the same field is never written over without a word.
+import { timesHere } from "@mini/types/recordTimes";
 import { isRecord, sameData } from "./protocol";
 import type { RecordValue } from "./teamRecords";
 
@@ -41,6 +42,8 @@ export interface PastOf {
   /** Waits until the app has these: each record's place after the change. */
   shown(table: string, at: [id: string, seq: number][]): Promise<void>;
   why(code: string): string;
+  /** A record as it goes to the Portal, with the moment of each time (teamTimes.ts). */
+  sent(table: string, id: string, value: RecordValue): RecordValue;
 }
 
 /** The most the Portal takes at once. */
@@ -59,7 +62,7 @@ export function teamPast(of: PastOf): TeamPast {
         return [{
           table, id: c.id, seq: num(c.seq), kind: c.kind as PastKind, mine: by !== "" && by === of.me(),
           by: { id: by, name: (typeof name === "string" && name.trim()) || of.nameOf(by) || "Someone" }, began: num(c.began), at: num(c.at),
-          before: isRecord(c.before) ? c.before : null, after: isRecord(c.after) ? c.after : null,
+          before: isRecord(c.before) ? timesHere(c.before) : null, after: isRecord(c.after) ? timesHere(c.after) : null,
         }];
       });
       return { changes, days: num(said.days) || 90, ...(num(said.before) ? { before: num(said.before) } : {}) };
@@ -69,7 +72,7 @@ export function teamPast(of: PastOf): TeamPast {
       const done: string[] = [], left: string[] = [], session = `back_${Math.random().toString(36).slice(2)}`;
       for (let i = 0; i < puts.length; i += AT_ONCE) {
         const part = puts.slice(i, i + AT_ONCE);
-        const r = await of.ask("POST", table, "/ops", {}, { session, ops: part.map((p) => ({ op: "set", id: p.id, value: p.value, back: true, ...(p.base ? { base: p.base } : { ifSeq: 0 }) })) });
+        const r = await of.ask("POST", table, "/ops", {}, { session, ops: part.map((p) => ({ op: "set", id: p.id, value: of.sent(table, p.id, p.value), back: true, ...(p.base ? { base: of.sent(table, p.id, p.base) } : { ifSeq: 0 }) })) });
         const said = isRecord(r) ? r : {}, applied = (Array.isArray(said.applied) ? said.applied : []).filter(isRecord);
         for (const no of Array.isArray(said.rejected) ? said.rejected : []) {
           const code = isRecord(no) ? String(no.code) : "";

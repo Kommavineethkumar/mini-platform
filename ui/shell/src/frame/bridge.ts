@@ -158,6 +158,7 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.look", (re) => ({ type: "places.look.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.take", (re) => ({ type: "places.take.result", re, answer: { ok: false, reason: "refused" } })],
+  ["work.move", (re) => ({ type: "work.move.result", re, ok: false })],
   ["open.outside", (re) => ({ type: "open.outside.result", re, ok: false })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);

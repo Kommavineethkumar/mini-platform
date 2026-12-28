@@ -39,10 +39,10 @@ interface Copy extends Room { head: number; had: Map<string, Fields> }
 /** The tables that rules wait for a change in, as last heard. */
 const copies = new Map<string, Copy>();
 const keyOf = (r: Room): string => JSON.stringify([r.scope.key, r.app, r.team, r.table]);
-/** What the app calls its fields now: a rule names one by that, and a record may still have it under the name from before. */
+/** As the app shows them: its fields under the names they have now, and its times on this clock. */
 async function named(r: Room, entries: CoreEntry[]): Promise<CoreEntry[]> {
   const t = tableOf(await sharedTables(), r.app, r.table);
-  return t?.moved ? entries.map((e) => asNow(t, e)) : entries;
+  return t ? entries.map((e) => asNow(t, e)) : entries;
 }
 async function read(r: Room): Promise<{ copy: Copy; entries: CoreEntry[] }> {
   const entries = await named(r, await readTeamRoom(r.scope, r.app, recordsRoom(r.team, r.table)));

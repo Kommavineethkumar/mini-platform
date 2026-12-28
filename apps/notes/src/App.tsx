@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mineKey } from "@mini/sdk/linked";
+import { followMoved } from "./move/away";
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, Button, inProjectFirst, inProjectLabel, mayShareHere, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { Banner, Button, inProjectFirst, inProjectLabel, mayShareHere, useCanMoveWork, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { askedToShow, type Shown } from "./show/model";
 import { api, explain } from "./api";
@@ -277,6 +279,7 @@ export function App() {
   /** In a team scope, the person's own notes on this device are shown instead of the team's (ui/useOwnNotes.tsx). */
   const [own, setOwn] = useState(false);
   const reach = useRef<(id: string) => Promise<void>>(async () => {});
+  const mine = useRef<() => Promise<boolean>>(async () => false);
   const hearMeeting = useRef<(params: unknown) => boolean>(() => false);
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -468,6 +471,8 @@ export function App() {
   };
 
   const loadNow = useRef(async () => {});
+  /** The note "Move or copy to another workspace…" was last asked for. */
+  const movedAway = useRef<string | null>(null);
   const moreNotes = useMoreNotes({ store, workspace, notes, load: loadNow, announce });
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
@@ -769,13 +774,18 @@ export function App() {
     const readOpenNote = async (id: string) => {
       const version = listVersion.current, ws = workspace.current;
       let now: NoteView | undefined;
-      try { now = await api.get(id, ws); } catch { return; /* gone, or in Trash: read again when the person is back */ }
+      try { now = await api.get(id, ws); } catch {
+        // Gone, or in Trash: read again when the person is back. One they just moved to another workspace closes, so nothing more is written in it here.
+        if (movedAway.current === id && ws === workspace.current && selRef.current.kind === "note" && selRef.current.id === id && pending.current === null && await acts.current.back()) refreshOnReturn();
+        return;
+      }
       if (!now || now.id !== id || version !== listVersion.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return;
       if (followOpenNote([now])) upsert(now, true);
     };
     const offStored = mini.on("storage.changed", (e) => {
       const { workspace: ws, key } = (e ?? {}) as { workspace?: string; key?: string }, s = selRef.current;
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
+      if (movedAway.current && key === KEY_PREFIX + movedAway.current) void loadTrash();
       if ("id" in s && key === KEY_PREFIX + s.id) {
         window.clearTimeout(followOpen);
         followOpen = window.setTimeout(() => {
@@ -909,13 +919,13 @@ export function App() {
     if (a.journal === true) showJournal.current();
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
-    if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
+    if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startHere();
     // `{ startWith: "note" }` (the shell's list of things to start): the same, once. A new note still empty is the one asked for.
     else if (a.startWith === "note" && typeof a.noteId !== "string") {
       const title = startTitle(a);
-      if (title) void acts.current.startNamed(title);
+      if (title) void acts.current.startHere(title);
       else if (selRef.current.kind === "new" && !pending.current && !draftRef.current) setTimeout(() => taRef.current?.focus(), 0);
-      else void acts.current.startNew();
+      else void acts.current.startHere();
     }
     if (typeof a.noteId === "string") { setShowAs(askedToShow(p, Date.now())); setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo) ?? openParamOf(a.line), boardAsked(p, Date.now()), p, a.made === "app", a.write === true)); }
   }
@@ -989,7 +999,8 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return false;
       const found = kinStoredNote(stored, id);
-      if (found === "trash") { setError(KIN_OPEN_WORDS.trash); return false; }
+      // One moved to another workspace is in Trash here: Mini opens it where it is now.
+      if (found === "trash") { if (!await followMoved({ key: mineKey(id) }) && nav === navigation.current && ws === workspace.current) setError(KIN_OPEN_WORDS.trash); return false; }
       if (found) n = found;
     }
     if (!n) {
@@ -997,6 +1008,7 @@ export function App() {
       const trashed = store.current === api && typeof api.trash === "function"
         && await api.trash().then((l) => Array.isArray(l) && l.some((x) => x.id === id), () => false);
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+      if (await followMoved({ key: store.current === api ? mineKey(id) : id }) || nav !== navigation.current || ws !== workspace.current) return false;
       setError(trashed ? KIN_OPEN_WORDS.trash : kin ? KIN_OPEN_WORDS.gone : copyRef.current && teamRoom.current?.get(id) ? NOT_IN_COPY : "That note no longer exists.");
       return false;
     }
@@ -1063,6 +1075,11 @@ export function App() {
     draftRef.current = text; setDraft(text);
     setTimeout(() => taRef.current?.setSelectionRange(text.length, text.length), 0);
   };
+  /** Asked for from outside this view ("Write something down"), or by its view-only line. Where the team's notes are view only the note is the person's own, and is started among those. */
+  const startHere = async (title?: string | null) => {
+    if (readOnlyRef.current) { if (!await mine.current()) return; readOnlyRef.current = false; }
+    await (title ? startNamed(title) : startNew());
+  };
   const startFrom = async (text: string, caret = text.length) => {
     if (!await startNew()) return false;
     onInput(text);
@@ -1096,7 +1113,7 @@ export function App() {
   const back = () => backIf();
   const listAgainRef = useRef<Pick<ReturnType<typeof useListAgain>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const cardsRef = useRef<Pick<ReturnType<typeof useCards>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
-  const acts = useRef({ startNew, startNamed, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
+  const acts = useRef({ startNew, startNamed, startHere, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   /** Ask your notes (labs): puts a question handed over in view params in its box; only the person's press asks it. */
   const askFill = useRef((_question: unknown) => {});
   useEffect(() => {
@@ -1282,7 +1299,7 @@ export function App() {
   };
 
   const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
-  acts.current = { startNew, startNamed, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+  acts.current = { startNew, startNamed, startHere, back, focusSearch, select, openTrashed, openTrash, undoDelete };
 
   const { cableStateRef } = useCables(refs, { team, personalCopy, viewScope, beginNew, onInput, announce });
 
@@ -1307,7 +1324,7 @@ export function App() {
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
   const showJournal = useRef(() => {});
-  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string, _older?: boolean) => {}, pickTag: (_t: string) => {} });
+  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string, _older?: boolean, _moved?: boolean) => {}, pickTag: (_t: string) => {} });
   mdActs.current = {
     toggleTask: (line: number, checked: boolean) => {
       if (readOnlyRef.current) { denied(); return; }
@@ -1317,7 +1334,7 @@ export function App() {
       onInput(next);
       void flush();
     },
-    followLink: (title: string, older = false) => {
+    followLink: (title: string, older = false, moved = false) => {
       const target = targetOf(notesRef.current ?? [], title);
       if (target) void (target.line === undefined ? openLinked(target.note.id) : openAtLine(refs, openLinked, target.note, target.line));
       else if (!older && store.current === api && (notesRef.current?.length ?? 0) >= LISTED) {
@@ -1327,6 +1344,11 @@ export function App() {
           if (ws !== workspace.current || ws !== mini.context?.workspace || nav !== navigation.current || store.current !== api) return;
           if (found) void openLinked(found.id); else mdActs.current.followLink(title, true);
         });
+      }
+      else if (!moved) {
+        // Not here: it may have been moved to another workspace. Mini opens it there then.
+        const ws = workspace.current, nav = navigation.current;
+        void followMoved({ title }).then((gone) => { if (!gone && ws === workspace.current && nav === navigation.current) mdActs.current.followLink(title, true, true); });
       }
       else if (!readOnlyRef.current) {
         const r = roomRef.current;
@@ -1434,6 +1456,19 @@ export function App() {
     }, 0);
   };
 
+  const canMoveAway = useCanMoveWork(mini, `${mini.context?.workspace}|${mini.context?.project ?? ""}`);
+  /** "Move or copy to another workspace…": Mini's window takes it from here, and Notes hears of it as of any note that comes or goes. */
+  const moveAway = async (row?: NoteView) => {
+    if (composingNote()) { announce("Finish typing first."); return; }
+    const n = row ?? current;
+    if (!n) return;
+    // What is still being written goes with it.
+    if (selRef.current.kind === "note" && selRef.current.id === n.id) await flush();
+    const own = store.current === api;
+    movedAway.current = n.id;
+    if (!await mini.places?.move({ key: own ? mineKey(n.id) : n.id, title: n.title })) void mini.ui.toastError("Mini could not open that now. Try again.");
+  };
+
   const copy = async () => {
     if (composingNote()) {
       announce("Finish typing before copying the note.");
@@ -1482,8 +1517,8 @@ export function App() {
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
-  const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
-  reach.current = ownNotes.reach;
+  const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, connecting, flush, load, connect, resetView, use, backToTeam, announce });
+  reach.current = ownNotes.reach; mine.current = ownNotes.mine;
   // "Shared notes" on an event of the team's schedule: the one note the team has for that meeting (meeting/useTeamMeeting.ts).
   const teamMeeting = useTeamMeeting({
     team: () => (connecting.current || (notes === null && listError === null) ? null : teamRoom.current), personal: scope?.kind === "personal" && !connecting.current,
@@ -1789,7 +1824,7 @@ export function App() {
   const rowMenu = useRowMenu({
     inTrash, readOnly, picking: !!pick.list?.listen["data-picking"] || pick.list?.listen["data-picking"] === "",
     noteOf: (id) => (inTrash ? trash : [...(notes ?? []), ...(shown ?? []), ...(cards.rows ?? [])])?.find((n) => n.id === id),
-    open: (n) => void acts.current.select(n), pin: (n) => void pinRow(n), copy: (n) => void copyNote(n), look: looks.start, remove: (n) => void removeRow(n), restore: (n) => void restoreNote(n.id),
+    open: (n) => void acts.current.select(n), pin: (n) => void pinRow(n), copy: (n) => void copyNote(n), look: looks.start, moveAway: canMoveAway ? (n) => void moveAway(n) : undefined, remove: (n) => void removeRow(n), restore: (n) => void restoreNote(n.id),
     copyLink: (link) => void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }),
     purge: (n) => setConfirmPurge({ kind: "one", id: n.id, title: n.title, trashedAt: n.trashedAt }),
   });
@@ -1825,7 +1860,7 @@ export function App() {
       )}
       {readOnly && !noteHidden && (
         <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}
-          action={<Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button>}>View only. You can still arrange your own view.</Banner>
+          action={<><Button size="sm" kind="ghost" icon="plus" title="Kept on this device. Only you see it." onClick={() => void startHere()}>Note of my own</Button><Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button></>}>View only. You can still arrange your own view.</Banner>
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <main class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
@@ -1868,7 +1903,7 @@ export function App() {
           whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
-          togglePin={togglePin} look={looks} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
+          togglePin={togglePin} look={looks} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} onMoveAway={canMoveAway ? () => void moveAway() : undefined} files={files}
           onDelete={askDelete}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(liveParts.written(draft).text), also: liveParts.written(draft).from, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}

@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
+import { standInRoom } from "./standInRoom";
 
 // Monday 5 February 2024, 9:30 in the morning.
 const at = (hour: number, minute = 0) => new Date(2024, 1, 5, hour, minute).getTime();
@@ -26,7 +27,7 @@ vi.mock("@mini/sdk", async (load) => ({
     onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
     on: () => () => {},
-    collab: { room: (await import("./hearing")).hearing(mock.room), onScope: () => () => {} },
+    collab: { room: (...asked: unknown[]) => standInRoom(mock.room(...asked)), onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn() },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: mock.cap,

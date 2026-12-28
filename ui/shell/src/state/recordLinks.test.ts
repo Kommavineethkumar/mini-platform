@@ -216,6 +216,12 @@ describe("changing a shared record from outside its app", () => {
     expect(said()).not.toHaveProperty("call");
   });
 
+  it("keeps the moment a time is, whoever wrote it where: a change of something else leaves it as it was kept", async () => {
+    record({ meet: "2031-03-03T14:30", "~at:meet": "2031-03-03T14:30+05:30" });
+    expect(await setRecord(here(), APP, KEY, { status: "Talking" })).toMatchObject({ ok: true });
+    expect(said()).toMatchObject({ status: "Talking", meet: "2031-03-03T14:30", "~at:meet": "2031-03-03T14:30+05:30" });
+  });
+
   it("finishes one that comes back as the app itself does: the next one with it, and gone again when it is opened again", async () => {
     const all = room(APP, TABLE);
     const start = () => { for (const k of Object.keys(all)) delete all[k]; record({ call: "2031-03-03", worth: 5, often: "Every week", photo: { id: "f1" }, addedBy: "Kim", addedById: "u_kim", createdAt: 1 }); };

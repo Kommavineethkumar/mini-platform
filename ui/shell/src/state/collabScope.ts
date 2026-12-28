@@ -161,5 +161,5 @@ export function resetCollab(): void {
 
 /** The workspace a project is in; a workspace is its own. */
 export const workspaceOf = (s: CollabScope): CollabScope => (s.kind !== "project" ? s : {
-  ...s, kind: "workspace", projectId: undefined, key: collabScopeKey("workspace", s), label: { workspace: s.label.workspace, ...(s.label.org ? { org: s.label.org } : {}) },
+  ...s, kind: "workspace", projectId: undefined, sharedFrom: undefined, key: collabScopeKey("workspace", s), label: { workspace: s.label.workspace, ...(s.label.org ? { org: s.label.org } : {}) },
 });
