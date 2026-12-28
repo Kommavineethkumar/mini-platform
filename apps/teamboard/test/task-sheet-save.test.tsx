@@ -761,16 +761,14 @@ it.each([
 ])("shows the accepted due date in a view-only shared task when a teammate $update", async ({ nextDue }) => {
   const fx = await sharedTitleFixture(false);
   const old = { ...fx.first, due: "2040-04-05" };
-  const due = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Due"]'));
+  const due = () => must(root.querySelector(".due-read"));
   await fx.show(old);
-  const input = due();
-  expect(input.disabled).toBe(true);
-  expect(input.value).toBe(old.due);
+  expect(root.querySelector('input[aria-label="Due"]')).toBeNull();
+  expect(due().getAttribute("dateTime")).toBe(old.due);
 
   await fx.show({ ...old, due: nextDue, updatedAt: old.updatedAt + 1 });
-  expect(due()).toBe(input);
-  expect(input.disabled).toBe(true);
-  expect(input.value).toBe(nextDue ?? "");
+  expect(due().getAttribute("dateTime")).toBe(nextDue);
+  expect(due().textContent).toMatch(nextDue ? /Apr 9, 2040/ : /^No date$/);
   expect(button("Clear")).toBeUndefined();
   expect(button("Save")).toBeUndefined();
   expect(fx.updateTask).not.toHaveBeenCalled();

@@ -151,7 +151,7 @@ function Ideas({ ideas: all, focus, onPick }: { ideas: Idea[]; focus?: boolean; 
   useEffect(() => { if (focus || every) at.current?.querySelectorAll<HTMLElement>("button")[every ? IDEAS_SHOWN : 0]?.focus(); }, [every]);
   useMakesRoom(at, every ? "all" : "some", `:scope > :nth-child(n + ${IDEAS_SHOWN + 1})`);
   return <>
-    <ul ref={at} class="rules-ideas" aria-label="Rules to start from">{(every ? all : all.slice(0, IDEAS_SHOWN)).map((i) => <li key={i.title}><ListRow size="lg" icon="zap" title={i.title} sub={i.sub} onClick={() => onPick(i.draft)} /></li>)}</ul>
+    <ul ref={at} class="rules-ideas" aria-label="Rules to start from">{(every ? all : all.slice(0, IDEAS_SHOWN)).map((i) => <li key={i.title}><ListRow size="lg" wrap icon="zap" title={i.title} sub={i.sub} onClick={() => onPick(i.draft)} /></li>)}</ul>
     {!every && rest > 0 && <Button class="rules-out rules-from" size="sm" kind="ghost" onClick={() => setEvery(true)}>Show {rest} more</Button>}
   </>;
 }

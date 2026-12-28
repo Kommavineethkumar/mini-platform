@@ -1,6 +1,6 @@
 /* Meet your team (frame/MeetTeamDialog.tsx): the person's own row, everybody else, and the form for a few words about oneself. */
 .meet-team-me { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
-.meet-team-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.meet-team-list { container-type: inline-size; display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .meet-team-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-3) 0; }
 .meet-team-list > li + li { border-top: var(--bw) solid var(--hair-0); }
 .meet-team-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
@@ -23,10 +23,11 @@
 .meet-team-hours > legend { padding: 0; }
 .meet-team-hours > p { grid-column: 1 / -1; }
 .meet-team-out { margin-right: auto; }
-/* Narrow: what can be done stands under who it is. */
-@media (max-width: 640px) {
+/* Narrow, or larger text: what can be done stands under who it is. */
+@container (max-width: 40em) {
   .meet-team-list > li { grid-template-columns: auto minmax(0, 1fr); }
   .meet-team-do { grid-column: 2; }
+  .meet-team-do > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-25)); }
   .meet-team-list dl { grid-column: 2; }
 }
 @media (forced-colors: active) { .meet-team-me { border: var(--bw) solid CanvasText; } }

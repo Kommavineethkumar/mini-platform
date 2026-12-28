@@ -1,6 +1,6 @@
 /* "Go through them" (InboxWalk.tsx): one large card, and the edges of the next two behind it. Every card has the same size, so nothing
    moves from one to the next but the card itself. */
-.inbox-walk { --walk-h: min(calc(48 * var(--dvh)), 400px); }
+.inbox-walk { --walk-h: min(calc(48 * var(--dvh)), 340px); }
 /* The ground is a shade off the cards, so they and the pile behind read as cards. */
 .inbox-walk > :is(.dh, .db) { background: var(--wash); }
 .inbox-walk > .dh { padding-bottom: var(--sp-05); }
