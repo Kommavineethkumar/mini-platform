@@ -600,6 +600,7 @@ describe("comments on a record", () => {
     }
     /** The person goes on in the app. */
     const inApp = () => { const b = document.createElement("button"); document.body.append(b); b.focus(); return b; };
+    const buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
     const about = () => /Comments on (Acme|Beta|Acorn)/.exec(bar()?.textContent ?? "")?.[1] ?? null;
 
     it("another record's page, and closed with the last one", async () => {
@@ -630,6 +631,9 @@ describe("comments on a record", () => {
       await p.page("b");
       await press("1 comment"); await press("Acme"); inApp();
       await p.page("b"); expect(about()).toBe("Acme");
+      // Another record's page is open: there is a way to this one. With its own page open there is nothing to open.
+      expect(buttons()).toContain("Open Acme");
+      await p.page("a"); expect(about()).toBe("Acme"); expect(buttons()).not.toContain("Open Acme");
       await p.page("c"); expect(about()).toBe("Acorn");
       await press("Back"); expect(rows()[0]).toContain("Acme");
     });
