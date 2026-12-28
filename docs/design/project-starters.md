@@ -482,6 +482,15 @@ A short recap of a week that a person shares with everyone in the place (`frame/
 * **What was decided comes from four places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
   the meeting (Schedule's room `schedule-talk`); what a poll came to, in the week it closed, unless two answers were level; and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
   once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
+* **In a workspace, the apps the team made in Builder** are under the lines: for each app with something that week, what was added, what was finished
+  and what is late, as numbers to choose from and with the names for whoever reads it. A record is finished when its status, its tick or a date like
+  "Returned on" says so, on the day that first said it in the app's history. It is late when a date that is named as one to keep ("Due", "Deadline",
+  "Follow up on") is past and it isn't over; what was called off is neither. A list that never says when something is over has only what was added. Examples an app came with don't count.
+* **Each person reads there what they may open themselves.** Who can see an app's records is chosen for each app, and a recap is read by everyone
+  in the place. So the recap holds a mark for each app that was chosen (`madeMark`) and no name, no number and nothing else of it.
+  Each reader's Mini looks for the marks among the apps they have and may open, and works out the week from the records the Portal gives them. An app
+  they can't open is not mentioned, also not by a count. The other way round, this part is as things are now: a week that is over
+  is told as it ended, but a record that was taken out since is gone from it, and somebody who gets an app later sees its week from then on.
 * **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
 * **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.
 * **This week or the last one.** On a Monday or Tuesday it opens at the week that is over. Earlier weeks are in the same list when they have a recap.
@@ -491,8 +500,9 @@ A short recap of a week that a person shares with everyone in the place (`frame/
   comes into the form of the second beside their own words. Somebody who may only look reads it.
 
 It is an entry `week-<its Monday>` in the room `goals`, so that Home reads both at once. It holds words, not links: it says how things stood when it
-was shared. Whoever shares the next one takes out those older than half a year. The rules are in `state/weekRecap.ts` (pure), the reads and writes in
-`state/weekRecapStore.ts`, and `weekRecap.e2e.test.ts` has three people read, change and take back one.
+was shared. Only the apps' part is looked up again (`state/madeWeek.ts` has its rules, `state/madeWeekStore.ts` the reads, `frame/WeekMade.tsx` shows it). Whoever shares the next one takes out those older than half a year. The rules are in `state/weekRecap.ts` (pure), the reads and writes in
+`state/weekRecapStore.ts`, and `weekRecap.e2e.test.ts` has three people read, change and take back one. `madeWeek.e2e.test.ts` has three people read the week of two made
+apps, one of them without access to one.
 
 ## Kick off a project
 
