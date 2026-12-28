@@ -18,6 +18,7 @@ All|: all|: not here any more|Sort|Clear| of |Nothing matches|Show all |Show all
 View|Name|Made by |Edit view|Save view|Only me|Everyone in |Everyone who can see these records can use this view.|It goes away for everyone else.|Nobody else sees this view.|Who it is for|
 View: |Everything|Views|Yours|The team's|Save for everyone|Save changes|Save as new view|Open |
 Yes|No|See its details|
+List|Show as|Go to |No date:|
 Add more|Choose files or drop them here|file | added|The | can hold up to | files, so not all of them were added.|Adding file |
 Finish the |, or clear it.|Changed meanwhile|. It is empty there|. Saving puts yours back.| to |Start over|Your draft from |yesterday, | is back. Only you see it.|The draft is gone.|Look at the | fields marked above.|Your draft is kept until you come back|
 Show | more of |Board|Calendar|Total | empty`.split(/\|\n?/);
@@ -51,6 +52,7 @@ Alle|: alle|: nicht mehr vorhanden|Sortieren|Zurücksetzen| von |Keine Treffer|A
 Ansicht|Name|Erstellt von |Ansicht bearbeiten|Ansicht speichern|Nur ich|Alle in |Alle, die diese Einträge sehen, können diese Ansicht nutzen.|Für alle anderen verschwindet sie.|Sonst sieht niemand diese Ansicht.|Für wen sie ist|
 Ansicht: |Alles|Ansichten|Eigene|Vom Team|Für alle speichern|Änderungen speichern|Als neue Ansicht speichern|Öffnen: |
 Ja|Nein|Details ansehen|
+Liste|Anzeigen als|Zu |Ohne Datum:|
 Weitere hinzufügen|Dateien auswählen oder hierher ziehen|| hinzugefügt||: höchstens | Dateien, deshalb wurden nicht alle hinzugefügt.|Datei wird hinzugefügt: |
 Bitte zu Ende ausfüllen oder leeren: |.|Inzwischen geändert|. Dort ist es jetzt leer|. Beim Speichern gilt wieder Ihre Angabe.| in |Von vorn beginnen|Ihr Entwurf (|gestern, |) ist wieder da. Nur Sie sehen ihn.|Der Entwurf ist gelöscht.|Bitte ansehen: | oben markierte Felder.|Ihr Entwurf bleibt gespeichert, bis Sie wiederkommen|
 Mehr anzeigen: | von |Tafel|Kalender|Summe: | leer|
@@ -67,6 +69,7 @@ Tout| : tout| : n’existe plus|Trier|Effacer| sur |Aucun résultat|Tout affiche
 Vue|Nom|Créée par |Modifier la vue|Enregistrer la vue|Moi uniquement|Tout le monde dans |Toute personne qui voit ces données peut utiliser cette vue.|Elle disparaît pour les autres.|Personne d’autre ne voit cette vue.|Pour qui|
 Vue : |Tout|Vues|Les vôtres|Celles de l’équipe|Enregistrer pour tous|Enregistrer les modifications|Enregistrer comme nouvelle vue|Ouvrir : |
 Oui|Non|Voir les détails|
+Liste|Afficher comme|Aller à |Sans date :|
 En ajouter|Choisir des fichiers ou les déposer ici|| : ajouté|| : | fichiers au plus, ils n’ont donc pas tous été ajoutés.|Ajout du fichier |
 À terminer ou à effacer : |.|Modifié entre-temps|. Ce champ est maintenant vide|. Enregistrer remet votre valeur.| en |Recommencer|Votre brouillon (|hier, |) est de retour. Vous seul le voyez.|Le brouillon est supprimé.|À vérifier : | champs signalés ci-dessus.|Votre brouillon est conservé jusqu’à votre retour|
 Afficher la suite : | sur |Tableau|Calendrier|Total : | sans valeur|
@@ -83,6 +86,7 @@ Todo|: todo|: ya no existe|Ordenar|Borrar| de |Sin resultados|Mostrar todo: |Mos
 Vista|Nombre|Creada por |Editar vista|Guardar vista|Solo yo|Todos en |Quien pueda ver estos registros puede usar esta vista.|Desaparece para los demás.|Nadie más ve esta vista.|Para quién es|
 Vista: |Todo|Vistas|Tuyas|Del equipo|Guardar para todos|Guardar cambios|Guardar como vista nueva|Abrir: |
 Sí|No|Ver los detalles|
+Lista|Mostrar como|Ir a |Sin fecha:|
 Añadir más|Elija archivos o suéltelos aquí||: añadido||: como máximo | archivos, por eso no se añadieron todos.|Añadiendo el archivo |
 Complete o borre: |.|Cambiado mientras tanto|. Ahora está vacío|. Al guardar vuelve a valer lo suyo.| a |Empezar de nuevo|Su borrador (|ayer, |) está de vuelta. Solo usted lo ve.|El borrador se ha eliminado.|Revise | campos marcados arriba.|Su borrador se conserva hasta que vuelva|
 Mostrar más: | de |Tablero|Calendario|Total: | sin valor|
@@ -99,6 +103,7 @@ Tudo|: tudo|: não existe mais|Ordenar|Limpar| de |Nenhum resultado|Mostrar tudo
 Visão|Nome|Criada por |Editar visão|Salvar visão|Só eu|Todos em |Quem pode ver estes registros pode usar esta visão.|Ela some para os outros.|Ninguém mais vê esta visão.|Para quem é|
 Visão: |Tudo|Visões|Suas|Da equipe|Salvar para todos|Salvar alterações|Salvar como nova visão|Abrir: |
 Sim|Não|Ver os detalhes|
+Lista|Mostrar como|Ir para |Sem data:|
 Adicionar mais|Escolha arquivos ou solte-os aqui||: adicionado||: no máximo | arquivos, por isso nem todos foram adicionados.|Adicionando o arquivo |
 Complete ou limpe: |.|Alterado enquanto isso|. Agora está vazio|. Ao salvar, volta a valer o seu.| para |Começar de novo|Seu rascunho (|ontem, |) está de volta. Só você o vê.|O rascunho foi apagado.|Verifique | campos marcados acima.|Seu rascunho fica guardado até você voltar|
 Mostrar mais: | de |Quadro|Calendário|Total: | sem valor|
@@ -115,6 +120,7 @@ Tutto|: tutto|: non esiste più|Ordina|Azzera| di |Nessun risultato|Mostra tutto
 Vista|Nome|Creata da |Modifica vista|Salva vista|Solo io|Tutti in |Chi può vedere questi dati può usare questa vista.|Sparisce per gli altri.|Nessun altro vede questa vista.|Per chi è|
 Vista: |Tutto|Viste|Le tue|Del team|Salva per tutti|Salva modifiche|Salva come nuova vista|Apri: |
 Sì|No|Vedi i dettagli|
+Elenco|Mostra come|Vai a |Senza data:|
 Aggiungi altri|Scegli i file o trascinali qui||: aggiunto||: al massimo | file, quindi non sono stati aggiunti tutti.|Aggiunta del file |
 Completa o svuota: |.|Modificato nel frattempo|. Ora è vuoto|. Salvando torna il tuo valore.| in |Ricomincia|La tua bozza (|ieri, |) è di nuovo qui. La vedi solo tu.|La bozza è stata eliminata.|Controlla | campi segnalati sopra.|La tua bozza resta salvata finché non torni|
 Mostra altri: | di |Bacheca|Calendario|Totale: | senza valore|
@@ -131,6 +137,7 @@ Alles|: alles|: bestaat niet meer|Sorteren|Wissen| van |Niets gevonden|Alles ton
 Weergave|Naam|Gemaakt door |Weergave bewerken|Weergave opslaan|Alleen ik|Iedereen in |Iedereen die deze items ziet, kan deze weergave gebruiken.|Voor de anderen verdwijnt hij.|Niemand anders ziet deze weergave.|Voor wie|
 Weergave: |Alles|Weergaven|Van jou|Van het team|Opslaan voor iedereen|Wijzigingen opslaan|Opslaan als nieuwe weergave|Openen: |
 Ja|Nee|Details bekijken|
+Lijst|Tonen als|Ga naar |Zonder datum:|
 Meer toevoegen|Kies bestanden of sleep ze hierheen|| toegevoegd||: hoogstens | bestanden, dus niet alles is toegevoegd.|Bestand toevoegen: |
 Maak af of maak leeg: |.|Intussen gewijzigd|. Daar is het nu leeg|. Bij opslaan geldt weer jouw invoer.| in |Opnieuw beginnen|Je concept (|gisteren, |) is terug. Alleen jij ziet het.|Het concept is verwijderd.|Kijk naar | velden die hierboven gemarkeerd zijn.|Je concept blijft bewaard tot je terugkomt|
 Meer tonen: | van |Bord|Kalender|Totaal: | leeg|
@@ -147,6 +154,7 @@ Alla|: alla|: finns inte längre|Sortera|Rensa| av |Inga träffar|Visa alla: |Vi
 Vy|Namn|Skapad av |Redigera vy|Spara vy|Bara jag|Alla i |Alla som ser de här posterna kan använda vyn.|Den försvinner för alla andra.|Ingen annan ser den här vyn.|Vem den är för|
 Vy: |Allt|Vyer|Dina|Teamets|Spara för alla|Spara ändringar|Spara som ny vy|Öppna: |
 Ja|Nej|Visa detaljer|
+Lista|Visa som|Gå till |Utan datum:|
 Lägg till fler|Välj filer eller dra dem hit|| har lagts till||: högst | filer, så alla lades inte till.|Lägger till fil |
 Fyll i klart eller töm: |.|Ändrat under tiden|. Där är det nu tomt|. När du sparar gäller ditt igen.| till |Börja om|Ditt utkast (|i går, |) är tillbaka. Bara du ser det.|Utkastet är borta.|Titta på | fält som är markerade ovan.|Ditt utkast finns kvar tills du kommer tillbaka|
 Visa fler: | av |Tavla|Kalender|Summa: | utan värde|
@@ -163,6 +171,7 @@ Wszystko|: wszystko|: już nie istnieje|Sortuj|Wyczyść| z |Brak wyników|Poka�
 Widok|Nazwa|Autor: |Edytuj widok|Zapisz widok|Tylko ja|Wszyscy w |Każdy, kto widzi te dane, może użyć tego widoku.|Zniknie dla pozostałych.|Nikt inny nie widzi tego widoku.|Dla kogo|
 Widok: |Wszystko|Widoki|Twoje|Zespołu|Zapisz dla wszystkich|Zapisz zmiany|Zapisz jako nowy widok|Otwórz: |
 Tak|Nie|Zobacz szczegóły|
+Lista|Pokaż jako|Przejdź: |Bez daty:|
 Dodaj więcej|Wybierz pliki lub upuść je tutaj||: dodano||: najwyżej | plików, więc nie dodano wszystkich.|Dodawanie pliku |
 Dokończ lub wyczyść: |.|W międzyczasie zmieniono|. Teraz jest tam pusto|. Zapisanie przywróci Twoją wartość.| na |Zacznij od nowa|Twój szkic (|wczoraj, |) wrócił. Widzisz go tylko Ty.|Szkic usunięto.|Sprawdź zaznaczone wyżej pola: |.|Twój szkic poczeka, aż wrócisz|
 Pokaż więcej: | z |Tablica|Kalendarz|Suma: | bez wartości|
@@ -179,6 +188,7 @@ Tümü|: tümü|: artık yok|Sırala|Temizle| / |Sonuç yok|Tümünü göster: |
 Görünüm|Ad|Oluşturan: |Görünümü düzenle|Görünümü kaydet|Yalnızca ben|Herkes: |Bu kayıtları görebilen herkes bu görünümü kullanabilir.|Diğer herkes için kaybolur.|Bu görünümü başka kimse görmez.|Kimin için|
 Görünüm: |Hepsi|Görünümler|Sizinkiler|Ekibin|Herkes için kaydet|Değişiklikleri kaydet|Yeni görünüm olarak kaydet|Aç: |
 Evet|Hayır|Ayrıntıları gör|
+Liste|Gösterim|Git: |Tarihsiz:|
 Daha fazla ekle|Dosyaları seçin veya buraya bırakın|| eklendi||: en fazla | dosya, bu yüzden hepsi eklenmedi.|Dosya ekleniyor: |
 Tamamlayın veya temizleyin: |.|Bu arada değişti|. Orada şimdi boş|. Kaydederseniz sizinki geçerli olur.|: |Baştan başla|Taslağınız (|dün, |) geri geldi. Yalnızca siz görürsünüz.|Taslak silindi.|Yukarıda işaretli | alana bakın.|Taslağınız siz dönene kadar saklanır|
 Daha fazla göster: | / |Pano|Takvim|Toplam: | boş|
@@ -195,6 +205,7 @@ $1: $2 ile $3 arasında.|$1: en az $2.|$1: en az $2.|$1: $2 değerinden fazla.|$
 Вид|Название|Автор: |Изменить вид|Сохранить вид|Только я|Все в |Этим видом может пользоваться каждый, кто видит эти записи.|Для остальных он исчезнет.|Больше никто не видит этот вид.|Для кого|
 Вид: |Всё|Виды|Ваши|Командные|Сохранить для всех|Сохранить изменения|Сохранить как новый вид|Открыть: |
 Да|Нет|Подробнее|
+Список|Показать как|Перейти: |Без даты:|
 Добавить ещё|Выберите файлы или перетащите их сюда||: добавлено||: файлов не больше |, поэтому добавлены не все.|Добавляется файл |
 Заполните до конца или очистите: |.|За это время изменилось|. Теперь там пусто|. При сохранении вернётся ваше значение.| на |Начать заново|Ваш черновик (|вчера, |) восстановлен. Его видите только вы.|Черновик удалён.|Проверьте отмеченные выше поля: |.|Черновик сохранится до вашего возвращения|
 Показать ещё: | из |Доска|Календарь|Итого: | без значения|
@@ -211,6 +222,7 @@ Semua|: semua|: sudah tidak ada|Urutkan|Bersihkan| dari |Tidak ada yang cocok|Ta
 Tampilan|Nama|Dibuat oleh |Ubah tampilan|Simpan tampilan|Hanya saya|Semua orang di |Semua yang bisa melihat catatan ini bisa memakai tampilan ini.|Tampilan ini hilang bagi yang lain.|Tidak ada orang lain yang melihat tampilan ini.|Untuk siapa|
 Tampilan: |Semuanya|Tampilan|Milik Anda|Milik tim|Simpan untuk semua|Simpan perubahan|Simpan sebagai tampilan baru|Buka: |
 Ya|Tidak|Lihat detail|
+Daftar|Tampilkan sebagai|Buka |Tanpa tanggal:|
 Tambah lagi|Pilih file atau letakkan di sini|| ditambahkan||: paling banyak | file, jadi tidak semuanya ditambahkan.|Menambahkan file |
 Lengkapi atau kosongkan: |.|Berubah sementara itu|. Sekarang kosong di sana|. Menyimpan akan mengembalikan isian Anda.| menjadi |Mulai lagi|Draf Anda (|kemarin, |) kembali. Hanya Anda yang melihatnya.|Draf sudah dihapus.|Periksa | kolom yang ditandai di atas.|Draf Anda disimpan sampai Anda kembali|
 Tampilkan lagi: | dari |Papan|Kalender|Total: | kosong|
@@ -227,6 +239,7 @@ Tất cả|: tất cả|: không còn nữa|Sắp xếp|Xóa bộ lọc| / |Khô
 Chế độ xem|Tên|Tạo bởi |Sửa chế độ xem|Lưu chế độ xem|Chỉ mình tôi|Mọi người trong |Ai xem được các mục này đều dùng được chế độ xem này.|Những người khác sẽ không còn thấy.|Không ai khác thấy chế độ xem này.|Dành cho ai|
 Chế độ xem: |Tất cả|Chế độ xem|Của bạn|Của nhóm|Lưu cho mọi người|Lưu thay đổi|Lưu thành chế độ xem mới|Mở: |
 Có|Không|Xem chi tiết|
+Danh sách|Hiển thị dạng|Đến |Chưa có ngày:|
 Thêm nữa|Chọn các tệp hoặc thả vào đây||: đã thêm||: tối đa | tệp, nên chưa thêm hết.|Đang thêm tệp |
 Hãy điền xong hoặc xóa: |.|Đã thay đổi trong lúc đó|. Hiện đang trống|. Lưu sẽ dùng lại nội dung của bạn.| thành |Làm lại từ đầu|Bản nháp của bạn (|hôm qua, |) đã trở lại. Chỉ bạn thấy.|Đã xóa bản nháp.|Hãy xem | ô được đánh dấu ở trên.|Bản nháp được giữ đến khi bạn quay lại|
 Hiện thêm: | / |Bảng|Lịch|Tổng: | trống|
@@ -243,6 +256,7 @@ $1: từ $2 đến $3.|$1: ít nhất $2.|$1: ít nhất $2.|$1: nhiều hơn $2
 दृश्य|नाम|बनाने वाले: |दृश्य बदलें|दृश्य सहेजें|सिर्फ़ मैं|सभी लोग: |जो भी ये रिकॉर्ड देख सकता है, वह इस दृश्य का उपयोग कर सकता है।|बाकी सबके लिए यह हट जाएगा।|यह दृश्य और किसी को नहीं दिखता।|किसके लिए|
 दृश्य: |सब कुछ|दृश्य|आपके|टीम के|सबके लिए सहेजें|बदलाव सहेजें|नए दृश्य के रूप में सहेजें|खोलें: |
 हाँ|नहीं|विवरण देखें|
+सूची|इस रूप में दिखाएँ|यहाँ जाएँ: |बिना तारीख:|
 और जोड़ें|फ़ाइलें चुनें या यहाँ छोड़ें|| जोड़ा गया||: अधिक से अधिक | फ़ाइलें, इसलिए सभी नहीं जोड़ी गईं।|फ़ाइल जोड़ी जा रही है: |
 पूरा करें या खाली करें: |।|इस बीच बदला गया|. वहाँ अब खाली है|. सहेजने पर आपका मान लौट आएगा।|: |फिर से शुरू करें|आपका ड्राफ़्ट (|कल, |) वापस आ गया है। इसे केवल आप देखते हैं।|ड्राफ़्ट हटा दिया गया।|ऊपर चिह्नित | फ़ील्ड देखें।|आपके लौटने तक ड्राफ़्ट सुरक्षित रहेगा|
 और दिखाएँ: | / |बोर्ड|कैलेंडर|कुल: | खाली|
@@ -259,6 +273,7 @@ $1: $2 से $3 तक।|$1: कम से कम $2।|$1: कम से क�
 காட்சி|பெயர்|உருவாக்கியவர்: |காட்சியைத் திருத்து|காட்சியைச் சேமி|நான் மட்டும்|அனைவரும்: |இந்தப் பதிவுகளைப் பார்க்கக்கூடிய அனைவரும் இந்தக் காட்சியைப் பயன்படுத்தலாம்.|மற்ற அனைவருக்கும் இது மறைந்துவிடும்.|இந்தக் காட்சியை வேறு யாரும் பார்க்க முடியாது.|யாருக்கானது|
 காட்சி: |எல்லாம்|காட்சிகள்|உங்களுடையவை|குழுவுடையவை|அனைவருக்கும் சேமி|மாற்றங்களைச் சேமி|புதிய காட்சியாகச் சேமி|திற: |
 ஆம்|இல்லை|விவரங்களைக் காண்|
+பட்டியல்|காட்டும் விதம்|செல்: |தேதி இல்லாதவை:|
 மேலும் சேர்|கோப்புகளைத் தேர்ந்தெடுக்கவும் அல்லது இங்கே விடவும்|| சேர்க்கப்பட்டது||: அதிகபட்சம் | கோப்புகள், எனவே எல்லாம் சேர்க்கப்படவில்லை.|கோப்பு சேர்க்கப்படுகிறது: |
 முழுமையாக நிரப்பவும் அல்லது அழிக்கவும்: |.|இதற்கிடையில் மாற்றப்பட்டது|. அங்கே இப்போது காலியாக உள்ளது|. சேமித்தால் உங்கள் மதிப்பு திரும்பும்.|: |மீண்டும் தொடங்கு|உங்கள் வரைவு (|நேற்று, |) திரும்ப வந்துள்ளது. நீங்கள் மட்டுமே காண்பீர்கள்.|வரைவு நீக்கப்பட்டது.|மேலே குறிக்கப்பட்ட | புலங்களைப் பார்க்கவும்.|நீங்கள் திரும்பும் வரை வரைவு இருக்கும்|
 மேலும் காட்டு: | / |பலகை|நாட்காட்டி|மொத்தம்: | காலி|
@@ -275,6 +290,7 @@ $1: $2 முதல் $3 வரை.|$1: குறைந்தது $2.|$1: க
 వీక్షణ|పేరు|రూపొందించినవారు: |వీక్షణను సవరించు|వీక్షణను సేవ్ చేయి|నేను మాత్రమే|అందరూ: |ఈ రికార్డులను చూడగలిగే అందరూ ఈ వీక్షణను ఉపయోగించవచ్చు.|మిగతా అందరికీ ఇది కనిపించదు.|ఈ వీక్షణ మరెవరికీ కనిపించదు.|ఎవరి కోసం|
 వీక్షణ: |అంతా|వీక్షణలు|మీవి|బృందానివి|అందరికీ సేవ్ చేయి|మార్పులను సేవ్ చేయి|కొత్త వీక్షణగా సేవ్ చేయి|తెరువు: |
 అవును|కాదు|వివరాలు చూడండి|
+జాబితా|చూపే విధానం|వెళ్ళు: |తేదీ లేనివి:|
 మరిన్ని జోడించండి|ఫైల్‌లను ఎంచుకోండి లేదా ఇక్కడ వదలండి|| జోడించబడింది||: గరిష్ఠంగా | ఫైల్‌లు, కాబట్టి అన్నీ జోడించబడలేదు.|ఫైల్ జోడించబడుతోంది: |
 పూర్తి చేయండి లేదా ఖాళీ చేయండి: |.|ఈలోగా మారింది|. అక్కడ ఇప్పుడు ఖాళీగా ఉంది|. సేవ్ చేస్తే మీ విలువ తిరిగి వస్తుంది.|: |మళ్ళీ మొదలుపెట్టండి|మీ డ్రాఫ్ట్ (|నిన్న, |) తిరిగి వచ్చింది. దీన్ని మీరు మాత్రమే చూస్తారు.|డ్రాఫ్ట్ తొలగించబడింది.|పైన గుర్తించిన | ఫీల్డ్‌లను చూడండి.|మీరు తిరిగి వచ్చే వరకు డ్రాఫ్ట్ ఉంటుంది|
 మరిన్ని చూపించు: | / |బోర్డు|క్యాలెండర్|మొత్తం: | ఖాళీ|
@@ -291,6 +307,7 @@ $1: $2 నుండి $3 వరకు.|$1: కనీసం $2.|$1: కనీస
 طريقة العرض|الاسم|أنشأها: |تعديل طريقة العرض|حفظ طريقة العرض|أنا فقط|الجميع في |يمكن لكل من يرى هذه السجلات استخدام طريقة العرض هذه.|ستختفي لدى الآخرين.|لا يرى أحد غيرك طريقة العرض هذه.|لمن هي|
 طريقة العرض: |كل شيء|طرق العرض|الخاصة بك|الخاصة بالفريق|حفظ للجميع|حفظ التغييرات|حفظ كطريقة عرض جديدة|فتح: |
 نعم|لا|عرض التفاصيل|
+قائمة|العرض كـ|الانتقال إلى |بلا تاريخ:|
 إضافة المزيد|اختر ملفات أو أفلتها هنا||: تمت الإضافة||: الحد الأقصى للملفات هو |، لذلك لم تُضف كلها.|جارٍ إضافة الملف |
 أكمل أو امسح: |.|تغيّر في هذه الأثناء|. إنه فارغ هناك الآن|. الحفظ يعيد قيمتك.| إلى |البدء من جديد|عادت مسودتك (|أمس، |). أنت وحدك تراها.|حُذفت المسودة.|راجع الحقول المحددة أعلاه: |.|ستبقى مسودتك محفوظة حتى تعود|
 عرض المزيد: | من |لوحة|التقويم|المجموع: | بلا قيمة|
@@ -307,6 +324,7 @@ $1: من $2 إلى $3.|$1: $2 على الأقل.|$1: $2 على الأقل.|$1: �
 表示|名前|作成者：|表示を編集|表示を保存|自分だけ|全員：|この記録を見られる人は誰でもこの表示を使えます。|ほかの人からは見えなくなります。|この表示はほかの人には見えません。|対象|
 表示：|すべて|保存した表示|自分の|チームの|全員に保存|変更を保存|新しい表示として保存|開く：|
 はい|いいえ|詳細を見る|
+リスト|表示形式|移動：|日付なし：|
 さらに追加|ファイルを選ぶか、ここにドロップ||を追加しました||：最大|件のため、すべては追加されませんでした。|ファイルを追加中：|
 最後まで入力するか、消してください：|。|その間に変更されました|。現在は空です|。保存するとあなたの内容に戻ります。|：|最初からやり直す|下書き（|昨日 |）を復元しました。あなただけに表示されます。|下書きを削除しました。|上の印の付いた |件の項目を確認してください。|下書きは戻ってくるまで残ります|
 さらに表示: | / |ボード|カレンダー|合計: |件は未入力|
@@ -323,6 +341,7 @@ $1：$2～$3。|$1：$2以上。|$1：$2以上。|$1：$2より大きい値。|$
 보기|이름|만든 사람: |보기 수정|보기 저장|나만|모두: |이 기록을 볼 수 있는 사람은 누구나 이 보기를 쓸 수 있습니다.|다른 사람에게는 사라집니다.|다른 사람은 이 보기를 볼 수 없습니다.|대상|
 보기: |전체|보기|내 보기|팀 보기|모두에게 저장|변경 사항 저장|새 보기로 저장|열기: |
 예|아니요|자세히 보기|
+목록|보기 방식|이동: |날짜 없음:|
 더 추가|파일을 선택하거나 여기에 놓으세요|| 추가됨||: 최대 |개까지여서 모두 추가되지는 않았습니다.|파일 추가 중: |
 끝까지 입력하거나 지우세요: |.|그사이 변경됨|. 지금은 비어 있음|. 저장하면 내 값으로 돌아갑니다.|: |처음부터 다시|초안(|어제 |)을 다시 불러왔습니다. 나만 볼 수 있습니다.|초안을 삭제했습니다.|위에 표시된 |개 항목을 확인하세요.|돌아올 때까지 초안이 보관됩니다|
 더 보기: | / |보드|캘린더|합계: |개 비어 있음|
@@ -339,6 +358,7 @@ $1: $2~$3.|$1: $2 이상.|$1: $2 이상.|$1: $2 초과.|$1: $2 이하.|$1: $2 �
 视图|名称|创建者：|编辑视图|保存视图|仅自己|所有人：|能看到这些记录的人都可以使用此视图。|其他人将不再看到它。|其他人看不到此视图。|适用对象|
 视图：|全部|视图|我的|团队的|为所有人保存|保存更改|另存为新视图|打开：|
 是|否|查看详情|
+列表|显示方式|前往：|无日期：|
 继续添加|选择文件或拖到这里|| 已添加||：最多 | 个文件，因此未全部添加。|正在添加文件：|
 请填写完整或清空：|。|期间已被更改|。那里现在为空|。保存后将恢复为你的内容。|：|重新开始|你的草稿（|昨天 |）已恢复。只有你能看到。|草稿已删除。|请查看上方标出的 | 个字段。|草稿会保留到你回来|
 显示更多：| / |看板|日历|合计：|条未填|
