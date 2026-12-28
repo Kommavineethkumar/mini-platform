@@ -102,6 +102,40 @@ fn workspace_snapshots_stay_with_the_people_who_can_see_the_workspace() {
 }
 
 #[test]
+fn news_of_a_snapshot_goes_only_to_the_people_who_can_open_it() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let news = |token: &str| -> Vec<String> {
+        let all = p.ok(p.get(&format!("/orgs/{org}/events?since=0&limit=500"), token));
+        let of = |e: &&Value| e["type"].as_str().unwrap().starts_with("snapshot.");
+        let said = |e: &Value| format!("{} {}", e["type"].as_str().unwrap(), e["data"]["title"].as_str().unwrap());
+        all["events"].as_array().unwrap().iter().filter(of).map(said).collect()
+    };
+    let share = |title: &str, place: Value| {
+        let mut b = json!({"title": title, "kind": "note", "content": "c", "visibility": "org"});
+        b.as_object_mut().unwrap().extend(place.as_object().unwrap().clone());
+        p.ok(p.post(&snaps(org), &c.rahul, b))["snapshot"]["id"].as_str().unwrap().to_string()
+    };
+    let project = share("Launch plan", json!({"projectId": c.w.project}));
+    let team = share("Team notes", json!({"workspaceId": c.w.eng}));
+    share("For everyone", json!({}));
+    for id in [&project, &team] {
+        p.ok(p.call("DELETE", &format!("{}/{id}", snaps(org)), Some(&c.rahul), None));
+    }
+
+    let all = ["snapshot.created Launch plan", "snapshot.created Team notes", "snapshot.created For everyone", "snapshot.revoked Launch plan", "snapshot.revoked Team notes"];
+    for reader in [&c.rahul, &c.priya, &c.lena, &c.w.op] {
+        assert_eq!(news(reader), all);
+    }
+    assert_eq!(news(&c.outsider), ["snapshot.created For everyone"], "a member of another workspace hears of neither");
+    // a guest of one project hears of that project and not of the rest of its workspace
+    let (guest, guest_id) = p.join(&c.w.op, org, "gil@acme.test", "guest", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": guest_id, "role": "viewer"}]})));
+    assert_eq!(news(&guest), ["snapshot.created Launch plan", "snapshot.created For everyone", "snapshot.revoked Launch plan"]);
+}
+
+#[test]
 fn obvious_secrets_are_refused_or_redacted() {
     let p = start();
     let c = crew(&p);

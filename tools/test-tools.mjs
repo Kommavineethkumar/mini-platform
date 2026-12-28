@@ -19,6 +19,7 @@ const NODE_TEST_DIRS = [
   "tools/dev-host",
   "tools/app-icons",
   "tools/shots",
+  "tools/builder-eval",
 ];
 
 const EXTRA_NODE_TESTS = ["tools/e2e/collab-load.test.mjs"];

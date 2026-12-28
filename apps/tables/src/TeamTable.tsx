@@ -81,7 +81,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
     {naming && <Rename team={team} table={table} onClose={() => setNaming(false)} />}
     {removed && t.removed && <DeletedShared past={t.removed} what="rows" place={team.place} there={() => false} describe={(some) => removedWords(some, table.columns)}
       sure="Delete it for good? Nobody can bring it back then." onBack={(g) => t.bringBack(g.value)} onClose={() => setRemoved(false)} />}
-    {asking && <Dialog alert title={`Take “${table.name}” off?`} sub={`It goes away for everyone in ${team.place}. Save a copy first if somebody still needs it.`} width={400} onClose={() => setAsking(false)}
+    {asking && <Dialog alert title={`Take “${table.name}” off?`} sub={`It goes away for everyone in ${team.place}. For 30 days it can be brought back from “Recently deleted tables” on the first page.`} width={400} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Keep it</Button><Button kind="danger" onClick={() => { setAsking(false); onTakeOff(table); }}>Take it off</Button></>} />}
   </>;
 }

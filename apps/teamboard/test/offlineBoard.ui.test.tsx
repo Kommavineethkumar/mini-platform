@@ -36,7 +36,7 @@ beforeEach(() => {
   tasksOf.now = [mk("a", "Task a", "todo")]; tasksOf.said = []; tasksOf.up = true;
   request.mockImplementation(async (_account: string, method: string, path: string, body?: Record<string, unknown>) => {
     if (!tasksOf.up) throw offline();
-    if (method === "GET" && path.endsWith("/board")) return structuredClone({ board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns, fields: [] }, tasks: tasks(), people: [{ id: "u1", name: "Asha" }], can: { write: true, delete: true, columns: true } });
+    if (method === "GET" && path.endsWith("/board")) return structuredClone({ board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns, fields: [] }, tasks: tasks(), people: [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }], can: { write: true, delete: true, columns: true } });
     if (/(^|\/)me$/.test(path)) return { user: { id: "u1", name: "Asha" } };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
     if (method === "POST" && path.endsWith("/tasks")) { const t = { ...mk(`n${tasks().length}`, String(body?.title), String(body?.column)), createdBy: { id: "u1", name: "Asha" } }; tasks().push(t); return { task: structuredClone(t) }; }
@@ -48,7 +48,7 @@ beforeEach(() => {
     if (method === "PATCH") {
       const t = must(tasks().find((x) => path.endsWith(`/${x.id}`))), base = body?.base as { title?: string } | undefined;
       if (body?.title && base && base.title !== t.title) throw Object.assign(new Error("A teammate changed title."), { code: "conflict", detail: { reason: "field_conflict", field: "title", current: t.title } });
-      Object.assign(t, body?.title ? { title: body.title } : {}, { updatedAt: t.updatedAt + 1 }); return { task: structuredClone(t) };
+      Object.assign(t, body?.title ? { title: body.title } : {}, body?.assignee ? { assignee: body.assignee } : {}, { updatedAt: t.updatedAt + 1 }); return { task: structuredClone(t) };
     }
     return { comments: [], notifications: [] };
   });
@@ -143,4 +143,32 @@ it("shows the comments read last without a connection, keeps what is written, an
   expect(tasksOf.said).toMatchObject([{ body: "Two boxes came" }, { body: "Three now" }]);
   expect(sheet()).toContain("Three now");
   expect(sheet()).not.toMatch(/Not sent|online/);
+});
+
+it("hands a task over with a note without a connection, says that it waits, and sends both once when it is back", async () => {
+  await mount();
+  const openTask = async () => { await act(async () => must(card("Task a").querySelector<HTMLElement>(".t-title")).click()); await vi.waitFor(() => must(document.querySelector(".comments"))); await settle(120); };
+  await openTask();
+  await act(() => render(null, root));
+  tasksOf.up = false;
+  await mount(); await openTask();
+  await press("Hand over with a note");
+  await act(async () => { must(document.querySelector<HTMLButtonElement>(".ho-form .mini-listbox")).click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((o) => o.textContent === "Ben")).click(); });
+  const stands = must(document.querySelector<HTMLTextAreaElement>(".ho-form textarea"));
+  await act(async () => { stands.focus(); stands.value = "Copy is done"; stands.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Hand over"); await settle(80);
+  expect(toast).toHaveBeenCalledWith("Not sent yet. Ben gets this when you are online.");
+  const waits = must(document.querySelector(".offline-says"));
+  expect(waits.textContent).toContain("Copy is done");
+  expect(waits.textContent).toContain("Not sent. It goes out when you are online");
+  expect(waits.textContent).toContain("Do not send"); // Board reads its form back: it is not edited like a comment
+  expect(document.body.textContent).toContain("Ben has not answered yet");
+  expect(document.body.textContent).not.toContain("was not sent");
+  await vi.waitFor(() => expect(keeps).toHaveBeenLastCalledWith("tasks", 2));
+  tasksOf.up = true;
+  await press("Try now"); await settle(150);
+  expect(tasks()[0]?.assignee).toBe("user:u2");
+  expect(tasksOf.said.map((c) => (c as { body: string }).body)).toEqual(["Handed over to @{u2}.\nWhere it stands: Copy is done"]);
+  expect(document.querySelector(".offline-says")).toBeNull();
 });

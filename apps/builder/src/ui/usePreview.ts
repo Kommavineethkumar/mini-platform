@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
+import type { EverydayMode } from "../core/app/flows";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { previewReader, type RealRead } from "../core/app/realPreview";
 import { RECORD_PREFIX } from "../core/app/records";
@@ -133,10 +134,10 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal) => smokePassInFrame(html, seed, passSignal), { signal });
+  return runSmoke((seed, passSignal, everyday) => smokePassInFrame(html, seed, passSignal, everyday), { signal });
 }
 
-function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal): Promise<SmokePass> {
+function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, everyday?: EverydayMode): Promise<SmokePass> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(signal.reason);
@@ -173,7 +174,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     };
     window.addEventListener("message", onMessage);
     signal.addEventListener("abort", onAbort, { once: true });
-    frame.srcdoc = smokeDoc(html, seed, channel);
+    frame.srcdoc = smokeDoc(html, seed, channel, undefined, undefined, everyday);
     document.body.append(frame);
   });
 }
