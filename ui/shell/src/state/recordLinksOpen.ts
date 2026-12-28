@@ -1,5 +1,6 @@
 // The ear every window has for shared records of made apps (docs/design/made-app-links.md): what this person did on the Board or in such
-// an app, and which records are on show. What is done about it is loaded when there is something (recordLinks.ts).
+// an app, what they said, asked or answered about a record, and which records are on show. What is done about it is loaded when there
+// is something: the task of a record (recordLinks.ts), the talk about it (recordTalk.ts), its approval (recordApproval.ts).
 import { effect } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { recordOfKey } from "@mini/types/recordLinks";
@@ -10,9 +11,11 @@ import { eventTaps, isRuntimeWindow } from "./store";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const hub = () => import("./recordLinks");
+const talk = () => import("./recordTalk"), approval = () => import("./recordApproval");
 let loaded = false;
 
 const TASK = /^task\.(created|moved|updated|assigned|deleted)$/;
+const COMMENTS = /^([^/]+)\/([a-z0-9]{2,16})\.comments$/;
 const ROOMS = /\.links$|^[^/]+\/[a-z0-9]{2,16}\.t-[a-z][a-z0-9_]*$/;
 /** A shared table or its links were written, by anyone; or what the Board keeps of the things its tasks were made of. */
 export const mayBeRecords = (ev: MiniEvent): boolean => {
@@ -25,7 +28,21 @@ export const mayBeLinked = (ev: MiniEvent): boolean => {
   return ev.type === "portal.event" && e.mine === true && typeof e.action === "string" && TASK.test(e.action) && typeof e.targetId === "string";
 };
 
+/** What was said or picked where a record of a workspace may be talked about. Of what others did, only their answers matter here. */
+export function mayBeSaid(ev: MiniEvent): (() => Promise<void>) | null {
+  const e = ev as unknown as Record<string, unknown>, mine = e.mine === true, at = isObj(ev.scope) ? ev.scope : {}, target = isObj(ev.target) && typeof ev.target.id === "string" ? ev.target.id : "";
+  if (ev.type === "portal.event") return mine && e.action === "message.changed" && !e.projectId ? async () => { (await talk()).messageChanged(ev); (await approval()).askChanged(ev); } : null;
+  if (at.kind !== "workspace") return null;
+  if (ev.type === "portal.message.created") return mine && isObj(ev.data) && ev.data.kind === "channel" ? () => talk().then((m) => m.messageHeard(ev)) : null;
+  if (ev.type !== "portal.collab.ops") return null;
+  if (target === "core/picks") return () => approval().then((m) => m.picksHeard(ev));
+  const [, app, key] = (mine && COMMENTS.exec(target)) || [];
+  return app && key && app !== "core" ? () => talk().then((m) => m.commentsHeard(ev, app, key)) : null;
+}
+
 function onEvent(ev: MiniEvent): void {
+  const said = mayBeSaid(ev);
+  if (said) { void said().catch(() => undefined); return; }
   // What others did is only news for what is kept of a room.
   if (mayBeRecords(ev)) { if (loaded || ev.mine === true) void hub().then((m) => { loaded = true; m.opsHeard(ev); }, () => undefined); }
   else if (mayBeLinked(ev)) void hub().then((m) => { loaded = true; m.taskHeard(ev); }, () => undefined);
@@ -42,6 +59,9 @@ export function wireRecordLinks(): void {
   effect(() => {
     const now = new Map(viewsOnShow.value.filter((v) => recordOfKey(v.key)).map((v) => [sharedRef(v.scope.key, v.appId, v.key), v] as const)), before = shown;
     shown = new Set(now.keys());
-    for (const [ref, v] of now) if (!before.has(ref)) void hub().then((m) => { loaded = true; return m.recordShown(v); }).catch(() => undefined);
+    for (const [ref, v] of now) if (!before.has(ref)) {
+      void hub().then((m) => { loaded = true; return m.recordShown(v); }).catch(() => undefined);
+      void approval().then((m) => m.approvalShown(v)).catch(() => undefined);
+    }
   });
 }
