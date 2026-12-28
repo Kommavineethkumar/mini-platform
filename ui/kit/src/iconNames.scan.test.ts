@@ -31,6 +31,9 @@ describe("icon names", () => {
     expect(lost).toEqual([]);
   });
 
+  /** `icon` is also a kind of thing on a Canvas board, beside sticker and table: these two maps say it in words and as a slide's shape. */
+  const KIND_NAMED_ICON = new Map([["apps/canvas/src/annotate.ts", "icon"], ["apps/canvas/src/exportSlides.ts", "rect"]]);
+
   // Rows made of data ask for theirs with `icon: "cal"`. Builder is left out: its apps have symbols of their own (appGlyphs.ts).
   it("are all in the kit when a row of data names them", () => {
     let seen = 0;
@@ -38,7 +41,8 @@ describe("icon names", () => {
       const text = readFileSync(f, "utf8");
       return [...text.matchAll(/\bicon: "([\w-]+)"/g)].flatMap((m) => {
         seen++;
-        return Object.hasOwn(ICONS, m[1]) ? [] : [`${relative(root, f).split(sep).join("/")}:${text.slice(0, m.index).split("\n").length} ${m[1]}`];
+        const file = relative(root, f).split(sep).join("/");
+        return Object.hasOwn(ICONS, m[1]) || KIND_NAMED_ICON.get(file) === m[1] ? [] : [`${file}:${text.slice(0, m.index).split("\n").length} ${m[1]}`];
       });
     });
     expect(seen).toBeGreaterThan(500);

@@ -38,7 +38,8 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   are sent when you are back." **3 waiting** lists them ("You changed Acme", "Stage: Won") with **Take back** beside each. Back online it says
   how it went, for 20 seconds: "You are back. 3 changes were sent, and 2 from others came in."
 - **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself. Only what both of them changed is asked about,
-  and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. For a field that is
+  and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. The fields of one record are
+  one question, so "Approved" never ends up under the name of the one who sent it back; a long text is asked about by itself. For a field that is
   **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
   **Keep it** or **Remove it anyway**, or **Bring it back** or **Leave it removed**. **Leave it** answers everything with what is there now. Closing the app does
   not lose the question, and it goes by itself once somebody made the record what this person wanted.

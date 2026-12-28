@@ -2,8 +2,8 @@
 
 /* A colour: a light wash over the card and a short tab of the full colour, so that cards of one kind are found at a glance. What it
    stands for is on the card in words, or in its tooltip. */
-.task[data-color] { background: linear-gradient(color-mix(in oklab, var(--card-hue) 10%, transparent), color-mix(in oklab, var(--card-hue) 10%, transparent)), var(--c-card-c, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 30%, transparent), var(--c-card-sh, var(--card-shadow)); }
-.task[data-color]:hover, .task-wrap:not(.dragging):hover > .task[data-color]:not(.sel) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 45%, transparent), var(--c-card-sh, var(--card-lift)); }
+.task[data-color] { background-color: var(--c-card-c, var(--raised)); background-image: linear-gradient(color-mix(in oklab, var(--card-hue) 10%, transparent), color-mix(in oklab, var(--card-hue) 10%, transparent)); box-shadow: var(--c-card-sh, inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 30%, transparent), var(--card-shadow)); }
+.task[data-color]:hover, .task-wrap:not(.dragging):hover > .task[data-color]:not(.sel) { box-shadow: var(--c-card-sh, inset 0 0 0 1px color-mix(in oklab, var(--card-hue) 45%, transparent), var(--card-lift)); }
 .task[data-color].sel { box-shadow: 0 0 0 var(--bw-md) var(--ink), var(--card-lift); }
 .t-color { flex: none; width: 30px; height: 4px; border-radius: var(--r-pill); background: var(--card-hue); }
 

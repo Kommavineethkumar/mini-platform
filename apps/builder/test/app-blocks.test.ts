@@ -203,6 +203,7 @@ describe("board", () => {
   });
 
   it("moves a card with [ and ], keeps the focus on it, says so, and stops at the ends", () => {
+    vi.useFakeTimers();
     draw();
     $('[data-id="2"] .mk-open').focus();
     key(document.activeElement as Element, "]");
@@ -210,7 +211,54 @@ describe("board", () => {
     key(document.activeElement as Element, "[");
     expect(lanes()[1]).toEqual(["Talking", "Two"]);
     expect(document.activeElement).toBe($('[data-id="2"] .mk-open'));
-    expect($("[role=status]").textContent).toBe("Two moved to Talking");
+    vi.advanceTimersByTime(50);
+    expect(texts("[role=status] span")).toEqual(["Two moved to Talking"]);
+  });
+
+  const undoKey = (from: Element = document.body) => from.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+  it("puts a card back with Undo, or Ctrl+Z, to where the first of several key presses found it", () => {
+    vi.useFakeTimers();
+    draw();
+    $('[data-id="1"] .mk-open').focus();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
+    vi.advanceTimersByTime(500);
+    key(document.activeElement as Element, "]");
+    vi.advanceTimersByTime(50);
+    expect(lanes()[2]).toEqual(["Won", HOSTILE, "Two"]);
+    $("form").append(document.createElement("input"));
+    undoKey($("form > input"));
+    expect(lanes()[0]).toEqual(["New"]);
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    expect(document.activeElement).toBe($('[data-id="1"] .mk-open'));
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    set('[data-id="2"] select', "Talking");
+    vi.advanceTimersByTime(50);
+    $("[data-mini-toast] button").click();
+    expect(lanes()[0]).toEqual(["New", HOSTILE, "Two"]);
+  });
+
+  it("uses the way back the app gives, leaves the app's own words alone, and says nothing of a move that was not taken", () => {
+    vi.useFakeTimers();
+    const back = vi.fn();
+    draw({ onMove: () => back });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    undoKey();
+    expect(back).toHaveBeenCalledTimes(1);
+    draw({ onMove: () => b.undoToast("Saved") });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    expect(texts("[data-mini-toast] span")).toEqual(["Saved"]);
+    vi.advanceTimersByTime(9000);
+    const refuse = () => draw({ onMove: () => { records = [...records]; refuse(); } });
+    refuse();
+    set('[data-id="2"] select', "New");
+    expect($("[data-mini-toast]")).toBeNull();
   });
 
   it("moves a card with its Move menu, which names the card and offers the other columns", () => {
@@ -360,6 +408,137 @@ describe("month", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Friday, January 1");
     (document.activeElement as HTMLElement).click();
     expect(days).toEqual(["2027-01-01"]);
+  });
+
+  describe("moving to another day", () => {
+    type Job = { id: string; name: string; due: string | null; until?: string };
+    let jobs: Job[];
+    const moved: unknown[] = [];
+    const movable = (more: Record<string, unknown> = {}) =>
+      draw({
+        records: jobs, end: "until", onOpen: () => moved.push("opened"),
+        onMove: (id: string, values: Partial<Job>) => {
+          moved.push([id, values]);
+          jobs = jobs.map((j) => (j.id === id ? { ...j, ...values } : j));
+          movable(more);
+        },
+        ...more,
+      });
+    const item = (k: string) => $(`[data-k="${k}"]`);
+    const alt = (k: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: true, bubbles: true, cancelable: true }));
+    const undo = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true, cancelable: true }));
+    const layOut = () => {
+      $$(".mk-month td").forEach((td, i) => { td.getBoundingClientRect = () => ({ left: (i % 7) * 100, right: (i % 7) * 100 + 99, top: 100 + Math.floor(i / 7) * 100, bottom: 199 + Math.floor(i / 7) * 100 }) as DOMRect; });
+      $$(".mk-turn").forEach((n, i) => { n.getBoundingClientRect = () => ({ left: 600 + i * 50, right: 640 + i * 50, top: 0, bottom: 40 }) as DOMRect; });
+    };
+    const pointer = (type: string, x: number, y: number, target: Element = host) =>
+      target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0 }));
+    beforeEach(() => {
+      moved.length = 0;
+      jobs = [...records.map((r) => ({ ...r })), { id: "h", name: "Call", due: "2026-12-10T14:30" }];
+    });
+
+    it("moves by a day and by a week with the keys, keeps the time of day and the focus, and Undo goes back to the first day", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      vi.advanceTimersByTime(300);
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["h", { due: "2026-12-11T14:30" }], ["h", { due: "2026-12-18T14:30" }]]);
+      expect(document.activeElement).toBe(item("i:2026-12-18:h"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Call moved to Fri, Dec 18"]);
+      undo();
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      expect(document.activeElement).toBe(item("i:2026-12-10:h"));
+      key(document.activeElement as Element, "[");
+      expect(jobs.at(-1)?.due).toBe("2026-12-09T14:30");
+    });
+
+    it("goes along into the next month and the next year, and back with Undo", () => {
+      const months: string[] = [];
+      movable({ onMonth: (m: string) => months.push(m) });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["f", { due: "2027-01-06", until: "2027-01-09" }]]);
+      expect($("h2").textContent).toBe("January 2027");
+      expect(document.activeElement).toBe(item("i:2027-01-06:f"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Trip moved to Wed, Jan 6, 2027"]);
+      undo();
+      expect(jobs[5]).toMatchObject({ due: "2026-12-30", until: "2027-01-02" });
+      expect(months).toEqual(["2027-01"]);
+    });
+
+    it("opens a full day that it moves to, so that what moved is seen", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowDown");
+      alt("ArrowDown");
+      expect(cell("24").querySelectorAll(".mk-item")).toHaveLength(7);
+      expect(document.activeElement).toBe(item("i:2026-12-24:h"));
+    });
+
+    it("drags by the day that was taken hold of, marks the day under the mouse, and a drag opens nothing", () => {
+      movable({ onDay: () => moved.push("day") });
+      layOut();
+      pointer("pointerdown", 450, 510, item("i:2026-12-31:f"));
+      pointer("pointermove", 250, 310);
+      expect($(".mk-ghost").textContent).toBe("Trip");
+      expect($("[data-over]").dataset.at).toBe("2026-12-15");
+      pointer("pointerup", 250, 310);
+      item("i:2026-12-15:f").click();
+      expect(moved).toEqual([["f", { due: "2026-12-14", until: "2026-12-17" }]]);
+      expect($(".mk-ghost")).toBeNull();
+      expect($("[data-over]")).toBeNull();
+    });
+
+    it("turns to the next month while something is held over its button, and Escape puts it back", () => {
+      movable();
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 660, 20);
+      expect($("[data-over]").getAttribute("aria-label")).toBe("Next month");
+      vi.advanceTimersByTime(650);
+      expect($("h2").textContent).toBe("January 2027");
+      layOut();
+      pointer("pointermove", 150, 210);
+      vi.advanceTimersByTime(3000);
+      expect($("h2").textContent).toBe("January 2027");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([["h", { due: "2027-01-04T14:30" }]]);
+      vi.advanceTimersByTime(50);
+      undo();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      moved.length = 0;
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 150, 210);
+      key(document.body, "Escape");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([]);
+    });
+
+    it("moves nothing the app keeps in place, and puts the focus back where a move is refused", () => {
+      movable({ fixed: (j: Job) => j.id === "h" });
+      expect(item("i:2026-12-10:h").hasAttribute("data-move")).toBe(false);
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      expect(moved).toEqual([]);
+      const said = vi.fn((e: ErrorEvent) => e.preventDefault());
+      window.addEventListener("error", said as unknown as EventListener);
+      draw({ records: jobs, onOpen: () => undefined, onMove: () => { throw new Error("You can look at these records but not change them."); } });
+      item("i:2026-12-30:f").focus();
+      try { alt("ArrowDown"); } catch {}
+      window.removeEventListener("error", said as unknown as EventListener);
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
+      expect($("[data-mini-toast]")).toBeNull();
+      draw({ records: jobs });
+      expect($("[data-move]")).toBeNull();
+      expect($(".mk-hint")).toBeNull();
+    });
   });
 
   it("is a list of the days with something on them where there is little room", () => {

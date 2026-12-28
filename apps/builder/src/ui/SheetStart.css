@@ -25,5 +25,5 @@
 .bd-sheet-notes > li { display: flex; align-items: flex-start; gap: var(--sp-2); overflow-wrap: anywhere; }
 .bd-sheet-wrong { margin: 0; color: var(--danger-ink); }
 /* Narrow: the button stands under the words, in line with them. */
-@media (max-width: 560px) { .bd-sheet-in[data-prominent] { justify-content: flex-start; flex-wrap: wrap; } .bd-sheet-in[data-prominent] > p { flex-basis: 70%; } .bd-sheet-in[data-prominent] > :is(span, button) { margin-inline-start: calc(20px + var(--sp-3)); } }
+@media (max-width: 560px) { .bd-sheet-in[data-prominent] { justify-content: flex-start; flex-wrap: wrap; } .bd-sheet-in[data-prominent] > p { flex-basis: 70%; } .bd-sheet-in[data-prominent] > :is(span, button) { margin-inline-start: var(--sp-8); } }
 @media (forced-colors: active) { .bd-sheet-in[data-prominent] { border: 1px solid CanvasText; } }
