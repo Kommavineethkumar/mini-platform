@@ -165,7 +165,7 @@ export function teamFiles(d: TeamFilesDeps): TeamFilesWork {
   const readListed = (x: unknown): Listed | null => (isRecord(x) && typeof x.t === "string" && typeof x.size === "number" ? { t: x.t, size: x.size, ...(typeof x.gone === "number" ? { gone: x.gone } : {}) } : null);
   /** Null while it is not all there. */
   async function fetchFile(note: FileNote): Promise<string | null> {
-    const all = await entries(roomOf(note.id)), first = all["p00"]?.value;
+    const all = await entries(roomOf(note.id)), first = all.p00?.value;
     const n = isRecord(first) && typeof first.n === "number" && first.n >= 1 && first.n <= 100 ? first.n : 0;
     let body = "";
     for (let i = 0; i < n; i++) {
