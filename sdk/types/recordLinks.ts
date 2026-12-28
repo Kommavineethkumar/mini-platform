@@ -138,9 +138,27 @@ export const changedSince = (a: RecordApproval, value: Record<string, unknown>):
 /** What is written in the room. */
 export const keptLink = <T extends RecordTask | RecordApproval>(link: T): T & { v: 1 } => ({ v: 1, ...link });
 
-/** What Mini knows of one record, out of the room's entries. */
-export function linksOf(get: (id: string) => unknown, on: RecordAt): RecordLinks {
-  return { task: readRecordTask(get(taskEntry(on))), approval: readRecordApproval(get(approvalEntry(on))) };
+/**
+ * What was asked about records that are one now (sdk/js/src/joinedRecords.ts), read as one. An ask that is still open comes first, then
+ * one that wants changes, so nobody who was asked is forgotten; of two, the one that waits for `me`, then the one they asked.
+ */
+export function asOne(all: readonly RecordApproval[], me?: string): RecordApproval | null {
+  const nth = (a: RecordApproval) => ["asked", "changes", "approved"].indexOf(a.state) * 4 - (a.people?.some((p) => p.id === me && !p.said) ? 2 : 0) - (me && a.from === me ? 1 : 0);
+  const of = all.filter((a, i) => !a.ask || all.findIndex((x) => x.ask === a.ask) === i).sort((a, b) => nth(a) - nth(b)), first = of[0];
+  if (!first || of.length < 2) return first ?? null;
+  const same = of.filter((a) => a.state === first.state), to = [...new Set(same.flatMap((a) => a.to ?? []))], people = new Map<string, AskedPerson>();
+  // Somebody asked twice still has to answer the one that is open. In one that is settled nobody is waited for.
+  for (const a of of) for (const p of a.people ?? []) {
+    const had = people.get(p.id);
+    if (p.said ? !had || (had.said && (p.at ?? 0) > (had.at ?? 0)) : a.state === "asked") people.set(p.id, p);
+  }
+  const { any, to: _to, people: _people, ...rest } = first;
+  return { ...rest, ...(to.length ? { to } : {}), ...(people.size ? { people: [...people.values()] } : {}), ...(any && same.length < 2 ? { any } : {}) };
+}
+
+/** What Mini knows of one record, out of the room's entries. `was`: the records it was joined from, whose asks go with it. */
+export function linksOf(get: (id: string) => unknown, on: RecordAt, was: readonly string[] = [], me?: string): RecordLinks {
+  return { task: readRecordTask(get(taskEntry(on))), approval: asOne([on.id, ...was].flatMap((id) => readRecordApproval(get(approvalEntry({ table: on.table, id }))) ?? []), me) };
 }
 
 // ---- a record's status and a column of the Board
@@ -150,11 +168,11 @@ export function linksOf(get: (id: string) => unknown, on: RecordAt): RecordLinks
  * `label`: what the person called it, where that is not its name.
  */
 export interface StatusFieldFrom { name: string; type: string; options?: readonly string[]; was?: Readonly<Record<string, string>>; label?: string }
-export type StatusField = { name: string; kind: "choice"; options: readonly string[] } | { name: string; kind: "yesno" };
+export type StatusField = { name: string; kind: "choice"; options: readonly string[]; was?: Readonly<Record<string, string>> } | { name: string; kind: "yesno" };
 /** What a status field can hold. */
 export type StatusValue = string | boolean;
 
-const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase();
+const plain = (s: string): string => s.normalize("NFC").replace(/[\s_-]+/g, " ").trim().toLowerCase().replace(/i\u0307/g, "i");
 const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|renewed|over)$/;
 /** The same in the languages that Mini's own words in a made app come in (apps/builder/src/core/app/words.ts), with their endings. */
 const DONE_ELSEWHERE = new RegExp(
@@ -189,9 +207,38 @@ export const saysDone = (option: string): boolean => {
   const said = plain(option);
   return DONE.test(said) || DONE_ELSEWHERE.test(said);
 };
-/** The options of a choice that say so. One that was called "Done" still does under the word a person gave it. */
-export const doneOptions = (f: StatusFieldFrom | undefined): string[] =>
-  (f?.options ?? []).filter((o) => saysDone(o) || Object.entries(f?.was ?? {}).some(([old, now]) => now === o && saysDone(old)));
+/** Whether a choice says so with this word. One that was called "Done" still does under the word a person gave it. */
+export const doneIn = (f: Pick<StatusFieldFrom, "was"> | null | undefined, v: unknown): boolean =>
+  typeof v === "string" && (saysDone(v) || Object.entries(f?.was ?? {}).some(([old, now]) => now === v && saysDone(old)));
+/** The options of a choice that say so. */
+export const doneOptions = (f: Pick<StatusFieldFrom, "options" | "was"> | undefined): string[] => (f?.options ?? []).filter((o) => doneIn(f, o));
+
+/** A word that says nothing is left to do though nobody finished it, in the same languages. */
+const DROPPED = new RegExp(
+  `^(?:${[
+    "cancell?ed|called off|archived|lost|rejected|declined|skipped|dropped|not needed|no longer needed",
+    "storniert|abgesagt|abgebrochen|archiviert|verloren|abgelehnt|übersprungen|entfällt|entfallen",
+    "(?:annulé|archivé|perdu|refusé|rejeté|abandonné)e?s?",
+    "(?:cancelad|anulad|archivad|arquivad|perdid|rechazad|rejeitad|recusad|descartad)[oa]s?",
+    "(?:annullat|archiviat|rifiutat|respint|scartat)[oaie]|pers[oaie]",
+    "geannuleerd|gearchiveerd|afgewezen|vervallen|overgeslagen",
+    "avbru[tl]en|avbokad|inställd|arkivera[dt]|förlorad|avvisad|annulleret|aflyst|afvist|avlyst|avvist|arkivert|tapt|tabt",
+    "(?:anulowan|zarchiwizowan|odrzucon|stracon|pominięt)[eya]",
+    "iptal|iptal edildi|arşivlendi|reddedildi|kaybedildi",
+    "(?:отменен|отменён|отклонен|отклонён|потерян|пропущен)[оаы]?|в архиве",
+    "dibatalkan|batal|diarsipkan|ditolak|dilewati",
+    "(?:đã )?(?:hủy|huỷ|lưu trữ|từ chối|bỏ qua)",
+    "रद्द|रद्द किया गया|अस्वीकृत",
+    "ரத்து|ரத்து செய்யப்பட்டது|நிராகரிக்கப்பட்டது",
+    "రద్దు|రద్దు చేయబడింది|తిరస్కరించబడింది",
+    "ملغى|ملغي|ملغاة|تم الإلغاء|مؤرشفة?|مرفوضة?",
+    "キャンセル|キャンセル済み|中止|却下|見送り",
+    "취소|취소됨|거절|거절됨|보관됨",
+    "已?(?:取消|拒绝|拒絕|归档|歸檔|作废|作廢)",
+  ].join("|")})$`,
+  "u",
+);
+export const saysDropped = (option: string): boolean => DROPPED.test(plain(option));
 
 /**
  * The field of a table that says how far its work is, as a Board's columns do: a choice called status or stage with an option that
@@ -200,12 +247,14 @@ export const doneOptions = (f: StatusFieldFrom | undefined): string[] =>
 export function statusFieldOf(fields: readonly StatusFieldFrom[]): StatusField | null {
   const choices = fields.filter((f) => f.type === "choice" && (f.options?.length ?? 0) >= 2 && doneOptions(f).length > 0);
   const choice = choices.find((f) => STATUS.test(plain(f.name))) ?? choices[0];
-  if (choice?.options) return { name: choice.name, kind: "choice", options: choice.options };
+  if (choice?.options) return { name: choice.name, kind: "choice", options: choice.options, ...(choice.was && Object.keys(choice.was).length ? { was: choice.was } : {}) };
   const yes = fields.find((f) => f.type === "yesno" && (saysDone(f.name) || saysDone(f.label ?? "")));
   return yes ? { name: yes.name, kind: "yesno" } : null;
 }
 
 const WHO = /^(?:owner|assignee|assigned|assigned to|who|person|responsible|in charge|taken by|handled by|lead|done by|with|verantwortlich|zuständig|bearbeiter(?:in)?|wer|responsable|qui|attribué à|assigné à|asignado a|encargad[oa]|quién|responsável|atribuído a|quem|responsabile|assegnato a|chi|verantwoordelijke?|toegewezen aan|wie|ansvarig|vem|odpowiedzialn[ya]|kto|sorumlu|ответственный|исполнитель|penanggung jawab|người phụ trách|担当者?|담당자?|负责人|負責人|المسؤول|जिम्मेदार|பொறுப்பாளர்|బాధ్యులు)$/;
+/** A field of this name says whose work something is. */
+export const saysWhose = (words: string): boolean => WHO.test(plain(words));
 /** The field that says whose a record is: a text called "Owner", "Taken by" or the like, other than the one that names the record. */
 export function whoFieldOf<F extends { name: string; type: string; words: string }>(fields: readonly F[], title: string): F | null {
   return fields.find((f) => f.type === "text" && f.name !== title && WHO.test(f.words.trim().toLowerCase())) ?? null;
@@ -220,10 +269,10 @@ export function statusFor(field: StatusField, board: BoardColumns, column: strin
   if (!here) return null;
   const same = field.options.find((o) => plain(o) === plain(here.name));
   if (same !== undefined) return same;
-  if (column === board.done) return field.options.find(saysDone) ?? null;
-  if (at === 0) return field.options.find((o) => !saysDone(o)) ?? null;
+  if (column === board.done) return doneOptions(field)[0] ?? null;
+  if (at === 0) return field.options.find((o) => !doneIn(field, o)) ?? null;
   // An answer is somebody's to give: a task that is begun does not approve what it is about.
-  const open = field.options.filter((o) => !saysDone(o) && !ANSWER.test(plain(o)));
+  const open = field.options.filter((o) => !doneIn(field, o) && !ANSWER.test(plain(o)));
   return open[1] ?? open[0] ?? null;
 }
 /** Which column a task is in for a record that says this. Null when the Board has none for it. */
@@ -233,8 +282,8 @@ export function columnFor(field: StatusField, board: BoardColumns, value: unknow
   if (typeof value !== "string" || !field.options.includes(value)) return null;
   const same = board.columns.find((c) => plain(c.name) === plain(value));
   if (same) return same.id;
-  if (saysDone(value)) return done;
-  return (value === field.options.find((o) => !saysDone(o)) ? open[0] : (open[1] ?? open[0]))?.id ?? null;
+  if (doneIn(field, value)) return done;
+  return (value === field.options.find((o) => !doneIn(field, o)) ? open[0] : (open[1] ?? open[0]))?.id ?? null;
 }
 /**
  * The record and the task already say the same, by either's own words. A team with three open options and two open columns would
@@ -246,12 +295,31 @@ export function agree(field: StatusField, board: BoardColumns, value: unknown, c
 }
 
 /** The option of a choice that says someone approved the record, asked for changes or has still to say, for a table that keeps that itself. */
-const APPROVED = /^(?:approved|accepted|agreed|signed off|ok|okay|yes)$/;
-const CHANGES = /^(?:needs changes|changes needed|changes requested|needs work|rework|sent back|to fix)$/;
-const WAITS = /^(?:(?:waiting|awaiting|waits|pending|needs|to|for|in|under)?(?: for)? ?(?:approval|review|approve)|pending|requested|submitted|asked)$/;
+const APPROVED = new RegExp(`^(?:${[
+  "approved|accepted|agreed|signed off|ok|okay|yes",
+  "genehmigt|freigegeben|akzeptiert|angenommen|approuvée?|validée?|acceptée?|aprobad[oa]|aceptad[oa]|aprovad[oa]|aceit[oa]|approvat[oa]|accettat[oa]|goedgekeurd|akkoord|geaccepteerd",
+  "godkän[dt]|godkendt|godkjent|accepterad|zatwierdzon[eya]|zaakceptowan[eya]|onaylandı|kabul edildi|(?:одобрен|утвержден|утверждён|согласован|принят)[оаы]?|disetujui|đã (?:duyệt|phê duyệt)|được duyệt",
+  "स्वीकृत|मंज़ूर|मंजूर|அங்கீகரிக்கப்பட்டது|ఆమోదించబడింది|معتمدة?|تمت الموافقة|承認済み?|承認|승인|승인됨|승인 완료|已?(?:批准|核准)|审批通过|已通过",
+].join("|")})$`, "u");
+const CHANGES = new RegExp(`^(?:${[
+  "needs changes|changes needed|changes requested|needs work|rework|sent back|to fix",
+  "änderungen (?:nötig|erforderlich|gewünscht)|überarbeiten|zu überarbeiten|zurückgegeben|à (?:modifier|corriger|revoir)|modifications demandées|requiere cambios|necesita cambios|cambios solicitados|por corregir|precisa de (?:alterações|ajustes)|alterações solicitadas|devolvid[oa]",
+  "da (?:modificare|correggere|rivedere)|modifiche richieste|aanpassen|aanpassing nodig|wijzigingen nodig|behöver ändras|ändringar krävs|skal rettes|må endres|do poprawy|düzeltilecek|düzeltme gerekli|на доработку|на доработке|нужны правки|perlu (?:revisi|perubahan|diperbaiki)|cần (?:sửa|chỉnh sửa)",
+  "बदलाव चाहिए|सुधार चाहिए|மாற்றங்கள் தேவை|మార్పులు అవసరం|يحتاج إلى تعديل|تحتاج إلى تعديل|要修正|修正依頼|差し戻し|差戻し|수정 필요|수정 요청|需要?修改|待修改|已?退回",
+].join("|")})$`, "u");
+const WAITS = new RegExp(`^(?:${[
+  "(?:waiting|awaiting|waits|pending|needs|to|for|in|under)?(?: for)? ?(?:approval|review|approve)|pending|requested|submitted|asked",
+  "wartet auf (?:freigabe|genehmigung)|zur (?:freigabe|genehmigung|prüfung)|in prüfung|beantragt|eingereicht|en attente(?: d['’](?:approbation|accord)| de validation)?|à (?:valider|approuver)|demandée?|pendiente(?: de (?:aprobación|aprobar))?|por aprobar|en revisión|solicitad[oa]",
+  "pendente|aguardando aprovação|em (?:análise|aprovação)|in attesa(?: di approvazione)?|da approvare|richiest[oa]|wacht op (?:goedkeuring|akkoord)|ter goedkeuring|aangevraagd|väntar på godkännande|afventer godkendelse|venter på godkjenning|oczekuje(?: na (?:zatwierdzenie|akceptację))?|do (?:zatwierdzenia|akceptacji)",
+  "onay bekliyor|onayda|на (?:согласовании|утверждении|одобрении)|ожидает (?:одобрения|согласования|утверждения)|menunggu persetujuan|chờ (?:duyệt|phê duyệt)|स्वीकृति लंबित|लंबित|ஒப்புதலுக்கு காத்திருக்கிறது|ఆమోదం కోసం వేచి ఉంది|بانتظار الموافقة|في انتظار الموافقة",
+  "承認待ち|申請中|審査中|승인 대기(?:중| 중)?|승인 요청|待(?:批准|审批|審批|审核|審核)|审批中|審批中",
+].join("|")})$`, "u");
+/** Whether an option says so, or did under the word it had before a person gave it another. */
+const saysSo = (f: Pick<StatusFieldFrom, "was"> | null | undefined, what: RegExp, o: unknown): boolean =>
+  typeof o === "string" && (what.test(plain(o)) || Object.entries(f?.was ?? {}).some(([old, now]) => now === o && what.test(plain(old))));
 /** The field of a table that says whether somebody approved the record. */
 export const approvalFieldOf = (fields: readonly StatusFieldFrom[]): (StatusFieldFrom & { options: readonly string[] }) | null => {
-  const f = fields.find((x) => x.type === "choice" && x.options?.some((o) => APPROVED.test(plain(o))));
+  const f = fields.find((x) => x.type === "choice" && x.options?.some((o) => saysSo(x, APPROVED, o)));
   return f?.options ? { ...f, options: f.options } : null;
 };
 /**
@@ -259,7 +327,7 @@ export const approvalFieldOf = (fields: readonly StatusFieldFrom[]): (StatusFiel
  * before: it waits, where it has an option for that, else it goes back to its first one.
  */
 export function approvalValue(fields: readonly StatusFieldFrom[], state: RecordApproval["state"], now?: unknown): { field: string; value: string } | null {
-  const f = approvalFieldOf(fields), is = (what: RegExp) => f?.options.find((o) => what.test(plain(o))), said = (o: unknown) => typeof o === "string" && (APPROVED.test(plain(o)) || CHANGES.test(plain(o)));
+  const f = approvalFieldOf(fields), is = (what: RegExp) => f?.options.find((o) => saysSo(f, what, o)), said = (o: unknown) => saysSo(f, APPROVED, o) || saysSo(f, CHANGES, o);
   const value = state === "approved" ? is(APPROVED) : state === "changes" ? is(CHANGES) : is(WAITS) ?? (said(now) ? f?.options.find((o) => !said(o)) : undefined);
   return f && value !== undefined && value !== now ? { field: f.name, value } : null;
 }

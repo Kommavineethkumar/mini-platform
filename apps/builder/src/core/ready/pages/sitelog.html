@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site diary</title>
+<style>
+/*together*/
+
+.panel > h2 + .list { margin-top: 12px; }
+.sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: var(--gap, 20px); }
+.site { display: grid; gap: 12px; }
+.site h2 { font-size: 17px; }
+.site > .toolbar { justify-content: space-between; }
+.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.item { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.item > .grow { display: grid; justify-items: start; gap: 4px; flex-basis: 240px; }
+.item .press { font-weight: 600; }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.held { padding: 2px 10px; border-radius: 12px; background: color-mix(in srgb, var(--wait) 12%, transparent); color: var(--wait); font-size: 13px; font-weight: 600; }
+.sheet { padding: 6px 0; overflow: hidden; }
+.sheet th:first-child, .sheet td:first-child { position: sticky; left: 0; z-index: 1; min-width: 130px; padding-inline-start: 20px; background: var(--card); overflow-wrap: anywhere; }
+.sheet .cell-number { padding-inline: 8px 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet .sum, .sheet td:first-child { font-weight: 600; }
+.sheet .now { color: var(--accent); }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Site diary</h1><p class="sub">Who was on each site, what was done, and what is still needed</p></div><button class="button primary" type="button" id="new" data-mini-needs="add entries">Write today</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a site of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="sites">Sites</button>
+    <button type="button" role="tab" data-view="diary">Diary</button>
+    <button type="button" role="tab" data-view="needs">Materials</button>
+    <button type="button" role="tab" data-view="hours">Hours</button>
+  </nav>
+
+  <section class="view" data-tab="sites">
+    <section class="panel head" id="ask" hidden></section>
+    <div class="panel empty" id="none" hidden><h2>Which sites do you have?</h2><p>Add each one. Then every crew writes its day: how many people, how long, what was done, with photos.</p><button class="button primary" type="button" id="first" data-mini-needs="add sites">Add a site</button></div>
+    <div class="sites" id="sites"></div>
+    <div class="toolbar" id="more-sites"><button class="button" type="button" id="add-site" data-mini-needs="add sites">Add a site</button></div>
+    <section class="panel" id="past-box"><h2>Finished sites</h2><ul class="list" id="past"></ul></section>
+  </section>
+  <section class="view" data-tab="diary" hidden>
+    <div class="head"><select class="field" id="site" aria-label="Site"></select><span class="sub grow" id="site-about"></span><div class="toolbar"><span id="site-change"></span><button class="button quiet" type="button" id="copy-week">Copy the last 7 days</button></div></div>
+    <div class="view" id="days"></div>
+    <div class="panel empty" id="days-none"><h2>Nothing is written yet</h2><p>Each crew adds its own part of a day, so nobody has to wait for somebody else.</p></div>
+    <p class="sub">Everybody who uses this app can read the diary. If somebody is hurt, write that work stopped, and leave out who it was and anything about their health.</p>
+  </section>
+  <section class="view" data-tab="needs" hidden>
+    <div class="head"><h2 class="grow" id="needs-name"></h2><div class="whose" id="whose"></div><button class="button" type="button" id="add-need" data-mini-needs="add needs">Ask for materials</button></div>
+    <div class="view" id="needs"></div>
+    <p class="sub" id="needs-none"></p>
+  </section>
+  <section class="view" data-tab="hours" hidden>
+    <div class="head"><h2 class="grow" id="week-name"></h2><div class="toolbar"><select class="field" id="where" aria-label="Which site"></select><button class="button" type="button" id="before">Week before</button><button class="button" type="button" id="after">Week after</button><button class="button quiet" type="button" id="copy-hours">Copy as text</button></div></div>
+    <div class="panel sheet" id="sheet-box"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
+    <p class="sub" id="sheet-none">Nobody wrote hours in this week.</p>
+  </section>
+</main>
+<datalist id="crews"></datalist>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"sites":{"one":"site","many":"sites","title":"site","fields":{"site":"text!","lead":"text","ends":"date","about":"long","done":"yesno"},"labels":{"lead":"who runs it","ends":"to be finished by","about":"what is built there","done":"finished"}},
+ "entries":{"one":"diary entry","many":"diary entries","title":"crew","fields":{"site":"link!: sites","day":"text!","crew":"text!","people":"number","hours":"number","did":"long","photos":"files","held":"choice: Nothing held us up | Weather | Late delivery | Another crew | Machine or tool | Change to the plan | Something else","lost":"number","weather":"choice: Dry | Rain | Wind | Frost or snow | Heat","who":"text"},"labels":{"crew":"which crew or firm","people":"people","hours":"hours for each","did":"what was done","held":"what held you up","lost":"hours lost for each","who":"who wrote it"}},
+ "needs":{"one":"material","many":"materials","title":"what","fields":{"site":"link!: sites","what":"text!","amount":"text","by":"date","who":"text","from":"text","state":"choice: Needed | Ordered | Arrived","came":"text","note":"long"},"labels":{"amount":"how much","by":"needed by","who":"who sees to it","from":"where it comes from"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { sites: mini.table("sites"), entries: mini.table("entries"), needs: mini.table("needs") };
+/** What goes with a record, the fields with a name of a person, the ones the app sets itself, what a box takes in, and who a record is handed to. */
+const PARTS = { sites: [["entries", "site"], ["needs", "site"]] };
+const WHO = { sites: ["lead"], entries: ["who"], needs: ["who"] };
+const QUIET = { needs: ["came"] };
+const MOMENTS = { entries: { day: "date" } };
+const HOLDS = { sites: "lead", needs: "who" };
+const STATES = ["Needed", "Ordered", "Arrived"];
+const NOTHING = "Nothing held us up";
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const CHECK = {
+  sites: (v) => (rows("sites").some((s) => s.id !== editing.id && !s.demo && same(s.site, v.site)) ? `${v.site.trim()} is already here.` : ""),
+  entries: (v) => {
+    if (!/^\d{4}-\d\d-\d\d$/.test(v.day)) return "Choose the day.";
+    if (daysTo(v.day) > 0) return "This day is still to come.";
+    if ([v.people, v.hours, v.lost].some((n) => n < 0) || v.hours > 24 || v.lost > 24) return "Give people and hours as numbers, at most 24 hours for each.";
+    if (!v.people !== !v.hours) return "Give both: how many people, and the hours for each.";
+    if (v.lost > 0 && (!v.held || v.held === NOTHING)) return "Say what held you up for those hours.";
+    const has = partsOf("entries", "site", v.site).find((e) => e.id !== editing.id && e.day === v.day && same(e.crew, v.crew));
+    return has ? `${v.crew.trim()} already has ${nearly(v.day)} here${has.who ? `, from ${has.who}` : ""}. Change that entry instead.` : "";
+  },
+};
+
+//together
+
+const tell = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+const sum = (all) => all.reduce((n, x) => n + x, 0);
+const open = () => once("open", () => rows("sites").filter((s) => !s.done).sort((a, b) => a.createdAt - b.createdAt));
+const siteName = (id) => get("sites", id)?.site || "A site that is gone";
+const here = () => TABLES.sites.get(load("site", "")) || open()[0];
+/** Two people can write the same crew's day at once. Both stay to read, and the hours of the first count. */
+let again = new Set();
+function readTwice() {
+  const seen = new Set();
+  again = new Set();
+  for (const e of rows("entries").sort((a, b) => a.createdAt - b.createdAt)) { const key = `${e.site} ${e.day} ${(e.crew || "").trim().toLowerCase()}`; if (seen.has(key)) again.add(e.id); else seen.add(key); }
+}
+const counted = (all) => all.filter((e) => !again.has(e.id));
+const peopleOf = (all) => sum(counted(all).map((e) => e.people || 0));
+const hoursOf = (all) => sum(counted(all).map((e) => (e.people || 0) * (e.hours || 0)));
+const lostOf = (all) => sum(counted(all).map((e) => (e.people || 1) * (e.lost || 0)));
+const isHeld = (e) => !!e.held && e.held !== NOTHING;
+const entriesOn = (site, date) => partsOf("entries", "site", site).filter((e) => e.day === date).sort((a, b) => a.createdAt - b.createdAt);
+/** "9 people, 72 h" */
+const force = (all) => (peopleOf(all) ? `${count(peopleOf(all), "person", "people")}, ${tell(hoursOf(all))} h` : "");
+/** A day of the working week with nothing in it, once the diary of a site has begun. */
+const isMissing = (s, date) => asDate(date).getDay() % 6 !== 0 && !entriesOn(s.id, date).length && partsOf("entries", "site", s.id).some((e) => e.day < date);
+
+/** A new entry begins with the crew, the people and the hours of one's last one on that site, and the weather somebody already wrote. */
+function write(site, day = today()) {
+  const last = partsOf("entries", "site", site).filter((e) => (me() ? isMe(e.who) : true)).sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt).pop(), on = entriesOn(site, day);
+  const crew = last && !on.some((e) => same(e.crew, last.crew)) ? { crew: last.crew, people: last.people, hours: last.hours } : {};
+  edit("entries", { given: { site, day, who: me(), held: NOTHING, weather: on.find((e) => e.weather)?.weather, ...crew }, title: site ? `${short(siteName(site))}, ${nearly(day)}` : "Write a day", then: (e) => { if (!me() && e.who) save("me", e.who); see(e.site); } });
+  $("editor-fields").querySelector('[name="crew"]')?.setAttribute("list", "crews");
+}
+const see = (id) => { save("site", id); show("diary"); scrollTo(0, 0); };
+
+// ---- Sites ----
+const isLate = (n) => n.state !== "Arrived" && !!n.by && n.by < today();
+const waiting = (site) => partsOf("needs", "site", site).filter((n) => n.state !== "Arrived").sort((a, b) => (a.by || "9").localeCompare(b.by || "9"));
+function siteCard(s) {
+  const on = entriesOn(s.id, today()), needs = waiting(s.id), late = needs.filter(isLate), next = needs.find((n) => n.by && !isLate(n)), held = on.filter(isHeld), plan = planned(s);
+  const last = on.length ? "" : partsOf("entries", "site", s.id).map((e) => e.day).filter((d) => d < today()).sort().pop();
+  const fact = (name, ...words) => make("li", name, ...words);
+  return make("section", "panel site",
+    make("div", "head", make("div", "grow", make("h2", "", named(button(s.site, "press", () => see(s.id), `site ${s.id}`), `Open the diary of ${s.site}`)), s.ends && make("p", daysTo(s.ends) < 0 ? "bad" : "sub", `To be finished ${daysTo(s.ends) < 0 ? "was " : ""}by ${nearly(s.ends)}`)), taker("sites", s.id, s.lead, s.site, () => changeAll("sites", [[s.id, { lead: me() }]], `Yours: ${short(s.site)}`), "I run it", "Nobody runs it yet")),
+    make("p", on.length ? "state good" : "state none", on.length ? line(force(on) || "Written today", count(on.length, "entry", "entries")) : last ? `Nothing yet today. Last written ${nearly(last)}` : "Nothing yet today"),
+    make("ul", "facts",
+      plan.length > 0 && fact("sub", `Planned today: ${plan.join(", ")}`),
+      ...held.map((e) => fact("", make("span", "held", line(e.held, e.crew, e.lost && `${tell(e.lost)} h each`)))),
+      late.length > 0 && fact("bad", `Late: ${late.map((n) => n.what).join(", ")}`),
+      next && fact("sub", `Needed ${nearly(next.by)}: ${next.what}${next.state === "Ordered" ? ", ordered" : ""}`)),
+    make("div", "toolbar", adder(on.length ? "Write another" : "Write today", "", "entries", () => write(s.id), `write ${s.id}`), button(needs.length ? count(needs.length, "material") : "Materials", "quiet", () => { save("site", s.id); show("needs"); }, `needs ${s.id}`)));
+}
+function drawSites() {
+  const all = open(), past = rows("sites").filter((s) => s.done);
+  $("none").hidden = all.length > 0 || past.length > 0;
+  $("more-sites").hidden = !$("none").hidden;
+  $("new").hidden = !all.length;
+  $("sites").replaceChildren(...upTo("sites", all, siteCard));
+  $("past-box").hidden = !past.length;
+  $("past").replaceChildren(...upTo("past", past, (s) => make("li", "item", make("div", "grow", button(s.site, "press", () => see(s.id), `past ${s.id}`), make("p", "sub", line(s.lead, `${tell(hoursOf(partsOf("entries", "site", s.id)))} h in all`))))));
+}
+
+// ---- Who is planned, from an app that keeps shifts, such as Branch shifts. It is only read. ----
+const plans = mini.records("shift");
+let turns = [], asks = "";
+plans.watch((all, info) => {
+  turns = info.sample ? [] : all.map(({ values: v }) => { const at = +new Date(v.starts || v.start || NaN); return { who: String(v.who || v.person || ""), where: String(v.branch || v.site || v.place || ""), day: at ? dayOf(new Date(at)) : "" }; }).filter((x) => x.who && x.where);
+  asks = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+const planned = (s) => [...new Set(turns.filter((x) => x.day === today() && same(x.where, s.site)).map((x) => x.who))].sort();
+function drawAsk() {
+  $("ask").hidden = !asks || load("alone", false) || !rows("sites").some((s) => !s.demo);
+  if (!$("ask").hidden) $("ask").replaceChildren(make("div", "grow", make("strong", "", `Do you plan the crews in ${asks}?`), make("p", "sub", "Then each site says who is planned there today. The names of the sites have to be the same.")), button("Look there", "", () => plans.choose(), "look"), button("No, thanks", "quiet", () => { save("alone", true); redraw(); }, "alone"));
+}
+
+// ---- The diary of one site ----
+function entryRow(e) {
+  return make("li", "item", face(e.who), make("div", "grow", nameOf("entries", e, e.crew), make("p", "sub", line(e.people && `${count(e.people, "person", "people")}, ${tell(e.hours || 0)} h each`, e.who && `Written by ${e.who}`)),
+    again.has(e.id) && make("p", "bad", "This crew is here twice. The hours of the first one count: remove the wrong one."),
+    e.did && make("div", "words", mini.long(e.did)), isHeld(e) && make("span", "held", line(`Held up: ${e.held.toLowerCase()}`, e.lost && `${tell(e.lost)} h each`)), e.photos?.length > 0 && miniFile(e.photos)), ...talk("entries", e));
+}
+const cameOn = (site, date) => partsOf("needs", "site", site).filter((n) => n.state === "Arrived" && (n.came || dayOf(new Date(n.updatedAt))) === date);
+function dayPanel(s, date) {
+  const on = entriesOn(s.id, date), came = cameOn(s.id, date), missing = isMissing(s, date), lost = lostOf(on);
+  return make("section", "panel", make("div", "head", make("h2", "grow", nearWords(date)), make("span", "sub", line(force(on), [...new Set(on.map((e) => e.weather).filter(Boolean))].join(", "), lost && `${tell(lost)} h lost`)), !s.done && adder(on.length ? "Add to it" : "Write it", "quiet", "entries", () => write(s.id, date), `add ${date}`)),
+    missing && make("p", "sub", date === today() ? "Nothing yet today." : "Nothing was written for this day."), on.length > 0 && make("ul", "list", on.map(entryRow)), came.length > 0 && make("p", "sub", `Came: ${came.map((n) => line(n.what, n.amount)).join("; ")}`));
+}
+/** The days with something in them, and the working days of the last two weeks that are missing. */
+const daysOf = (s) => [...new Set([...partsOf("entries", "site", s.id).map((e) => e.day), ...partsOf("needs", "site", s.id).filter((n) => n.state === "Arrived").map((n) => n.came || dayOf(new Date(n.updatedAt))), ...(s.done ? [] : [...Array(14)].map((_, n) => inDays(-n)).filter((d) => isMissing(s, d)))])].sort().reverse();
+function drawDiary() {
+  const s = here(), all = [...open(), ...rows("sites").filter((x) => x.done)], days = s ? daysOf(s) : [];
+  $("site").replaceChildren(...all.map((x) => new Option(x.done ? `${x.site} (finished)` : x.site, x.id)));
+  $("site").hidden = $("copy-week").hidden = !s;
+  if (s) $("site").value = s.id;
+  $("site-about").textContent = s ? line(s.lead && `Run by ${s.lead}`, s.about) : "";
+  $("site-change").replaceChildren(...(s ? [changer("Change the site", "quiet", "sites", s.id, () => edit("sites", { id: s.id }), "change-site")] : []));
+  $("days").replaceChildren(...upTo(`days ${s?.id}`, days, (d) => dayPanel(s, d)));
+  $("days-none").hidden = days.length > 0;
+}
+
+// ---- Materials ----
+const stateOf = (n) => (STATES.includes(n.state) ? n.state : STATES[0]);
+function step(n) {
+  const to = STATES[STATES.indexOf(stateOf(n)) + 1];
+  return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "Arrived" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
+}
+const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
+  make("span", `state ${stateOf(n) === "Arrived" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
+function drawNeeds() {
+  drawWhose($("whose"));
+  const ids = new Set(open().map((s) => s.id)), all = rows("needs").filter((n) => ids.has(n.site)).sort((a, b) => (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt), mineOnly = all.filter((n) => forMe(n.who)), left = all.filter((n) => n.state !== "Arrived"), week = inDays(7);
+  const late = all.filter(isLate).length;
+  document.querySelector('[data-view="needs"]').textContent = left.length ? `Materials (${left.length})` : "Materials";
+  $("needs-name").textContent = left.length ? `${left.length} to come${late ? `, ${late} late` : ""}` : "Nothing to come";
+  $("add-need").hidden = !ids.size;
+  const parts = [["Late", (n) => isLate(n)], ["In the next 7 days", (n) => stateOf(n) !== "Arrived" && n.by >= today() && n.by <= week], ["Later", (n) => stateOf(n) !== "Arrived" && n.by > week], ["Without a date", (n) => stateOf(n) !== "Arrived" && !n.by], ["Came in the last 14 days", (n) => stateOf(n) === "Arrived" && (n.came || dayOf(new Date(n.updatedAt))) >= inDays(-14)]];
+  const drawn = parts.map(([words, fits]) => [words, mineOnly.filter(fits)]).filter(([, x]) => x.length);
+  $("needs").replaceChildren(...drawn.map(([words, x]) => make("section", "panel", make("h2", "", words), make("ul", "list", upTo(words, x, needRow)))));
+  $("needs-none").hidden = drawn.length > 0;
+  $("needs-none").textContent = all.length && mine ? "None of these is yours." : "What a site needs, how much and by when. Whoever sees to it says when it is ordered, and the site says when it is here.";
+}
+
+// ---- The hours of a week ----
+const monday = (date) => addDays(date, -((asDate(date).getDay() + 6) % 7));
+let shown = monday(today()), where = "";
+const weekDays = () => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(shown, n));
+function hoursTable() {
+  const dates = weekDays(), all = counted(rows("entries")).filter((e) => dates.includes(e.day) && (!where || e.site === where) && e.people && e.hours), crews = new Map();
+  for (const e of all) { const key = e.crew.trim().toLowerCase(); if (!crews.has(key)) crews.set(key, { name: e.crew.trim(), all: [] }); crews.get(key).all.push(e); }
+  return { dates, all, crews: [...crews.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+function drawHours() {
+  if (where && !get("sites", where)) where = "";
+  $("where").replaceChildren(new Option("All sites", ""), ...rows("sites").map((s) => new Option(s.site, s.id)));
+  $("where").value = where;
+  const { dates, all, crews } = hoursTable(), cell = (tag, name, words) => make(tag, `cell-number ${name}`, words), on = (all, d) => hoursOf(all.filter((e) => e.day === d));
+  $("week-name").textContent = shown === monday(today()) ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
+  $("after").disabled = shown >= monday(today());
+  $("sheet-box").hidden = $("copy-hours").hidden = !crews.length;
+  $("sheet-none").hidden = crews.length > 0;
+  $("sheet-head").replaceChildren(make("th", "", "Crew"), ...dates.map((d) => cell("th", d === today() ? "now" : "", written(asDate(d), { weekday: "short", day: "numeric" }))), cell("th", "", "Hours"));
+  const row = (name, all, last) => make("tr", "", make("td", "", name), ...dates.map((d) => cell("td", last ? "sub" : "", on(all, d) ? tell(on(all, d)) : "")), cell("td", "sum", tell(hoursOf(all))));
+  $("sheet").replaceChildren(...crews.map((c) => row(c.name, c.all)), ...(crews.length > 1 ? [row("All", all, true)] : []));
+}
+
+
+// ---- Pressing and opening ----
+const startSite = (then) => edit("sites", { title: "First, which site is it?", why: "Add the site and who runs it.", then });
+$("new").addEventListener("click", () => withOwn("sites", startSite, (first) => { const all = open(), s = TABLES.sites.get(first || load("site", "")) || all.find((x) => isMe(x.lead)) || all[0]; write((s && !s.done ? s : all[0])?.id); }));
+$("add-need").addEventListener("click", () => withOwn("sites", startSite, (first) => { const s = here(); edit("needs", { given: { site: first || (s && !s.done ? s.id : open()[0]?.id), state: STATES[0] }, title: "Ask for materials", why: "It shows for whoever orders, and on the site's page until it is here." }); }));
+for (const id of ["first", "add-site"]) $(id).addEventListener("click", () => edit("sites", { given: { lead: me() } }));
+$("site").addEventListener("change", () => { save("site", $("site").value); redraw(); });
+$("where").addEventListener("change", () => { where = $("where").value; redraw(); });
+$("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw(); });
+$("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
+$("copy-hours").addEventListener("click", () => {
+  const { dates, all, crews } = hoursTable();
+  copyText("The hours as text", [`${where ? siteName(where) : "All sites"}, ${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...crews.map((c) => `${c.name}: ${tell(hoursOf(c.all))} h (${dates.filter((d) => c.all.some((e) => e.day === d)).map((d) => `${asDate(d).toLocaleDateString(undefined, { weekday: "short" })} ${tell(hoursOf(c.all.filter((e) => e.day === d)))}`).join(", ")})`), `All: ${tell(hoursOf(all))} h`].join("\n"));
+});
+$("copy-week").addEventListener("click", () => {
+  const s = here(), days = [6, 5, 4, 3, 2, 1, 0].map((n) => inDays(-n)).filter((d) => entriesOn(s.id, d).length || cameOn(s.id, d).length);
+  copyText("The last 7 days as text", [s.site, ...days.flatMap((d) => { const on = entriesOn(s.id, d), came = cameOn(s.id, d); return ["", line(dateWords(d), force(on), [...new Set(on.map((e) => e.weather).filter(Boolean))].join(", ")), ...on.map((e) => `- ${e.crew}: ${line(e.did, isHeld(e) && `held up by ${e.held.toLowerCase()}${e.lost ? `, ${tell(e.lost)} h each` : ""}`, e.photos?.length && count(e.photos.length, "photo")) || "on site"}`), ...(came.length ? [`- Came: ${came.map((n) => [n.what, n.amount].filter(Boolean).join(", ")).join("; ")}`] : [])]; })].join("\n"));
+});
+function openRecord(table, r) { if (table === "needs") { show("needs"); return; } see(table === "sites" ? r.id : r.site); }
+let last = today();
+setInterval(() => { if (!document.hidden && last !== today()) { last = today(); redraw(); } }, 5000);
+
+const widget = (own) => {
+  const all = own("sites").filter((s) => !s.done), on = all.map((s) => entriesOn(s.id, today()));
+  return { label: "On site today", value: String(sum(on.map(peopleOf))), caption: `${on.filter((x) => x.length).length} of ${count(all.length, "site")} written`, items: all.map((s, i) => ({ title: s.site, subtitle: s.lead || "", badge: on[i].length ? force(on[i]) || "Written" : "Not yet", table: "sites", record: s.id })) };
+};
+/** Whoever runs a site hears at half past four that its day is not written yet, and whoever sees to materials the morning before they are needed. */
+const reminders = (own) => [
+  ...own("sites").filter((s) => !s.done && isMe(s.lead)).flatMap((s) => [0, 1, 2, 3, 4, 5, 6].map(inDays).filter((d) => asDate(d).getDay() % 6 && !entriesOn(s.id, d).length).map((d) => ({ at: +new Date(`${d}T16:30`), text: `Nobody wrote today for ${s.site} yet` }))),
+  ...own("needs").filter((n) => n.by && isMe(n.who) && n.state !== "Arrived").map((n) => ({ at: +new Date(`${addDays(n.by, -1)}T09:00`), text: `${n.what} is needed at ${siteName(n.site)} tomorrow` })),
+];
+function draw() {
+  readTwice();
+  $("crews").replaceChildren(...[...new Map(rows("entries").map((e) => [e.crew.trim().toLowerCase(), e.crew.trim()])).values()].sort().map((x) => new Option(x, x)));
+  drawAsk(); drawSites(); drawDiary(); drawNeeds(); drawHours();
+}
+
+// ---- Examples ----
+TABLES.sites.examples([{ id: "s1", site: "Mill Lane 12", lead: "Ana Costa", about: "Two houses, from the ground up", ends: inDays(70) }, { id: "s2", site: "Old station", lead: "Tom Reed", about: "New roof and windows", ends: inDays(24) }]);
+{
+  const list = [], did = { a: ["Dug the trench for the drains", "Laid the drains and tested them", "Filled the trench and levelled the ground", "Set out the second house"], b: ["Walls of the first floor up to the windows", "Lintels over the windows", "Gable on the street side", "Scaffold moved to the back"], c: ["Took the old tiles off the north side", "New battens on the north side", "Tiles on the north side, about half", "Tiles on the north side finished"] };
+  for (let n = 8, i = 0; n >= 0; n--) {
+    const day = inDays(-n);
+    if (n && asDate(day).getDay() % 6 === 0) continue;
+    if (n) list.push({ site: "s1", day, crew: "Groundworks", people: 3, hours: 8, did: did.a[i % 4], weather: i === 2 ? "Rain" : "Dry", held: i === 2 ? "Weather" : NOTHING, lost: i === 2 ? 2 : null, who: "Ana Costa" });
+    list.push({ site: "s1", day, crew: "Bricklayers", people: 4, hours: 8, did: did.b[i % 4], held: NOTHING, weather: i === 2 ? "Rain" : "Dry", who: "Sam Hill" });
+    if (n && i !== 3) list.push({ site: "s2", day, crew: "Roofers", people: 5, hours: 7.5, did: did.c[i % 4], held: i === 1 ? "Late delivery" : NOTHING, lost: i === 1 ? 1.5 : null, weather: "Dry", who: "Tom Reed" });
+    i++;
+  }
+  TABLES.entries.examples(list);
+  TABLES.needs.examples([
+    { id: "n1", site: "s1", what: "Facing bricks", amount: "4 pallets", by: inDays(2), who: "Ana Costa", from: "Brickyard", state: "Ordered" },
+    { id: "n2", site: "s1", what: "Roof trusses", amount: "18", by: inDays(12), state: "Needed", note: "Measure again before ordering." },
+    { id: "n3", site: "s2", what: "Lead flashing", amount: "12 m", by: inDays(-1), who: "Tom Reed", state: "Ordered" },
+    { id: "n4", site: "s2", what: "Roof tiles", amount: "900", by: inDays(-5), who: "Tom Reed", state: "Arrived", came: inDays(-4) },
+  ]);
+}
+redraw();
+</script>
+</body>
+</html>

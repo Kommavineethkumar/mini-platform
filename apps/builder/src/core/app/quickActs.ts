@@ -68,26 +68,26 @@ export function quickPlans(tables: readonly TableSpec[]): QuickPlans {
     const k = means.of(t, all), field = (name = "") => t.fields.find((f) => f.name === name), plan: QuickPlan = {};
     const named = (f: TableField) => `${split(f.name)} | ${split(f.label ?? "")}`;
     const can = (f: TableField | undefined): f is TableField => !!f && !f.works && !f.repeat;
-    const status = k.status.map(field).find((f) => can(f) && (f.options?.length ?? 0) > 1 && f.options?.some((o) => says.ends(o, f.options ?? [])));
+    const status = k.status.map(field).find((f) => can(f) && (f.options?.length ?? 0) > 1 && f.options?.some((o) => says.ends(o, f)));
     if (status?.options) {
-      const options = status.options, over = options.filter((o) => says.ends(o, options));
-      const nos = options.filter((o) => says.NO.test(split(o))), way = options.filter((o) => !nos.includes(o) && !ASIDE.test(split(o)));
+      const options = status.options, over = options.filter((o) => says.ends(o, status));
+      const nos = options.filter((o) => says(says.NO, o, status)), way = options.filter((o) => !nos.includes(o) && !says(ASIDE, o, status));
       const steps: Record<string, string[]> = {};
       // Something comes before the end of a way. "Decided, Thinking about it, Changed" only says how things are.
       if (over.some((o) => options.indexOf(o) > 0)) options.forEach((o, i) => {
         // What simply is as it is has no next step: "In use" is not on its way to "Sold", nor is a member that is a "Member".
         // Changes that were asked for lead back, not on.
-        if (over.includes(o) || nos.includes(o) || says.STAYS.test(split(o)) || split(o) === split(t.one) || /^change/.test(split(o))) return;
+        if (over.includes(o) || nos.includes(o) || says(says.STAYS, o, status) || split(o) === split(t.one) || says(/^change/, o, status)) return;
         const next = options.slice(i + 1).find((x) => way.includes(x));
         if (!next) return;
         // A yes comes with its no, so that neither is the easier one.
-        const no = YES.test(split(next)) ? nos[0] : undefined;
+        const no = says(YES, next, status) ? nos[0] : undefined;
         steps[o] = no ? [next, no] : [next];
       });
       if (Object.keys(steps).length) {
         plan.field = status.name;
         plan.steps = steps;
-        const word = options.filter((o) => YES.test(split(o)) || nos.includes(o)), end = way.find((o) => DONE.test(split(o)));
+        const word = options.filter((o) => says(YES, o, status) || nos.includes(o)), end = way.find((o) => says(DONE, o, status));
         // A long way has steps that would be skipped by mistake; a short one is mostly finished in one go.
         if (end && options.length < 5 && !word.length) plan.end = end;
         if (word.length) {

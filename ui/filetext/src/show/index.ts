@@ -24,7 +24,7 @@ export interface ShowOptions {
 }
 export interface Shown { end(): void }
 /** What `showPdf` and `showOffice` are given. */
-export interface Stage { into: HTMLElement; el: typeof make; /** False once it is closed. */ on(): boolean; atEnd(fn: () => void): void }
+export interface Stage { into: HTMLElement; el: typeof make; /** False once it is closed. */ on(): boolean; atEnd(fn: () => void): void; /** There is something to see now, in place of the words that it is opening. */ ready(): void }
 
 const WORDS = {
   empty: "This file is empty.",
@@ -51,7 +51,11 @@ export function show({ name, bytes, into, fail }: ShowOptions): Shown {
   let on = true;
   const ends: (() => void)[] = [];
   const end = () => { if (!on) return; on = false; for (const fn of ends.splice(0)) try { fn(); } catch { /* the others still end */ } into.replaceChildren(); };
-  const stage: Stage = { into, el: make, on: () => on, atEnd: (fn) => { if (on) ends.push(fn); else fn(); } };
+  let wait: HTMLElement | null = null;
+  const slow = setTimeout(() => { wait = make("div", "say"); wait.append(make("p", "", "Opening the file\u2026")); into.append(wait); }, 250);
+  const ready = () => { clearTimeout(slow); wait?.remove(); };
+  ends.push(ready);
+  const stage: Stage = { into, el: make, ready, on: () => on, atEnd: (fn) => { if (on) ends.push(fn); else fn(); } };
   const stop = (words: string) => { if (!on) return; end(); fail(words); };
   into.replaceChildren(Object.assign(document.createElement("style"), { textContent: CSS }));
   // A whole document read out on its own is no help: a screen reader reads it as the person goes through it.

@@ -1,6 +1,6 @@
 // Which column of the Board and which status of a made app's record say the same, and what is read out of the room of links.
 import { describe, expect, it } from "vitest";
-import { MOVED_ON, agree, approvalValue, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
+import { MOVED_ON, agree, approvalValue, asOne, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, saysDropped, statusFieldOf, statusFor, taskEntry, type BoardColumns, type RecordApproval } from "@mini/types/recordLinks";
 import { approvalInShort, approvalLines, askWords, askedBy, pageApproval, waitsFor } from "../src/approvalView";
 
 const board: BoardColumns = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "In progress" }, { id: "c", name: "In review" }, { id: "d", name: "Done" }], done: "d" };
@@ -91,6 +91,20 @@ it("an approval goes to a choice that has the words for it", () => {
   expect(approvalValue([status], "approved")).toBeNull();
 });
 
+describe("a status whose finished option has a person's own word", () => {
+  const f = statusFieldOf([{ name: "status", type: "choice", options: ["New", "Doing", "Wrapped up"], was: { Done: "Wrapped up" } }]);
+  it("still ends with it, and the Board's Done column and it stay one", () => {
+    if (!f) throw new Error("no field");
+    expect(["a", "b", "d"].map((c) => statusFor(f, board, c))).toEqual(["New", "Doing", "Wrapped up"]);
+    expect(columnFor(f, board, "Wrapped up")).toBe("d");
+    expect(agree(f, board, "Wrapped up", "b")).toBe(false);
+  });
+  it("knows what was called off in other languages, and never takes it for open or for something it is not", () => {
+    for (const w of ["Cancelled", "Storniert", "Annulée", "Cancelada", "Geannuleerd", "İptal", "Отменено", "रद्द", "キャンセル", "已取消", "Not needed"]) expect([w, saysDropped(w)]).toEqual([w, true]);
+    for (const w of ["Open", "Offen", "En cours", "Lost property", "Pendiente", "进行中"]) expect([w, saysDropped(w)]).toEqual([w, false]);
+  });
+});
+
 it("asked again, a field that says how it was answered waits again", () => {
   const f = [{ name: "decision", type: "choice", options: ["Draft", "Waiting for approval", "Approved", "Needs changes"] }], none = [{ name: "stage", type: "choice", options: ["New", "Approved"] }];
   expect(approvalValue(f, "asked", "Draft")).toEqual({ field: "decision", value: "Waiting for approval" });
@@ -98,6 +112,17 @@ it("asked again, a field that says how it was answered waits again", () => {
   // Without such an option only an old answer is taken away.
   expect(approvalValue(none, "asked", "New")).toBeNull();
   expect(approvalValue(none, "asked", "Approved")).toEqual({ field: "stage", value: "New" });
+});
+
+it("an approval finds its option in the app's own language, and under the word a person gave it", () => {
+  for (const options of [["Entwurf", "Zur Freigabe", "Genehmigt", "Änderungen nötig"], ["Borrador", "Pendiente", "Aprobado", "Requiere cambios"], ["Черновик", "На согласовании", "Согласовано", "На доработку"], ["ड्राफ़्ट", "लंबित", "स्वीकृत", "बदलाव चाहिए"], ["下書き", "承認待ち", "承認済み", "差し戻し"], ["草稿", "待审批", "已批准", "需修改"]]) {
+    const f = [{ name: "status", type: "choice", options }];
+    expect([approvalValue(f, "asked", options[0]), approvalValue(f, "approved"), approvalValue(f, "changes")].map((v) => v?.value)).toEqual(options.slice(1));
+  }
+  const named = [{ name: "stage", type: "choice", options: ["Draft", "With Sara", "Good to go", "Once more"], was: { Pending: "With Sara", Approved: "Good to go", "Needs changes": "Once more" } }];
+  expect((["asked", "approved", "changes"] as const).map((s) => approvalValue(named, s, "Draft")?.value)).toEqual(["With Sara", "Good to go", "Once more"]);
+  // Turned down is no yes, and a word that only holds one is neither.
+  for (const no of ["Abgelehnt", "Nicht genehmigt", "Rechazado", "Отклонено", "却下", "不批准"]) expect(approvalValue([{ name: "status", type: "choice", options: ["Neu", no] }], "approved")).toBeNull();
 });
 
 describe("an approval, person by person", () => {
@@ -134,5 +159,28 @@ describe("an approval, person by person", () => {
     const p = pageApproval(a(), me, { name: "Acme" });
     expect(p).toEqual({ state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?", people: [{ name: "Priya Shah", said: "approved" }, { name: "Ben Ode" }], lines: ["Sara asked for approval: Is the price right?", "Priya approved it: It was changed since.", "It waits for your answer"], yours: true, changed: true });
     expect(JSON.stringify(p)).not.toMatch(/priya"|m1|mark/);
+  });
+});
+
+describe("what was asked of records that are one now", () => {
+  const ask = (o: Partial<RecordApproval>): RecordApproval => ({ state: "asked", by: "Sara Lind", from: "sara", ask: "m1", people: [{ id: "ben", name: "Ben Ode" }], to: ["Ben Ode"], ...o });
+  const yes = ask({ state: "approved", by: "Ben Ode", ask: "m2", people: [{ id: "ben", name: "Ben Ode", said: "good", at: 5 }, { id: "kim", name: "Kim Lee" }], any: true });
+  it("one that is open comes before one that wants changes, and that before a yes", () => {
+    const no = ask({ state: "changes", by: "Kim Lee", note: "Too high", ask: "m3", people: [{ id: "kim", name: "Kim Lee", said: "changes", note: "Too high", at: 9 }], to: [] });
+    expect(asOne([yes, no])).toMatchObject({ state: "changes", note: "Too high" });
+    const all = asOne([yes, no, ask({})]);
+    expect(all).toMatchObject({ state: "asked", ask: "m1", to: ["Ben Ode"] });
+    // Ben said yes to the other one, and still has to answer this one.
+    expect(all?.people?.map((p) => `${p.name}: ${p.said ?? "waits"}`)).toEqual(["Ben Ode: waits", "Kim Lee: changes"]);
+    expect(waitsFor(all, { id: "ben" })).toBe(true);
+  });
+  it("one alone reads as it did, the same ask twice is one, and none is none", () => {
+    expect(asOne([])).toBeNull(); expect(asOne([yes])).toBe(yes); expect(asOne([ask({}), ask({ note: "again" })])).toEqual(ask({}));
+  });
+  it("of two that are open, the one that waits for the person reading comes first, and one yes is not enough for both", () => {
+    const other = ask({ by: "Priya Shah", from: "priya", ask: "m4", note: "And this?", people: [{ id: "kim", name: "Kim Lee" }], to: ["Kim Lee"], any: true });
+    expect(asOne([ask({}), other], "kim")).toMatchObject({ ask: "m4", note: "And this?", to: ["Kim Lee", "Ben Ode"] });
+    expect(asOne([ask({}), other], "priya")).toMatchObject({ ask: "m4" }); expect(asOne([ask({}), other], "ben")).toMatchObject({ ask: "m1" });
+    expect(asOne([other, ask({})], "kim")).not.toHaveProperty("any");
   });
 });

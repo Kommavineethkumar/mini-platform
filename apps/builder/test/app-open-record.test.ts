@@ -438,6 +438,16 @@ describe("the window in an app of another language", () => {
     expect(p.shown()).toContain("Gelöscht: Kunde");
   });
 
+  it("says why a sum has no answer, in the app's language", async () => {
+    const tables = { posten: { one: "Posten", title: "name", labels: { preis: "Preis", menge: "Menge", summe: "Summe" }, fields: { name: "text!", preis: "number", menge: "number", summe: "worked: preis times menge" } } };
+    const said = async (lang: string) => {
+      const html = page('mini.table("posten");').replace("<html>", `<html lang="${lang}">`).replace(JSON.stringify(TABLES), JSON.stringify(tables));
+      return (await open('mini.table("posten");', { "tb:posten:p1": rec("p1", { name: "Kaffee", preis: 4 }) }, { table: "posten", record: "p1" }, html)).shown();
+    };
+    expect(await said("de")).toContain("SummeNoch kein Wert: Menge");
+    expect(await said("en")).toContain("SummeMenge is empty");
+    expect(await said("fi")).toContain("SummeMenge is empty");
+  });
   it("has every text in each language Mini has words for, with the same places to fill", () => {
     expect(WINDOW_LANGUAGES).toEqual(WORD_LANGUAGES);
     const holes = (t: string) => [...t.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();

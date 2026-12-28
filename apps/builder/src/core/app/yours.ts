@@ -64,6 +64,9 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
   const state = (s: string) => meant.get(key(s)) ?? split(s);
   const cap = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
   const plain = (v: unknown) => (typeof v === "string" ? v.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() : "");
+  /** A word of a choice, with what it was called before a person gave it another one: "Wrapped up" is still "Done". */
+  const called = (word: string, f: Pick<TableField, "was"> = {}): string[] => [word, ...Object.entries(f.was ?? {}).flatMap(([old, now]) => (now === word ? [old] : []))];
+  const says = (what: RegExp, word: string, f?: Pick<TableField, "was">): boolean => called(word, f).some((w) => what.test(state(w)));
   // The person who wants it, not the one who does it.
   const ASKED = /\b(?:(?:asked|requested|reported|raised|submitted|ordered|suggested|proposed) by|who (?:asks|asked|needs it|wants it)|requester|reporter|requestor|submitter|asker)\b|^from\b/;
   // Who is to say yes or no.
@@ -118,7 +121,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
       return [{ name: f.name, as: ANSWERS.test(n) ? "answers" : "does", ...from }];
     });
     const status = t.fields.filter((f) => f.type === "choice" && STATUS.test(split(f.name)));
-    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => OVER.test(state(o))));
+    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => says(OVER, o, f)));
     const at = {
       who,
       due: due?.name ?? "",
@@ -134,20 +137,19 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
     known.set(t, at);
     return at;
   };
-  const options = (t: TableSpec, f: string) => (t.fields.find((x) => x.name === f)?.options ?? []).map(state);
   /** Whether a word of a choice ends it. */
-  const ends = (word: string, all: readonly string[]): boolean => {
-    const v = state(word), words = all.map(state);
-    return OVER.test(v) && !(YES.test(v) && words.slice(words.indexOf(v) + 1).some((o) => END.test(o)));
-  };
+  const ends = (word: string, f: Pick<TableField, "options" | "was"> = {}): boolean => called(word, f).some((as) => {
+    const v = state(as), all = (f.options ?? []).map(state);
+    return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(state(word)) + 1).some((o) => END.test(o)));
+  });
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;
-    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => ends(String(r[f] ?? ""), t.fields.find((x) => x.name === f)?.options ?? []));
+    return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => ends(String(r[f] ?? ""), t.fields.find((x) => x.name === f)));
   };
   /** Nobody has said yes or no to it yet. */
   const open = (t: TableSpec, k: Means, r: AppRecord): boolean => k.status.some((f) => {
-    const all = options(t, f);
-    return all.some((o) => NO.test(o)) && (!r[f] || state(String(r[f])) === all[0]);
+    const by = t.fields.find((x) => x.name === f), all = by?.options ?? [];
+    return all.some((o) => says(NO, o, by)) && (!r[f] || state(String(r[f])) === state(all[0] ?? ""));
   });
 
   /** Whether a value names this person. "Priya" is Priya Nair as long as no other Priya is there. */
@@ -227,7 +229,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
           if (!ends && !/\bstarts?\b/.test(split(k.due))) continue;
           if (/\b(?:starts?|begins?)\b/.test(split(k.due))) due = "";
         }
-        const stays = k.status.some((f) => STAYS.test(state(String(r[f] ?? ""))));
+        const stays = k.status.some((f) => says(STAYS, String(r[f] ?? ""), t.fields.find((x) => x.name === f)));
         const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (ends && !stays) ? "rest" : "own";
         const parent = up && over ? tools.title(over, up) : "";
         const name = tools.title(t, r), mine = parent && isMe(name), about = said && mine && topOf && whole ? tools.title(topOf, whole) : "";
@@ -243,7 +245,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
     // What has no day comes after what has one, the oldest first.
     return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.r.createdAt - b.r.createdAt);
   };
-  return { list, when, away, of, split, says: { ends, YES, NO, STAYS } };
+  return { list, when, away, of, split, says: Object.assign(says, { ends, YES, NO, STAYS }) };
 }
 
 const CSS = [

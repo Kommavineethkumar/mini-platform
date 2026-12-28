@@ -239,7 +239,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
 }
 
 /** The kit's source, made over the record checks both sides have. */
-const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}))`;
+const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},null,null,null))`;
 const specs = (tools: readonly AppTool[]): ToolSpec[] => tools.map((t) => ({ id: t.id, title: t.title, input: t.input, does: t.does }));
 /** The tables a tool can see: the app's, when any tool uses or links to one. */
 const tablesFor = (tools: readonly AppTool[], html: string): TableSpec[] => (tools.some((t) => uses(t.body, "table") || t.input.some((f) => f.type === "link")) ? tablesOf(html) : []);
@@ -263,7 +263,7 @@ export function toolWorkerSource(ns: string, name: string, html: string, ls: str
   const tables = tablesFor(tools, html);
   const config: ToolWorkerConfig = { name, ls, sites, tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, tools: specs(tools).map((t) => ({ ...t, action: toolActionId(ns, t.id) })) };
   const bodies = tools.map((t) => `${JSON.stringify(t.id)}:${jobFunction(t.body, "input,")}`).join(",\n");
-  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables)},(${mini}))`;
+  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables, html)},(${mini}))`;
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
@@ -324,7 +324,7 @@ export function toolBootSource(html: string): string {
   if (tools.length === 0) return "";
   const tables = tablesFor(tools, html);
   const config: ToolBootConfig = { tools: specs(tools), tables, rows: RECORD_LIMITS.rows };
-  return `\n(${bootTools.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},${tableKitSource(tables)});`;
+  return `\n(${bootTools.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},${tableKitSource(tables, html)});`;
 }
 
 /** The tools' own functions, one `<script>` each, as jobs.ts `jobPageScripts` writes the jobs'. */

@@ -2,7 +2,7 @@
 // CONTRACT § 5, "Records of the team's own apps"). An app's declaration and every entry of its rooms were written by somebody else:
 // what is not in the expected shape is left out. Pure.
 import { APP_RECORDS, appValue, appWords, isAppId, isFieldName, isRecordId, type AppField, type AppFieldType, type AppFieldValue, type AppRecordKind, type AppRecord } from "@mini/types/appRecords";
-import { optionsNow, readSays, type Says } from "@mini/types/recordSays";
+import { optionsNow, readSays, type Says, withWas } from "@mini/types/recordSays";
 import { timesHere } from "@mini/types/recordTimes";
 import type { CoreEntry } from "./coreRooms";
 
@@ -46,7 +46,7 @@ export function declaredKinds(app: string, name: string, actions: unknown): Decl
     const appName = appWords(name), one = lower(appWords(said.one)), many = lower(appWords(said.many)), key = roomKey(isObj(shared.output) ? shared.output["x-shared"] : undefined);
     if (!appName || !one || !many || !fields.some((f) => f.name === said.title)) return [];
     const says = readSays(said.says, fields);
-    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields }, ...(key ? { key } : {}), ...(Object.keys(moved).length ? { moved } : {}), ...(says ? { says } : {}) }];
+    return [{ kind: { app, appName, table: said.table, one, many, title: said.title, fields: withWas(fields, says) }, ...(key ? { key } : {}), ...(Object.keys(moved).length ? { moved } : {}), ...(says ? { says } : {}) }];
   });
 }
 

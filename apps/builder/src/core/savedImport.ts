@@ -2,6 +2,7 @@
 // The file is read by core/sheet, columns are matched and cells made into values by `cellReader`, and each row is checked by
 // `rowTaker`, all as in the Records window of a made app (core/app/recordsPanel.ts), whose steps these are.
 // Nothing is saved here: what comes out is a list of moves. Pure: no DOM, no Preact.
+import { typedAgain } from "@mini/types/plainLong";
 import { cellReader, type Goes, rowTaker, type RowProblem, type Taken, type WordMeans } from "./app/bring";
 import { type AppRecord, type Move, RECORD_LIMITS, type TableField, type TableSpec } from "./app/records";
 import { type Book, columnReader, type Sheet, type SheetColumn, SHEET_LIMITS, type SheetTable } from "./sheet";
@@ -88,7 +89,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
   const rowsOf = (name: string) => rows.get(name) ?? [];
   const goes: Goes[] = cells.goes(t, j.map);
   const by = goes.find((g) => g.field.name === t.title && ["text", "long", "email", "url", "number"].includes(g.field.type));
-  const taker = rowTaker(tools, tables, t, rowsOf, { limit: RECORD_LIMITS.rows, whole: true, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
+  const taker = rowTaker(tools, tables, t, rowsOf, { limit: RECORD_LIMITS.rows, whole: true, again: typedAgain, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
   const loose: RowProblem[] = [];
   const late: RowProblem[] = [];
   const unknown: ImportPlan["unknown"] = [];
@@ -126,7 +127,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
     const c = j.cols[g.columns[0] ?? 0];
     return c?.assumed ? orderOf(j) : (columns.dateOrder(j.read.rows.map((r) => cells.cellOf(g, r)))?.order ?? "day");
   });
-  const names = new Set(by ? rowsOf(t.name).map((r) => String(r[t.title] ?? "").trim().toLowerCase()) : []);
+  const names = new Set(by ? rowsOf(t.name).map((r) => taker.sign(r[t.title])) : []);
   let here = 0;
   for (let i = 0; i < j.read.rows.length; i++) {
     if (i % 300 === 299) await breathe();
@@ -166,7 +167,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
       }
     });
     if (!fits) continue;
-    if (by && names.has(String(values[t.title] ?? "").trim().toLowerCase())) here++;
+    if (by && names.has(taker.sign(values[t.title]))) here++;
     taker.take(at, values);
   }
   const out = taker.done();
