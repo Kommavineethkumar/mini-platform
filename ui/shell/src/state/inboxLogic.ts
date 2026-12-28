@@ -47,6 +47,8 @@ export interface InboxView {
   title: string;
   /** What they wrote, for a mention or a hand-over. */
   said?: string | undefined;
+  /** What somebody else wrote to the reader about the same work and is still unread, a question before the rest: the row is worded by what was given to them. */
+  also?: { who: string; words: string } | undefined;
   where: string;
   /** `where` as the row shows it: without what the reader can see from where they are. */
   away: string;
@@ -232,6 +234,10 @@ const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave ba
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back", and as a reminder "Ana is still waiting for your look at". */
 const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", fit: "finished", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
 
+const ended = (words: string): string => (/[.!?…]$/.test(words) ? words : `${words}.`);
+/** What the Board itself says of a task that moved. */
+const isMove = (n: InboxNote): boolean => !isAppNotification(n) && !!taskIn(n) && /^(?:@\{[^{}]+\}: )?(?:Finished: moved|Moved) from /.test("body" in n ? n.body : "");
+
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
   const answered = (how: "open" | "done") => all.find((i) => words?.answer?.(i.key) === how);
@@ -243,7 +249,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
   // "Is this what you needed?" is asked because it is finished: that answers nothing. It goes when the task moves on.
   const fits = (i: InboxItem) => !isAppNotification(i.note) && !plain(i.note) && askedOf(i.note, words?.me?.(i.account))?.asks === "fit";
-  const moved = Math.max(0, ...all.filter((i) => !isAppNotification(i.note) && taskIn(i.note) && /^(?:@\{[^{}]+\}: )?(?:Finished: moved|Moved) from /.test("body" in i.note ? i.note.body : "")).map((i) => i.note.createdAt));
+  const moved = Math.max(0, ...all.filter((i) => isMove(i.note)).map((i) => i.note.createdAt));
   const open = fresh.filter((i) => (fits(i) ? i.note.createdAt >= moved : i.note.createdAt >= settled) && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
   const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && !plain(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
@@ -259,6 +265,9 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   // What was done, when they wrote it on the task, stands before the question.
   const wrote = asks === "fit" ? all.find((i) => cameOf(i) === "finished" && !isAppNotification(i.note) && outcomeOf(i.note, me)?.note) : undefined;
   const said = isAppNotification(n) ? undefined : [wrote && !isAppNotification(wrote.note) && saidIn(wrote.note, me)?.replace(/[\p{L}\p{N}”")]$/u, "$&."), saidIn(n, me)].filter(Boolean).join(" ") || undefined;
+  const spoken = !given || !waitsOnMe(given.note, words?.me?.(given.account)) ? [] : open.filter((i) => i !== item && i !== wrote && !isAppNotification(i.note) && (i.note.kind === "message" || i.note.kind === "task") && !plain(i.note) && !cameOf(i) && !isMove(i.note) && !handedOver(i.note, words?.me?.(i.account)));
+  const other = (spoken.find((i) => isQuestion(i.note as OrgNotification)) ?? spoken[0])?.note as OrgNotification | undefined, theirs = other && saidIn(other, me);
+  const also = other && theirs ? { who: notificationWords(other).who, words: theirs } : undefined;
   const title = request?.what ?? noteTitle(item, words);
   const place = placeNames(tree, item), where = place.words;
   const away = placeFrom(tree?.active, { account: item.account, org: item.org, workspace: n.workspaceId, project: n.projectId }, where, place.project);
@@ -270,8 +279,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
-    who, by, what: action, title, said, where, away, when, due, unread,
-    label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
+    who, by, what: action, title, said, also, where, away, when, due, unread,
+    label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${ended(said)} ` : ""}${also ? `${also.who}: ${ended(also.words)} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };
 }
