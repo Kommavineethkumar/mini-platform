@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
+import type * as Questions from "@mini/types/itemQuestion";
 import type * as Rules from "@mini/types/teamRules";
 import type { CollabHost } from "../../../../sdk/js/src/collab";
 import type * as Records from "../../../../sdk/js/src/teamRecords";
@@ -61,6 +62,26 @@ it.skipIf(!hasOlder)("a rule by which one app the team made changes another: a w
   expect(now.rulesOf(all).map((r) => r.newer)).toEqual([undefined, undefined]);
   expect(was.rulesOf(all).map((r) => [r.newer, r.does, r.value])).toEqual(all.map((e) => [true, [], e.value]));
 });
+
+it.skipIf(!hasOlder)("several people are asked to approve a record and one yes is enough: somebody with a window from before reads that and answers it, and is waited for no more once it is settled", async () => {
+  const now = await moduleOf<typeof Questions>("newer", "sdk/types/itemQuestion.ts"), was = await moduleOf<typeof Questions>("older", "sdk/types/itemQuestion.ts"), { approvalNow } = await import("./recordApproval");
+  const names: Record<string, string> = { "user:ua": "Asha", "user:ub": "Ben", "user:uc": "Cleo" }, asked = (from: string, body: string) => ({ id: "m1", conversation: "c1", seq: 4, at, from, body, subject: was.QUESTION_SUBJECT, mentions: ["user:ub", "user:uc"] }) as never;
+  const m = asked("user:ua", now.questionBody(now.lookQuestion(["ub", "uc"], "Is the price right?", true))), open = entry(now.askId("m1"), now.askValue(m), 1), q = was.parseQuestion(m);
+  if (!q) throw new Error("no question");
+  expect(was.isLook(m, q)).toBe(true);
+  expect(was.withoutPeople(q.text)).toBe("Does this look good? One yes is enough. Is the price right?");
+  const seen = (by: typeof now, who: string, of: CoreEntry[]) => by.waiting([m], of.map(by.parsePickSlot), who, at + 1000).length;
+  expect([seen(was, "ub", [open]), seen(was, "uc", [open])]).toEqual([1, 1]);
+  // Ben answers in the window from before. That settles it in one of today, whose Mini closes it, so that Cleo's of before asks no more.
+  const yes = { ...entry(was.pickId("m1", "ub"), was.pickValue(m, [0]), 2), by: "ub", at: at + 10 } as CoreEntry, stands = (of: CoreEntry[]) => approvalNow(m, q, of.map(now.parsePickSlot), [], (a) => names[a] ?? "", at + 1000);
+  expect(stands([open, yes])).toMatchObject({ state: "approved", by: "Ben", people: [{ id: "ub", said: "good" }, { id: "uc" }] });
+  const shut = [{ ...open, value: now.askValue(m, { people: 1 }), seq: 3 } as CoreEntry, yes];
+  expect([seen(now, "uc", [open, yes]), seen(was, "uc", [open, yes]), seen(was, "uc", shut)]).toEqual([0, 1, 0]);
+  expect(was.tallyOf(m, q, shut.map(was.parsePickSlot), at + 1000)).toMatchObject({ open: false, people: 1, lost: false, picked: [["ub"], []] });
+  // Asked from a window of before, everybody has to say so, as it was meant there.
+  const theirs = asked("user:ua", was.questionBody(was.lookQuestion(["ub", "uc"], "One yes is not much."))), said = now.parseQuestion(theirs);
+  expect(said && approvalNow(theirs, said, [open, yes].map(now.parsePickSlot), [], (a) => names[a] ?? "", at + 1000)).toMatchObject({ state: "asked", to: ["Cleo"], note: "One yes is not much." });
+}, 60_000);
 
 // ---- a request form of an app made in Builder, filled in with a Mini of today, and what is asked for handled in the app by one of before
 
