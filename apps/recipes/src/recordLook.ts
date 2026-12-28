@@ -146,13 +146,13 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
   return { state, fresh: fresh.map((r) => recordPayload(s, r)) };
 }
 
-const CHANGES = /^(.+\..+)\.(add|update|import|change-shared)\.v1$/;
+const CHANGES = /^(.+\..+)\.(add|update|import|change-shared|change-many-shared)\.v1$/;
 /** What a step of a recipe changed, for the looks at that table. Undefined for an action that is not of a table. */
 export function ownChange(action: string, input: Readonly<Record<string, unknown>>, output: unknown, from: number, to: number): { list: string; change: OwnChange } | undefined {
   const m = CHANGES.exec(action);
   if (!m) return undefined;
   const item = (output as { item?: { id?: unknown; updatedAt?: unknown } } | null)?.item;
-  const id = m[2] !== "import" && typeof item?.id === "string" ? item.id : undefined;
+  const id = m[2] !== "import" && m[2] !== "change-many-shared" && typeof item?.id === "string" ? item.id : undefined;
   return { list: `${m[1]}.list.v1`, change: { ...(id ? { id } : {}), ...(m[2] === "update" ? { set: Object.keys(input).filter((k) => k !== "id") } : {}), from, to: Math.max(to, typeof item?.updatedAt === "number" ? item.updatedAt : 0) } };
 }
 /** The changes worth keeping: a look comes every few minutes, a shared one's teammate much later. */

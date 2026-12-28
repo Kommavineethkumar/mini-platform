@@ -48,6 +48,8 @@ describe("a week in a made app", () => {
   it("takes a date for a due date only when its name says so", () => {
     const due = (...n: string[]) => dueFieldOf(kind(n.map((x) => f(x, "date"))));
     expect([due("due"), due("dueBack"), due("nextContact", "deadline"), due("followUp"), due("lastContact"), due("requestedBy", "startsOn"), due("birthday")]).toEqual(["due", "dueBack", "deadline", "followUp", null, null, null]);
+    // The same dates Mini reminds people of, but not those on which something only ends.
+    expect([due("nextOn", "assignedOn"), due("takenBy"), due("expiresOn"), due("endsOn", "dueOn"), due("closedBy")]).toEqual(["nextOn", null, null, "dueOn", null]);
   });
   it("says it in words, some names of many", () => {
     const some = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, name: `N${i}` })), w = { added: some(1), finished: some(5), late: [{ id: "x", name: "Fan", due: "2026-12-23" }] };

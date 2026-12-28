@@ -252,7 +252,7 @@ function parsed(saved: unknown): { value: Json; raw: boolean } {
   try { return { value: JSON.parse(saved) as Json, raw: false }; } catch { return { value: saved, raw: true }; }
 }
 export const readValues = (kv: Kv): PlainValue[] =>
-  Object.keys(kv).filter((k) => !/^(tb|tb-once|team):/.test(k) && !MARKS.has(k)).sort().map((key) => ({ key, name: valueName(key), ...parsed(kv[key]) }));
+  Object.keys(kv).filter((k) => !/^(tb|tb-once|tb-undo|team):/.test(k) && !MARKS.has(k)).sort().map((key) => ({ key, name: valueName(key), ...parsed(kv[key]) }));
 
 /** One value in few words: "12 items", "Yes", "Weekly". */
 export function valueWords(v: Json): string {

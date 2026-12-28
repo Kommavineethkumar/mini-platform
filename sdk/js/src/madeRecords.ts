@@ -91,7 +91,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
 }
 
 /** The other actions of the same table: `customers.add.v1` from `customers.list.v1`. */
-export const besideList = (list: string, verb: "add" | "update" | "import" | "change-shared"): string => list.replace(/list\.v1$/, `${verb}.v1`);
+export const besideList = (list: string, verb: "add" | "update" | "import" | "change-shared" | "change-many-shared"): string => list.replace(/list\.v1$/, `${verb}.v1`);
 
 /** The table a shared record's key is of. */
 export const tableOf = (tables: readonly MadeTable[], appId: string, table: string): MadeTable | undefined => tables.find((t) => t.appId === appId && t.table === table);

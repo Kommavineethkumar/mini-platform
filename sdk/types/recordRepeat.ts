@@ -4,7 +4,7 @@
 //
 // The next record's id follows from the one before it, so two people who finish the same record make one next record between them. How
 // often it comes back moves on with it: only the newest of a row says so, and removing that one ends it. Pure.
-import { saysDone, type StatusFieldFrom, statusFieldOf } from "./recordLinks";
+import { doneOptions, saysDone, type StatusFieldFrom, statusFieldOf } from "./recordLinks";
 
 /** What the field can say, in order. The first is what a new record gets. */
 export const REPEAT_OPTIONS = ["Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year"] as const;
@@ -72,9 +72,9 @@ export function repeatPlanOf(fields: readonly RepeatField[], f: RepeatField, at:
     // A file belongs to the time it was kept for, and only one record may have what is unique.
     if (x.type === "file" || x.unique || (isDate(x) && !x.required && finishedOn(x.name))) clear[x.name] = emptyOf(x);
   }
-  const done = status.kind === "yesno" ? [true] : status.options.filter(saysDone);
+  const done: (string | boolean)[] = status.kind === "yesno" ? [true] : doneOptions(own.find((x) => x.name === status.name));
   const first = startOf(own.find((x) => x.name === status.name) ?? f);
-  const open = status.kind === "yesno" ? false : first !== undefined && !saysDone(first) ? first : status.options.find((o) => !saysDone(o));
+  const open = status.kind === "yesno" ? false : first !== undefined && !done.includes(first) ? first : status.options.find((o) => !done.includes(o));
   if (open === undefined) return `${at} needs an option of "${status.name}" for one that is not finished yet.`;
   return { field: f.name, date: date.name, ...(span && !(span.name in clear) ? { span: span.name } : {}), status: status.name, done, open, clear };
 }

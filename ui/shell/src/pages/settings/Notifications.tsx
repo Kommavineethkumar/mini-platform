@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import "./notifications.css";
 import { AgentSound } from "./AgentSound";
 import { DoNotDisturb } from "./DoNotDisturb";
+import { InboxApps } from "./InboxApps";
 import { InboxBell } from "./InboxBell";
 import { NotificationApps } from "./NotificationApps";
 import { NotificationExample } from "./NotificationExample";
@@ -84,6 +85,7 @@ export function Notifications(props: PageProps) {
       </SettingGroup>}
       <NotificationApps info={info} reload={load.reload} toast={props.toast} />
       <InboxBell />
+      <InboxApps />
       <AgentSound />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>

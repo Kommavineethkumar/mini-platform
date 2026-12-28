@@ -231,6 +231,37 @@ describe("a record and its task on the Board", () => {
     expect(link()).toBeUndefined();
   });
 
+  // Builder's Records window makes two records one: the one that stays says so, the other goes, all in one act that can be undone.
+  const join = async () => {
+    record({ status: "Talking", "~:joined": ["r1"] }, "r2"); delete room(APP, TABLE).r1;
+    ops(`${APP}/${TABLE}`, { ops: [...set("r2", said("r2")).ops, ...del("r1").ops] }); await rest();
+  };
+  const linkOf2 = () => room(APP, LINKS)["task:leads:r2"]?.value as Record<string, unknown> | undefined;
+
+  it("two records made one go with the task of the one that went, both ways, and each has its own again after Undo", async () => {
+    record(); record({}, "r2"); task(); await linked();
+    await join();
+    expect(link()).toBeUndefined(); expect(linkOf2()).toMatchObject({ task: "t1", column: "Doing" }); expect(portal.tasks.t1?.column).toBe("doing");
+    await moved("done"); expect(said("r2")).toEqual({ name: "Acme", status: "Won", "~:joined": ["r1"] }); expect(said()).toBeUndefined();
+    record({ status: "Talking", "~:joined": ["r1"] }, "r2"); ops(`${APP}/${TABLE}`, set("r2", said("r2"))); await rest();
+    expect(portal.tasks.t1?.column).toBe("doing");
+    record(); record({ status: "Won" }, "r2"); ops(`${APP}/${TABLE}`, { ops: [...set("r1", said()).ops, ...set("r2", said("r2")).ops] }); await rest();
+    expect(linkOf2()).toBeUndefined(); expect(link()).toMatchObject({ task: "t1", column: "To do" }); expect(said("r2")?.status).toBe("Won");
+  });
+
+  it("the one that stays keeps the task it had, and the other's task goes its own way until they are two again", async () => {
+    record(); record({}, "r2"); task(); await linked();
+    portal.tasks.t2 = { id: "t2", title: "Ring them", column: "todo", assignee: null, updatedAt: 1 };
+    const two = { ...WORK, task: "t2", back: { app: APP, key: "record:leads:r2" } };
+    room("dev.mini.teamboard", "board.work")["w:2"] = { value: two, seq: ++portal.seq, by: "u_ben", at: 1 };
+    ops("dev.mini.teamboard/board.work", set("w:2", two)); await rest();
+    await join();
+    expect(link()).toBeUndefined(); expect(linkOf2()).toMatchObject({ task: "t2", column: "Doing" });
+    await moved("done"); expect(said("r2")?.status).toBe("Talking"); expect(linkOf2()).toMatchObject({ task: "t2" });
+    record(); record({ status: "Talking" }, "r2"); ops(`${APP}/${TABLE}`, { ops: [...set("r1", said()).ops, ...set("r2", said("r2")).ops] }); await rest();
+    expect(link()).toMatchObject({ task: "t1" }); expect(linkOf2()).toMatchObject({ task: "t2" });
+  });
+
   it("a record on show catches up with a task that no Mini moved, and its own status stays", async () => {
     record(); task(); await linked(); if (portal.tasks.t1) portal.tasks.t1.column = "done";
     const scope = activeTeamScope.peek();
@@ -305,6 +336,12 @@ describe("changing a shared record from outside its app", () => {
       expect(await setRecord(here(), APP, KEY, { worth: 99 }, { worth: 5 })).toMatchObject({ ok: true });
       expect(said()?.worth).toBe(99);
     } finally { delete x.says; for (const tap of eventTaps) tap({ type: "apps.changed" } as never); }
+  });
+  it("changes the one a record was made one with, and adds nothing under the id it had", async () => {
+    record({ "~:joined": ["r1"] }, "r2");
+    const scope = activeTeamScope.peek();
+    expect(scope && (await setRecord(scope, APP, KEY, { status: "Won" }))).toEqual({ ok: true, was: { status: "New" } });
+    expect(said("r2")).toEqual({ name: "Acme", status: "Won", "~:joined": ["r1"] }); expect(said()).toBeUndefined();
   });
 
   it("is only for Mini's own apps, and never for someone who may only look", async () => {

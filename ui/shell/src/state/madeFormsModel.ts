@@ -54,9 +54,9 @@ export function linkFrom(f: MadeField, t: SharedTable, tables: readonly SharedTa
 const ASKER = /^(?:asked by|requested by|requester|raised by|reported by|submitted by|sent by)$/;
 export const askerFieldOf = (t: Pick<MadeTable, "fields" | "title">): MadeField | null => t.fields.find((f) => f.type === "text" && f.name !== t.title && ASKER.test(words(f))) ?? null;
 
-/** The fields a form on this table can ask for, the one that names a record first. */
+/** The fields a form on this table can ask for, the one that names a record first. One that names a record of another app is chosen in the app. */
 export function askable(t: SharedTable, tables: readonly SharedTable[]): MadeField[] {
-  const can = t.fields.filter((f) => ASKED[f.type] && !OWN.has(f.name) && (f.type !== "choice" || !!f.options?.length) && (f.type !== "link" || !!linkFrom(f, t, tables)));
+  const can = t.fields.filter((f) => ASKED[f.type] && !f.fixed && !OWN.has(f.name) && (f.type !== "choice" || !!f.options?.length) && (f.type !== "link" || !!linkFrom(f, t, tables)));
   return [...can.filter((f) => f.name === t.title), ...can.filter((f) => f.name !== t.title)];
 }
 /** Why a form cannot fill this table, or null when it can. */
@@ -186,7 +186,7 @@ export const sameMadeForm = (a: MadeFormEntry, b: MadeFormEntry): boolean => JSO
 export function outOfDate(f: MadeFormEntry, tables: readonly SharedTable[]): boolean {
   const t = tables.find((x) => x.appId === f.into.appId && x.table === f.into.table);
   if (!t || noFormFor(t, tables)) return true;
-  const type = new Map(t.fields.map((x) => [x.name, x.type]));
+  const type = new Map(t.fields.flatMap((x) => (x.fixed ? [] : [[x.name, x.type] as const])));
   return f.asks.some((a) => type.get(a.id) !== f.into.fields.find((x) => x.name === a.id)?.type) || [t.title, ...(t.required ?? [])].some((n) => !f.asks.some((a) => a.id === n));
 }
 /** The form with its table as the app has it on this computer, which is newer than what the form carries. */

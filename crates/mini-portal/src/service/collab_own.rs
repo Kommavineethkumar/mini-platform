@@ -121,6 +121,8 @@ static OWN: &[Own] = &[
     own("core", "status", "status:", Rest),
     own("core", "status", "zone:", Rest),
     own("core", "about", "about-", Rest),
+    // What Mini has told a person of, and when they want to hear: another of their devices goes by it.
+    own("core", "told", "due-", Rest),
     or("core", "starters", "steps-", Rest, &[Days(179)]),
     or("core", "starters", "hello-", Last('~'), &[Days(59)]),
     or("core", "starters", "coming-", Last('~'), &[Days(59)]),
@@ -606,6 +608,7 @@ mod tests {
         for (app, name, key) in [
             ("core", "status", "status:usr_ben"),
             ("core", "about", "about-usr_ben"),
+            ("core", "told", "due-usr_ben"),
             (app_ids::CHECKIN, "blockers", "h:2026-12-24~usr_ben"),
             (app_ids::CHECKIN, "handover", "h:usr_ben"),
             (app_ids::CHECKIN, "highlights", "x:u1~usr_ben"),

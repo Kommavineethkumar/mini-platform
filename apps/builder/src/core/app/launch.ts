@@ -5,7 +5,6 @@
 //   launcher.search     the same action, asked by Mini's own search once the person lets it look in this app
 //   <app>.launcher.records.v1   the action that answers both: rows with a second line, tags, every field in words and what can
 //                       be done with a record. It only reads. What changes a record is the table's own actions.
-//   <app>.launcher.undo.v1      takes out again what the person just added (`undoAdded`)
 //
 // What was typed can be a record too: "Ana Ruiz, call Friday, Talking" (quickWords.ts, docs/design/builder-quick-add.md). The
 // answer then has one row more, which says all that was understood. Only a press on it adds anything, through the add action.
@@ -38,12 +37,9 @@ export const LAUNCH_LIMITS = {
   typed: 500,
   /** An app that was added to this long ago may offer to add a line that does not name it (ms). */
   lately: 14 * 24 * 60 * 60 * 1000,
-  /** How long an addition can be taken back, as long as Mini offers it (ms). */
-  undo: 10 * 60 * 1000,
 } as const;
 
 export const launcherActionId = (ns: string): string => `${ns}.launcher.records.v1`;
-export const launcherUndoId = (ns: string): string => `${ns}.launcher.undo.v1`;
 
 /** Characters that draw nothing or turn the text around: Mini refuses a manifest whose titles hold one. */
 const HIDDEN = /[\u180b-\u180f\u00ad\u061c\u115f\u1160\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
@@ -126,19 +122,6 @@ export function launcherManifest(ns: string, app: string, tables: readonly Table
       },
       output: { type: "object" },
       sideEffect: "none",
-      handler: "worker",
-    }, {
-      id: launcherUndoId(ns),
-      title: `Undo adding to ${name}`,
-      description: `Takes out again what the person just added to ${name} from Mini. Only for the person, for ten minutes, and only while it is as it was added. Mini's Undo fills this in. To remove anything else, use the remove actions.`,
-      input: {
-        type: "object",
-        properties: { table: { type: "string", enum: tables.map((t) => t.name), description: "What it is" }, id: { type: "string", minLength: 1, maxLength: 200, description: "Its id, as the add action gave it" } },
-        required: ["table", "id"],
-        additionalProperties: false,
-      },
-      output: { type: "object" },
-      sideEffect: "local",
       handler: "worker",
     }],
     launcher: { commands: both.length <= LAUNCH_LIMITS.commands ? both : [...both.slice(0, LAUNCH_LIMITS.commands - 1), everything], search: { action, title: name } },
@@ -335,20 +318,6 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
   };
 
   return {
-    /** The person's Undo of an addition: the record goes only as it was added, so nothing done to it since is lost. */
-    [cfg.records.undo]: async (input, ctx) => {
-      const q = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Row;
-      if (ctx.actor?.kind !== "user") throw new Error("Only the person can undo this. To remove a record, use its remove action.");
-      const t = tables.find((o) => o.name === q.table);
-      const key = `${cfg.records.prefix}${t?.name}:${String(q.id)}`;
-      const r = t && typeof q.id === "string" && q.id ? tools.read(t, ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value) : null;
-      if (!t || !r) throw new Error(`It is no longer in ${app}.`);
-      if (r.updatedAt !== r.createdAt) throw new Error(`This ${t.one} was changed since, so it was left as it is.`);
-      if (Date.now() - r.createdAt > cfg.limits.undo) throw new Error(`This ${t.one} was added a while ago. Open ${app} to remove it.`);
-      for (const o of tables) for (const f of o.fields) if (f.type === "link" && f.table === t.name && (await makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix).load(o.name, (v) => tools.read(o, v)?.[f.name] === r.id)).some(Boolean)) throw new Error(`Some ${o.many} belong to this ${t.one} now, so it was left as it is.`);
-      await ctx.cap("storage.kv", "delete", { key });
-      return { message: `Took ${(t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long")) && one(tools.title(t, r), 80)) || `the ${t.one}`} out of ${app} again.` };
-    },
     [cfg.action]: async (input, ctx) => {
       const q = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Row;
       const typed = typeof q.query === "string" ? tools.text(q.query, cfg.limits.typed, false) : "";

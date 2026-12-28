@@ -36,9 +36,11 @@ export function readTimers(out: unknown): Timer[] {
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
 
+/** How the id of a reminder that a record is due begins (recordDue.ts). It is said the moment it is set, so there is nothing to count down. */
+export const DUE_ID = "due-";
 /** Those that count down now: a timer from its start, also while it is paused, a reminder in its last hour. `hidden`: the ones the person put away; a new time for one brings it back. */
 export function nearTimers(all: readonly Timer[], now: number, hidden: ReadonlyMap<string, number>): Timer[] {
-  return all.filter((t) => (t.minutes !== undefined || t.at - now <= NEAR_MS) && now - t.at < LATE_MS && hidden.get(t.id) !== t.at).slice(0, TIMERS_MAX);
+  return all.filter((t) => !t.id.startsWith(DUE_ID) && (t.minutes !== undefined || t.at - now <= NEAR_MS) && now - t.at < LATE_MS && hidden.get(t.id) !== t.at).slice(0, TIMERS_MAX);
 }
 
 /** How long until the list looks different with nothing done to it: one comes within the hour, or one is past waiting for. */

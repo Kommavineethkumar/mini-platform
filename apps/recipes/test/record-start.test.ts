@@ -19,6 +19,7 @@ import { fakeCtx } from "./fake-ctx";
 const builder = (file: string): Promise<any> => import(/* @vite-ignore */ new URL(`../../builder/src/core/app/${file}.ts`, import.meta.url).pathname);
 const { kvRecordStore, readTables, recordActions, recordManifestActions, recordTools, recordWorkerConfig, RECORD_LIMITS } = await builder("records");
 const { rowTaker } = await builder("bring");
+const { ASKED_LIMITS, recordSums, recordUndo } = await builder("asked");
 
 const page = (tables: object) => `<script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script>`;
 const CUSTOMERS = { customers: { one: "customer", title: "name", fields: { name: "text!", email: "email", stage: "choice: New | Talking | Customer | Past", contactNext: "date", vip: "yesno", about: "long" } } };
@@ -36,7 +37,8 @@ function app(tables: object = CUSTOMERS) {
     const keys = [...kv.keys()].filter((k) => k.startsWith(a.prefix ?? "") && (!a.after || k > a.after)).sort();
     return op === "getPrefix" ? { entries: keys.map((key) => ({ key, value: kv.get(key) })) } : { keys };
   };
-  const table = recordActions(recordWorkerConfig(NS, specs, "Customer list"), recordTools(RECORD_LIMITS), kvRecordStore, rowTaker) as Record<string, (input: unknown, ctx: never) => Promise<any>>;
+  const cfg = recordWorkerConfig(NS, specs, "Customer list"), tools = recordTools(RECORD_LIMITS);
+  const table = recordActions(cfg, tools, kvRecordStore, rowTaker, { sums: recordSums(tools, ASKED_LIMITS.groups), undo: recordUndo(cfg, tools, kvRecordStore, ASKED_LIMITS) }) as Record<string, (input: unknown, ctx: never) => Promise<any>>;
   const actions = (recordManifestActions(NS, "Customer list", specs) as object[]).map((a) => ({ ...a, appId: NS, appName: "Customer list" })) as { id: string; appId: string; appName: string; title: string; sideEffect: string }[];
   return { actions, kv, call: (id: string, input: unknown = {}) => { const fn = table[id]; if (!fn) throw Object.assign(new Error("gone"), { code: "not_found" }); return fn(input, { cap, context: {}, actor: { kind: "user" }, settings: {}, log() {} } as never); } };
 }

@@ -2,8 +2,8 @@
 // Make an app from a spreadsheet (core/fromSheet.ts, core/keptRows.ts): what a sheet becomes, its rows as records, and their way into
 // the installed app, once. docs/design/builder-from-sheet.md
 import { describe, expect, it, vi } from "vitest";
-import { rowTaker } from "../src/core/app/bring";
-import { kvRecordStore, RECORD_LIMITS, recordActions, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
+import { askedActions } from "./asked-actions";
+import { RECORD_LIMITS, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
 import { appOf, askWith, kindsFor, nameFrom, NOT_SET, pastedSheet, planSheet, rowsOf, rowWords, type SheetPlan } from "../src/core/fromSheet";
 import { bringRows, broughtWords, holdRows, partsOf, previewRows, RowsStore } from "../src/core/keptRows";
 import { composeApp } from "../src/core/ready/compose";
@@ -40,7 +40,7 @@ function installed(html: string, id: string) {
     if (op === "getMany") return { values: Object.fromEntries((a.keys as string[]).map((k) => [k, store.data.get(k)])) };
     return {};
   } };
-  const actions = recordActions(recordWorkerConfig(id, tablesOf(html), "App"), recordTools(RECORD_LIMITS), kvRecordStore, rowTaker);
+  const actions = askedActions(recordWorkerConfig(id, tablesOf(html), "App"));
   const calls: string[] = [];
   return { store, calls, broken, rows: () => [...store.data].filter(([k]) => k.startsWith("tb:")).map(([, v]) => v as Record<string, unknown>), call: async (action: string, input: unknown) => { calls.push(action); const run = actions[action]; if (!run) throw new Error(`Unknown action ${action}`); return run(input, ctx); } };
 }

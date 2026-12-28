@@ -10,6 +10,7 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Board | A record becomes a task. Its status and the task's column say the same | Mini, for whoever changed one of them |
 | Schedule | A record's dates stand on the calendar, and are moved there | Schedule asks Mini to set the record |
 | Canvas, Notes | A card that shows the record as it is now, and sets its status | Nothing to keep the same: the card is read each time, and its status is set through Mini |
+| Reminders | Whoever a record is for hears when it is due, once ([made-app-due-dates](made-app-due-dates.md)) | The Mini of the person who hears |
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
@@ -69,11 +70,14 @@ as someone else's word.
 ## A record on a Board task
 
 - "Add to the Board" opens the Board with the record, and the person picks a task or makes one. "Link something…" on a task finds a record
-  by its name. A record that is on a task of that board already leads to that task.
+  by its name. A record that is on a task of that board already leads to that task. So does one a teammate
+  puts on a task while the dialog is open.
 - The task shows the record's name and status as the app says them now, and opens it. A record that is gone says so, and the task stays.
   From a copy on this device, or with no answer, it shows as it was added.
 - **One task goes with a record.** A record can be on more tasks, and those only show it. When the first is deleted, or the record is taken
   off it, the next one goes with it.
+- **Two records made one.** The one that stays goes with the task of the other, unless it has its own, and a card or a link of the
+  other shows it. Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
@@ -123,6 +127,17 @@ of the answer in the discussion, and so in their inbox. Someone who may only loo
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
 or still has the name of whoever handed it over. Somebody else's name stays.
 
+**How much an app sends** is each person's own choice, for each app and organisation, kept on their computer (`ui/shell/src/state/inboxApps.ts`; the rules
+are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…", the app's menu, the command bar and Settings > Notifications.
+
+- *Only what is for you*, what it is when nothing was chosen: mentions, answers, what was handed over and what needs a yes. The Portal's rows, as always.
+- *Everything*: also each comment, and what teammates add. Mini makes these rows itself (`inboxAppsAll.ts`) from the shared records and comments the person can
+  read, from the moment they chose it, for two weeks each and only while the app is shared. What the Portal told already is not told twice, one person's many additions in a row are one line, and
+  "read" is kept on the computer. They need no answer, so they never count as waiting.
+- *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
+
+A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
+
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught
 up when the record is next on show. Asking again does not set the record's own field back.
 
@@ -144,7 +159,8 @@ Somebody who has not opened the shared records in that app yet is asked to first
   changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
   person it refuses from a rule. A rule written before a field or an option got another name goes on: it is read by the names of today (`ruleNow`). Its writes carry a session of their own, which is how every Mini knows not to start from them
   ([team-rules.md](team-rules.md)).
-- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
+- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, or several
+  with `change-many-shared.v1` ([builder-agent-records.md](builder-agent-records.md)), which the
   app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
   Agent does not ask for an OK to something that will be refused. It is not offered `<ns>.dates.list.v1`: dates are for Schedule and the person.
 

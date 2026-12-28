@@ -5,12 +5,12 @@
 // Both only read. A shared record is changed by Mini's window as the person using it, never from here.
 // `linkAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
-import { type StatusField, saysDone, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
+import { doneOptions, type StatusField, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
 import { SPAN_END as END, SPAN_START as START } from "@mini/types/recordRepeat";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
@@ -47,7 +47,8 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
   const dated = Object.fromEntries(tables.map((t) => [t.name, dateFieldsOf(t)] as const).filter(([, d]) => d.length > 0));
   const status = Object.fromEntries(tables.flatMap((t) => {
     const f = statusFieldOf(t.fields.filter((x) => !x.works));
-    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (f.options.find(saysDone) ?? ""), ...(f.kind === "choice" ? { over: f.options.filter(saysDone) } : {}) }]] : [];
+    const over = doneOptions(t.fields.find((x) => x.name === f?.name));
+    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (over[0] ?? ""), ...(f.kind === "choice" ? { over } : {}) }]] : [];
   }));
   const who = Object.fromEntries(team ? tables.flatMap((t) => {
     const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);

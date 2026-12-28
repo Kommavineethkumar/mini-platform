@@ -588,6 +588,20 @@ describe("comments on a record", () => {
     expect(shows.at(-1)).toBeNull();
   });
 
+  it("leads to the reminders of a record that has a date, also for someone who may only look, and not of one that is done", async () => {
+    const dated = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }, { name: "status", type: "choice" }] } };
+    const { team, to } = talkTeam({}, [ben("Who calls them?")]), ask = vi.fn(), buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+    let value: Record<string, unknown> = { name: "Acme" };
+    Object.assign(team, { records: () => [{ table: "deals", id: "a", value, at: 1 }] });
+    off = mountTeamBar(team, document, undefined, { words: dated, can: () => false, hand: () => {}, ask }); await tick();
+    await press("1 comment"); await press("Acme");
+    expect(buttons()).not.toContain("Reminders…");
+    value = { name: "Acme", due: "2026-12-31" }; to({ here: ["Ben"] }); await tick();
+    await press("Reminders…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "remind");
+    value = { name: "Acme", due: "2026-12-31", status: "Done" }; to({ here: [] }); await tick();
+    expect(buttons()).not.toContain("Reminders…");
+  });
+
   it("says how its task stands and who approved it, and leads to the Board and to asking for approval", async () => {
     const { team, to } = talkTeam({}, [ben("Who calls them?")]), ask = vi.fn(), buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
     let now: ReturnType<typeof team.links> = NO_LINKS, may = true;
