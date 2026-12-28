@@ -3,12 +3,13 @@
 // the light colours, and opens the computer's own print window, where a PDF is one of the choices. Where a page has no way to print,
 // the same part is saved as a web page of its own, which any browser prints.
 //
-// `printBoot` is serialised into the page with `toString()`: it may not reference anything outside its own body.
+// `printer` is serialised into the page with `toString()`: it may not reference anything outside its own body. Mini's own reports
+// print with it too (reportsPanel.ts).
 
 /** `mini.print` in a script. */
 export const PRINT_USE = /(?<![\w$.])mini\s*\.\s*print(?![\w$])/;
 
-const CSS = [
+export const PRINT_CSS = [
   "@page{margin:16mm}",
   "@media print{",
   // The theme bridge sets these on :root for the app's theme; paper is always light.
@@ -25,11 +26,9 @@ const CSS = [
 ].join("");
 
 /** The source the page runs before the app's script when the script uses `mini.print`, or "" (runtime.ts `appBootSource`). */
-export const printBootSource = (html: string): string => (PRINT_USE.test(html) ? `\n(${printBoot.toString()})(window,${JSON.stringify(CSS)});` : "");
+export const printBootSource = (html: string): string => (PRINT_USE.test(html) ? `\n((print)=>{const mb=window.__mb;if(mb&&typeof mb.plug==="function")mb.plug(()=>({print}))})((${printer.toString()})(window,${JSON.stringify(PRINT_CSS)}));` : "");
 
-function printBoot(win: Window & { __mb?: unknown }, css: string) {
-  const mb = win.__mb as { plug?: (plug: () => Record<string, unknown>) => void } | undefined;
-  if (!mb || typeof mb.plug !== "function") return;
+export function printer(win: Window, css: string) {
   const doc = win.document;
   let clean: (() => void) | null = null;
 
@@ -136,7 +135,7 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     return "saved";
   };
-  mb.plug(() => ({ print }));
+  return print;
 }
 
 export const PRINT_PLAN_TEXT = `one part of a view (an invoice, a label, a report) can be printed or saved as a PDF: a Print or save PDF button opens the computer's own print window for just that part, on white, without buttons. Plan it wherever people hand something over on paper or as a file; never plan a PDF drawn by the app itself.`;

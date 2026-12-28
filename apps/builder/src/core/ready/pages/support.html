@@ -320,16 +320,16 @@ async function write(finishIt) {
   $("words-error").hidden = !!text;
   $("words-error").textContent = text ? "" : us ? "Write your reply first." : `Write what ${firstName(r.from)} said.`;
   if (!text) return $("words").focus();
-  const was = { state: r.state, ended: r.ended, who: r.who, again: r.again }, at = nowAt(), state = !us ? WAITS : finishIt ? DONE : THEIRS;
+  const was = TABLES.requests.get(r.id), at = nowAt(), state = !us ? WAITS : finishIt ? DONE : THEIRS;
   const said = add("messages", { request: r.id, at, side: us ? "Us" : "Them", text, who: us ? me() : "", answer: us && TABLES.answers.get(used) ? used : "" });
-  TABLES.requests.update(r.id, { state, ended: state === DONE ? at : "", ...(isAgain(r) ? { again: null } : {}), ...(us && !r.who && me() ? { who: me() } : {}) });
+  const saved = TABLES.requests.update(r.id, { state, ended: state === DONE ? at : "", ...(isAgain(r) ? { again: null } : {}), ...(us && !r.who && me() ? { who: me() } : {}) });
   typed.delete(r.id);
   $("words").value = ""; used = ""; began = 0; kind = "us";
   const copied = us && await toClipboard(text);
   if (us && !copied) copyText(`Reply to ${r.from}`, text);
   undoToast(!us ? "Back under To answer" : copied ? (finishIt ? "Copied, and done" : "Copied, and kept here") : finishIt ? "Done" : "Kept here", () => {
     if (TABLES.messages.get(said.id)) TABLES.messages.remove(said.id);
-    if (TABLES.requests.get(r.id)) TABLES.requests.update(r.id, was);
+    if (TABLES.requests.get(r.id) && !TABLES.requests.restore(was, saved)) undoToast("What somebody changed since stays");
     typed.set(r.id, { words: text, used: said.answer || "", kind: us ? "us" : "them", began: 0 });
     drawnFor = "";
     redraw();

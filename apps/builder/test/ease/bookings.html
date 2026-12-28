@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bookings</title>
+<style>
+.hint { color: var(--accent); opacity: .45; }
+.banner { background: linear-gradient(90deg, #7c3aed, #f0abfc); color: #fff; padding: 20px; border-radius: 14px; }
+.chip { cursor: pointer; }
+.star { font-size: 22px; cursor: pointer; }
+:focus { outline: 0; }
+</style></head>
+<body><main class="page">
+<h1>Bookings</h1><div class="banner"><strong>Table for tonight</strong><p>Three tables are free after seven.</p></div>
+<div class="toolbar"><label class="label">Find <input class="field" id="q"></label><select id="kind"><option>Any size</option><option>For two</option><option>For four</option></select><button class="button" id="new">New booking</button></div>
+<div class="list" id="list"></div>
+<dialog class="dialog" id="d"><h2>New booking</h2><form id="f"><label class="label">Name <input class="field" name="name" required></label><input class="field" name="time" type="time" value="19:00"><p class="hint">We keep the table for fifteen minutes.</p><button class="button primary">Book</button><button type="button" class="button" id="no">✕</button></form></dialog>
+</main>
+<script>
+const $ = (s) => document.querySelector(s); let list = [{ id: "a", name: "Priya", time: "19:00", star: true }, { id: "b", name: "Tom", time: "20:30", star: false }];
+function draw() { const q = $("#q").value.toLowerCase(); $("#list").innerHTML = list.filter((b) => b.name.toLowerCase().includes(q)).map((b) => `<div class="item"><span class="star" data-star="${b.id}">${b.star ? "★" : "☆"}</span><strong>${b.name}</strong><span class="sub">${b.time}</span><button class="button quiet" data-cancel="${b.id}">Cancel</button></div>`).join("") || `<p class="empty">Nobody by that name.</p>`; }
+$("#list").addEventListener("click", (e) => { const s = e.target.dataset.star, c = e.target.dataset.cancel; if (s) list.find((b) => b.id === s).star ^= 1; if (c) list = list.filter((b) => b.id !== c); if (s || c) draw(); });
+$("#q").oninput = draw; $("#new").onclick = () => $("#d").showModal(); $("#no").onclick = () => $("#d").close();
+$("#d").addEventListener("cancel", (e) => e.preventDefault());
+$("#f").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target); list.push({ id: String(Date.now()), name: v.get("name"), time: v.get("time"), star: false }); $("#d").close(); draw(); };
+draw();
+</script></body></html>

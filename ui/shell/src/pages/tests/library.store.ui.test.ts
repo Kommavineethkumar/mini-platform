@@ -1336,14 +1336,14 @@ describe("Library · local build", () => {
   beforeEach(() => { resetLabsForTest(); vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 })); });
 
   const review: InstallReview = {
-    reviewId: "rev_local", app: { id: "com.acme.focus", name: "Focus timer", version: "0.1.0", publisher: "Acme" }, scope: { kind: "user" },
+    reviewId: "rev_local", app: { id: "com.acme.focus", name: "Focus timer", version: "0.1.0", publisher: "Acme" }, scope: { kind: "user" }, source: "file",
     capabilities: [{ id: "storage.kv", autoGranted: true }, { id: "notify", reason: "Tell you when a session is done", autoGranted: false }],
   };
   const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const text = () => document.body.textContent ?? "";
   const press = async (label: string) => { const b = [...document.body.querySelectorAll("button")].find((x) => x.textContent === label); await act(async () => { b?.click(); }); await flush(); };
 
-  it("installs for you alone, with the local-build review and the not-signed note", async () => {
+  it("installs for you alone, with a review that says where it is from, and a note that it is on this computer only", async () => {
     const install = vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
     const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "com.acme.focus", version: "0.1.0", scope: { kind: "user" }, manifest: { name: "Focus timer", capabilities: [] } } as never });
     const done = vi.fn();
@@ -1352,16 +1352,27 @@ describe("Library · local build", () => {
     // No scope question: it goes straight to the review, for the user scope.
     expect(install).toHaveBeenCalledWith({ kind: "bytes", base64: "AA==" }, { kind: "user" }, false);
     expect(text()).not.toContain("Who is this for?");
-    expect(text()).toContain(LOCAL_BUILD.title("Focus timer", "0.1.0"));
-    expect(text()).toContain("Local build · just you");
-    await press("Install");
+    expect(text()).toContain(LOCAL_BUILD.title("Focus timer"));
+    expect(text()).toContain(LOCAL_BUILD.sub);
+    // It is the person's own app: no warning about a stranger's file, only that nobody has checked it.
+    expect(document.querySelector("[data-testid=file-warning]")).toBeNull();
+    expect(text()).toContain(LOCAL_BUILD.unchecked);
+    await press("Add");
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(document.querySelector("[data-testid=install-local]")?.textContent).toContain("Installed on this computer only");
-    expect(text()).toContain("Installed on this computer only. Not signed, not shared.");
+    expect(document.querySelector("[data-testid=install-local]")?.textContent).toContain("It is on this computer only");
     expect(text()).toContain("press Share in Builder");
     expect(done).not.toHaveBeenCalled();
     await press("Done");
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what the app does in the background before what it can touch, when that is all there is to agree to", async () => {
+    const r = { ...review, capabilities: [{ id: "storage.kv", autoGranted: true }], background: { lines: ["Runs again and again while Mini is running."], needsEnable: true } } as InstallReview;
+    vi.spyOn(api, "install").mockResolvedValue({ status: "review", review: r });
+    act(() => render(h(InstallFlow, { target: { source: { kind: "bytes", base64: "AA==" }, name: "Focus timer", local: true }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), env.root));
+    await flush();
+    const background = document.querySelector("[data-testid=background-review]") as Element, touch = document.querySelector(".lib-touch, fieldset") as Element;
+    expect(background.compareDocumentPosition(touch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("an update of one that is here does not say it is not shared: it may well be", async () => {
@@ -1374,7 +1385,7 @@ describe("Library · local build", () => {
   it("an app from the catalogue keeps the scope question", () => {
     act(() => render(h(InstallFlow, { target: { source: { kind: "catalog", packageId: "com.acme.focus" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), env.root));
     expect(text()).toContain("Who is this for?");
-    expect(text()).not.toContain("Local build");
+    expect(text()).not.toContain("From Builder");
   });
 
   it("ends with a way to open the app once Mini lists it, and with Done alone before that", async () => {

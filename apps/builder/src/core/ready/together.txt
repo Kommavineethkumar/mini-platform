@@ -73,9 +73,12 @@ function remove(table, id) {
 }
 /** Changes several records with one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said) {
-  const was = changes.map(([id, values]) => [id, Object.fromEntries(Object.keys(values).map((k) => [k, TABLES[table].get(id)[k]]))]);
-  for (const [id, values] of changes) TABLES[table].update(id, values);
-  if (said) undoToast(said, () => { for (const [id, values] of was) if (TABLES[table].get(id)) TABLES[table].update(id, values); });
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
+  if (said) undoToast(said, () => takeBack(done));
+}
+/** Undo of changes, [[table, record before, record after], ...]. What somebody else changed since stays as they have it. */
+function takeBack(done) {
+  if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
 
 // ---- People ----
