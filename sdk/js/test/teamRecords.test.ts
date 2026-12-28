@@ -30,7 +30,7 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, full: false, /** A Portal that knows levels, and who runs the workspace. */ levels: null as null | { runs: string[] }, wait: null as Promise<void> | null, /** One person hears later what is said of sharing than anything else. */ slowly: null as { who: string; until: Promise<void> } | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
+  const state = { up: true, full: false, /** A Portal that knows levels, and who runs the workspace. */ levels: null as null | { runs: string[] }, /** A Portal that keeps what records were before. */ past: null as null | ((method: string, q: URLSearchParams, room: string) => unknown), wait: null as Promise<void> | null, /** One person hears later what is said of sharing than anything else. */ slowly: null as { who: string; until: Promise<void> } | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: { op: string; id: string; value?: unknown }) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
     const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
@@ -51,6 +51,7 @@ function office() {
         if (method === "POST" && path.includes("/ops")) sends.push(name);
         if (state.slowly?.who === id && method === "GET" && name === `${KEY}.sharing`) await state.slowly.until;
         if (state.full && method === "POST" && name.includes(".t-")) throw new MiniApiError("invalid_input", "This room is full (2000 entries, 4 MB).", 413, { entries: 2001, maxEntries: 2000 });
+        if (state.past && /\/past\?/.test(path)) return state.past(method, new URL(`http://x${path}`).searchParams, name);
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
         room.who = id;
@@ -68,7 +69,7 @@ function office() {
           };
         }
         const res = await room.request(method, path, body);
-        if (state.levels && method === "GET") Object.assign(res as object, { made: { can: canOf(id) } });
+        if ((state.levels || state.past) && method === "GET") Object.assign(res as object, { made: { can: state.levels ? canOf(id) : "manage", ...(state.past ? { past: true } : {}) } });
         if (path.includes("/presence")) for (const p of people) p.host.hostEmit("portal.collab.presence", { orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${name}` }, data: { peer: body } });
         if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
         return res;
@@ -892,6 +893,13 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(kim.state().back).toMatchObject({ sent: 1 });
   });
 
+  it("a record added and changed at once arrives, and nothing is asked", async () => {
+    const made = { name: "Birch", stage: "New", createdAt: 2, addedById: "kim" };
+    const { kim, sam } = await apart(async (k) => { const deals = k.store("deals"); await deals.set("n", made); await deals.set("n", { ...made, name: "Birch for Kim" }, made); }, (set) => set({ owner: "Lee" }));
+    expect(kim.clashes()).toEqual([]);
+    expect((await rowsOf(sam)).find((r) => r.id === "n")?.value).toMatchObject({ name: "Birch for Kim", addedById: "kim" });
+  });
+
   it("only the field both changed is asked about, the rest goes in", async () => {
     const { kim, now, waited } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", note: "They said no" }));
     expect(waited).toHaveLength(1);
@@ -990,6 +998,26 @@ describe("back from being offline, where someone changed the same record", () =>
     await sam.store("deals").set("a", { ...start, stage: "Won" }, { ...start, stage: "Lost" }); await tick(100);
     expect(again.clashes()).toEqual([]);
     expect(again.state().clashes).toBeUndefined();
+  });
+
+  it("two questions at once are both kept, though the disk is slower with the first", async () => {
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim"), kim = await kimP.open();
+    await sam.share({ copy: false }); await settle(); await kim.join();
+    for (const id of ["a", "b"]) await sam.store("deals").set(id, start);
+    await settle();
+    o.state.up = false;
+    for (const id of ["a", "b"]) await kim.store("deals").set(id, { ...start, stage: "Won" }, start);
+    await settle();
+    const room = o.room("t-deals"), set = kimP.host.host.kv.set;
+    for (const id of ["a", "b"]) { const row = room?.set(id, { ...start, stage: "Lost" }); if (row) row.by = "sam"; }
+    let nth = 0;
+    kimP.host.host.kv.set = (async (...a: Parameters<typeof set>) => { if (String(a[0]).endsWith("/clash") && nth++ === 0) await new Promise((r) => setTimeout(r, 200)); return set(...a); }) as typeof set;
+    o.state.up = true;
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" }); await tick(1200);
+    expect(kim.clashes()).toHaveLength(2);
+    kim.close();
+    const again = await kimP.open(); await settle();
+    expect(again.clashes().map((c) => c.id).sort()).toEqual(["a", "b"]);
   });
 
   it("asks nothing about records this person no longer shares", async () => {
@@ -1433,5 +1461,36 @@ describe("who can do what", () => {
     await boss.deleteKept(); await settle();
     expect(b.state().canShare).toBe(true);
     expect(o.room("sharing")?.entries.roles?.tomb).toBe(true);
+  });
+});
+
+describe("what a record was before", () => {
+  it("can be read where the Portal keeps it, says who, and goes back without what a teammate changed meanwhile", async () => {
+    const o = office();
+    const sam = await o.person("sam").open(), kim = await o.person("kim").open();
+    await sam.share({ copy: false }); await settle(); await kim.join();
+    // A Portal from before it kept any says nothing, and the app offers none.
+    expect(kim.state()).toMatchObject({ using: "team", past: false });
+    const asked: [string, string, string][] = [];
+    o.state.past = (method, q, room) => {
+      asked.push([method, room, [...q].filter(([k]) => !["account", "org"].includes(k)).map((x) => x.join("=")).join("&")]);
+      return { days: 90, names: {}, changes: [{ id: "a", seq: 2, kind: "edit", by: "sam", began: 1, at: 2, before: { name: "Acme", stage: "New" }, after: { name: "Acme", stage: "Won" } }] };
+    };
+    await sam.store("deals").set("a", { name: "Acme", stage: "Won", createdAt: 1 });
+    const lee = await o.person("lee").open(); await settle(); await lee.join(); await settle();
+    expect(lee.state().past).toBe(true);
+    const { changes } = await lee.past.read({ table: "deals", id: "a" });
+    expect(changes[0]).toMatchObject({ by: { id: "sam", name: "Sam" }, mine: false, before: { stage: "New" } });
+    expect(asked.at(-1)).toEqual(["GET", `${KEY}.t-deals`, "id=a"]);
+    await lee.past.putBack("deals", [{ id: "a", value: { name: "Acme", stage: "New", createdAt: 1 }, base: { name: "Acme", stage: "Won", createdAt: 1 } }]);
+    expect((await rowsOf(lee))[0]?.value).toMatchObject({ stage: "New" });
+    // Told to the others as a change of Lee's, and not as news to Lee.
+    await settle();
+    expect(lee.news()).toEqual([]);
+    expect((await rowsOf(sam))[0]?.value).toMatchObject({ stage: "New" });
+    await lee.past.forget("deals", "a");
+    expect(asked.at(-1)).toEqual(["DELETE", `${KEY}.t-deals`, "id=a"]);
+    o.state.up = false; await lee.store("deals").set("b", { name: "Offline" }).catch(() => {}); await settle();
+    await expect(lee.past.putBack("deals", [{ id: "a", value: { name: "x" }, base: null }])).rejects.toThrow();
   });
 });

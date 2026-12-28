@@ -261,6 +261,28 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     expect(root?.querySelector("dialog")?.open ?? false).toBe(false);
   }, 15_000);
 
+  it("and leads to its history, in Mini's own window for a record and in what the app is given", async () => {
+    const o = office(draft(), { past: true }), sam = o.person("Sam"), roots: Record<string, ShadowRoot> = {};
+    const proto = sam.win.Element.prototype as unknown as { attachShadow(i: object): ShadowRoot }, was = proto.attachShadow;
+    proto.attachShadow = function (this: object, i: object) { const r = was.call(this, i); if ((this as Element).ownerDocument === (sam.win.document as unknown)) roots[(this as Element).tagName] = r; return r; };
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    await says(sam, "History");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    kim.el("#win").click(); await see(sam.list, "Acme:Won");
+    const id = (sam.win as unknown as { first(): string }).first();
+    sam.send({ type: "command", name: "view.params", args: { table: "deals", record: id } });
+    const feet = () => [...(roots["MINI-RECORD"]?.querySelectorAll("footer button") ?? [])] as HTMLElement[];
+    await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "History", "Edit"]);
+    feet()[2]?.click();
+    const past = () => roots["MINI-HISTORY"]?.querySelector("dialog")?.textContent ?? "";
+    await vi.waitFor(() => expect(past()).toContain("Kim changed it"), { timeout: 3000 });
+    expect(past()).toContain("Stage: was New→, now Won");
+    expect(o.portal.at(-1)).toMatch(/^Sam GET .+\.t-deals\/past$/);
+  }, 15_000);
+
   it("and the record's page in a ready-made app", async () => {
     const spec = SPECS.find((s) => s.id === "customers") ?? SPECS[0];
     if (!spec) throw new Error("no ready-made app");
@@ -269,7 +291,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
     vi.stubGlobal("Option", function (words: string, value: string) { const el = sam.win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; });
     await says(sam, "Only you can see these records");
-    const said = sam.el("#record-said");
+    const said = sam.el("#record-open");
     sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
     await see(() => sam.el("#record-name").textContent, "Bo Lind");
     expect(said.hidden).toBe(true);
@@ -368,7 +390,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
     await see(() => page(sam), "Bo Lind");
     // A private one is nobody's business.
-    expect([sam.el("#record-hand").hidden, shown(sam)]).toEqual([true, []]);
+    expect([sam.el("#record-hand").hidden, sam.el("#record-history").hidden, shown(sam)]).toEqual([true, true, []]);
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
     const item = { key: "record:customers:c1", title: "Bo Lind", discussion: "handOver" };
     await see(() => shown(sam).at(-1), item);

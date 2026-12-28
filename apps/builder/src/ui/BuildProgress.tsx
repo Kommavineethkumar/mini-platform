@@ -2,6 +2,7 @@ import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
 import { useRef } from "preact/hooks";
 import { QUIET_LINE } from "../core/app/noAnswer";
 import { planForPeople } from "../core/app/planread";
+import type { CutWords } from "../core/app/unfinished";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
 import { useFirstLook, useTicked } from "./motion";
 import { PressPill, PressStage } from "./Press";
@@ -136,6 +137,24 @@ export function FailedStage({ message, retry, edit }: { message: string; retry: 
         <p class="muted">{plainFailure(message)}</p>
         <div class="bd-turn-foot">
           <Button kind="primary" onClick={retry}>Try again</Button>
+          {edit && <Button onClick={edit}>Change what I asked</Button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The first version was cut off with something of it there: what happened, what is kept, and one press to go on. */
+export function CutStage({ words, failed, goOn, startOver, edit }: { words: CutWords; failed?: boolean; goOn: () => void; startOver?: () => void; edit?: () => void }) {
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <div class="bd-build-card bd-failed" role={failed ? "alert" : "status"}>
+        <span class={`bd-turn-mark${failed ? " warn" : ""}`} aria-hidden="true"><Icon name={failed ? "warn" : "info"} size={20} /></span>
+        <p class="bd-build-h">{words.head}</p>
+        <p class="muted">{words.body}</p>
+        <div class="bd-turn-foot">
+          <Button kind="primary" onClick={goOn}>Go on</Button>
+          {startOver && <Button onClick={startOver}>Start over</Button>}
           {edit && <Button onClick={edit}>Change what I asked</Button>}
         </div>
       </div>

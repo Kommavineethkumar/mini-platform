@@ -23,7 +23,7 @@ function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof page
   const there: { table: string; id: string }[] = [], names: { id: string; name: string }[] = [];
   const state = { using: "mine" as TeamState["using"], offline: false, readOnly: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
   const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, records: () => there, say, checked: Promise.resolve(), people: () => names, sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { names, state, level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
+  return { names, state, level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), team, kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
 }
 
 describe("the page's store", () => {
@@ -57,6 +57,17 @@ describe("the page's store", () => {
     expect(s.page.people?.()).toEqual([{ name: "Sam", me: true }]);
     s.names.push({ id: "kim", name: "Kim" });
     expect(s.page.people?.()).toEqual([{ name: "Kim", me: false }, { name: "Sam", me: true }]);
+  });
+  it("says the same of each one changed together, and nothing of those that are new or removed", async () => {
+    const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }, { id: "b", value: { name: "Birch", createdAt: 1 }, at: 1 }], undefined, after);
+    Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); } });
+    s.use("team"); await s.page.load("leads");
+    await s.page.saveAll?.([
+      { table: "leads", from: lead("a", "Acme"), to: { ...lead("a", "Acme"), owner: "Ben" } },
+      { table: "leads", to: { ...lead("n", "New"), owner: "Ben" } },
+      { table: "leads", from: lead("b", "Birch") },
+    ] as never, () => {});
+    expect(after.mock.calls).toEqual([[{ table: "leads", id: "a" }, { name: "Acme", createdAt: 1 }, { name: "Acme", createdAt: 1, owner: "Ben" }]]);
   });
   it("is the app's own until records are shared, and nothing goes to the team", async () => {
     const s = setup();

@@ -72,8 +72,8 @@ function remove(table, id) {
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
 /** Changes several records with one Undo: [[id, values], ...]. */
-function changeAll(table, changes, said) {
-  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
+function changeAll(table, changes, said, opened) {
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values, opened)]);
   if (!said) return;
   undoToast(said, () => takeBack(done));
   told = { changes, done, line: document.querySelector("[data-mini-toast]") };
@@ -146,11 +146,11 @@ function drawWhose(el) {
   name.hidden = !mine || teammates().some((p) => p.me);
   if (document.activeElement !== name) name.value = load("me", "");
 }
-/** Handed over in Mini: its name stands here too (HOLDS), and taking it back puts back who had it. */
+/** Handed over in Mini: its name stands here too (HOLDS: a field, or which one for a record), and taking it back puts back who had it. */
 const gave = new Map();
 mini.handed?.((table, id, to) => {
-  const field = typeof HOLDS !== "undefined" && HOLDS[table], r = field && TABLES[table].get(id), before = gave.get(id);
-  if (!r || (!to && before?.to !== r[field])) return;
+  const r = TABLES[table]?.get(id), held = typeof HOLDS !== "undefined" && HOLDS[table], field = r && (typeof held === "function" ? held(r) : held), before = gave.get(id);
+  if (!field || (!to && before?.to !== r[field])) return;
   if (to) gave.set(id, { to, had: r[field] ?? "" }); else gave.delete(id);
   TABLES[table].update(id, { [field]: to || before.had });
 });

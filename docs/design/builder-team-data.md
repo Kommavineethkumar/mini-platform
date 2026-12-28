@@ -78,11 +78,13 @@ While records are shared, the one a person has open is a shared item of Mini's, 
 - Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
 - Putting a teammate's name on a record ("Owner: Ben") does the same: **You put Ben's name on Acme.** with **Hand it to Ben…** and **Not now**, for two
   minutes, when Ben does not have the app open. Only for a change made by hand that the Portal has; two names get a button each.
+- Several records given one after another, or together, are one offer: **You put Ben's name on 5 deals.** with **Hand them to Ben…**. The form opens on the
+  first of them, and its note names the others ("Also yours now: Birch, Cedar and Dune."), so Ben gets one line in the inbox and not five.
 - The form then has Ben chosen already, and so it has from any of the ways above in the app when Ben is the one teammate named on the record. The app gives
   Mini the name and id it knows; Mini chooses only somebody the team has under both, and nothing is sent before **Hand over** is pressed.
 - The other way round, a record handed over gets the name of whoever has it now, where the app says which field that is: `mini.handed((table, id, name) => …)`
   runs for the person who handed it over, by any of the ways there are, and with `null` when they take it back. The team apps put it into the field
-  in their `HOLDS` ("With", "Who"), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
+  in their `HOLDS` ("With", "Who"; a function where it depends on the record: whoever answered an interview stays its interviewer), and taking it back puts back who had it before, unless somebody changed it meanwhile. An app that says nothing changes nothing:
   who *has* a laptop is not who looks after its record. When the app is not open in that window, the field stays as it was.
 - So that the name is the one the team has, a box for a person ("Taken by", "Owner", or a field that holds a teammate's name already) offers the
   teammates' names under it while the records are shared (`teamNames.ts`). Anything else can still be typed, and an app's own list for a box stays.
@@ -231,6 +233,29 @@ Where people meet it:
 - **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
 - A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
 
+## What a record was before
+
+People see who changed what and when, and take a mistake back without taking a teammate's work with it.
+
+- **Where**: History in the line Mini draws, on a record's page (a ready-made app, Mini's own window for a record, or an app that
+  shows `mini.comments(table, id).history`), and in the comments on a record. Mini draws the list in a window of its own
+  (`sdk/js/src/teamPastView.ts`), so every app has the same one.
+- **One record**: each change with who, when, and every field as it was and as it became. **Put back…** says first what will be
+  different. Fields that someone else changed since are not ticked and say whose change that was; the person can tick them.
+- **Everything**: all changes, the newest first, and **Removed** with what is still gone. Four or more of the same by one person in
+  one go are one line, "Priya removed 40 customers", with **Put them all back…**. What somebody changed since stays as it is.
+- **Putting back is a change like any other.** It carries the record as the person saw it (`base`), so the Portal keeps what changed
+  in other fields meanwhile and refuses where the same field changed (`conflict`). A removed record comes back only while it is
+  gone (`ifSeq: 0`), so two people who do it at once bring it back one time. It is told as "put back" in the list.
+- **The Portal keeps it** (`crates/mini-portal/src/service/collab_past.rs`), written in the same transaction as the change, so it covers
+  every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
+- **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
+  back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+- **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
+  has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
+- **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
+- `made: {past: true}` says that the Portal keeps it. An older Portal does not say so, and then Mini offers no History.
+
 ## The Agent, other apps and scheduled work
 
 These run in `worker.js` with no page, and a worker has no way to the Portal. While shared records are what this person uses
@@ -264,6 +289,9 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## Limits
 
+- History starts when the Portal that keeps it is in use. It goes back 90 days, 50 changes for a record, and 10,000 changes or 8 MB for a
+  table; the oldest go first. It needs a connection to the Portal. Private records have none.
+- History of an app published before this shows in the line and in Mini's own window for a record; the app's own page has the button once it is published again.
 - The list of new changes is kept per device. A record that was never on this device, or was removed before the person last read
   the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.

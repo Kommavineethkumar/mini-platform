@@ -319,7 +319,7 @@ describe("saved views on the finder", () => {
     open(null, { also });
     await vi.advanceTimersByTimeAsync(1);
     expect([select("Client").selectedOptions[0]?.textContent, shown, button("Save changes")]).toEqual(["Client: not here any more", [], undefined]);
-    button("Clear")?.click();
+    button("Show all")?.click();
     expect([mine.who, shown.length, select("View").value]).toEqual(["", 3, ""]);
   });
 
