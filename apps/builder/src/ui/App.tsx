@@ -127,7 +127,7 @@ import { buildingIn } from "../core/sideRows";
 import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
 import { useUnfinished } from "./useUnfinished";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, thenShareParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -2361,7 +2361,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (runCtl.current && host.another) { host.another({ nameApp: asked }); return; }
       // The dialog is drawn over Start and over an open app; from anywhere else in the studio, Start comes first.
       if (host.model && !atStart && !working) setAtStart(true);
-      if (await naming.openInstalled(asked)) return;
+      if (await naming.openInstalled(asked, thenShareParam(params))) return;
       if (host.model) { setWorking(false); setAtStart(true); }
       setAppsNotice("That app isn't kept in this Builder, so its name and icon can't be changed here.");
       return;

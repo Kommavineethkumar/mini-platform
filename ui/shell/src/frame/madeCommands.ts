@@ -9,6 +9,8 @@ export const madePaletteCommands = () => {
   const team = activeTeamScope.value;
   return team ? [{ name: ALL, title: `Made in ${placeName(team)}`, sub: "Apps your team made, ready to add or still in the making", keywords: ["team", "apps", "made", "shared", "builder", "library", "add", "workspace", "project", "group"], icon: "users", available: () => !isRuntimeWindow }] : [];
 };
+/** One of them, on its own page. */
+export const openMadeApp = (packageId: string) => openCore("library", "made", { made: packageId, at: Date.now() });
 export function runMadeCommand(name: string): boolean {
   if (name !== ALL || !activeTeamScope.peek()) return false;
   paletteOpen.value = false;
