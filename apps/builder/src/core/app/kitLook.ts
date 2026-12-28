@@ -107,6 +107,11 @@ const CARD_SHADOW = `${CARD_EDGE},0 1px 2px ${shade(5)},0 16px 36px -20px ${shad
 const OPEN_SHADOW = `${CARD_EDGE},0 24px 60px -20px ${shade(55)}`;
 const RAISED = `background:var(--soft-raised);box-shadow:0 1px 3px ${shade(18)}`;
 const PICKED = "var(--accent-soft)";
+const CHOSEN = '.item:is([aria-current="true"],[aria-selected="true"])';
+
+/** A select with the kit's own arrow, at the same distance from the edge as the words. The form blocks have it too (blocks.ts). */
+export const SELECT_CSS =
+  "select.field:where(:not([multiple],[size])),.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}";
 
 export const LOOK_CSS: readonly string[] = [
   // The light falls on the page from the top left too, so faintly that it is felt more than seen.
@@ -114,14 +119,27 @@ export const LOOK_CSS: readonly string[] = [
   "h1{font-weight:700;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}",
   "h2{letter-spacing:-.008em;text-wrap:balance}",
   "p{text-wrap:pretty}",
+  // Figures of one width suit columns of numbers. In words they make a hyphen and a colon as wide as a figure ("T -shirts").
+  ":where(h1,h2,h3,p,.two-line>*,.button,.label,.sub,.tag,.view-tabs>button,.menu-list>button,.mk-open,.mk-item,.mk-name,.mk-pick>button,.field:not([type=number]),td:not(.cell-number)){font-variant-numeric:normal}",
   ".page>header:not(.toolbar){display:grid;gap:4px}",
+  // A heading that stands right on what it names; a list and a line under it have room of their own.
+  ":where(.panel)>h2:where(:has(+:not(.list,.sub,p,.data-table))){margin-bottom:10px}",
+  // In a narrow column a heading gives way before its button goes to a line of its own.
+  ":where(.toolbar)>:where(h2,h3).grow{flex-basis:7em}",
+  // A view as wide as its widest table would push the page sideways: the table scrolls in its own place.
+  ":where(.page,.page section)>:where(div,section,form){min-width:0}",
   ".page>header>.sub{font-size:14px}",
   ".sub,.label{font-size:12.5px}",
   ".result>strong{font-size:32px;letter-spacing:-.02em}",
-  ".result.big>strong{font-size:clamp(48px,10vw,76px);letter-spacing:-.03em}",
+  // Large, and still whole when it is an amount or a few words in half a page.
+  ".result.big>strong{font-size:clamp(44px,8vw,64px);line-height:1.05;letter-spacing:-.025em}",
+  ":is(.dash,.panes)>* .result.big>strong{font-size:clamp(40px,4.6vw,48px)}",
+  ":where(.result>strong)>*{letter-spacing:normal;line-height:1.3}",
   // Cards: no grey line, a soft shadow in the app's own colour.
   `.panel{border-color:transparent;box-shadow:${CARD_SHADOW}}`,
   ".panel.lead-panel{box-shadow:none}",
+  // The last row of a list and the card's own edge are not two spaces under each other.
+  ":where(.panel)>.list:where(:last-child,:has(+[hidden]:last-child)){margin-bottom:calc(var(--row-pad,12px)/-2)}",
   // A card in a card is a second frame around the same thing.
   ".panel .panel:not(.lead-panel){padding:0;border:0;border-radius:0;background:none;box-shadow:none}",
   // A record's name is not squeezed by the buttons beside it: they go under it first.
@@ -132,20 +150,27 @@ export const LOOK_CSS: readonly string[] = [
   `.button.quiet:hover{border-color:transparent;background:${wash(8)}}`,
   // A quiet button that starts a line starts where the words above it do.
   ":where(.head,.toolbar)>.button.quiet:first-child:not(.icon){margin-inline-start:-14px}",
+  ".panes .back.quiet{margin-inline-start:-14px}",
+  // And one that ends a line ends where what stands under it does.
+  ":where(.toolbar:has(>.grow))>:where(.button.quiet:not(.icon),.menu-anchor:has(>.button.quiet:not(.icon))):last-child:not(:first-child){margin-inline-end:-14px}",
   `.button.primary{border-color:transparent;background:${lit("var(--accent-lit)", "var(--accent)")};box-shadow:0 8px 18px -10px ${shade(70)}}`,
   `.button.primary:hover{background:${lit("var(--accent-lit)", "var(--accent)")};filter:brightness(1.05)}`,
   ".button:active{transform:scale(.98)}",
   ".field{border-color:color-mix(in srgb,var(--accent) 8%,var(--border))}",
+  SELECT_CSS,
   "body .mk-check input,.tick{border-radius:6px}",
   // Rows: the chosen one has a soft fill with round ends.
   ".item{border-top-color:color-mix(in srgb,var(--border) 70%,transparent)}",
-  `.item:is([aria-current="true"],[aria-selected="true"]){border-radius:12px;border-top-color:transparent;background:${PICKED};box-shadow:-8px 0 ${PICKED},8px 0 ${PICKED}}`,
-  '.item:is([aria-current="true"],[aria-selected="true"])+.item{border-top-color:transparent}',
+  `${CHOSEN}{border-radius:12px;border-top-color:transparent;background:${PICKED};box-shadow:-8px 0 ${PICKED},8px 0 ${PICKED}}`,
+  `${CHOSEN}+.item{border-top-color:transparent}`,
   `.item:has(>.button.grow,>.two-line button):not([aria-current="true"],[aria-selected="true"]):hover{border-radius:12px;background:${wash(5)};box-shadow:-8px 0 ${wash(5)},8px 0 ${wash(5)}}`,
   ".item>.button.quiet.grow:hover{background:none}",
+  ":where(.item)>.button.grow:has(>.mark-tile){gap:12px}",
   `.mark-tile{width:40px;height:40px;border-radius:13px;background:${lit("color-mix(in srgb,var(--tone-light,var(--accent-light)) 55%,var(--card))", "var(--tone-light,var(--accent-light))")};color:var(--tone,var(--accent-deep))}`,
   ".mark-tile>svg{width:22px;height:22px}",
   ".tag[data-tone],.notice-bar[data-tone]{background:color-mix(in srgb,var(--tone-light) 62%,var(--card))}",
+  // On the fill of a chosen row a tile and a tag in the same colour would melt into it.
+  `${CHOSEN} :is(.mark-tile:not([data-tone]),.tag){background:var(--card)}`,
   ".notice-bar{border-radius:16px;padding:12px 16px}",
   // Bars, from the middle tone to the strong one.
   ".meter-bar,body .mk-track{height:10px;border-radius:999px;background:color-mix(in srgb,var(--tone-light,var(--accent-light)) 55%,var(--card))}",
@@ -161,23 +186,31 @@ export const LOOK_CSS: readonly string[] = [
   `.view-tabs{justify-self:start;align-self:flex-start;max-width:100%;padding:4px;border:0;border-radius:14px;background:${wash(8)}}`,
   ".view-tabs>button{min-height:calc(var(--control,36px) - 4px);border:0;border-radius:10px}",
   `.view-tabs>button[aria-selected="true"]{${RAISED};color:var(--text)}`,
+  // It is as wide as what is in it, also where its place would stretch it.
+  "body .mk-pick{flex:0 1 auto;width:fit-content}",
+  "body .mk-pick.grow{margin-inline-end:auto}",
   `body .mk-pick{padding:4px;border-color:transparent;border-radius:14px;background:${wash(8)}}`,
   "body .mk-pick button{border-radius:10px}",
   `body .mk-pick button[aria-checked=true]{${RAISED};color:var(--text)}`,
+  // A board right under what filters it.
+  ":where(section)>:where(*)+:where(.lanes){margin-top:16px}",
+  ":where(section)>:where(.toolbar,.mk-find)+:where(.mk-pick){margin-top:12px}",
   // Lanes are quiet troughs in the page and the cards in them stand out.
   `.lane{padding:12px;border-color:transparent;background:${wash(6)}}`,
   `.tile{padding:12px 14px;border-color:transparent;border-radius:16px;background:var(--card);box-shadow:0 1px 2px ${shade(8)},0 8px 18px -14px ${shade(40)}}`,
   "body .mk-move{border-color:transparent;background:color-mix(in srgb,var(--accent) 8%,var(--card))}",
   "body .mk-item{border-radius:8px}",
   `.stage{border-color:transparent;box-shadow:${CARD_SHADOW}}`,
+  // A square picture is as high as it is wide, also in a narrow window.
+  ".stage.fit,.stage.fit>:is(svg,canvas){min-height:0}",
   ".empty{padding:36px 16px}",
   `.dialog{border-color:transparent;border-radius:24px;box-shadow:${OPEN_SHADOW}}`,
   ".dialog::backdrop{background:rgba(22,24,44,.34)}", // style-ok: the generated app's
   `.menu-list{border-color:transparent;border-radius:16px;box-shadow:${OPEN_SHADOW}}`,
   ".menu-list>button{border-radius:10px}",
   ".toast{border-radius:16px}",
-  // On a narrow window the buttons go to a second row only when they do not fit beside the title.
-  "@media (max-width:520px){.page>header.toolbar>.grow{flex-basis:auto}h1{font-size:26px}.stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-row>:nth-child(odd){padding-inline-start:0;border-inline-start:0}}",
+  // On a narrow window the title goes to a second line before a button does, and its words stay whole. A field there is wide and goes under it.
+  "@media (max-width:520px){.page>header.toolbar>.grow{flex-basis:auto}.page>header.toolbar:not(:has(.field))>.grow{flex-basis:min-content}.page>header.toolbar .button:not(.icon){padding-inline:12px}h1{font-size:26px}.stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-row>:nth-child(odd){padding-inline-start:0;border-inline-start:0}}",
   ".dialog[open]{animation:kit-open 200ms cubic-bezier(.2,.8,.2,1)}",
   ".dialog[open]::backdrop{animation:kit-fade 200ms ease-out}",
   ".menu-list{animation:kit-open 130ms cubic-bezier(.2,.8,.2,1)}",
