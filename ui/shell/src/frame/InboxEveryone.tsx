@@ -3,9 +3,10 @@
 import { useId, useState } from "preact/hooks";
 import { Avatar, Button, ErrorNote, Tile } from "@mini/kit";
 import { answerAsk, askState, openAsk, skipAsk, type EveryoneAsk } from "../state/inboxEveryone";
-import { bare, whenText } from "../state/inboxLogic";
+import { bare, placeFrom, whenText } from "../state/inboxLogic";
 import { closesWords, pressed } from "../state/itemQuestionLogic";
 import { placeName } from "../state/starters";
+import { contexts } from "../state/store";
 import { useEnd } from "./QuestionAnswers";
 import { wroteWords } from "./lookBackWords";
 
@@ -32,7 +33,8 @@ export function askWords(a: EveryoneAsk): { by: string; line: string; title: str
 }
 
 function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
-  const { by, line, title, where, when, more } = askWords(a), meta = [...more, where, when];
+  const { by, line, title, where, when, more } = askWords(a), meta = [...more, when, where], { scope } = a;
+  const away = placeFrom(contexts.value?.active, { account: scope.account, org: scope.orgId, workspace: scope.workspaceId, project: scope.projectId }, where, scope.label.project ?? undefined);
   useEnd(a.until);
   const skip = () => { const then = follow(); skipAsk(a); then(); };
   const go = (e: Event) => { if (!(e.target as HTMLElement).closest("button, a")) { e.preventDefault(); e.stopPropagation(); void openAsk(a); } };
@@ -45,7 +47,7 @@ function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
         <div class="inbox-title" title={title}>{title}</div>
         {a.kind === "poll" && <Picks a={a} question={a.poll.poll.question} follow={follow} />}
         <div class="inbox-foot">
-          <div class="inbox-meta" title={meta.join(" · ")}>{meta.join(" · ")}</div>
+          <div class="inbox-meta" title={meta.join(" · ")}>{[...more, when, away].filter(Boolean).join(" · ")}</div>
           {a.kind === "look" && <div class="inbox-answers"><Button size="sm" label={`Write how it went: ${title}`} onClick={() => void openAsk(a)}>Write…</Button></div>}
         </div>
       </div>

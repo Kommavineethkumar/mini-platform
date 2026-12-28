@@ -59,10 +59,32 @@ it("keeps the header outside the scrolling rows, and names what a cut line says"
   expect(body.classList.contains("mini-scroll-fade")).toBe(true);
   expect(body.contains(panel.querySelector(".inbox-head"))).toBe(false);
   expect(body.querySelectorAll("[data-inbox-row]").length).toBe(30);
-  expect(panel.querySelector(".inbox-org")?.getAttribute("title")).toBe(LONG_ORG);
   const line = must(body.querySelector<HTMLElement>(".inbox-line"));
   expect(line.getAttribute("title")).toContain("A conversation with a very long title");
   expect(body.querySelector(".inbox-meta")?.getAttribute("title")).toBeTruthy();
+});
+
+it("names the team only where there is more than one it could be", () => {
+  team(); inboxItems.value = toItems("acct_1", "org_1", LONG_ORG, [note(1)]);
+  const panel = open();
+  expect(panel.querySelector(".inbox-org")).toBeNull();
+  const tree = must(contexts.value), a = tree.accounts[0];
+  act(() => { contexts.value = { ...tree, accounts: [{ ...a, orgs: [...a.orgs, { ...a.orgs[0], id: "org_2", name: "Beta" }] }] }; });
+  expect(panel.querySelector(".inbox-org")?.getAttribute("title")).toBe(LONG_ORG);
+});
+
+it("a row leaves out the place the reader is in, and its tooltip and its words for a screen reader keep it", () => {
+  team();
+  const tree = must(contexts.value), row = () => must(document.querySelector<HTMLElement>("[data-inbox-row]")), meta = () => must(row().querySelector<HTMLElement>(".inbox-meta"));
+  const name = must(tree.accounts[0].orgs[0].workspaces[0]).name;
+  inboxItems.value = toItems("acct_1", "org_1", LONG_ORG, [{ ...note(1), workspaceId: "acct_1/ws_1" }]);
+  contexts.value = { ...tree, active: { workspace: "local:me" } };
+  open();
+  expect(meta().textContent).toMatch(new RegExp(` · ${name}$`));
+  act(() => { contexts.value = { ...tree, active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } }; });
+  expect(meta().textContent).not.toContain(name);
+  expect(meta().title).toContain(name);
+  expect(row().getAttribute("aria-label")).toContain(name);
 });
 
 it("the organisation's name and the where-and-when line are cut with an ellipsis, not wrapped without limit", () => {
