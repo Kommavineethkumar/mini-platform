@@ -8,6 +8,7 @@ import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { appsOf, milestonesOf, placeOf, todayKey, type Place } from "./ruleDraft";
+import { sharedTables } from "./madeRecords";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
@@ -20,8 +21,8 @@ export const rulesSession = `rules-${randomWord(12)}`;
 export async function readPlace(scope: CollabScope): Promise<Place> {
   const get = (what: string) => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/${what}`);
   // Without its milestones the rest still works.
-  const [board, milestones] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined)]);
-  return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}) };
+  const [board, milestones, tables] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined), sharedTables().catch(() => undefined)]);
+  return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}), ...(tables ? { tables } : {}), whole: scope.kind === "workspace" };
 }
 /** The board with its tasks: only the form asks for them, for their labels and for what a rule would find there. */
 export const readBoard = (scope: CollabScope): Promise<unknown> => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`);

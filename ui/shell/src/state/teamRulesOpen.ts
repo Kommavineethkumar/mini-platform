@@ -1,6 +1,6 @@
 // The part of a team's rules every window has: the way in, and the ear for what this person does. What a rule says, reads and does
 // is loaded when there is something to look at (teamRulesRun.ts, frame/RulesDialog.tsx).
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { RULES_LEAVE, RULE_VIA, type Moment } from "@mini/types/teamRules";
@@ -42,15 +42,28 @@ export function mayEnd(ev: MiniEvent): boolean {
 export const mayJoin = (ev: MiniEvent): boolean => (ev.type === "portal.invalidate" ? Array.isArray(ev.scopes) && ev.scopes.includes("members")
   : ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === "core/rules" && parseCoreDoc(ev.data).entries.some((e) => e.id.startsWith("rule-") && isObj(e.value) && isObj(e.value.when) && e.value.when.on === "joined"));
 
+/** A table of an app made in Builder was written in. What others wrote is news only where a rule waits for what comes next. */
+export const mayBeRecord = (ev: MiniEvent): boolean => ev.type === "portal.collab.ops" && isObj(ev.target) && isObj(ev.scope) && ev.scope.kind === "workspace" && /^(?!core\/|dev\.mini\.)[^/]+\/[a-z0-9]{2,16}\.t-[a-z][a-z0-9_]*$/.test(String(ev.target.id));
+/** Somebody set or switched a rule that starts with a record. */
+const recordRuleSet = (ev: MiniEvent): boolean => ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === "core/rules" && parseCoreDoc(ev.data).entries.some((e) => isObj(e.value) && isObj(e.value.when) && e.value.when.on === "record");
+/** On this device while a team of this person's has such a rule. */
+export const RECORD_RULES_KEY = "mini.rules.records";
+
 /** Goes up when the rules, or what they did, may be others than a list on show has. */
 export const rulesHeard = signal(0);
 
 const engine = () => import("./teamRulesRun"), store = () => import("./teamRulesStore");
-let loaded: Awaited<ReturnType<typeof store>> | null = null;
+let loaded: Awaited<ReturnType<typeof store>> | null = null, records = false;
+/** What records said before is known from here on. `anew`: the feed was away. */
+function readyForRecords(anew = false): void {
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesRecords"), store()]).then(([m, s]) => { loaded = s; records = true; return m.readyForRecords(anew); }).catch(() => undefined);
+}
 function onEvent(ev: MiniEvent): void {
   if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
   if (!isRuntimeWindow && mayEnd(ev)) void Promise.all([import("./teamRulesEnds"), store()]).then(([m, s]) => { loaded = s; m.endHeard(ev); }, () => undefined);
   if (!isRuntimeWindow && mayJoin(ev)) void Promise.all([import("./teamRulesJoined"), store()]).then(([m, s]) => { loaded = s; m.joinHeard(ev); }, () => undefined);
+  if (!isRuntimeWindow && mayBeRecord(ev) && (records || ev.mine === true)) void Promise.all([import("./teamRulesRecords"), store()]).then(([m, s]) => { loaded = s; records = true; return m.recordsWritten(ev); }, () => undefined);
+  if (!isRuntimeWindow && (recordRuleSet(ev) || (records && (ev.type === "portal.resync" || ev.type === "events.lagged")))) readyForRecords(ev.type !== "portal.collab.ops");
   // The Portal is back: what it did not answer about is looked at now.
   if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();
   // A second window hears the same events: the main one sees to them.
@@ -80,5 +93,8 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(() => { resume(); lookAtDays(); }, LATE_EVERY_MS); }
+  if (isRuntimeWindow) return;
+  // Where a rule waits for what a record becomes, how it stands is read as soon as there is a team to ask.
+  if (localStorage.getItem(RECORD_RULES_KEY)) { const stop = effect(() => { if (contexts.value?.accounts.some((a) => a.orgs.length)) queueMicrotask(() => { stop(); readyForRecords(); }); }); }
+  setTimeout(() => { resume(); lookAtDays(); readyForRecords(); }, LATE_FIRST_MS); setInterval(() => { resume(); lookAtDays(); }, LATE_EVERY_MS);
 }

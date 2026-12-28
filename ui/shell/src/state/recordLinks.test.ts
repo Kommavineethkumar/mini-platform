@@ -43,6 +43,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: call, actions: async () => [lead] } };
 });
 
+import type { RecordFields } from "@mini/types/sharedItem";
 import { recordAt, setFor, setRecord } from "./madeRecords";
 import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
 import { activeTeamScope } from "./itemDiscussions";
@@ -166,7 +167,7 @@ describe("changing a shared record from outside its app", () => {
     expect((await recordAt(APP, KEY))?.table.many).toBe("leads");
     expect(await setRecord(here(), APP, KEY, { call: "2027-03-04" }, { call: "2027-03-01" })).toEqual({ ok: true, was: { call: "2027-03-01" } });
     expect(await setRecord(here(), APP, KEY, { call: "2027-03-05" }, { call: "2027-03-01" })).toMatchObject({ ok: false, moved: true });
-    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }] as RecordFields[]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
     expect(await setRecord(here(), "local.other", KEY, { call: "2027-03-05" })).toMatchObject({ ok: false });
     expect(said()).toMatchObject({ call: "2027-03-04", status: "New" });
     expect(await setRecord(here(), APP, KEY, { call: null })).toEqual({ ok: true, was: { call: "2027-03-04" } });
