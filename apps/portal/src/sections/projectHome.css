@@ -13,5 +13,5 @@
 /* The points of the next meeting, under its row and in line with its words. */
 .pt-coming-next { flex-wrap: wrap; }
 .pt-coming-next > .portal-rowbtn { flex-basis: 100%; }
-.pt-coming-points { flex-basis: 100%; margin: 0; padding: 0 0 var(--sp-15); padding-inline-start: calc(26px + var(--sp-25) + var(--sp-15)); list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pt-coming-points { flex-basis: 100%; margin: 0; padding: 0 0 var(--sp-15); padding-inline-start: calc(var(--sp-8) + var(--sp-15)); list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .pt-coming-points > li::before { content: "– "; color: var(--muted); }
