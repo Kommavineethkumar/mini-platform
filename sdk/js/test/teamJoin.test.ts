@@ -14,6 +14,17 @@ describe("taking two changes apart", () => {
     expect(takeApart(base, { ...base, stage: "Won" }, { ...base, stage: "Won" })).toEqual({ fields: [] });
     expect(takeApart(base, { ...base, owner: "Kim" }, { ...base, stage: "Lost" })).toEqual({ send: { name: "Acme", stage: "Lost", owner: "Kim" }, fields: [] });
   });
+  it("keeps the photos both added to one field, without what either took away", () => {
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 }));
+    const was = { name: "Wall", photos: [a, b] };
+    expect(takeApart(was, { ...was, photos: [a, b, c] }, { ...was, photos: [b, d] })).toEqual({ send: { name: "Wall", photos: [b, d, c] }, fields: [] });
+    expect(takeApart(was, { name: "Gate", photos: [a] }, { name: "Fence", photos: [a, b, d] })).toEqual({ send: { name: "Fence", photos: [a, d] }, fields: ["name"] });
+    expect(takeApart({ photos: [] }, { photos: [a] }, { photos: [b] })).toEqual({ send: { photos: [b, a] }, fields: [] });
+    // More than a field holds, and other lists, are still asked about.
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...a!, id: `x${i}` }));
+    expect(takeApart({ photos: [] }, { photos: [a] }, { photos: many })).toEqual({ fields: ["photos"] });
+    expect(takeApart({ tags: ["x"] }, { tags: ["x", "y"] }, { tags: ["x", "z"] })).toEqual({ fields: ["tags"] });
+  });
   it("a field one of them emptied and the other filled is a question too", () => {
     const { fields } = takeApart(base, { name: "Acme", owner: "" }, { ...base, stage: "Lost" });
     expect(fields).toEqual(["stage"]);

@@ -842,6 +842,13 @@ describe("back from being offline, where someone changed the same record", () =>
     return { o, sam, kim, kimP, waited, back, now: () => (room.entries.a.tomb ? undefined : room.entries.a.value) };
   };
 
+  it("photos both put on the record are both there, and nobody is asked", async () => {
+    const file = (id: string) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 });
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, photos: [file("mine")] }, start), (set) => set({ photos: [file("theirs")] }));
+    expect(now()).toMatchObject({ photos: [file("theirs"), file("mine")] });
+    expect(kim.clashes()).toEqual([]);
+  });
+
   it("says what waits, and one of them can be taken back while it does", async () => {
     const o = office(), sam = await o.person("sam").open();
     await sam.share({ copy: false });

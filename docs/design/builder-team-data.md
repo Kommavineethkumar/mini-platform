@@ -37,7 +37,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **With no connection** the app stays as it is and everything can be changed. The line counts what waits: "You are offline. 3 changes wait and
   are sent when you are back." **3 waiting** lists them ("You changed Acme", "Stage: Won") with **Take back** beside each. Back online it says
   how it went, for 20 seconds: "You are back. 3 changes were sent, and 2 from others came in."
-- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself. Only what both of them changed is asked about,
+- **When a teammate changed the same record meanwhile**, what only one of them touched is joined by itself, and so are the photos both put in one field of it. Only what both of them changed is asked about,
   and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. For a field that is
   **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
   **Keep it** or **Remove it anyway**, or **Bring it back** or **Leave it removed**. **Leave it** answers everything with what is there now. Closing the app does
