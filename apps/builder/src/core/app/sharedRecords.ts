@@ -456,6 +456,9 @@ export function recordChooser(doc: Document, say: { one: string; many: string },
       return e;
     };
     const holder = doc.createElement("mini-record-apps");
+    // The ticks are the browser's own: they are dark on a dark page only when told.
+    const mode = doc.documentElement.classList;
+    holder.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && doc.defaultView?.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
     const root = holder.attachShadow({ mode: "closed" });
     const style = el("style", CSS);
     const dialog = doc.createElement("dialog");

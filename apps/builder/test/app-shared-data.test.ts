@@ -419,6 +419,6 @@ describe("Builder HTML apps live shared.data", () => {
 
   it("leaves out how to reach a person and what they eat, and keeps a date that has the word in it", () => {
     const { tables } = readTables('<script type="application/json" data-mini-tables>{"guests":{"one":"guest","many":"guests","fields":{"name":"text!","contact":"text","contactNext":"date","food":"text","table":"text"}}}</script>');
-    expect(readOfferedSharedData("", tables).sets[0]?.fields.map((f) => f.id)).toEqual(["name", "contact-next", "table"]);
+    expect(readOfferedSharedData("", tables).sets[0]?.fields.map((f) => f.id)).toEqual(["name", "contactNext", "table"]);
   });
 });
