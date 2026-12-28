@@ -44,8 +44,22 @@ function hand(p: Person, which: "records" | "reports") {
   return {
     text: () => dialog().textContent ?? "",
     title: (t: string) => wait(() => expect(inside().querySelector("h2")?.textContent).toBe(t)),
-    open: async () => { await wait(() => { expect(way()).toBeTruthy(); expect(way().hidden).toBe(false); }); way().click(); },
+    open: async () => { await wait(() => { expect(way()).toBeTruthy(); expect(way().hidden).toBe(false); }); p.el("#name").focus(); way().click(); },
     press: async (label: string) => { await wait(() => { if (!find(label)) throw new Error(`no "${label}" in "${dialog().textContent}"`); }); find(label)?.click(); },
+    say: (words: string) => wait(() => expect(dialog().textContent).toContain(words)),
+    pick: async (words: string) => {
+      const label = () => [...dialog().querySelectorAll("label")].find((l) => l.textContent?.startsWith(words))?.querySelector("input") as HTMLInputElement;
+      await wait(() => expect(label()).toBeTruthy());
+      label().checked = true;
+      send(label(), "change");
+    },
+    give: async (name: string, text: string) => {
+      const input = inside().querySelector('input[type="file"]') as HTMLInputElement, bytes = new TextEncoder().encode(text);
+      Object.defineProperty(input, "files", { value: [{ name, size: bytes.length, arrayBuffer: async () => bytes.buffer, text: async () => text }] });
+      send(input, "change");
+    },
+    rows: () => [...dialog().querySelectorAll(".rows .line")].map((x) => x.textContent ?? ""),
+    all: (s: string) => [...dialog().querySelectorAll(s)] as HTMLElement[],
     choose: (name: string, option: string) => {
       const s = [...dialog().querySelectorAll("select")].find((x) => x.getAttribute("aria-label") === name) as HTMLSelectElement;
       s.selectedIndex = [...s.options].findIndex((o) => o.textContent === option);
@@ -69,64 +83,157 @@ const alone = async (kv: [string, unknown][] = [], html = page()) => {
   return p;
 };
 const stored = (p: Person, table = "visits") => [...p.kv].filter(([k]) => k.startsWith(`tb:${table}:`)).map(([, v]) => v as Rec);
-
-/** Opens the app again with what it stored. */
+const all = (p: Person) => api(p).visits.all().map((v) => `${v.what} ${v.status} ${v.due}`);
+/** Opens the app again with what it stored, as a later version of it when `html` is given. */
 const again = (p: Person, html?: string) => alone([...p.kv], html);
 
+/** A later version of the app: three fields have another name, and two words of a choice too. */
+const NOW = {
+  one: "visit", title: "what", moved: { cost: "price: number", state: "status: choice: Planned | Doing | Done", when: "due: date" }, was: { state: { Doing: "Under way", Done: "Finished" } },
+  fields: { what: "text!", place: "link: places", when: "date", state: "choice: Planned | Under way | Finished", currency: FIELDS.currency, cost: "number", amount: "number", total: "worked: cost times amount", photos: "files", outcome: "text", repeats: "repeat: when | outcome" },
+};
+const LATER = page(NOW);
+
+const WEEKLY = visit("a", { repeats: "Every week", photos: [file("filefile1"), file("filefile2")], outcome: "ok" });
+
+/** Brings a spreadsheet in from the Records window, up to what the check says. */
+const bring = async (p: Person, csv: string, same?: string) => {
+  const h = hand(p, "records");
+  await h.open();
+  if (p.kv.size) await h.press("Bring in from");
+  await h.drop("visits.csv", csv);
+  await h.title("Match the columns");
+  await h.press("Next");
+  if (same) { await h.title("Check before you bring them in"); await h.pick(same); }
+  return h;
+};
+const takeBack = async (p: Person) => {
+  const h = hand(p, "records");
+  await h.open();
+  await h.title("Records");
+  await h.press("Take back");
+  await h.title("Take this back?");
+  const asked = h.text();
+  await h.press("Take it back");
+  await h.title("Records");
+  return asked;
+};
+
 describe("an import and records that come back", () => {
-  const CSV = "What,Due,Status,Repeats\r\nBoiler,2099-01-05,Planned,Every week\r\nRoof,2099-02-01,Planned,\r\n";
-  const bring = async (p: Person, first = true) => {
-    const h = hand(p, "records");
-    await h.open();
-    if (!first) await h.press("Bring in");
-    await h.drop("visits.csv", CSV);
-    await h.title("Match the columns");
-    if (!first) h.choose("Records that are here already", "x");
-    await h.press("Next");
+  it("takes back what was brought in, and leaves the next one that was made here", async () => {
+    const p = await alone(), h = await bring(p, "What,Due,Status,Repeats\r\nBoiler,2099-01-05,Planned,Every week\r\nRoof,2099-02-01,Planned,\r\n");
     await h.press("Bring in 2");
     await h.title("Done");
-  };
-
-  it("takes back what was brought in, and leaves the next one that was made here", async () => {
-    const p = await alone();
-    await bring(p);
     const boiler = api(p).visits.all().find((v) => v.what === "Boiler") as Rec;
     api(p).visits.update(boiler.id, { status: "Done" });
     expect(api(p).visits.next(boiler.id)).toMatchObject({ what: "Boiler", status: "Planned", due: "2099-01-12" });
     await wait(() => expect(stored(p)).toHaveLength(3));
+    // The next one is this app's own: it did not come from the spreadsheet.
     expect(stored(p).filter((r) => r.broughtIn).map((r) => r.what).sort()).toEqual(["Boiler", "Roof"]);
 
-    const q = await again(p), h = hand(q, "records");
-    await h.open();
-    await h.title("Records");
-    console.log(h.text());
-    await h.press("Take back");
-    await h.title("Take this back?");
-    console.log(h.text());
-    await h.press("Take it back");
-    await h.title("Records");
-    console.log(stored(q));
+    const q = await again(p);
+    expect(await takeBack(q)).toContain("1 visit is removed.");
+    await wait(() => expect(all(q)).toEqual(["Boiler Done 2099-01-05", "Boiler Planned 2099-01-12"]));
+  });
+
+  it("makes the next one when a spreadsheet says that one is done, and takes that back too", async () => {
+    const p = await alone([WEEKLY]), h = await bring(p, "What,Status\r\na,Done\r\n", "Update them");
+    await h.say("1 visit comes back on the next date.");
+    await h.press("Update 1");
+    await h.title("Done");
+    await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
+    // What a visit is done with stays with it.
+    expect(api(p).visits.all()[1]).toMatchObject({ repeats: "Every week", photos: [], outcome: "" });
+
+    const q = await again(p);
+    await takeBack(q);
+    await wait(() => expect(all(q)).toEqual(["a Planned 2099-01-05"]));
+    expect(api(q).visits.get("a")).toMatchObject({ repeats: "Every week", photos: [{ id: "filefile1" }, { id: "filefile2" }] });
+  });
+
+  it("does both with Undo at once", async () => {
+    const p = await alone([WEEKLY]), h = await bring(p, "What,Status\r\na,Done\r\n", "Update them");
+    await h.press("Update 1");
+    await h.title("Done");
+    await wait(() => expect(all(p)).toHaveLength(2));
+    await h.press("Undo");
+    await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05"]));
   });
 });
 
-describe("what was kept before a field got another name", () => {
-  const NOW = {
-    one: "visit", title: "what", moved: { cost: "price: number", state: "status: choice: Planned | Doing | Done", when: "due: date" }, was: { state: { Doing: "Under way", Done: "Finished" } },
-    fields: { what: "text!", place: "link: places", when: "date", state: "choice: Planned | Under way | Finished", currency: FIELDS.currency, cost: "number", amount: "number", total: "worked: cost times amount", photos: "files", outcome: "text", repeats: "repeat: when | outcome" },
-  };
-  const report = { title: "Costs", span: "all", parts: [
-    { table: "visits", of: "price", look: "figure" }, { table: "visits", of: "price", look: "figure", only: { field: "status", is: "done" } }, { table: "visits", by: "status", look: "bars" },
-  ] };
+describe("what was kept before fields and words got other names", () => {
   it("a saved report still says what it said", async () => {
+    const report = { title: "Costs", span: "all", parts: [
+      { table: "visits", of: "price", look: "figure" }, { table: "visits", of: "price", look: "figure", only: { field: "status", is: "done" } }, { table: "visits", by: "status", look: "bars" },
+    ] };
     const kv = [visit("a", { status: "Done", price: 5 }), visit("b", { status: "Doing", price: 7 }), ["rp:r1", report] as [string, unknown]];
-    for (const html of [page(), page(NOW)]) {
-      const p = await alone(kv, html), h = hand(p, "reports");
+    for (const [html, now] of [[page(), [["Doing", "1"], ["Done", "1"]]], [LATER, [["Under way", "1"], ["Finished", "1"]]]] as const) {
+      const h = hand(await alone(kv, html), "reports");
       await h.open();
-      await wait(() => expect(h.text()).toContain("New report"));
+      await h.say("New report");
       await wait(() => h.choose("Report", "Costs"));
-      await wait(() => expect(h.figures()).toHaveLength(2));
-      console.log(h.figures(), h.bars());
+      await wait(() => expect(h.figures().map((f) => f[1])).toEqual(["12", "5"]));
+      expect(h.bars().filter(([, n]) => n !== "0")).toEqual(now);
     }
+  });
+
+  it("a saved copy is put back whole", async () => {
+    const p = await alone([WEEKLY, visit("b", { due: "2099-01-31", repeats: "Every month" }), ["fl:filefile1", { type: "image/png", data: "AAAA" }]]), h = hand(p, "records");
+    api(p).visits.update("b", { status: "Done" });
+    await wait(() => expect(stored(p)).toHaveLength(3));
+    await h.open();
+    await h.press("Save a copy of everything");
+    await wait(() => expect(p.saved).toHaveLength(1));
+
+    const q = await alone([], LATER), k = hand(q, "records");
+    await k.open();
+    if (k.text().startsWith("Bring in from")) await k.press("Back");
+    await k.press("Put a copy back");
+    await k.give("copy.json", await (p.saved[0] as { text(): Promise<string> }).text());
+    await k.press("Add 3");
+    await k.title("Done");
+    const visits = api(q).visits.all() as (Rec & { state: string; when: string; cost: number })[];
+    expect(visits.map((v) => [v.id, v.state, v.when, v.cost, v.repeats])).toEqual([["a", "Planned", "2099-01-05", 10, "Every week"], ["b", "Finished", "2099-01-31", 10, "Does not repeat"], ["b_r2", "Planned", "2099-02-28", 10, "Every month"]]);
+    expect(visits[0]?.photos).toHaveLength(2);
+    // The day of the month that it started from came along: March has a 31st again.
+    api(q).visits.update("b_r2", { state: "Finished" });
+    expect(api(q).visits.next("b_r2")).toMatchObject({ when: "2099-03-31" });
+  });
+
+  it("a spreadsheet saved from the earlier version fits by itself", async () => {
+    const p = await alone([WEEKLY, visit("b", { currency: "INR", status: "Doing", price: 1234.5 })]), h = hand(p, "records");
+    await h.open();
+    await h.press("Print or save the visits");
+    await h.press("Save as .csv");
+    await wait(() => expect(p.saved).toHaveLength(1));
+    const q = await alone([], LATER), k = await bring(q, await (p.saved[0] as { text(): Promise<string> }).text());
+    await k.press("Bring in 2");
+    await k.title("Done");
+    expect(api(q).visits.all()).toMatchObject([{ what: "a", state: "Planned", when: "2099-01-05", cost: 10, currency: "EUR", repeats: "Every week" }, { what: "b", state: "Under way", when: "2099-01-05", cost: 1234.5, currency: "INR" }]);
+  });
+
+  it("an import from before is taken back", async () => {
+    const p = await alone([WEEKLY]), h = await bring(p, "What,Due,Status,Price,Currency\r\nx,2099-01-05,Done,5,EUR\r\na,2099-01-05,Doing,99,INR\r\n", "Update them");
+    await h.press("Bring in 2");
+    await h.title("Done");
+    await wait(() => expect(stored(p)).toHaveLength(2));
+    const q = await again(p, LATER);
+    expect(api(q).visits.get("a")).toMatchObject({ state: "Under way", cost: 99, currency: "INR" });
+    const asked = await takeBack(q);
+    expect(asked).toContain("1 visit is removed and 1 goes back to what it was.");
+    expect(asked).not.toContain("changed since");
+    await wait(() => expect(api(q).visits.all()).toMatchObject([{ id: "a", state: "Planned", cost: 10, currency: "EUR", repeats: "Every week" }]));
+  });
+
+  it("but not what somebody changed since", async () => {
+    const p = await alone([visit("mine")]), h = await bring(p, "What,Due,Status\r\nx,2099-01-05,Doing\r\ny,2099-01-05,Doing\r\n");
+    await h.press("Bring in 2");
+    await h.title("Done");
+    await wait(() => expect(stored(p)).toHaveLength(3));
+    const q = await again(p, LATER), x = api(q).visits.all().find((v) => v.what === "x") as Rec;
+    api(q).visits.update(x.id, { state: "Finished" });
+    expect(await takeBack(q)).toContain("1 was changed since and stays");
+    await wait(() => expect(api(q).visits.all().map((v) => v.what)).toEqual(["mine", "x"]));
   });
 });
 
@@ -136,17 +243,93 @@ describe("a report on amounts of several currencies", () => {
     await h.open();
     await wait(() => expect(h.figures().length).toBeGreaterThan(1));
     expect(h.figures()).toEqual([["Visits", "3"], ["Total total, EUR", "20"], ["Total total, INR", "2,000"]]);
-    await h.press("New report"); await h.title("New report"); await h.press("Add a figure or chart");
-    h.choose("Count", "Total price");
-    console.log(h.text());
   });
 });
 
 describe("Undo on a sample", () => {
-  it("puts a changed one back", async () => {
+  it("puts a changed one back once the person has records of their own", async () => {
     const p = await alone([visit("mine"), ["samples/v1", { v: 1, rows: { visits: [{ ...(visit("s1")[1] as object), demo: true, photos: [file("filefile1")] }] }, changed: [] }]]);
     const { visits } = api(p), was = visits.get("s1") as Rec, now = visits.update("s1", { photos: [], status: "Done", repeats: "Every week" }) as Rec;
-    console.log(visits.all(), now);
-    console.log(visits.restore(was, now), visits.all());
+    expect(visits.restore(was, now)).toMatchObject({ status: "Planned" });
+    expect(visits.get("s1")).toMatchObject({ status: "Planned", repeats: "Does not repeat", photos: [{ id: "filefile1" }] });
+  });
+});
+
+describe("a worked-out field in the table of many", () => {
+  it("is shown, found and sorted by, and cannot be set", async () => {
+    const p = await alone([visit("a"), visit("b", { price: 3 }), visit("c", { price: 7, amount: 111 })]), h = hand(p, "records");
+    await h.open();
+    await h.press("Open the table");
+    await h.title("Look after many at once");
+    await wait(() => expect(h.rows()).toHaveLength(3));
+    expect(h.rows().map((r) => /(20|6|777)\D*$/.exec(r.replace(/,/g, ""))?.[1] ?? r)).toEqual(["20", "6", "777"]);
+    h.all(".rows .line span")[0]?.click();
+    await h.press("Change a field");
+    const field = h.all("select").find((x) => x.getAttribute("aria-label") === "Field to change") as HTMLSelectElement;
+    expect([...field.options].map((o) => o.textContent)).toEqual(expect.arrayContaining(["Price", "Amount"]));
+    expect([...field.options].map((o) => o.textContent)).not.toContain("Total");
+  });
+});
+
+describe("a team", () => {
+  const team = async (kv: [string, unknown][], more: object = {}) => {
+    const o = office(draft(), more), a = o.person("Asha", "member", { kv }), b = o.person("Ben");
+    const bar = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await bar(a, "Only you");
+    a.press("Share");
+    await bar(a, "Share this app");
+    a.press(`Share with my ${kv.filter(([k]) => k.startsWith("tb:")).length} record`);
+    await bar(a, "Shared with Sales");
+    await bar(b, "Asha shares");
+    b.press("Open the shared records");
+    await wait(() => expect(all(b)).toEqual(all(a)));
+    return { o, a, b, bar };
+  };
+  const photos = (p: Person, id: string) => ((api(p).visits.get(id)?.photos ?? []) as { id: string }[]).map((f) => f.id).sort();
+
+  for (const [how, offline] of [["at the same moment as", false], ["without a connection, while", true]] as const) it(`finishes a visit that comes back ${how} somebody adds a photo to it`, async () => {
+    const { a, b, bar } = await team([visit("a", { repeats: "Every week", photos: [file("filefile1")] }), ["fl:filefile1", { type: "image/png", data: "AAAA" }]]);
+    if (offline) a.portal = "down";
+    api(a).visits.update("a", { status: "Done", photos: [file("filefile1"), file("filefile2")] });
+    if (offline) await bar(a, "You are offline");
+    api(b).visits.update("a", { photos: [file("filefile1"), file("filefile3")], outcome: "ok" });
+    await wait(() => expect(photos(b, "a")).toHaveLength(2));
+    if (offline) await new Promise((r) => setTimeout(r, 50));
+    a.portal = "up";
+    a.win.dispatchEvent(new a.win.Event("online") as never);
+    for (const p of [a, b]) {
+      await vi.waitFor(() => expect(photos(p, "a")).toEqual(["filefile1", "filefile2", "filefile3"]), { timeout: 8000, interval: 20 });
+      expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]);
+      expect(api(p).visits.get("a")).toMatchObject({ outcome: "ok" });
+    }
+  }, 15_000);
+
+  it("takes an import back that a teammate has worked on, and leaves the rest of the team's work", async () => {
+    const { a, b } = await team([visit("a")]), h = hand(a, "records");
+    await h.open();
+    await h.press("Bring in from");
+    await h.drop("visits.csv", "What,Due,Status,Repeats\r\nx,2099-01-05,Planned,Every week\r\ny,2099-01-05,Planned,\r\n");
+    await h.press("Next");
+    await h.press("Bring in 2");
+    await h.title("Done");
+    await h.press("Done");
+    await wait(() => expect(all(b)).toHaveLength(3));
+    api(b).visits.update(api(b).visits.all().find((v) => v.what === "x")?.id ?? "", { status: "Done" });
+    await wait(() => expect(all(a)).toHaveLength(4));
+    expect(await takeBack(a)).toContain("1 was changed since and stays");
+    for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05", "x Done 2099-01-05", "x Planned 2099-01-12"]));
+  });
+
+  it("has one next visit, also when a finished one is put back from its history and finished again", async () => {
+    const { o, a, b } = await team([visit("a", { repeats: "Every week" })], { levels: true });
+    api(a).visits.update("a", { status: "Done" });
+    await wait(() => expect(all(b)).toHaveLength(2));
+    const [name, room] = [...o.rooms].find(([n]) => n.endsWith(".t-visits")) as [string, { head: number; entries: Record<string, { value: object }> }];
+    const was = room.entries.a as { value: object };
+    room.entries.a = { ...was, value: { ...was.value, status: "Planned", repeats: "Every week" }, seq: ++room.head, at: Date.now(), by: "Ben" } as never;
+    o.changed(name, room.head, "older");
+    for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05", "a Planned 2099-01-12"]));
+    api(b).visits.update("a", { status: "Done" });
+    for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
   });
 });

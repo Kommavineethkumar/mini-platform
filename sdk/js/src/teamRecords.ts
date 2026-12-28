@@ -1095,7 +1095,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         if (room.readOnly) throw new Error(READ_ONLY);
         if (theirs(t, id)) throw new Error(OWN_ONLY);
         files?.wrote(t, value, base);
-        try { await room.update(id, value, base ? { base } : undefined); files?.look(); } catch (e) { throw plain(e); }
+        try {
+          try { await room.update(id, value, base ? { base } : undefined); }
+          catch (e) {
+            // Somebody changed it at the same moment. Where both changes fit, as when each put a photo on it, both are kept.
+            const there = e instanceof CollabConflictError && base ? room.get(id) : undefined, both = there && base ? takeApart(base, value, there.value) : undefined;
+            if (!there || !both?.send || both.fields.length) throw e;
+            await room.update(id, both.send, { base: there.value });
+            if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
+          }
+          files?.look();
+        } catch (e) { throw plain(e); }
       },
       async remove(id) {
         const room = roomOf(t);

@@ -1477,7 +1477,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               const is = (a: AppRecord, b: AppRecord, name: string) => JSON.stringify(a[name]) === JSON.stringify(b[name]);
               const mine = t.fields.filter((f) => !is(r, after, f.name));
               if (!from || mine.some((f) => !is(from, after, f.name))) return null;
-              return change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])));
+              const back = change(from.id, Object.fromEntries(mine.map((f) => [f.name, r[f.name]])));
+              // Set to come back and finished in one go: taking the finish back gives it the repeat of the next one, which it did not have.
+              const again = t.fields.filter((f) => f.repeat && !mine.includes(f) && !is(r, back, f.name));
+              return again.length ? change(from.id, Object.fromEntries(again.map((f) => [f.name, r[f.name]]))) : back;
             }
             // A teammate put it back already, and may have gone on with it: it stays as they have it.
             const there = removed.has(r.id) && live(t.name).get(r.id);
