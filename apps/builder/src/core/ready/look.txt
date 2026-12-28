@@ -17,7 +17,7 @@ li.row:hover { background: none; } /* Mini's own .row has a fill too: one is eno
 .due { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hot { color: var(--danger); }
 .tag { white-space: nowrap; }
-.tag.hot { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.tag.hot { background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .tag.wait { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); }
 .tag.calm { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }
 .tick-box { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-inline: -5px -3px; cursor: pointer; }
@@ -78,6 +78,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }
 #editor-form { display: grid; gap: 18px; }
+#editor-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 @media (min-width: 761px) { .lanes.mk-lanes .lane { flex-basis: 180px; } }
 /* A small window: names and the search get a line of their own. */

@@ -136,6 +136,7 @@ export function installedHost(): InstalledHost {
     "host.event": [],
     "events.status": [],
     "shared.info": [],
+    "shared.rolesOpen": [],
   };
   const pageHeard: Array<(what: "leaving" | "back") => void> = [];
   const tellPage = (what: "leaving" | "back") => {
@@ -449,7 +450,7 @@ export function installedHost(): InstalledHost {
         },
         post: (type, payload) => {
           // The team script's own; its "toast" gives back words that were not sent, also when Mini has left this app's workspace.
-          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask", "shared.roles", "toast"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");

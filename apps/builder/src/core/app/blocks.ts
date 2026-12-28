@@ -226,10 +226,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled");
   const columns = (options.columns || []).map(String), lanes = [...new Set([...columns, ...records.map(inLane)])];
   s.can = Boolean(options.onMove);
+  const fixed = (x) => !s.can || Boolean(options.fixed && options.fixed(x));
   s.columns = columns;
   s.move = (id, to) => {
     const x = records.find((v) => String(v.id) === id);
-    if (!x || !s.can || to === undefined || inLane(x) === to) return;
+    if (!x || fixed(x) || to === undefined || inLane(x) === to) return;
     if (!s.said) document.body.append(s.said = miniEl("div", "mk-said", "", { role: "status" }));
     s.said.textContent = name(x) + " moved to " + to;
     clearTimeout(s.quiet);
@@ -242,11 +243,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const part = miniEl("section", "lane", null, { "aria-label": title + ", " + mine.length, "data-lane": lane }), head = miniEl("header", "mk-top"), list = miniEl("ul", "list");
     head.append(miniEl("h2", "", title), miniEl("span", "tag", mine.length));
     for (const x of mine) {
-      const id = String(x.id), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": s.can ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
-      const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": s.can ? "[ ]" : null }) : miniEl("span", "mk-open", name(x));
+      const id = String(x.id), moves = !fixed(x), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": moves ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
+      const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": moves ? "[ ]" : null }) : miniEl("span", "mk-open", name(x));
       if (options.onOpen) open.addEventListener("click", () => options.onOpen(x.id));
       foot.append(miniEl("span", "sub", sub === null || sub === undefined ? "" : sub));
-      if (s.can) {
+      if (moves) {
         const to = miniEl("select", "mk-move", null, { "aria-label": "Move " + name(x) + " to", "data-k": "m:" + id });
         to.append(miniEl("option", "", "Move", { value: "", selected: "", hidden: "" }));
         for (const c of columns) if (c !== lane) to.append(miniEl("option", "", c, { value: c }));
@@ -254,7 +255,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         foot.append(to);
       }
       li.append(open);
-      if (s.can || sub) li.append(foot);
+      if (moves || sub) li.append(foot);
       list.append(li);
     }
     part.append(head, mine.length ? list : miniEl("p", "sub", options.empty || "Nothing here"));
@@ -277,7 +278,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   el.addEventListener("pointerdown", (e) => {
     const li = e.target.closest(".mk-card");
-    if (!li || !s.can || e.button || e.pointerType === "touch" || e.target.closest("select")) return;
+    if (!li || !li.hasAttribute("data-move") || e.button || e.pointerType === "touch" || e.target.closest("select")) return;
     const b = li.getBoundingClientRect();
     d = { li, id: li.getAttribute("data-id"), x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width };
     document.addEventListener("selectstart", hush, true);

@@ -160,9 +160,9 @@ function sendBack(r) {
 function setUp(r) {
   say("It is set up", false, (by) => {
     const has = hasIt(r), values = { level: r.level, until: r.until, since: today() };
-    const was = has && { level: has.level, until: has.until, since: has.since }, got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, who: r.who, system: r.system, state: "Has it" });
-    TABLES.asks.update(r.id, { state: "Done", doneBy: by });
-    undoToast(`${r.who} has ${systemOf(r).name}`, () => { TABLES.asks.update(r.id, { state: "Approved", doneBy: "" }); if (was) TABLES.access.update(has.id, was); else TABLES.access.remove(got.id); });
+    const was = has && TABLES.access.get(has.id), asked = TABLES.asks.get(r.id), got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, who: r.who, system: r.system, state: "Has it" });
+    const done = [["asks", asked, TABLES.asks.update(r.id, { state: "Done", doneBy: by })], ...(was ? [["access", was, got]] : [])];
+    undoToast(`${r.who} has ${systemOf(r).name}`, () => { takeBack(done); if (!was) TABLES.access.remove(got.id); });
   });
 }
 const takenAway = (a) => say("It is taken away", false, (by) => changeAll("access", [[a.id, { state: "Taken away", ended: today(), endedBy: by }]], `${a.who} no longer has ${systemOf(a).name}`));
@@ -212,9 +212,9 @@ const peopleHere = () => [...new Map(rows("access").map((a) => [a.who.trim().toL
 function pick(way, key) { by = way; picked = key; detail = true; save("by", way); save("picked", key); show("has"); }
 /** All they have is to take away, and what they asked for is sent back. */
 function leaving(who) {
-  const has = held().filter((a) => same(a.who, who) && a.state === "Has it").map((a) => ["access", a.id, { state: "To take away" }, { state: "Has it" }]), asked = rows("asks").filter((r) => isOpen(r) && same(r.who, who)).map((r) => ["asks", r.id, { state: "Sent back", answer: `${who} is leaving.` }, { state: r.state, answer: r.answer }]), all = [...has, ...asked];
-  for (const [table, id, now] of all) TABLES[table].update(id, now);
-  undoToast(`${count(has.length, "thing")} to take away from ${first(who)}`, () => { for (const [table, id, , was] of all) TABLES[table].update(id, was); });
+  const has = held().filter((a) => same(a.who, who) && a.state === "Has it").map((a) => ["access", a.id, { state: "To take away" }]), asked = rows("asks").filter((r) => isOpen(r) && same(r.who, who)).map((r) => ["asks", r.id, { state: "Sent back", answer: `${who} is leaving.` }]);
+  const done = [...has, ...asked].map(([table, id, now]) => [table, TABLES[table].get(id), TABLES[table].update(id, now)]);
+  undoToast(`${count(has.length, "thing")} to take away from ${first(who)}`, () => takeBack(done));
 }
 function drawHas() {
   const words = $("find").value.trim().toLowerCase(), who = by === "who", hit = (...x) => !words || x.join(" ").toLowerCase().includes(words);
@@ -257,8 +257,9 @@ const answers = (r) => partsOf("checks", "review", r.id);
 function openLines(r) { const said = new Set(answers(r).map((c) => c.access)); return rows("access").filter((a) => a.state === "Has it" && (!a.since || a.since <= r.began) && !said.has(a.id) && !!a.demo === !!r.demo); }
 function answer(r, lines, said) {
   say(said, false, (who) => {
-    const made = lines.map((a) => { if (said === "Take away") TABLES.access.update(a.id, { state: "To take away" }); return add("checks", { review: r.id, access: a.id, who: a.who, system: systemOf(a).name, level: a.level, said, by: who, on: today() }); });
-    undoToast(lines.length > 1 ? `${lines.length} are kept` : `${lines[0].who} ${said === "Keep" ? "keeps" : "loses"} ${systemOf(lines[0]).name}`, () => { for (const c of made) TABLES.checks.remove(c.id); if (said === "Take away") for (const a of lines) TABLES.access.update(a.id, { state: "Has it" }); });
+    const done = said === "Take away" ? lines.map((a) => ["access", TABLES.access.get(a.id), TABLES.access.update(a.id, { state: "To take away" })]) : [];
+    const made = lines.map((a) => add("checks", { review: r.id, access: a.id, who: a.who, system: systemOf(a).name, level: a.level, said, by: who, on: today() }));
+    undoToast(lines.length > 1 ? `${lines.length} are kept` : `${lines[0].who} ${said === "Keep" ? "keeps" : "loses"} ${systemOf(lines[0]).name}`, () => { for (const c of made) TABLES.checks.remove(c.id); takeBack(done); });
   });
 }
 const sums = (r) => { const c = answers(r), away = c.filter((x) => x.said === "Take away").length; return line(`${c.length - away} kept`, `${away} taken away`); };
