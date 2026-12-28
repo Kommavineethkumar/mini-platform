@@ -267,6 +267,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
+- **What is read is each person's own line.** In Notices a person has one record with a line for each notice: its round and what they answered. So
+  people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
+  time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
+  notice away on their own computer and isn't counted. The page says that everybody can see who has read what.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
