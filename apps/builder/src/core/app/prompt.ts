@@ -128,7 +128,7 @@ HARD RULES
 - Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
-MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch and show a plain message)
+MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
 - mini.notify("short text"): a notification. From the page only while the app is open; a scheduled job's is shown also while it is closed.
 - await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address and site as plain text inside the call. The person is asked to allow each site.
 - await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press or a scheduled job only; on a button, with a "Thinking…" state.
@@ -148,7 +148,7 @@ ${RECORDS_BUILD_TEXT}
 ${EVERYDAY_TEXT}
 
 THE PAGE
-- One primary button per view. Everything a person presses is at least 28px high (a checkbox already is).
+- One primary button per view. Whatever is pressed is at least 28px high.
 - With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views ("3 open deals") is a button that opens the other view there.
 - Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.

@@ -191,7 +191,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
       if (says.textContent !== text) says.textContent = text;
       // Nothing to see: the words are what the page says now, and the way back is a real button with what it brings.
-      const none = api.active && !out.length, way = none && records.length > 1 ? "Show all " + records.length : none ? "Show all" : "Clear";
+      const none = api.active && !out.length, way = none && records.length > 1 && !own ? "Show all " + records.length : none ? "Show all" : "Clear";
       line.classList.toggle("none", none);
       clear.classList.toggle("quiet", !none);
       if (clear.textContent !== way) clear.textContent = way;
