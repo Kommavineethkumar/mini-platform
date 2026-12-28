@@ -525,6 +525,17 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
 
+### Are you coming?
+
+Added 2026-12-29. Whoever is put on an event in Schedule is asked there, on the event. Someone who comes in now and then, a parent or a volunteer, may not open Schedule for weeks, and the Portal sends no notification for an entry in an app's room. So the inbox lists these itself, first under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxInvites.ts`).
+
+- **What is listed:** events by a teammate in the next 60 days that the person is on and has not answered, or whose time changed after they answered, in every workspace and project of the inbox's team where they can make changes. The soonest first, at most eight for one place; the others come up when their turn does. Each counts on the bell.
+- **Answered in the row** with Coming, Maybe or Can’t, and Undo. It writes the entry Schedule itself writes, by Schedule's own rules (`state/inboxInvitesLogic.ts` reads `apps/schedule/src/replies.ts`), so the host sees it at once. Opening the row opens the event on its day.
+- **A series is asked about once:** its next time, and not again after any of its times was answered. A weekly meeting never fills the inbox.
+- **Skip** takes it out of the inbox on this computer and leaves it asked in Schedule. A new time asks again.
+- **Who is not asked:** somebody who may only look, a host about their own event, and anybody about an event that has begun. An "Only me" event is never read. Nothing shows while Mini is locked or the person is presenting, or where Schedule is off.
+- **When it is read:** the place in front when it comes in front, every place when the inbox opens, and a place again once a change there is over.
+
 ### Asked of everyone
 
 Added 2026-12-25. A poll and a look back name nobody, so the Portal sends no notification for them, and Home shows only those of the place in front. The inbox lists them itself, under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxEveryone.ts`).
