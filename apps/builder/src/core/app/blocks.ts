@@ -180,7 +180,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
   };
   for (const name of Object.keys(t.fields)) {
-    if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
+    if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && (name !== t.title || !(skip && skip.includes(name)) || /!/.test(String(t.fields[name])))) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1").replace(/^repeat\b[\s\S]*/i, "choice: ${REPEAT_OPTIONS.join("|")}")) || [];
     const word = String(m[1]).toLowerCase(), many = word === "files", type = many ? "file" : word, more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);

@@ -156,6 +156,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
       figures: p.figures,
       facts: p.facts.map(named),
       texts: p.texts.map(named),
+      acts: p.acts,
       lists: p.lists,
     }];
   }));
@@ -183,6 +184,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
+    ...(spec.own ? [part("What the app fills in itself, so the form does not ask.", "OWN", spec.own)] : []),
     ...(Object.keys(first).length ? [part("What has to be there before one of these can be added, and the field that points at it.", "FIRST", first)] : []),
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
     `/** The line under the app's name. */\nconst headline = ${spec.headline.js.trim()};`,
@@ -212,6 +214,9 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   if (spec.reminders) uses.add("remind");
   for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
+  if (spec.own) uses.add("own");
+  if (Object.values(spec.pages).some((p) => p.acts)) uses.add("acts");
+  if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.stays))) uses.add("stays");
   // Helpers an app's own words call.
   for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/], ["often", /\boften\(/],
     ["face", /\b(?:face|faces|weekStrip)\(/], ["faces", /\b(?:faces|weekStrip)\(/], ["week", /\bweekStrip\(/], ["mark", /\bmark\(/], ["leaf", /\bleaf\(/], ["ring", /\bring\(/], ["cover", /\bcover\(/], ["mix", /\bmixBar\(/]] as const) if (call.test(own)) uses.add(part);
