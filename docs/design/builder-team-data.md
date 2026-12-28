@@ -71,6 +71,7 @@ While records are shared, the one a person has open is a shared item of Mini's, 
 
 - Teammates see who has it open, in "Here now" and as faces in the view's header, and can go there. It can be kept on the team shelf and
   linked to: **Copy link** in the view's options, and it can be put in a message in any app.
+  Where not everyone may see the records ([who can do what](#who-can-do-what)), these places call it what it is, "A request", and not its name.
 - **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
   view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
 - Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
