@@ -85,6 +85,8 @@ export const lab = {
   settingsFail: false,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onVisibility: undefined as ((v: boolean) => void) | undefined,
+  /** The page is in another workspace or project now. */
+  onScope: undefined as ((s: { key: string; kind: string }) => void) | undefined,
   /** What the view is opened with. */
   onParams: undefined as ((p: unknown) => void) | undefined,
   /** What other apps answer, and which apps are here. */
@@ -229,7 +231,7 @@ export const sdkMock = (real: object) => ({
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
       },
-      onScope: () => () => {},
+      onScope: (cb: (s: { key: string; kind: string }) => void) => { lab.onScope = cb; return () => { lab.onScope = undefined; }; },
       scope: () => lab.shared.scope,
     },
     get ui() { return { setTitle: () => {}, openView: lab.openView, besideItem: (item: unknown) => { lab.besideItems.push(item); return () => {}; }, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },

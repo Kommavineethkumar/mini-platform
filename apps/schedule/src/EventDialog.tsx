@@ -145,6 +145,8 @@ export interface EventDialogProps {
   about?: { said: string; title?: string; open?: () => void; more?: ComponentChildren } | undefined;
   /** What the date and the times were read from, when another app sent words and not a time. Gone once they are changed. */
   said?: string | undefined;
+  /** What the notes were filled in with, for each choice of who sees it: they go along with the choice until the person writes in them. */
+  notesFor?: Readonly<Record<Visibility, string>> | undefined;
   /** The apps here, for the name of the one an event came from. */
   apps?: AppHere[] | null;
   /** Opens the thing the event was made from. */
@@ -228,7 +230,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, notesFor, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -789,7 +791,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               <span class="lbl">Who can see it</span>
               {readOnly
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
-                : <Segmented kind="choice" label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
+                : <Segmented kind="choice" label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility, ...(notesFor && draft.notes === notesFor[draft.visibility] ? { notes: notesFor[visibility] } : {}) })} />}
               {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>

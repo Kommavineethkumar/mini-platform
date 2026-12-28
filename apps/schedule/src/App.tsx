@@ -137,7 +137,7 @@ import { sinceSaid } from "./earlier";
 import { dayLabel, samePerson, takesTimeOf } from "./freeTime";
 import { addThing, bringTo, broughtTo, countSaid, sameKey, type BringTo } from "./bring";
 import { lastEnded } from "./bringChanged";
-import { followDraft, hasSomething } from "./followUp";
+import { followDraft, followNotesFor, hasSomething } from "./followUp";
 import { duringOf, onNow } from "./during";
 import { DuringCard } from "./DuringCard";
 import { BESIDE_VIEW, MeetingBeside, besideOf, isBeside } from "./MeetingBeside";
@@ -236,7 +236,7 @@ import { localeHour12, localeWeekStart } from "./locale";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "year" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The same, when it is a meeting everyone sees: the two become one family (talk.ts). */ after?: Pick<Meeting, "event" | "start">; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The same, when it is a meeting everyone sees: the two become one family (talk.ts). */ after?: Pick<Meeting, "event" | "start">; /** What its notes were filled in with, for each choice of who sees it. */ notesFor?: Record<Visibility, string>; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
 /** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
 interface Arrival { key: string; sent: Sent; /** The dates of a web page (fromPage.ts). */ page?: FromPage }
 /** More than this many at once are not looked at one by one. */
@@ -663,6 +663,7 @@ export function App() {
       setOpenFailure(null);
       setPrivateRecovery(null);
       setNotice(null);
+      setInfo(null); setAskCover(null);
       setQueuedGridRoom(undefined);
       undos.current.clear();
       showAdded.current = null;
@@ -2109,7 +2110,7 @@ export function App() {
     if (perWeekday(asked, on, weekStart).length > 1) { await saveNewDays(request, target, asked, on); return; }
     const existing = target.get(request.id);
     if (existing) {
-      if (existing.pending) throw new Error(awaitingSync);
+      if (existing.pending) { await joinFamily(request, target, [request.id]); throw new Error(awaitingSync); }
       if (eventFingerprint(existing.value) === eventFingerprint(value)) { await joinFamily(request, target, [request.id]); daysAway.added(request.id, value); return; }
       throw new Error("This event already exists. Check it in the schedule before changing it.");
     }
@@ -2119,8 +2120,9 @@ export function App() {
     await keepWay([request.id]);
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     keepMind([request.id]);
-    if (saved?.pending) throw new Error(awaitingSync);
+    // Offline, what it follows waits to be sent just as the event itself does.
     await joinFamily(request, target, [request.id]);
+    if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     remindOffer.made(value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
@@ -2265,16 +2267,21 @@ export function App() {
     const values = perWeekday(value, on, weekStart), ids = idsFor(request.id, values, () => false);
     const rows = values.map((v, i) => ({ id: ids[i] ?? request.id, value: v }));
     const there = rows.map((r) => target.get(r.id));
-    if (there.some((e) => e?.pending)) throw new Error("The event is queued for syncing and has not been confirmed.");
+    const join = () => joinFamily(request, target, rows.map((r) => r.id));
+    if (there.some((e) => e?.pending)) { await join(); throw new Error("The event is queued for syncing and has not been confirmed."); }
     if (there.some((e, i) => e && eventFingerprint(e.value) !== eventFingerprint(rows[i]?.value ?? value))) throw new Error("This event already exists. Check it in the schedule before changing it.");
     createAttempts.current.set(request, target);
     void labels.follow(rows.map((r) => [request.id, r.id] as const));
-    const written = await writeDays(target, target !== room, rows.filter((_, i) => !there[i]).map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
+    const written = await writeDays(target, target !== room, rows.filter((_, i) => !there[i]).map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 }))).catch(async (e) => {
+      // Offline, what they follow waits to be sent just as they do.
+      if (rows.some((r) => target.get(r.id)?.pending)) await join();
+      throw e;
+    });
     project.made({ id: request.id, private: target !== room, title: value.title });
     await keepWay(rows.map((r) => r.id));
     if (target.scope.kind !== "personal") keepOrigins(rows.map((r) => [r.id, request.draft.from]));
     keepMind(rows.map((r) => r.id));
-    await joinFamily(request, target, rows.map((r) => r.id));
+    await join();
     daysAway.added(request.id, value);
     remindOffer.made(value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, target !== room, false, "").event);
@@ -3422,10 +3429,10 @@ export function App() {
   const leftOver = (s: Stored, over: Meeting) => ({ left: s.private ? NOTHING : talk.left(over), points: s.private ? [] : talk.points(over) });
   /** The New event form for the one that goes on from this time of an event, with the way back to it (doing.ts). */
   const planFollowUp = (s: Stored, over: Meeting) => {
-    const draft = followDraft({ ...leftOver(s, over), event: s.value, day: over.start, when: dayLabel(over.start), now: Date.now(), me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" });
+    const what = leftOver(s, over), draft = followDraft({ ...what, event: s.value, day: over.start, when: dayLabel(over.start), now: Date.now(), me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" });
     const id = crypto.randomUUID();
     setNewLabel({ id, label: labels.of(s.id)?.id });
-    setOpen({ mode: "new", id, copied: true, follows: bringTo(s.id, s.private, !oneOff(s.value), over.day), ...(s.private || talk.readOnly ? {} : { after: { event: s.id, start: over.start } }), draft: { ...draft, from: followsFrom(s.value.title, s.id, over.day) } });
+    setOpen({ mode: "new", id, copied: true, follows: bringTo(s.id, s.private, !oneOff(s.value), over.day), ...(s.private || talk.readOnly ? {} : { after: { event: s.id, start: over.start } }), notesFor: followNotesFor({ ...what, when: dayLabel(over.start) }), draft: { ...draft, from: followsFrom(s.value.title, s.id, over.day) } });
   };
   // Folded under the fields, each with what is in it (dialogLayout.ts).
   const isOver = !!meeting && meeting.end <= now;
@@ -4076,7 +4083,7 @@ export function App() {
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
-          several={several(open)} said={open.sent?.said} sent={!!open.sent || !!open.follows} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
+          several={several(open)} said={open.sent?.said} sent={!!open.sent || !!open.follows} notesFor={open.notesFor} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
           alsoThen={alsoThen(false)}
           remind={remindFor()}
           keptThen={keptThen}

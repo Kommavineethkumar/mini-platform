@@ -39,6 +39,7 @@ export type TalkRoom = CollabRoom<Kept, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
 const NO_WRITE = "Your role can see the points here, but not change them.";
 const CHANGED = "This schedule changed. Open the event again.";
+const NOT_OPENED = "What to talk about could not be loaded.";
 const GONE = "That point was removed a moment ago.";
 const NONE: readonly TalkEntry[] = [];
 /** One room holds all of it; each kind of entry is checked by the module that knows it. */
@@ -137,13 +138,15 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
   const live = useRef<TalkRoom | null>(null);
   const waiting = useRef<{ go: () => void; stop: (e: Error) => void }[]>([]);
   const drafts = useRef(new Map<string, string>());
+  /** The room did not open, or is not there any more: there is nothing to wait for until somebody tries again. */
+  const failedNow = useRef(false), overNow = useRef(false);
   /** Whoever waits for the room to open goes on, or is told why not. */
   const settle = (problem?: string) => { for (const w of waiting.current.splice(0)) if (problem) w.stop(new Error(problem)); else w.go(); };
   useEffect(() => {
     if (!room || !self?.id) return;
     let alive = true;
     let mine: TalkRoom | null = null;
-    setFailed(false);
+    setFailed(false); failedNow.current = false;
     const open = async () => {
       const r = await (mini as { collab: MiniCollab }).collab.room<Kept, never>(TALK_ROOM, { validate: keptProblem, presenceMs: 0, notifySetConfirmation: true /* a swap is only known to count once it is stored */ });
       // The workspace can change while a room opens: points stay with the schedule they were written beside.
@@ -152,7 +155,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       live.current = r;
       setOpened({ of: room, room: r });
     };
-    open().catch(() => { if (alive) { setFailed(true); settle("What to talk about could not be loaded."); } });
+    open().catch(() => { if (alive) { setFailed(true); failedNow.current = true; settle(NOT_OPENED); } });
     return () => { alive = false; live.current = null; mine?.close(); setOpened(null); };
   }, [room, self?.id, attempt]);
   // Another schedule: nothing typed or pressed for the last one is written here.
@@ -164,6 +167,10 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
   const isReady = useRef(ready);
   isReady.current = ready;
   useEffect(() => { if (ready) settle(); }, [ready]);
+  // One that this person may not read any more, or that was closed, does not come back by itself.
+  const over = !room || !self?.id || (mine !== null && (rs.status === "closed" || rs.status === "access-removed"));
+  overNow.current = over;
+  useEffect(() => { if (over) settle(NOT_OPENED); }, [over]);
   const events = useMemo(() => new Map(stored.filter((s) => !s.private).map((s) => [s.id, s.value])), [stored]);
   const names = useMemo(() => new Map(known.filter((p) => !p.id.startsWith("name:")).map((p) => [p.id, p.name])), [known]);
   const talk = useMemo(() => readTalk(ready ? rs.entries as TalkEntry[] : [], events, names), [ready, rs.entries, events, names]);
@@ -201,7 +208,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
   };
   const current = useRef(here);
   current.current = here;
-  const opening = () => (isReady.current ? Promise.resolve() : new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); }));
+  const opening = () => (isReady.current ? Promise.resolve() : failedNow.current || overNow.current ? Promise.reject(new Error(NOT_OPENED)) : new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); }));
   const write = (r: TalkRoom, ops: (TalkOp | LeftOp)[]): Promise<void> => (ops.length > 0 ? r.batch(ops) : Promise.resolve());
   /** Where somebody wrote first, theirs stays and the rest is written. */
   const writeWhereFree = (r: TalkRoom, ops: (TalkOp | LeftOp)[]) => write(r, ops).catch((e) => { if (!(e instanceof CollabConflictError)) throw e; });

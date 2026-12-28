@@ -429,3 +429,18 @@ it("offers to ask whoever covers once the days have begun, with the same days an
   expect(button("Ask Asha to cover…")).toBeUndefined();
   delete collab.away;
 });
+
+it("the offer to ask who covers stays behind with the schedule it was made in", async () => {
+  const away = vi.fn(), collab = mini.collab as MiniCollab;
+  collab.away = away;
+  await start();
+  await openDialog();
+  await type("Who covers for you (optional)", "asha");
+  await share();
+  expect(button("Ask Asha to cover…")).toBeTruthy();
+  await act(async () => { lab.onScope?.({ key: "another", kind: "workspace" }); });
+  await settle();
+  expect(button("Ask Asha to cover…")).toBeUndefined();
+  expect(root.querySelector(".notice")).toBeNull();
+  delete collab.away;
+});
