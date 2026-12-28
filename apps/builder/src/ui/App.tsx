@@ -1,3 +1,6 @@
+import { tablesOf } from "../core/app/records";
+import { sampleAsk, sampleSaid } from "../core/sampleAsk";
+import { SAMPLES_ASKED } from "../core/app/sampleRecords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
@@ -1484,6 +1487,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await openMade({ ...composeApp(spec), plan: planOf(spec) }, { ask: ownListAsk(list), say: OWN_LIST_SAY });
   };
   const sendWithModel = async (ask: string) => {
+    // What the app can do already needs no model (core/sampleAsk.ts). The person's own rows on the stage stay there.
+    const page = (currentDraft.current ?? draft).app;
+    const samples = page && !keptRows.sample ? sampleAsk(ask) : null;
+    if (page && samples && tablesOf(page.html).length > 0) {
+      setStageData(samples === "fill" ? "sample" : "empty");
+      setUnsent(null);
+      setAsked((now) => [...now, { q: ask, say: sampleSaid(samples), told: true, after: page.turns.length }]);
+      return;
+    }
     // With no model a change cannot be made. The words stay in the chat, with the way to a model beside them; the app is as it was.
     if (modelStatus?.access === "none" && host.model) {
       const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
@@ -2721,6 +2733,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     update(kept.length > 0 ? { ...rest, notes: kept } : rest);
     save();
   };
+  // An app that keeps records fills itself with ones that are marked as samples (core/app/sampleRecords.ts).
+  const keepsRecords = useMemo(() => appHtml !== undefined && tablesOf(appHtml).length > 0, [appHtml]);
   const [sampleFailed, setSampleFailed] = useState<string | undefined>(undefined);
   const samplePictures = noCode && !atStart && !running;
   useEffect(() => {
@@ -3079,6 +3093,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             } } : {})}
             {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
             words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.before(draft.projectId) : undefined }}
+            {...(asked.some((a) => a.told) ? { atOnce: asked.filter((a) => a.told) } : {})}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -3099,7 +3114,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app
               ? (previewMod
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                    onWidth={setStageWidth} sample={keptRows.sample ?? sample} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
+                    onWidth={setStageWidth} sample={keptRows.sample ?? (keepsRecords ? SAMPLES_ASKED : sample)} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
