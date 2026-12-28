@@ -118,7 +118,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 Some things people need are no list of records: a workout timer, a meeting timer, a score keeper, a wheel that picks, a mood calendar, a price
 calculator, a quiz, a board to look back at a project, a till for a stall, a class register, sums to practise, a room planner, kitchen timers,
 colour palettes, an invoice maker (it prints with `mini.print`), shared costs and habits. Each is a page of its own (`pages/<id>.html`, in the format a model writes, on the kit) with
-its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
+its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/readyPages.ts`, run in four parts side by side, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.
 

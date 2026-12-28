@@ -291,7 +291,7 @@ function openRecord(table, r) {
   if (table === "jobs") show("jobs"); else if (c) openCandidate(c);
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
-$("new").addEventListener("click", () => edit("candidates", { given: { job: job()?.id }, why: "Nothing about health, pay or papers: everybody who uses this app can read it.", then: openCandidate }));
+$("new").addEventListener("click", () => withOwn("jobs", (then) => edit("jobs", { given: { places: 1, lead: me() }, title: "First, what is the job?", why: "Add the job, and who decides about it.", then }), (first) => edit("candidates", { given: { job: first || job()?.id }, why: "Nothing about health, pay or papers: everybody who uses this app can read it.", then: openCandidate })));
 $("first").addEventListener("click", newJob);
 $("add-job").addEventListener("click", newJob);
 

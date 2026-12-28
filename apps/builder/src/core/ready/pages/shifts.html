@@ -241,7 +241,7 @@ function drawWhere() {
 }
 
 // ---- Pressing and opening ----
-$("new").addEventListener("click", () => plan());
+$("new").addEventListener("click", () => withOwn("branches", (then) => edit("branches", { title: "First, where is it?", why: "Add the branch, and how many people it needs.", then }), (branch) => plan(branch && { branch })));
 $("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw(); });
 $("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
 $("branch").addEventListener("change", () => { save("branch", $("branch").value); redraw(); });
