@@ -26,6 +26,8 @@ export interface StartGoal {
   open: readonly [StartGoalOpen] | readonly [StartGoalOpen, StartGoalOpen];
   /** Its apps work on files, so it starts in a workspace that has a folder. */
   folder?: true;
+  /** What it starts belongs to the team whose place is in front, so it is not for somebody who may only look there. */
+  team?: true;
 }
 
 const main = (app: keyof typeof MINI, startWith?: string): StartGoalOpen => ({ app: MINI[app], view: "main", ...(startWith ? { params: { startWith } } : {}) });
@@ -46,7 +48,7 @@ export const START_GOALS: readonly StartGoal[] = [
   { id: "ask", title: "Say what I need, in my own words", sub: "The Agent does it in your apps, and asks first.", icon: "agent", at: "work",
     words: ["ask", "agent", "assistant", "ai"], open: [main("agent", "ideas")] },
   { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban", at: "work",
-    words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
+    words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")], team: true },
   { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader", at: "work",
     words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [SAMPLE, notesFor("Notes from my reading")] },
   { id: "bills", title: "See which bills come next", sub: "What comes out soon, and what it costs in a year.", icon: "bell", at: "home",
@@ -105,6 +107,9 @@ export function goalsHere(installed: Iterable<string>, local: Iterable<string> =
   const reach = [...installed, ...local];
   return goals.filter((g) => goalMissing(g, reach).length === 0);
 }
+
+/** The goals for somebody in this place: with view only, not the ones that begin something for its team. */
+export const goalsFor = (mayWrite: boolean, goals: readonly StartGoal[] = START_GOALS): readonly StartGoal[] => (mayWrite ? goals : goals.filter((g) => !g.team));
 
 /** Words that say nothing about which goal is meant. */
 const SMALL = new Set("a an the my me i id of and or to on in for with some something want need how do can let lets go start new please it this that where when what which does is are".split(" "));

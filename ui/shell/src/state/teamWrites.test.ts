@@ -6,7 +6,8 @@ import type { ContextsTree } from "@mini/types";
 import { isForTheClock } from "./backstage";
 import { appCollabMode, setAppCollabMode } from "./collabScope";
 import { contexts } from "./store";
-import { mayMake, mayRun, newLabel, runnable } from "./teamWrites";
+import { goalsNow } from "./startGoals";
+import { mayMake, mayRun, mayWriteInFront, newLabel, runnable } from "./teamWrites";
 
 const APPS = join(__dirname, "../../../../apps");
 const manifests = readdirSync(APPS).flatMap((d) => { try { return [JSON.parse(readFileSync(join(APPS, d, "manifest.json"), "utf8")) as { actions?: { id: string; sideEffect?: string }[] }]; } catch { return []; } });
@@ -35,8 +36,10 @@ describe("what a person may run here", () => {
   });
   it("is everything for a member, in a workspace of their own, and before a place is known", () => {
     expect(runnable(all)).toBe(all);
-    at({ ws: "member" }); expect(runnable(all)).toBe(all);
-    at({ ws: "member", prj: "member" }, true); expect(runnable(all)).toBe(all);
+    // What is only kept in a workspace of their own is refused to everybody in a team's.
+    const own = ["canvas.notes.add.v1", "creative.card.change.v1", "creative.card.edit.v1", "creative.cards.add.v1", "creative.idea.add.v1", "creative.session.start.v1", "teamboard.import.v1"];
+    at({ ws: "member" }); expect(gone().sort()).toEqual(own);
+    at({ ws: "member", prj: "member" }, true); expect(gone().sort()).toEqual(own);
     at({ org: "guest" }, false, true); expect(runnable(all)).toBe(all);
   });
   it("leaves out every team write for a guest, and keeps what is read and what is their own", () => {
@@ -48,6 +51,23 @@ describe("what a person may run here", () => {
     expect(all.filter((a) => a.sideEffect === "none" && !ids.includes(a.id)).map((a) => a.id)).toEqual(["teamboard.launcher.forms.v1"]);
     // A new way to write to the team needs a place in one of the lists.
     expect(all.filter((a) => a.id.startsWith("platform.team.") && a.sideEffect !== "none").map((a) => a.id).filter((id) => ids.includes(id))).toEqual([]);
+  });
+  it("leaves out what an app writes in a list the team shares, and an organisation page for a guest", () => {
+    const shared = every.filter((a) => /\.team\./.test(a.id) && a.sideEffect === "external" && !/^(platform|browser\.team\.watch)\./.test(a.id)).map((a) => a.id);
+    expect(shared).toContain("chores.team.add.v1");
+    const write = [...shared, "browser.page.teamAdd.v1", "browser.site.teamNote.v1", "schedule.meeting.point.add.v1", "capital.promote.teamboard.v1"];
+    at({ ws: "viewer" });
+    expect(write.filter((id) => mayRun({ id }))).toEqual([]);
+    expect(mayRun({ id: "portal.page.publish.v1" })).toBe(true);
+    for (const id of ["chores.add.v1", "sharedcosts.cost.add.v1", "chores.team.v1"]) expect(mayRun({ id })).toBe(true);
+    at({ org: "guest" });
+    expect(write.filter((id) => mayRun({ id }))).toEqual([]);
+    expect(mayRun({ id: "portal.page.publish.v1" })).toBe(false);
+  });
+  it("starts no project board for somebody who may only look", () => {
+    at({ ws: "viewer" }); expect(mayWriteInFront()).toBe(false);
+    expect(goalsNow().map((g) => g.id)).not.toContain("project");
+    at({ ws: "member" }); expect(mayWriteInFront()).toBe(true);
   });
   it("lets a viewer still write to a teammate", () => {
     at({ ws: "viewer" });
@@ -67,6 +87,7 @@ describe("what a person may run here", () => {
       expect(mayRun({ id: "notes.new.v1" })).toBe(false);
       // A canvas board is the person's own until they share it.
       expect(mayMake("dev.mini.canvas")).toBe(true);
+      expect(mayMake("dev.mini.creative")).toBe(false);
       setAppCollabMode(NOTES, "personal");
       expect([NOTES, BOARD].map(mayMake)).toEqual([true, false]);
       expect(mayRun({ id: "notes.new.v1" })).toBe(true);

@@ -186,3 +186,14 @@ it("a long text pasted into the empty box is a note, whatever its first line nam
   expect(places()).toContain("Ask, what Enter does");
   m.store.dispose();
 });
+
+it("has no Task for somebody who may only look here, not by the Down key either, and has it again once they may write", async () => {
+  const m = await mount("t.look", () => ok("dev.mini.notes/notes.create.v1"));
+  await act(() => { m.store.mayWrite.value = false; });
+  await type("Paint the fence");
+  expect(places()).toEqual(["Ask", "Note, what Enter does", "Event"]);
+  await key(box(), "ArrowDown");
+  expect(places()).toEqual(["Ask", "Note", "Event, what Enter does"]);
+  await act(() => { m.store.mayWrite.value = true; });
+  expect(places()).toContain("Task");
+});
