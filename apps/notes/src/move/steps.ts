@@ -8,13 +8,13 @@ import { NOTES_ROOM, validNote } from "../collab";
 import { isTrashed, KEY_PREFIX, type Note, REV_PREFIX, requireId, type Revision, titleOf } from "../core";
 import { bodyOf, fitsTeam, linksTo, noteThere, parcelOf, revsThere, stateOf, type Way } from "./model";
 
-export interface MoveActions {
+export type MoveActions = {
   "notes.move.give.v1": { input: GiveInput; output: MoveParcel | Needs };
   "notes.move.take.v1": { input: TakeInput; output: TakeOutput | Needs };
   "notes.move.leave.v1": { input: LeaveInput; output: StepOutput | Needs };
   "notes.move.back.v1": { input: BackInput; output: StepOutput | Needs };
   "notes.move.untake.v1": { input: UntakeInput; output: StepOutput | Needs };
-}
+};
 /** What a team's deleted notes are kept in (@mini/past). */
 const PAST_ROOM = `${NOTES_ROOM}-past`;
 const DONE: StepOutput = { done: true };
