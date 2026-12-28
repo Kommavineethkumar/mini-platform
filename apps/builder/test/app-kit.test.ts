@@ -255,7 +255,7 @@ describe("an app made before the kit", () => {
     // What it does not style itself is still there, and so are the variables.
     expect(classesIn(css)).toContain("panel");
     expect(css).toContain("--page:#f8f8fa");
-    expect(css).not.toContain("max-width:480px");
+    expect(css).not.toContain(ROOM_CSS[1]);
     expect(kitOf(preview(OLD_APP))).toBe(sizesByText(css));
     expect(kitOf(installed(OLD_APP))).toBe(sizesByText(css));
   });

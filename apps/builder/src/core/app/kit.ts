@@ -372,7 +372,8 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
 }
 
 /**
- * The kit for one app. A new app gets all of it, and one whose style has a ground gets the newer look on top (kitLook.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
+ * The kit for one app. A new app gets all of it, and one whose style has a ground gets the newer look on top (kitLook.ts).
+ * What a small window needs comes last (kitRoom.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
  * what it styles itself: a class it has its own rule for is left out whole (with the classes that only work on it), so two
  * half-styles never mix and it keeps the look it had. Without `html`: the whole kit.
  */

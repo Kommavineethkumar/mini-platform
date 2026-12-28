@@ -680,6 +680,8 @@ function smokeInFrame(
       }
       if (!text.trim() || right - left < 4 || bottom - top < 4) continue;
       if (!shown(el) || faded(el)) continue;
+      // Words for a screen reader alone sit in a box of one pixel: nobody sees them cut.
+      if (!svgText && el.clientWidth === 1 && el.clientHeight === 1) continue;
       boxes.push({ el, text, left, top, right, bottom });
     }
 
