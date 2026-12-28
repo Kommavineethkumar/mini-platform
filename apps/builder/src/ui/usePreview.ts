@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
+import { MAX_REPORT_CHARS, type PassOptions, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_NARROW_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { previewReader, type RealRead } from "../core/app/realPreview";
 import { RECORD_PREFIX } from "../core/app/records";
@@ -128,15 +128,15 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /**
- * The smoke run of an html app (§1.10): an Empty run and a With sample data run, each in its own hidden frame under the 15 s
+ * The smoke run of an html app (§1.10): an Empty run, a With sample data run and two looks, each in its own hidden frame under the 15 s
  * deadline. Not `runFixtureInFrame`: that drives worker actions through the pretend SDK, which an html app does not use. For the
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal) => smokePassInFrame(html, seed, passSignal), { signal });
+  return runSmoke((seed, passSignal, options) => smokePassInFrame(html, seed, passSignal, options), { signal, narrow: true });
 }
 
-function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal): Promise<SmokePass> {
+function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, options: PassOptions = {}): Promise<SmokePass> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(signal.reason);
@@ -149,7 +149,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     frame.setAttribute("aria-hidden", "true");
     frame.setAttribute("sandbox", SMOKE_SANDBOX);
     // On screen but unseen, so the browser does not throttle its timers (see SMOKE_FRAME_STYLE).
-    frame.style.cssText = SMOKE_FRAME_STYLE;
+    frame.style.cssText = options.narrow ? SMOKE_NARROW_STYLE : SMOKE_FRAME_STYLE;
     const onMessage = (event: MessageEvent<unknown>) => {
       if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
       const envelope = event.data;
@@ -173,7 +173,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     };
     window.addEventListener("message", onMessage);
     signal.addEventListener("abort", onAbort, { once: true });
-    frame.srcdoc = smokeDoc(html, seed, channel);
+    frame.srcdoc = smokeDoc(html, seed, channel, undefined, undefined, options);
     document.body.append(frame);
   });
 }

@@ -97,7 +97,7 @@ async function securePage(page, html) {
   await page.goto(EVAL_ORIGIN, { waitUntil: "load" });
 }
 
-async function smokePass(html, seed, signal) {
+async function smokePass(html, seed, signal, options = {}) {
   if (signal.aborted) throw signal.reason;
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
@@ -127,14 +127,14 @@ async function smokePass(html, seed, signal) {
         });
         frame.srcdoc = doc;
         document.body.append(frame);
-      }, { doc: smokeMod.smokeDoc(html, seed, channel), channel, style: smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
+      }, { doc: smokeMod.smokeDoc(html, seed, channel, undefined, undefined, options), channel, style: options.narrow ? smokeMod.SMOKE_NARROW_STYLE : smokeMod.SMOKE_FRAME_STYLE, sandbox: smokeMod.SMOKE_SANDBOX, max: smokeMod.MAX_REPORT_CHARS }))
         .catch(reject);
     });
   } finally {
     await ctx.close().catch(() => {});
   }
 }
-const runSmokeInChrome = (html, signal) => smokeMod.runSmoke((seed, s) => smokePass(html, seed, s), { signal });
+const runSmokeInChrome = (html, signal) => smokeMod.runSmoke((seed, s, options) => smokePass(html, seed, s, options), { signal, narrow: true });
 
 // ---------------------------------------------------------------- render + probe
 async function openApp(html, theme) {
@@ -321,7 +321,7 @@ async function runOne(p, sample) {
     smoke: async (html, signal) => {
       const r = await runSmokeInChrome(html, signal);
       inTurnSmokes.push({ bytes: Buffer.byteLength(html), problems: r.problems });
-      return r.problems;
+      return { problems: r.problems, seen: r.seen };
     },
     // A person answering Allow (logged); App.tsx waits for the person here.
     approve: async (added, asks) => { approvals.push({ kind: "caps", added, asks }); return true; },
