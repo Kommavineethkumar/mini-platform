@@ -35,6 +35,8 @@ export interface TeamAppViewProps {
   onCopy: (app: TeamApp, page: TeamPage) => Promise<void>;
   /** Carries on with this app in its maker's place, as an app of the person's own that starts from this page. */
   onCarry: (app: TeamApp, page: TeamPage) => Promise<void>;
+  /** Opens the person's own of an app that its maker builds together with the team, or makes it. */
+  onBuild?: (app: TeamApp) => Promise<void>;
   /** Does what a comment asks for: opens the person's own copy of this app, or makes one from this page, with the comment in the box. */
   onDo: (app: TeamApp, page: TeamPage, c: TeamComment) => Promise<void>;
   /** Shows another of the team's apps, by its key. */
@@ -58,7 +60,7 @@ export interface TeamAppViewProps {
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onDo, onOpen, own, copy, onUse, onChange, onWords, worded, onStop, together: at = false }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onBuild, onDo, onOpen, own, copy, onUse, onChange, onWords, worded, onStop, together: at = false }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -207,6 +209,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             items={[{ value: "theirs", label: other ? `Version ${open.app.number}` : open.app.mine ? "Yours" : open.app.by }, ...(other ? [{ value: "other" as const, label: `Version ${other.app.number}` }] : []), ...(before ? [{ value: "now" as const, label: before.app.mine ? "Yours" : before.app.by }] : []), ...(both && !inUse ? [{ value: "both" as const, label: "Both" }] : [])]} />
         )}
         {canUse && open && <Button size="sm" kind="primary" disabled={busy !== null || inUse || !now || side === "now" || side === "other"} onClick={() => void run("use", () => onUse(open.app, open.page, side === "both"))}>{inUse ? (of ? "In your app" : "In your copy") : side === "both" ? "Use both" : "Use this version"}</Button>}
+        {onBuild && now && !now.mine && team.canWrite() && team.built(now.key) && <Button size="sm" kind="primary" disabled={busy !== null} title={`You each change it in your own Builder and see what the other makes. It is in ${now.by}'s app only when one of you adds it.`} onClick={() => void run("copy", () => onBuild(now))}>Build it with {now.by}</Button>}
         <Button size="sm" disabled={!open || busy !== null} title={app?.mine || !team.canWrite() ? "A new app of your own, starting from this version" : "A new app of your own, starting from this version. You can suggest what you change."} onClick={() => { if (on) void run("copy", () => onCopy(on.app, on.page)); }}>Make my own copy</Button>
         {onStop && now?.mine && team.canWrite() && <Button kind="ghost" size="sm" disabled={busy !== null} onClick={() => setStopping(true)}>Stop showing it…</Button>}
       </header>

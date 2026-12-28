@@ -1,0 +1,22 @@
+/* An app that several people build (docs/design/builder-team-apps.md, "Building it together"). Tokens only. */
+
+/* One quiet line over the app. It stands out only while something was added that this app does not have. */
+.bd-mates { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0 var(--sp-3) var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--r-panel); background: var(--wash); font-size: var(--fs-sm); }
+.bd-mates[data-new] { border-color: var(--hair2); background: var(--field); box-shadow: var(--card-shadow); }
+.bd-mates > p { flex: 1 1 14em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.bd-mates > svg { flex: none; }
+
+.bd-theirs-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); }
+.bd-theirs-list p { margin: 0; overflow-wrap: anywhere; }
+.bd-theirs-place { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25) var(--sp-25); border-radius: var(--r-in); background: var(--field); box-shadow: var(--card-shadow); }
+.bd-theirs-warn { color: var(--danger-ink); }
+.bd-theirs-before { margin: 0; padding: 0 0 0 var(--sp-4); }
+
+.bd-mates-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bd-mates-list > li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; }
+.bd-mates-list > li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bd-mates-list > li > [aria-hidden] { flex: none; }
+.bd-mates-list > li > span > .muted { display: block; }
+
+@media (max-width: 720px) { .bd-theirs-list { overflow: visible; } }
+@media (forced-colors: active) { .bd-mates, .bd-theirs-place { border: 1px solid CanvasText; } }
