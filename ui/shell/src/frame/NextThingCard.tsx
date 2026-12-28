@@ -9,10 +9,13 @@ import { appName } from "../state/sidebar";
 import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 
-/** When the card goes after an answer, keep the keyboard in the empty pane (its first app button), not on the page body. */
+/** When the card goes after an answer, keep the keyboard in the empty pane, not on the page body: on its first app button, or on the first
+ *  thing in sight where the apps are further down. The page stays where it was read. */
 export const keepHomeFocus = () => setTimeout(() => {
   if (document.activeElement && document.activeElement !== document.body) return;
-  document.querySelector<HTMLElement>(".slot-empty .home-app")?.focus();
+  const inSight = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+  const app = document.querySelector<HTMLElement>(".slot-empty .home-app"), rows = [...document.querySelectorAll<HTMLElement>(".slot-empty :is(.home-ask-input, .home-row)")];
+  (app && inSight(app) ? app : rows.find(inSight) ?? app)?.focus({ preventScroll: true });
 }, 0);
 
 export function NextThingCard() {

@@ -1,11 +1,10 @@
 // A made app run in a window as the smoke run runs it (core/app/smoke.ts), for the tests of apps Builder writes itself.
 import { Window } from "happy-dom";
-import type { EverydayMode } from "../src/core/app/flows";
-import { readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
+import { type FrameMode, readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
-export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void, everyday?: EverydayMode): Promise<SmokePass> {
+export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void, everyday?: FrameMode): Promise<SmokePass> {
   const win = new Window({ url: "http://localhost:7561/" });
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });

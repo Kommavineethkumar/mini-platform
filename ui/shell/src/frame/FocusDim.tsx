@@ -78,7 +78,7 @@ function FocusSheet() {
   const start = () => { setFocusPrefs({ minutes }); startFocus({ minutes, lit }); };
   return (
     <Dialog title="Start a focus block" sub="Every other pane dims and notices wait for the end of the block. Mentions of you and approvals waiting for you show as a soft dot on the chip, never a banner." width={460} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={start}>Start {minutes} min</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={start}>Start {minutes} min</Button></>}>
       <div class="fd-sheet" data-testid="focus-sheet">
         {panes.length > 0 && (
           <fieldset>

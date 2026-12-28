@@ -1,7 +1,7 @@
 // The one question between a note and its organisation (orgPage.ts, D93): who will read it, and, once it is published,
 // whether the page still says what the note says, with Take down beside it.
 import { mini } from "@mini/sdk";
-import { AskLeave, Button, Dialog, ErrorNote, Spinner, ago } from "@mini/kit";
+import { AskLeave, Button, Dialog, ErrorNote, Spinner, agoInline } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readKept, type Kept } from "../leave/kept";
 import { pageMarkdown } from "../leave/render";
@@ -11,7 +11,7 @@ import { hasDrawn, hasRich, plainRich } from "../rich/plain";
 import { pageView, publishNote, readPageRecord, takeDownNote, textMark, type PageDeps, type PageRecord } from "../orgPage";
 
 /** `ago` in the middle of a sentence: "just now" and "yesterday" are not names. */
-const when = (at: number): string => ago(at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+const when = (at: number): string => agoInline(at);
 
 const listed = (titles: readonly string[]): string => { const all = titles.map((t) => `“${t}”`); return all.length > 3 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more notes` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? ""; };
 

@@ -7,7 +7,7 @@
 // says from when it is.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, agoInline } from "@mini/kit";
 import { eventFigure } from "../core/countdown";
 import { dueWords, eventFromPin, liveLines, tickTask, type Live, type LiveKind, type LiveNote, type LiveTask } from "../core/livePins";
 import { noteBody, noteLines, pinOf, pinTitle, progressOf, siteOf, type NotePin, type PagePin, type Pin } from "../core/pins";
@@ -139,7 +139,7 @@ function NoteTile({ inst, pin, now, store }: { inst: Instance; pin: NotePin; now
   const boxes = lines.some((l) => l.t === "check"), clock = store.minute.value, app = store.pins.appName(pin.from);
   const about = store.pins.refOf(inst)?.k === "note";
   const fact = run ? <Pill kind={RUN_PILL[run].kind} dot>{RUN_PILL[run].text}</Pill>
-    : note ? `Changed ${ago(note.updatedAt).toLowerCase()}`
+    : note ? `Changed ${agoInline(note.updatedAt)}`
     : about && now?.s === "away" ? [copied(pin, clock), `couldn't check ${app ?? "its app"} just now`].filter(Boolean).join(", ")
     : about && !now ? undefined
     : [copied(pin, clock), boxes ? "ticks stay on this tile" : ""].filter(Boolean).join(", ").replace(/^t/, "T") || undefined;

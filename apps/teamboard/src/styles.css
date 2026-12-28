@@ -912,7 +912,6 @@ section.dr-work, div.dr-work { padding: 0; }
 .tb-in[data-narrow] .tb-in-list { width: 100%; border-right: 0; }
 .tb-in-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-35) var(--sp-15); }
 .tb-in-tools[hidden] { display: none; }
-.tb-in .mini-empty { text-wrap: balance; }
 .tb-in-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
 .tb-in-search-row { display: flex; align-items: center; gap: var(--sp-2); }
 .tb-in-search-row .inp { width: 100%; flex: 1; min-width: 0; }

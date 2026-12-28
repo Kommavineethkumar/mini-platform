@@ -56,7 +56,7 @@ export function AutoBackupDialog({ status: s, onClose, onDone }: { status: AutoB
       footer={<>
         {s.on && <Button kind="ghost" disabled={act.busy} onClick={() => void off()}>Turn off</Button>}
         <span style={{ flex: 1 }} />
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" disabled={act.busy || !ready} onClick={() => void send()}>{step === "make" ? "Making a backup…" : act.busy ? "Working…" : s.on ? "Save" : "Turn on"}</Button>
       </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>

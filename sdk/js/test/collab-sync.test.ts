@@ -361,7 +361,8 @@ describe("sync", () => {
     const first = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
     const room = await createCollabRoom<Card>(first.host, "board", { presenceMs: 0 });
     portal.up = false;
-    await room.update("a", { title: "mine" });
+    const long = `mine ${"and all the rest of it ".repeat(20)}`.trim();
+    await room.update("a", { title: "mine", note: long } as Card);
     room.close();
     portal.up = true;
     portal.reject = () => ({ code: "forbidden" });
@@ -370,7 +371,7 @@ describe("sync", () => {
     const told: unknown[] = [];
     again.subscribe("refused", (e) => told.push(e));
     await vi.waitFor(() => expect(told).toHaveLength(1));
-    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”." });
+    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”.", words: `mine\n${long}` });
     again.close();
   });
 
@@ -785,6 +786,66 @@ describe("sync", () => {
       expect(offline.get("shared")?.value).toEqual({ title: "fresh" });
       expect(h.requests.slice(calls).map(({ method }) => method)).toEqual(["GET", "POST"]);
     } finally { offline.close(); }
+  });
+
+  it("retires made-app records on confirmed read denial and reopens only from a fresh authorized snapshot", async () => {
+    const portal = fakePortal();
+    portal.set("shared", { title: "cached" });
+    const scope = teamScope("member", { project: false });
+    const name = "ab12cd.t-leads";
+    const accessKey = `collab/v1/t/${scope.key}/${name}/access-removed`;
+    let denied = false;
+    const h = fakeCollabHost(scope, { appId: "local.crm", async request(method, path, body) {
+      if (denied && method === "GET") throw new MiniApiError("forbidden", "These records are not shared with you.", 403, { code: "collab_forbidden" });
+      return portal.request(method, path, body);
+    } });
+    const open = () => createCollabRoom<Card>(h.host, name, { presenceMs: 0 });
+    const live = await open();
+    try {
+      expect(live.get("shared")?.value).toEqual({ title: "cached" });
+      denied = true;
+      portal.set("shared", { title: "fresh" });
+      h.hostEmit("portal.collab.ops", { room: name, scopeKey: scope.key, data: { session: "peer", head: portal.head, roomGeneration: portal.roomGeneration } });
+      await vi.waitFor(() => expect(live.status).toBe("access-removed"));
+      expect(live.capabilities.canRead).toBe(false);
+      expect(live.view()).toEqual({ entries: [], arrangement: {} });
+      await vi.waitFor(() => expect(h.kv.store.get(accessKey)).toBe(true));
+    } finally { live.close(); }
+
+    // No fresh grant receipt: the known denial survives a reopen even when offline.
+    denied = false;
+    portal.up = false;
+    const offline = await open();
+    try {
+      expect(offline.status).toBe("access-removed");
+      expect(offline.get("shared")).toBeUndefined();
+      portal.up = true;
+      h.hostEmit("portal.resync", { orgId: scope.orgId });
+      await vi.waitFor(() => expect(offline.get("shared")?.value).toEqual({ title: "fresh" }));
+      expect(offline.status).toBe("live");
+      expect(offline.capabilities.canRead).toBe(true);
+      await vi.waitFor(() => expect(h.kv.store.has(accessKey)).toBe(false));
+    } finally { offline.close(); }
+  });
+
+  it("does not retire made-app read access on a write-only forbidden reply", async () => {
+    const portal = fakePortal();
+    portal.set("shared", { title: "still readable" });
+    const scope = teamScope("member", { project: false });
+    const name = "ab12cd.t-leads";
+    const accessKey = `collab/v1/t/${scope.key}/${name}/access-removed`;
+    const h = fakeCollabHost(scope, { appId: "local.crm", async request(method, path, body) {
+      if (method === "POST" && path.includes("/ops")) throw new MiniApiError("forbidden", "You cannot change these records.", 403, { code: "collab_forbidden" });
+      return portal.request(method, path, body);
+    } });
+    const room = await createCollabRoom<Card>(h.host, name, { presenceMs: 0 });
+    try {
+      await expect(room.update("shared", { title: "refused" })).rejects.toThrow();
+      expect(room.status).not.toBe("access-removed");
+      expect(room.capabilities.canRead).toBe(true);
+      expect(room.get("shared")?.value).toEqual({ title: "still readable" });
+      expect(h.kv.store.has(accessKey)).toBe(false);
+    } finally { room.close(); }
   });
 
   it("uses a fresh snapshot to reopen a room after the same scope regains read access", async () => {

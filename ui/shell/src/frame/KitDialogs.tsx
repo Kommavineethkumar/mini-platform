@@ -84,7 +84,7 @@ export function KitPublishDialog() {
 
   return (
     <Dialog title="Publish as a team kit" sub={team ? `Everyone in ${team.orgName} can start a workspace from it.` : "Sign in to your organisation to publish a kit."} width={560} onClose={close} label="Publish as a team kit"
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!canPublish} onClick={() => void publish()}>Publish kit</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!canPublish} onClick={() => void publish()}>Publish kit</Button></>}>
       {!team?.admin && <div role="alert" style={{ fontSize: "var(--fs-body)" }}>Only an owner or admin of the organisation can publish a kit.</div>}
       {options.length > 0
         ? <Select label="What to publish" value={source} options={options} onChange={setSource} />
@@ -162,7 +162,7 @@ export function KitBrowseDialog() {
   if (!kit) {
     return (
       <Dialog title="New workspace from a team kit" sub={`Starting points published by ${team.orgName}. Nothing is created until you choose one and confirm.`} width={520} onClose={close} label="Team kits"
-        footer={<Button kind="ghost" onClick={close}>Close</Button>}>
+        footer={<Button onClick={close}>Close</Button>}>
         <ErrorNote error={err} />
         {err && <div><Button kind="ghost" onClick={load}>Try again</Button></div>}
         {!kits && !err && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Loading kits…</div>}

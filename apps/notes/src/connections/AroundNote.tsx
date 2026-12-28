@@ -2,7 +2,7 @@
 // its right, each with the sentence the link sits in, because that says why they are tied. A line runs from the note that
 // holds the link to the one it names. Pressing a note puts it in the middle; the cards travel there and the lines follow them.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, ago, formatShortcut, reducedMotion, useFlip } from "@mini/kit";
+import { Button, Empty, agoInline, formatShortcut, reducedMotion, useFlip } from "@mini/kit";
 import { relatedTo } from "../related/model";
 import { onToNew } from "../keepFocus";
 import type { PageProps } from "./ConnectionsPage";
@@ -164,7 +164,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
         <svg ref={svg} class="links-lines" aria-hidden="true">{[...into.map((n) => `into:${n.note.id}`), ...out.map((n) => `out:${n.note.id}`)].map((t) => <path key={t} data-tie={t} class={lit === t ? "lit" : undefined} />)}</svg>
         <section ref={middle} class="links-middle" aria-label="The note in the middle" data-flip-key={id}>
           <h3 dir="auto">{note.title}</h3>
-          <p>Edited {ago(note.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}</p>
+          <p>Edited {agoInline(note.updatedAt)}</p>
           {note.opening && <p class="links-opening">{note.opening}</p>}
           <button type="button" class="btn sm primary" data-land="middle" onClick={() => openAt(id, "middle", stop?.link)}>Open note</button>
         </section>

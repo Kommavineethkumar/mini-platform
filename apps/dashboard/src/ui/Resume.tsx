@@ -1,7 +1,7 @@
 // "Where was I" in the greeting (core/resume.ts): one line and one press, never more than one thing. It stands beside the date, where
 // there was nothing, and is not there at all when there is nothing to go back to, or while someone else may be looking.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { AppIcon, Icon, ago } from "@mini/kit";
+import { AppIcon, Icon, agoInline } from "@mini/kit";
 import { normalizeWidgetData } from "../core/data";
 import { RESUME_SOURCES, whereWasI, type ResumeKind } from "../core/resume";
 import type { WidgetData } from "../core/types";
@@ -27,7 +27,7 @@ export function Resume() {
   const written = store.captures.list;
   const found = useMemo(() => (read.ws === ws ? whereWasI(read.list, now, new Set(written.flatMap((c) => (c.id ? [c.id] : [])))) : undefined), [read, ws, now, written]);
   if (!found || !pinShown()) return null;
-  const say = [found.say, found.time ? ago(found.time).toLowerCase() : ""].filter(Boolean).join(", ");
+  const say = [found.say, found.time ? agoInline(found.time) : ""].filter(Boolean).join(", ");
   return (
     <button type="button" class="g-back" onClick={() => store.open(found.open)} title={`Back to ${found.title}`}>
       <AppIcon src={store.host.appIconUrl(found.app)} size={16} fallback="history" />

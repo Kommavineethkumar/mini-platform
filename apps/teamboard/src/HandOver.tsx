@@ -14,6 +14,7 @@ import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeName, boardDoneColumn, dayString, explain, isAssignedTo } from "./core";
 import type { BoardData, Comment, Task } from "./core";
 import type { BoardApi } from "./portal";
+import { onlyHere } from "./offlineBoard";
 import { handOver } from "./room";
 import { standing } from "./handing";
 import { RemindRow, lateAsk } from "./Remind";
@@ -85,7 +86,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
 
   const s = useMemo(() => on && comments && task.column !== boardDoneColumn(data.board) ? standing(task, comments) : undefined, [on, comments, task, data.board]);
 
-  const say = async (body: string) => { const c = await sayOn(api, task.id, meId, body); if (isOpen()) onSaid(c); };
+  const say = async (body: string) => { const c = await sayOn(api, task.id, meId, body); if (isOpen()) onSaid(c); return c; };
 
   const give = async (f: Form) => {
     const to = userAddress(f.to), person = known(f.to);
@@ -108,9 +109,9 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     // From here the task is theirs. The note goes out even if the sheet is gone: it is part of the same press.
     if (isOpen()) onGiven(given);
     try {
-      await say(body);
+      const waits = onlyHere((await say(body)).id);
       if (isOpen()) { setBusy(false); setForm(null); setUnsent(null); setAnswered((n) => n + 1); }
-      mini.ui.toast(back ? `Given back to ${person.name}` : `Handed over to ${person.name}`);
+      mini.ui.toast(waits ? `Not sent yet. ${person.name} gets this when you are online.` : back ? `Given back to ${person.name}` : `Handed over to ${person.name}`);
     } catch (e) {
       if (!isOpen()) { mini.ui.toastError(`${person.name} has the task now, but your note was not sent.`); return; }
       setBusy(false); setForm(null); setAnswered((n) => n + 1);
