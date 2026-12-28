@@ -110,8 +110,8 @@
 .ins-old-row .ins-track { grid-column: 1 / -1; height: 4px; }
 .ins-old-row .ins-track > i { border-radius: var(--r-pill); }
 
-.ins button:focus-visible, .ins-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
-.ins-fig:focus-visible { border-radius: var(--c-card-r, var(--r-xl)); }
+.ins button:focus-visible, .ins-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ins button:not(.ins-fig):focus-visible, .ins-task:focus-visible { border-radius: var(--r-sm); }
 
 /* The tasks behind a bar. */
 .ins-behind { display: flex; flex-direction: column; gap: var(--sp-3); }

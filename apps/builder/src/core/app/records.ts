@@ -901,6 +901,8 @@ export interface RecordStore {
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
+  /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
+  missing?(on: { table: string; id: string }): boolean;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /** The files kept on this computer: those of records that are shared go along. */
   ownFiles?: ReturnType<typeof fileKeeper>["own"];
@@ -1533,6 +1535,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.comments?.(t.name, String(id)) ?? null;
+        },
+        // For Mini's own part that opens records (openRecord.ts).
+        missing: (name: unknown, id: unknown) => {
+          const t = byName(String(name));
+          return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {

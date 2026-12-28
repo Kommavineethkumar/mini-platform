@@ -73,8 +73,8 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"systems":{"one":"system","many":"systems","title":"name","fields":{"name":"text!","about":"text","owner":"text!","how":"long"},"labels":{"about":"what it is for","owner":"who says yes","how":"how to give it and take it away"}},
- "access":{"one":"access","many":"access","title":"who","fields":{"who":"text!","system":"link!: systems","level":"text","since":"text","until":"date","state":"choice: Has it | To take away | Taken away","ended":"text","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
- "asks":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","who":"text!","system":"link!: systems","level":"text","why":"long!","until":"date","askedBy":"text!","state":"choice: Waiting | Approved | Sent back | Set up","answeredBy":"text","answer":"text","doneBy":"text","done":"yesno"},"labels":{"who":"who needs it","level":"what they need to do there","why":"what for","until":"only until","askedBy":"who asks","answer":"what was said","doneBy":"set up by"}},
+ "access":{"one":"access","many":"access","title":"title","fields":{"title":"text","who":"text!","system":"link!: systems","level":"text","since":"text","until":"date","state":"choice: Has it | To take away | Taken away","ended":"text","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
+ "asks":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","who":"text!","system":"link!: systems","level":"text","why":"long!","until":"text","askedBy":"text!","state":"choice: Waiting | Approved | Sent back | Set up","answeredBy":"text","answer":"text","doneBy":"text","done":"yesno"},"labels":{"who":"who needs it","level":"what they need to do there","why":"what for","until":"only until","askedBy":"who asks","answer":"what was said","doneBy":"set up by"}},
  "reviews":{"one":"review","many":"reviews","title":"name","fields":{"name":"text!","due":"date!","began":"text!","over":"text"},"labels":{"due":"to be done by","over":"finished on"}},
  "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"link: access","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"text"},"labels":{"access":"which line","by":"who said so"}}}
 </script>
@@ -84,8 +84,8 @@ const TABLES = { systems: mini.table("systems"), access: mini.table("access"), a
 const PARTS = { systems: [["access", "system"], ["asks", "system"]], reviews: [["checks", "review"]] };
 const WHO = { systems: ["owner"], access: ["who"], asks: ["who", "askedBy"] };
 // Kept as text, so that Schedule shows only what is planned.
-const MOMENTS = { access: { since: "date" } };
-const QUIET = { access: ["state", "ended", "endedBy"], asks: ["title", "state", "answeredBy", "answer", "doneBy", "done"], reviews: ["began", "over"] };
+const MOMENTS = { access: { since: "date" }, asks: { until: "date" } };
+const QUIET = { access: ["title", "state", "ended", "endedBy"], asks: ["title", "state", "answeredBy", "answer", "doneBy", "done"], reviews: ["began", "over"] };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const hasIt = (r) => rows("access").find((a) => a.state === "Has it" && a.system === r.system && same(a.who, r.who));
 const CHECK = {
@@ -102,7 +102,7 @@ const CHECK = {
 // ---- Words for who and what ----
 const isOpen = (a) => a.state === "Waiting" || a.state === "Approved";
 const systemOf = (r) => TABLES.systems.get(r.system) || { name: "A system that is gone", owner: "" };
-const whose = (a) => `${systemOf(a).name}, ${a.who}`;
+const whose = (a) => `${systemOf(a).name} for ${a.who}`;
 const since = (a) => a.since && `since ${asDate(a.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
 const first = (name) => (name || "").trim().split(/\s+/)[0];
 const byName = (f) => (a, b) => f(a).localeCompare(f(b));
@@ -151,7 +151,7 @@ function withSystem(then) {
   edit("systems", { given: { owner: me() }, title: "First, what is it for?", why: "Add the system, and who says yes to it.", then: (s) => then(s.id) });
 }
 const askFor = (given = {}) => withSystem((system) => edit("asks", { given: { title: "Access", who: me(), askedBy: me(), ...(system && { system }), ...given }, title: "Ask for access", why: "It goes to the one who says yes for that system.", then: titled }));
-function titled(r) { TABLES.asks.update(r.id, { title: `${systemOf(r).name} for ${r.who}` }); if (r.state === "Sent back") changeAll("asks", [[r.id, { state: "Waiting" }]], "Asked again"); if (!r.demo) show("asks"); }
+function titled(r) { TABLES.asks.update(r.id, { title: whose(r) }); if (r.state === "Sent back") changeAll("asks", [[r.id, { state: "Waiting" }]], "Asked again"); if (!r.demo) show("asks"); }
 function approve(r) {
   say("Approve", false, (by) => changeAll("asks", [[r.id, { state: "Approved", answeredBy: by, answer: "" }]], `Approved: ${short(titleOf("asks", r))}`));
 }
@@ -162,14 +162,14 @@ function sendBack(r) {
 function setUp(r) {
   say("It is set up", false, (by) => {
     const has = hasIt(r), values = { level: r.level, until: r.until, since: today() };
-    const was = has && TABLES.access.get(has.id), asked = TABLES.asks.get(r.id), got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, who: r.who, system: r.system, state: "Has it" });
+    const was = has && TABLES.access.get(has.id), asked = TABLES.asks.get(r.id), got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system, state: "Has it" });
     const done = [["asks", asked, TABLES.asks.update(r.id, { state: "Set up", doneBy: by, done: true })], ...(was ? [["access", was, got]] : [])];
     undoToast(`${r.who} has ${systemOf(r).name}`, () => { takeBack(done); if (!was) TABLES.access.remove(got.id); });
   });
 }
+const retitle = (a) => TABLES.access.update(a.id, { title: whose(a) });
 const takenAway = (a) => say("It is taken away", false, (by) => changeAll("access", [[a.id, { state: "Taken away", ended: today(), endedBy: by }]], `${a.who} no longer has ${systemOf(a).name}`));
 
-/** A button that tells a screen reader also what it is for. */
 const act = (words, name, table, r, press, about) => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${about || titleOf(table, r)}`);
 function row(what, subs, why, who, ...acts) {
   const kept = acts.flat().filter(Boolean);
@@ -186,9 +186,8 @@ function todoRow(x) {
   if (x.why !== undefined) return row(`Give ${x.who} ${systemOf(x).name}`, [line(x.level, until(x), said(x) ? `${said(x)} said yes` : "approved", x.done && "its task is done")], systemOf(x).how, null, act("It is set up", "", "asks", x, () => setUp(x)), talk("asks", x));
   const late = ranOut(x);
   return row(`Take ${systemOf(x).name} away from ${x.who}`, [x.level, late && make("span", "bad", `${x.level ? " \u00b7 " : ""}was until ${dateWords(x.until)}`)], systemOf(x).how, null, act("It is taken away", "", "access", x, () => takenAway(x), whose(x)),
-    late ? act("Change the date", "quiet", "access", x, () => edit("access", { id: x.id }), whose(x)) : act("Keep it", "quiet", "access", x, () => changeAll("access", [[x.id, { state: "Has it" }]], `${x.who} keeps it`), whose(x)));
+    late ? act("Change the date", "quiet", "access", x, () => edit("access", { id: x.id, then: retitle }), whose(x)) : act("Keep it", "quiet", "access", x, () => changeAll("access", [[x.id, { state: "Has it" }]], `${x.who} keeps it`), whose(x)));
 }
-/** What is to do in the systems themselves. */
 const byHand = () => [...rows("asks").filter((r) => r.state === "Approved"), ...rows("access").filter((a) => a.state === "To take away" || ranOut(a))];
 function drawAsks() {
   drawWhose($("whose"));
@@ -213,7 +212,6 @@ let by = load("by", "who"), picked = load("picked", ""), detail = false;
 const held = () => rows("access").filter((a) => a.state !== "Taken away");
 const peopleHere = () => [...new Map(rows("access").map((a) => [a.who.trim().toLowerCase(), a.who.trim()])).values()].sort((a, b) => a.localeCompare(b));
 function pick(way, key) { by = way; picked = key; detail = true; save("by", way); save("picked", key); show("has"); }
-/** All they have is to take away, and what they asked for is sent back. */
 function leaving(who) {
   const has = held().filter((a) => same(a.who, who) && a.state === "Has it").map((a) => ["access", a.id, { state: "To take away" }]), asked = rows("asks").filter((r) => isOpen(r) && same(r.who, who)).map((r) => ["asks", r.id, { state: "Sent back", answer: `${who} is leaving.` }]);
   const done = [...has, ...asked].map(([table, id, now]) => [table, TABLES[table].get(id), TABLES[table].update(id, now)]);
@@ -244,14 +242,14 @@ function drawHas() {
   $("about").hidden = who;
   $("about").replaceChildren(...(who ? [] : [["Says yes", person(now.s.owner)], ["How", now.s.how]].filter((x) => x[1]).flatMap(([a, b]) => [make("dt", "sub", a), make("dd", "", b)])));
   $("one-acts").replaceChildren(...(who ? [adder(isMe(now.name) ? "Ask for more" : `Ask for ${first(now.name)}`, "", "asks", () => askFor({ who: now.name }), "ask-who"), can.length > 0 && needs(button(isMe(now.name) ? "I am leaving" : `${first(now.name)} is leaving`, "", () => leaving(now.name), "leaving"), "edit", "access", can[0].id)] : [adder("Ask for it", "", "asks", () => askFor({ system: now.key }), "ask-it"), changer("Change", "", "systems", now.key, () => edit("systems", { id: now.key }), "system"), ...talk("systems", now.s)]).filter(Boolean));
-  $("held").replaceChildren(...now.has.sort(byName((a) => (who ? systemOf(a).name : a.who))).map((a) => row(nameOf("access", a, who ? systemOf(a).name : a.who), [line(a.level, since(a), !ranOut(a) && until(a)), ranOut(a) && make("span", "bad", ` \u00b7 was until ${dateWords(a.until)}`)], "", null,
+  $("held").replaceChildren(...now.has.sort(byName((a) => (who ? systemOf(a).name : a.who))).map((a) => row(nameOf("access", a, who ? systemOf(a).name : a.who, retitle), [line(a.level, since(a), !ranOut(a) && until(a)), ranOut(a) && make("span", "bad", ` \u00b7 was until ${dateWords(a.until)}`)], "", null,
     a.state === "Has it" ? act("Take away", "quiet", "access", a, () => changeAll("access", [[a.id, { state: "To take away" }]], "On the list to do by hand"), whose(a)) : make("span", "state bad", "To take away"))));
 }
 for (const [id, way] of [["by-who", "who"], ["by-system", "system"]]) $(id).addEventListener("click", () => { by = way; picked = ""; detail = false; save("by", way); redraw(); });
 $("find").addEventListener("input", redraw);
 $("back").addEventListener("click", () => { detail = false; redraw(); $("names").querySelector("[aria-current]")?.focus(); });
 $("add-system").addEventListener("click", () => edit("systems", { given: { owner: me() }, then: (s) => pick("system", s.id) }));
-$("add-access").addEventListener("click", () => withSystem((system) => edit("access", { given: { since: today(), ...(system && { system }) }, title: "What somebody has", why: "For what people have already.", then: (a) => pick("who", a.who) })));
+$("add-access").addEventListener("click", () => withSystem((system) => edit("access", { given: { since: today(), ...(system && { system }) }, title: "What somebody has", why: "For what people have already.", then: (a) => { retitle(a); pick("who", a.who); } })));
 
 // ---- Review ----
 const going = () => rows("reviews").find((r) => !r.over);
@@ -335,7 +333,7 @@ TABLES.systems.examples([
   { id: "s3", name: "Laptop", about: "One each, back on the last day", owner: "Priya Nair", how: "In the cupboard on floor 2." },
 ]);
 TABLES.access.examples([["Tom Reed", "s1", "Refunds", -410], ["Tom Reed", "s3", "Number 14", -410], ["Mira Olsen", "s2", "May change", -260], ["Mira Olsen", "s3", "Number 21", -260], ["Jonas Berg", "s1", "May look", -90, -2]]
-  .map(([who, system, level, since, end], n) => ({ id: `h${n}`, who, system, level, since: inDays(since), until: end ? inDays(end) : null, state: "Has it" })));
+  .map(([who, system, level, since, end], n) => ({ id: `h${n}`, title: whose({ who, system }), who, system, level, since: inDays(since), until: end ? inDays(end) : null, state: "Has it" })));
 TABLES.asks.examples([
   { title: "Shop admin for Mira Olsen", who: "Mira Olsen", system: "s1", level: "Pictures", why: "To change the pictures for spring.", until: inDays(30), askedBy: "Mira Olsen", state: "Waiting" },
   { title: "Design files for Tom Reed", who: "Tom Reed", system: "s2", level: "May look", why: "To send pictures to customers who ask.", askedBy: "Priya Nair", state: "Approved", answeredBy: "Jonas Berg" },

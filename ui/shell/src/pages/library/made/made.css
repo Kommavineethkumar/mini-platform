@@ -48,7 +48,7 @@ button.made-card-n:focus-visible::after { outline: var(--bw-strong) solid var(--
 .made-one[data-plain] .made-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-items: start; gap: var(--sp-3); }
 
 .made-try { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.made-try-stage { display: grid; block-size: clamp(320px, calc(62 * var(--dvh)), 680px); border-radius: var(--r-2xl); overflow: hidden; background: var(--bg); box-shadow: var(--card-lift); }
+.made-try-stage { display: grid; block-size: clamp(320px, calc(62 * var(--dvh)), 680px); border-radius: var(--r-2xl); overflow: hidden; background: var(--bg); box-shadow: var(--card-lift); outline: var(--bw) solid var(--line); outline-offset: calc(-1 * var(--bw)); }
 .made-try-stage > iframe { inline-size: 100%; block-size: 100%; border: 0; }
 .made-try-stage > :not(iframe) { place-self: center; margin: 0; padding: var(--sp-4); text-align: center; }
 .made-try-failed { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }

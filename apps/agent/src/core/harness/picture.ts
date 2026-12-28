@@ -14,6 +14,10 @@ const NAME = /^[a-z][a-z-]{1,19}$/;
 export const OWN_KIT = "mini", TASK_KIT = "task";
 
 export const readKit = (x: unknown): BoardKit | undefined => { const got = x === undefined || x === null ? undefined : checkKit(x, { kept: true }); return got && "kit" in got ? got.kit : undefined; };
+
+/** One face of a kit, as an example. */
+const SAMPLE_BLUE = "#3b6ea5"; // style-ok: words for the model, not a colour of Mini's
+
 /** A stored picture: Mini wrote it after the kit's own check, so it is read for its shape only. */
 export function readPicture(x: unknown): Description | undefined {
   if (!isObj(x) || typeof x.goal !== "string" || !isObj(x.picture) || !Array.isArray(x.picture.parts)) return undefined;
@@ -31,7 +35,7 @@ export function pictureGuide(spec: WorkSpec, w: WorkState): string {
 Send it as a note of kind "board", with the description in "board" and its title in "text". It stands on the person's canvas over the parts of the work, so draw what is worked ON (the page and what it loads, the text and its chapters, the options side by side), never your steps. Leave out decision and thinking: the canvas has cards for those. 3 to 6 parts are enough. Bring it up to date with the same note when something in it changes.
 "shows" ties a part to a target, so that Mini keeps its number live: {"page": "${w.targets[0]?.id ?? "<target id>"}"}. Use it for the part that the target measures, and give that part a dial or a sign.
 ${w.kit && w.kitFrom !== "task" ? "The person chose this kit. Use its objects, words and colors, and do not send another." : `First make the kit for this work, as a note of kind "kit" with its name in "text" and in "kit":
-{"words": {"store": "Files", "limit": "Goal"}, "colors": {"blue": "#3b6ea5"}, "objects": [ … ], "stages": {"${stagesOf(spec)[0]!.id}": "dial"}}
+{"words": {"store": "Files", "limit": "Goal"}, "colors": {"blue": "${SAMPLE_BLUE}"}, "objects": [ … ], "stages": {"${stagesOf(spec)[0]!.id}": "dial"}}
 - words: what the tag of a kind says in this work, up to 16 characters each. colors: up to four faces that suit the subject; light enough for black lines. objects: one to three things that anyone in this work would know at a glance and that no ready object stands for. stages: a ready or a made object for each part of the work.`}`;
 }
 
