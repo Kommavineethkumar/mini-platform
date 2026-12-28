@@ -104,7 +104,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
       }
       if (op === "watch") {
         watched.push(args.app as string);
-        const other = o.answer?.(args.app as string);
+        const other = await o.answer?.(args.app as string);
         if (other) throw other;
         return { watchId: `w-${args.app}`, leaseMs: 60_000, data: { rows: rows[args.app as string] } };
       }
@@ -163,12 +163,13 @@ describe("mini.records in the page", () => {
     expect((await gone.handle.list()).info).toMatchObject({ state: "gone", says: "Clients is not here any more, or no longer keeps customers." });
     const none = await page([]);
     expect((await none.handle.list()).info).toMatchObject({ state: "none", says: "None of your apps keeps customers yet." });
-    const no = await page([CRM], { answer: () => Object.assign(new Error("Not allowed."), { status: 403, code: "forbidden", detail: { reason: "user_denied" } }) });
+    const no = await page([CRM], { answer: () => new Promise((done) => setTimeout(() => done(Object.assign(new Error("The request was denied."), { status: 403, code: "request_denied" })), 20)) });
     no.watch();
     await no.handle.choose();
     await vi.waitFor(() => expect(no.last()[1].state).not.toBe("looking"));
     expect(no.last()[0]).toEqual([]);
-    expect(no.last()[1].says).not.toBe("");
+    expect(no.seen.map(([, info]) => info.says)).toContain("Mini is asking whether this app may read customers from Clients.");
+    expect(no.last()[1]).toMatchObject({ state: "asks", says: "This app may not read customers from Clients. Choose it again to allow that." });
     const old = await page(() => {
       throw Object.assign(new Error("unknown op"), { status: 404, code: "not_found" });
     });

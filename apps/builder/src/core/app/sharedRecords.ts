@@ -157,7 +157,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
   type Host = SharedBootHost & { watch?(fn: (keys: string[] | null) => void): void };
-  type Feed = { stop: () => void; rows: SharedRecordRow[]; full: boolean; state: RecordSource["state"]; says: string };
+  type Feed = { stop: () => void; rows: SharedRecordRow[]; full: boolean; state: RecordSource["state"]; says: string; asked: boolean };
   type Choice = { app: string; set: string; appName: string };
 
   mb.plug((given, _local, fail) => {
@@ -233,6 +233,8 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           return { ref: `sample.app/${kind}/${n}`, id: n, name, app: "sample.app", appName: "Sample app", values: { name }, fields: [{ id: "name", name: "Name", kind: "text", value: name }] };
         });
 
+      const mayNot = (appName: string) => `This app may not read ${say.many} from ${appName}. Choose it again to allow that.`;
+
       const infoNow = (): RecordsInfo => {
         if (preview) return { state: "ready", says: "", sources: [], more: false, sample: true };
         const picked = chosen ?? [];
@@ -243,7 +245,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           const base = { app: c.app, appName, set: c.set, title: set?.title ?? "", chosen: true, count: feed?.rows.length ?? 0 };
           if (found && !set) return { ...base, state: "gone", says: `${appName} is not here any more, or no longer keeps ${say.many}.`, count: 0 };
           if (feed) return { ...base, state: feed.state, says: feed.says };
-          if (set && !set.allowed) return { ...base, state: "asks", says: `This app may not read ${say.many} from ${appName}. Choose it again to allow that.` };
+          if (set && !set.allowed) return { ...base, state: "asks", says: mayNot(appName) };
           return { ...base, state: "waiting", says: "" };
         });
         for (const s of found ?? []) if (!picked.some((c) => keyOf(c) === keyOf(s))) sources.push({ app: s.app, appName: s.appName, set: s.set, title: s.title, chosen: false, state: "free", says: "", count: 0 });
@@ -257,7 +259,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         const off = mine.find((s) => s.says);
         if (mine.some((s) => s.state === "ready")) return done("ready", off?.says ?? "");
         if (off) return done(off.state === "asks" || off.state === "gone" ? off.state : "problem", off.says);
-        return done("looking", `Looking for ${say.many}…`);
+        // Mini's question can be missed at the edge of the window.
+        const asked = mine.filter((s) => feeds.get(keyOf(s))?.asked);
+        return done("looking", asked.length > 0 ? `Mini is asking whether this app may read ${say.many} from ${asked.map((s) => s.appName).join(" and ")}.` : `Looking for ${say.many}…`);
       };
 
       const tell = () => {
@@ -289,7 +293,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           const set = found?.find((s) => keyOf(s) === key);
           if (asking.includes(key)) drop(key);
           if (!set || feeds.has(key) || !(set.allowed || asking.includes(key))) continue;
-          const feed: Feed = { stop: () => {}, rows: [], full: false, state: "waiting", says: "" };
+          const feed: Feed = { stop: () => {}, rows: [], full: false, state: "waiting", says: "", asked: !set.allowed };
           feeds.set(key, feed);
           feed.stop = calls.watch(
             set.app,
@@ -297,7 +301,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
             (data) => {
               set.allowed = true;
               const rows = (data as { rows?: unknown[] } | null)?.rows;
-              Object.assign(feed, { rows: rowsOf(set, data), full: Array.isArray(rows) && rows.length >= cfg.rowsMax, state: "ready", says: "" });
+              Object.assign(feed, { rows: rowsOf(set, data), full: Array.isArray(rows) && rows.length >= cfg.rowsMax, state: "ready", says: "", asked: false });
               tell();
             },
             (says, why) => {
@@ -308,7 +312,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
               }
               const no = why === "said_no";
               // What was read stays while the other app only cannot answer now.
-              Object.assign(feed, { state: no ? "asks" : "problem", says, ...(no ? { rows: [] } : {}) });
+              Object.assign(feed, { state: no ? "asks" : "problem", says: no ? mayNot(set.appName) : says, asked: false, ...(no ? { rows: [] } : {}) });
               tell();
             },
           );
