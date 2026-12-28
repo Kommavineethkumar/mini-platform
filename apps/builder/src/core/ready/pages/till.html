@@ -216,7 +216,7 @@ function el(tag, attrs, ...kids) {
   return node;
 }
 
-// ---- Money, days and words -------------------------------------------------------------------
+// ---- Money, days and words ----
 
 let digits = 2, moneyFormat = null, noteFormat = null;
 function setCurrency(code) {
@@ -250,7 +250,7 @@ function dayWords(key) {
 const timeWords = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const colour = (n) => `--c:var(--c${n || 1})`;
 
-// ---- The sale --------------------------------------------------------------------------------
+// ---- The sale ----
 
 const newSale = () => ({ lines: [], off: null, pay: (sale && sale.pay) || "cash", given: "" });
 if (!sale || !Array.isArray(sale.lines)) sale = newSale();
@@ -429,7 +429,7 @@ $("go-pay").addEventListener("click", () => { if ($("paper").scrollIntoView) $("
 // The bar at the foot of a phone is there only while the slip is out of sight.
 if (typeof IntersectionObserver === "function") new IntersectionObserver((seen) => { $("quick-pay").toggleAttribute("data-away", seen[seen.length - 1].isIntersecting); }, { rootMargin: "0px 0px -90px" }).observe($("total"));
 
-// ---- Takings ---------------------------------------------------------------------------------
+// ---- Takings ----
 
 function drawTakings() {
   const keys = [...new Set([today(), ...sales.map((s) => dayOf(s.at))])].sort();
@@ -476,7 +476,7 @@ function takeBack(s) {
 }
 $("to-till").addEventListener("click", () => openView("till"));
 
-// ---- Products --------------------------------------------------------------------------------
+// ---- Products ----
 
 function drawProducts() {
   $("products-words").textContent = products.length ? `${count(products.length, "product")}, in the order they stand on the till` : "";
@@ -578,7 +578,7 @@ $("currency").append(...CURRENCIES.map((c) => {
 }));
 $("currency").addEventListener("change", (e) => { setCurrency(e.target.value); save("currency", currency); keep(); draw(); });
 
-// ---- Views and keys --------------------------------------------------------------------------
+// ---- Views and keys ----
 
 function openView(name) {
   view = VIEWS.includes(name) ? name : "till";
