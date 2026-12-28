@@ -104,6 +104,8 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 // ---------------------------------------------------------------- what to show
 
+/** Every change that counts, by whoever made it, as far as this window knows. */
+export const liveChangesIn = (scope: Pick<CollabScope, "key">): ActivityEntry[] => entriesOf(activityOf(scope));
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
 const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));

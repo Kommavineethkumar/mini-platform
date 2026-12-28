@@ -308,6 +308,16 @@ describe("the start page", () => {
     expect(loaded(await boot()).panes).toContain("dev.mini.dashboard/main");
   });
 
+  it("is the welcome on Home while someone is new to the team in front, unless the organisation set the page", async () => {
+    const contexts = { active: { account: "acc", org: "org", workspace: "ws" }, local: TREE.local, accounts: [{ id: "acc", portalUrl: "http://p", status: "online", user: { id: "me", name: "Me", email: "me@x.test" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "ws", name: "Design", role: "member", projects: [] }] }] }] };
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard" }, team = { ...BOOTSTRAP, contexts, apps: [appEntry("dev.mini.notes"), appEntry("dev.mini.dashboard")], settings };
+    const open = async (body: object) => { vi.resetModules(); mem.set("mini.newhere.v1", JSON.stringify({ "acc|me": { known: [], since: { "w:acc/org/ws": Date.now() - 1000 } } })); responses["/api/v1/bootstrap"] = body; return loaded(await boot()).panes; };
+    expect(await open(team)).toEqual([]);
+    expect(await open({ ...team, settings: { ...settings, "general.startPageLocked": true } })).toEqual(["dev.mini.dashboard/main"]);
+    expect(await open({ ...team, settings: { ...settings, "general.startPage": "app:dev.mini.notes" } })).toEqual(["dev.mini.notes/main"]);
+    expect(await open({ ...team, contexts: TREE })).toEqual(["dev.mini.dashboard/main"]);
+  });
+
   it("New tab with no Browser opens nothing extra", async () => {
     notifyView.mockClear();
     responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, settings: { ...BOOTSTRAP.settings, "general.startPage": "newtab" } };

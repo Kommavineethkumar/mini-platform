@@ -69,6 +69,15 @@ describe("reading the story so far", () => {
     expect(JSON.stringify(layout.value)).toContain("t1");
   });
 
+  it("shows what is under way with who has it, and opens it", async () => {
+    portal.answers.board = { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t5", title: "Final copy", column: "doing", updatedAt: ago(1) }] };
+    await show();
+    const part = must(document.getElementById("story-under")).parentElement as HTMLElement;
+    expect(part.textContent).toContain("Under way now");
+    expect(part.textContent).toMatch(/Final copy.*Nobody has this/);
+    await act(async () => { must(part.querySelector("button")).click(); });
+    expect(layout.value.items.map((i) => i.params)).toEqual([{ sharedItem: "task:t5" }]);
+  });
   it("starts with four weeks, and the rest of a full week and the earlier ones are asked for", async () => {
     portal.answers.board = { board: { columns: [{ id: "done" }] }, tasks: [...Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, title: `Task ${i}`, column: "done", updatedAt: ago(1) + i })), ...[2, 3, 4, 5, 6].map((w) => ({ id: `e${w}`, title: `Early ${w}`, column: "done", updatedAt: ago(w) }))] };
     portal.rooms = {}; portal.answers.updates = {};

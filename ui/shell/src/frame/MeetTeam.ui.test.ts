@@ -12,6 +12,9 @@ import { apps, connection, contexts, eventTaps, layout, paletteOpen, status, toa
 import { ASK_ID, askValue } from "../state/whoToAsk";
 import { resetAskForTests } from "../state/whoToAskStore";
 import { PORTAL_APP } from "../state/inboxLogic";
+import { resetOnNowForTests } from "../state/onNowStore";
+import { resetActivityForTests } from "../state/teamActivity";
+import { activityId } from "../state/teamActivityLogic";
 import { must } from "../testSupport";
 import { paletteCommands, runCommand } from "./commands";
 import { MeetTeamDialog } from "./MeetTeamDialog";
@@ -63,7 +66,7 @@ const member = (userId: string, name: string) => ({ userId, name, role: "member"
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetAboutForTests(); resetAskForTests(); resetNewHereForTests(); resetShelfForTests();
+  localStorage.clear(); resetAboutForTests(); resetAskForTests(); resetNewHereForTests(); resetShelfForTests(); resetOnNowForTests(); resetActivityForTests();
   Object.assign(portal, { rooms: {}, seq: 0, down: false });
   const members = { members: [member("u_me", "Ben"), member("u_asha", "Asha"), member("u_cal", "Cal")] };
   portal.answers = {
@@ -197,16 +200,48 @@ describe("finding a time with a teammate", () => {
   });
 });
 
-it("the welcome says what each does, and offers to meet the team and to introduce oneself", async () => {
+it("the welcome says what each does, and offers to meet the team, which begins with introducing oneself", async () => {
   said("u_asha", "Asha", { does: "Payroll" });
   await show(true); await flush(30);
   const card = must(root.querySelector<HTMLElement>(".new-here"));
   expect(card.querySelector(".new-here-people")?.textContent).toContain("Payroll");
   await click("Meet your team", card);
   expect(names()).toEqual(["Asha", "Cal"]);
-  await click("Close");
-  await click("Introduce yourself", card);
+  // One way to it is enough: the button on the card is for a team where nobody has said anything yet.
+  expect(button("Introduce yourself", card)).toBeUndefined();
+  await click("Introduce yourself");
   expect(dialog().textContent).toContain("A few words about yourself");
   await type("What you do here", "New here"); await click("Save");
-  expect([document.querySelector("[role=dialog]"), button("Introduce yourself", card)]).toEqual([null, undefined]);
+  expect(document.querySelector(".meet-team-me")?.textContent).toContain("New here");
+});
+
+describe("what everybody is on", () => {
+  const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes";
+  const task = (id: string, title: string, who: string, column: string, more = {}) => ({ id, title, assignee: `user:${who}`, column, columnName: column === "doing" ? "Doing" : "To do", done: false, updatedAt: Date.now() - 5000, scope: { workspace: { id: "ws", name: "Design" } }, ...more });
+  beforeEach(() => {
+    apps.value = [...apps.value, ...[BOARD, NOTES].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name: id === BOARD ? "Board" : "Notes", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }))] as never;
+    portal.answers["orgs/org/tasks"] = { tasks: [task("t1", "Final copy", "u_asha", "doing"), task("t2", "Pick a printer", "u_asha", "todo", { due: "2027-01-04" }), task("t3", "Elsewhere", "u_cal", "doing", { scope: { workspace: { id: "w2" } } })] };
+    portal.rooms.activity = { [activityId(NOTES, "n1", "u_cal")]: { value: { v: 1, app: NOTES, view: "main", key: "n1", title: "Budget", by: "u_cal", byName: "Cal", did: ["added the printing costs"] }, seq: ++portal.seq, by: "u_cal", at: Date.now() - 5000 } };
+  });
+  it("is said beside each name, from their work and only from this workspace, and opens from there", async () => {
+    await show(); await open(); await flush(30);
+    expect([row("u_asha").querySelector(".meet-team-on")?.textContent, row("u_cal").querySelector(".meet-team-on")?.textContent]).toEqual(["Working on “Final copy”", expect.stringMatching(/^Worked on “Budget” just now$/)]);
+    await click("More about Asha");
+    expect([...row("u_asha").querySelectorAll(".meet-team-work .home-row-title")].map((e) => e.textContent)).toEqual(["Final copy", "Pick a printer"]);
+    expect(row("u_asha").querySelectorAll(".meet-team-work .home-row-sub")[1].textContent).toMatch(/^To do, due /);
+    await act(async () => { must(row("u_asha").querySelector<HTMLElement>(".meet-team-work button")).click(); }); await flush();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(layout.value.items.map((i) => i.appId)).toEqual([BOARD]);
+  });
+  it("finds whoever is on something once the list is long", async () => {
+    portal.answers["workspaces/ws/members"] = { members: [member("u_me", "Ben"), member("u_asha", "Asha"), member("u_cal", "Cal"), ...["Dee", "Eli", "Fay", "Gus", "Hal", "Ida"].map((n) => member(`u_${n}`, n))] };
+    await show(); await open(); await flush(30);
+    await type("Find a teammate", "budget");
+    expect(names()).toEqual(["Cal"]);
+  });
+  it("says nothing when the Portal does not answer", async () => {
+    portal.answers["orgs/org/tasks"] = "no"; portal.rooms.activity = {};
+    await show(); await open(); await flush(30);
+    expect(dialog().querySelectorAll(".meet-team-on")).toHaveLength(0);
+  });
 });

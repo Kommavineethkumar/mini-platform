@@ -15,9 +15,11 @@ import type { Minded } from "../appnotes";
 import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
+import { beforeText, KEEP_MAX_TOKENS, keepText, lostText } from "./keepPrompt";
+import { ABOUT_LOOK, type Lost, lostBetween, lostForPeople } from "./kept";
 import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
-import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
+import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, parseStyle, readStyle, type Style, styleWritten } from "./look";
 import { QUIET_MS, triesMade } from "./noAnswer";
 import { appSites, deriveCaps } from "./permissions";
 import {
@@ -251,6 +253,7 @@ export const PROGRESS = {
   planningChange: "Reading your request and planning the change…",
   reviewing: "Checking the app against the plan…",
   reviewFix: "Fixing what the plan asked for…",
+  keeping: "Putting back what the change left out…",
   writing: "Writing the app…",
   designing: "Checking how it looks…",
   designFix: "Fixing how it looks…",
@@ -333,6 +336,8 @@ interface Candidate {
   draws?: readonly DrawAsk[];
   /** The symbol the reply named for the icon (`@@ICON`). */
   symbol?: string;
+  /** The new look the reply asked for (`@@STYLE`), which code writes. */
+  look?: string;
   /** Declarations in the reply that were refused (core/app/uses.ts), each a sentence the model can act on. */
   useProblems: readonly string[];
 }
@@ -411,12 +416,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // a colour, a size or a typeface themselves (in the ask or in their notes). An edit keeps the style its app was
     // made with, unless a large change's plan picks another; an app made before styles keeps none. Code writes it.
     const previous = app ? readStyle(app.html) : null, house = request.house ?? STANDARD;
-    const style: Style | undefined = !app ? styleFor(styleOf(brief, restyled(null, house)), saidAbout(request, ask), house) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan, previous) : (previous ?? undefined);
+    let style: Style | undefined = !app ? styleFor(styleOf(brief, restyled(null, house)), saidAbout(request, ask), house) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan, previous) : (previous ?? undefined);
     const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
     /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
     const plan = app ? changePlan : brief;
     // The brief's worked example is run on the first launch of each candidate of a new app.
     if (!app && brief) triesOf.set(request, tryLines(brief));
+    // A change is held to it too, when the app as it is now still passes it. That is tried while the change is written.
+    const passed = app && brief && request.smoke ? stillWorks(request, app.html, tryLines(brief)) : undefined;
     if (plan) request.onPlan?.(plan);
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
@@ -429,6 +436,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(others ? { others } : {}),
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
+          ...(small ? {} : { keep: [keepText(current, previous ? style : undefined), beforeText(ask, earlierPages(app), app.html)].filter(Boolean).join("\n\n") }),
         })
       : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background, materialFor(request));
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
@@ -460,6 +468,13 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     if (!read.ok) return unchanged("failed", read.problems);
 
     const draws = read.candidate.draws ?? [];
+    // A new look keeps the layout: another one needs another page, which only a plan brings (`pageText`). An app made before
+    // grounds and shapes gets none here either.
+    if (previous && style) {
+      const next = read.candidate.look ? parseStyle(read.candidate.look, style) : !newPage && ABOUT_LOOK.test(ask) ? styleWritten(read.candidate.html, style) : style;
+      style = { ...next, layout: style.layout, ...(style.ground ? {} : { ground: undefined, shape: undefined }) };
+    }
+    if (passed && (await passed)) triesOf.set(request, tryLines(brief ?? ""));
 
     // Sanitise, check and smoke-run; errors get up to two repair turns.
     let candidate = clean(read.candidate, notes, style);
@@ -482,11 +497,26 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       problems = await findProblems(request, candidate);
     }
 
+    // What the change lost on the way: one bounded turn to put it back, only for an app that already works.
+    const about = app && { said: [asIfPointed(ask), changePlan].filter(Boolean).join("\n"), restyled: Boolean(previous && style && JSON.stringify(previous) !== JSON.stringify(style)) };
+    const lostIn = (html: string): Lost[] => (app && about ? lostBetween(app.html, html, about) : []);
+    let settled = false;
+    if (app && !small && problems.length === 0) {
+      const back = await putBack(request, sent, reply, candidate, lostIn, Boolean(passed && triesOf.has(request)), notes, style);
+      if (back.settled) settled = true;
+      if (back.candidate) {
+        candidate = back.candidate;
+        fixes += 1;
+      }
+      // From here on the example is no measure: what still fails is part of the change.
+      if (passed) triesOf.delete(request);
+    }
+
     // Check against the plan: one bounded turn, only for an app that already works. What it changes is kept only when it
     // applies cleanly and the app still passes.
     if (request.review && plan && !small && problems.length === 0) {
       // What the smoke run measured that needs logic (chart geometry, the worked example) is checked here, before polish.
-      const measured = (await inspect(request, candidate)).review;
+      const measured = (await inspect(request, candidate)).review.filter((p) => !app || p.code !== "try.failed");
       const better = await reviewAgainstPlan(request, candidate, plan, notes, style, measured);
       if (better) {
         candidate = better;
@@ -581,6 +611,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
         ...(request.mine ? { mine: true } : {}),
+        gone: lostForPeople(lostIn(candidate.html), settled),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -740,6 +771,72 @@ async function reviewAgainstPlan(
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
     return undefined;
+  }
+}
+
+/** The pages of the last few versions before this one, newest first. */
+const earlierPages = (app: AppDraft): string[] =>
+  app.turns.slice(0, app.head).reverse().slice(0, 8).flatMap((t) => app.snapshots[t.sha] ?? []);
+
+/** The person's words, with what they pointed at said in the same breath: "remove this" is about the button it points to. */
+function asIfPointed(ask: string): string {
+  const { said, pointed } = splitPointed(ask), line = said.replace(/[.;!?\n]+/g, " ");
+  return [said, ...pointed.map((name) => `${line} ${name}`)].join("\n");
+}
+
+/** Whether the worked example of the app's brief comes out in the app as it is now. An app without one, or a run that fails, says no. */
+async function stillWorks(request: TurnRequest, html: string, steps: readonly TryStep[]): Promise<boolean> {
+  if (steps.length === 0 || !request.smoke) return false;
+  const page = callsInto(webInto(html, webOf(request)), callsOf(request)), disarm = armTries(page, steps);
+  try {
+    const ran = await request.smoke(page, request.signal);
+    return !("problems" in ran ? ran.problems : ran).some((p) => p.severity !== "warn" || p.code.startsWith("try."));
+  } catch {
+    return false; // a stop ends the turn at its next check
+  } finally {
+    disarm();
+  }
+}
+
+/**
+ * Has what the change lost put back (kept.ts): the request that was sent, the reply, and what is not there any more. The result is
+ * kept only when it applies, passes the checks and has less missing. `settled`: the model says that the change needs it so.
+ */
+async function putBack(
+  request: TurnRequest,
+  sent: readonly PromptMessage[],
+  reply: string,
+  candidate: Candidate,
+  lostIn: (html: string) => Lost[],
+  /** The app passed its worked example before this change. */
+  passed: boolean,
+  notes: string[],
+  style: Style | undefined,
+): Promise<{ candidate?: Candidate; settled?: boolean }> {
+  const broken = async (c: Candidate): Promise<Lost[]> =>
+    !passed ? [] : (await inspect(request, c)).tried.map((p) => ({ kind: "dead", what: "", told: `The example the app was made with came out right before the change and does not any more. ${p.message}` }));
+  const lost = [...lostIn(candidate.html), ...(await broken(candidate))];
+  if (lost.length === 0) return {};
+  const messages = repairMessages(sent, reply, { kind: "lost", text: lostText(lost) });
+  const prompt = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
+  if (request.contextWindow && request.contextWindow - prompt - WINDOW_SLACK_TOKENS < MIN_REPLY_TOKENS) return {};
+  request.emit(PROGRESS.keeping);
+  try {
+    const answer = await stream(request, messages, candidate.html, { limit: KEEP_MAX_TOKENS });
+    if (reviewHolds(answer)) return { settled: true };
+    const next = interpret(answer, { header: candidate.header, html: candidate.html });
+    if (!next.ok) return {};
+    const found: string[] = [];
+    // Its words, its drawings and its name are the change's own; this only adds to the page.
+    const fixed = clean({ ...candidate, html: next.candidate.html, fixes: next.candidate.fixes }, found, style);
+    if (fixed.html === candidate.html) return {};
+    const left = lostIn(fixed.html);
+    if ((await inspect(request, fixed)).errors.length > 0 || left.length + (await broken(fixed)).length >= lost.length) return {};
+    for (const note of found) if (!notes.includes(note)) notes.push(note);
+    return { candidate: fixed };
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return {};
   }
 }
 
@@ -947,13 +1044,13 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   }
   switch (parsed.kind) {
     case "full":
-      return { ok: true, candidate: { html: parsed.html, header: renamed(parsed.header), say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [], ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
+      return { ok: true, candidate: { html: parsed.html, header: renamed(parsed.header), say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [], ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}), ...(lines?.style ? { look: lines.style } : {}) } };
     case "edits": {
       if (!base) return { ok: false, problems: [{ code: "format.no-html", message: "The reply changed an app that does not exist yet." }] };
       const result = applyEdits(base.html, parsed.blocks);
       // An `@@USES` line replaces the list; without one the app keeps what it declared.
       const header = renamed(parsed.uses ? withUses(base.header, parsed.uses) : base.header);
-      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [], ...(parsed.draws ? { draws: parsed.draws } : {}), ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
+      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [], ...(parsed.draws ? { draws: parsed.draws } : {}), ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}), ...(lines?.style ? { look: lines.style } : {}) } };
       return {
         ok: false,
         problems: result.failures.map(missProblem),
@@ -1030,6 +1127,8 @@ interface Inspection {
   polish: RepairProblem[];
   /** Warnings for the review turn (`REVIEW_CODES`). */
   review: RepairProblem[];
+  /** Where the worked example did not come out, or could not go on. */
+  tried: RepairProblem[];
   /** The first screen as measured. */
   seen?: SeenScreens;
 }
@@ -1067,7 +1166,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
   const polish = warnings((code) => code in POLISH_WEIGHTS);
   const review = warnings((code) => REVIEW_CODES.has(code));
-  if (errors.length > 0 || !request.smoke) return { errors, polish, review };
+  if (errors.length > 0 || !request.smoke) return { errors, polish, review, tried: [] };
   check(request.signal);
   // With the fields of the website data it reads, so the run has rows to show.
   const page = callsInto(webInto(candidate.html, webOf(request)), callsOf(request));
@@ -1086,6 +1185,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
     errors: smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem),
     polish: [...polish, ...warned((code) => code in POLISH_WEIGHTS)],
     review: [...review, ...warned((code) => REVIEW_CODES.has(code))],
+    tried: warned((code) => code.startsWith("try.")),
     ...(seen ? { seen } : {}),
   };
 }

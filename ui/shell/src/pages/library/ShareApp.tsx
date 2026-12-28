@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select, useMakesRoom, VibeLines } from "@mini/kit";
 import { explain } from "../../api/client";
+import { runMadeCommand } from "../../frame/madeCommands";
 import { builderInstalled, fixVibeInBuilder, tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
@@ -18,7 +19,7 @@ import "./share.css";
 /** With more people than this, the list has a search. */
 const SEARCH_FROM = 8;
 
-type Shown = { kind: "form" } | { kind: "file" } | { kind: "stop" } | { kind: "done"; title: string; line: string };
+type Shown = { kind: "form" } | { kind: "file" } | { kind: "stop" } | { kind: "done"; title: string; line: string; all?: boolean };
 
 /** Gives the person the package as a file. */
 function save(name: string, base64: string) {
@@ -36,7 +37,8 @@ export function ShareApp(props: { pkg: SharedPackage; tree: ContextsTree | null 
   const place = places.find((p) => p.key === at) ?? places[0];
   const [shown, setShown] = useState<Shown>({ kind: place ? "form" : "file" });
   if (shown.kind === "done") {
-    return <Dialog title={shown.title} width={460} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}><p class="sha-line" role="status">{shown.line}</p></Dialog>;
+    // The page shows what the workspace on screen has.
+    return <Dialog title={shown.title} width={460} onClose={onClose} footer={<>{shown.all && <Button onClick={() => { onClose(); runMadeCommand("made.all"); }}>See your team’s apps</Button>}<Button kind="primary" onClick={onClose}>Done</Button></>}><p class="sha-line" role="status">{shown.line}</p></Dialog>;
   }
   if (shown.kind === "file" || !place) return <AsFile pkg={pkg} place={place} onBack={place ? () => setShown({ kind: "form" }) : undefined} onClose={onClose} />;
   return <InPlace key={place.key} {...props} place={place} places={places} onPlace={setAt} stopping={shown.kind === "stop"} show={setShown} />;
@@ -171,7 +173,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       openView({ appId: pkg.appId, params: { shareRecords: Date.now() } });
       return;
     }
-    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line });
+    show({ kind: "done", title: came === "asked" ? (others && asks.check.mode === "bot" ? `Waiting for ${asks.check.botName || "the bot"}` : "Waiting for an admin") : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line, all: came !== "asked" && tree?.active?.workspace === place.workspace });
   });
 
   const q = query.trim().toLowerCase();

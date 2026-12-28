@@ -130,6 +130,13 @@ export function nameAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.nameApp === "string" && INSTALLED.test(p.nameApp) ? p.nameApp : null;
 }
 
+/** `{ teamApp }` in the view params: an app shown to the team while it is being made, by the key of its card (core/teamApps.ts), from Mini's page of the apps this team made. */
+const TEAM_APP = /^app~[A-Za-z0-9_-]{1,80}~[A-Za-z0-9_-]{1,80}$/;
+export function teamAppParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.teamApp === "string" && TEAM_APP.test(p.teamApp) ? p.teamApp : null;
+}
+
 /** `{ changeApp }` in the view params: an installed app, by its id in Mini, that the person wants to go on building. */
 export function changeAppParam(params: unknown): string | null {
   const p = rec(params);

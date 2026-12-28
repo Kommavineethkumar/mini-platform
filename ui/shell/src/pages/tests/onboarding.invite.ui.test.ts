@@ -65,6 +65,21 @@ it("reads the invite on the press, joins with a name and a password, and opens t
   expect(firstRunShown.value).toBe(false);
 });
 
+it("still adds the starter apps when they open the team's page before the list of apps is in", async () => {
+  let came: (all: never[]) => void = () => {};
+  const notes = { packageId: "dev.mini.notes", version: "1.0.0", source: "local", name: "Notes", publisher: "Mini", installed: false };
+  vi.spyOn(api, "catalog").mockImplementation(() => new Promise((ok) => { came = ok as never; }));
+  const install = vi.spyOn(api, "install").mockResolvedValue({ status: "installed" } as never);
+  joins();
+  await start(); await pick(); await fill("invite", LINK); await press("Continue");
+  await fill("name", "Sam"); await fill("password", "a-long-password"); await press("Join Fernhill");
+  await press("Open Garden plans");
+  await act(() => { render(null, root); });
+  expect(install).not.toHaveBeenCalled();
+  came([notes] as never[]); await settle();
+  expect(install.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ packageId: "dev.mini.notes" })]);
+});
+
 it("goes straight to the invite that opened Mini, and still asks nobody anything until Continue", async () => {
   arrivedInvite.value = LINK;
   await start();

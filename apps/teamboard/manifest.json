@@ -932,6 +932,25 @@
       "handler": "worker"
     },
     {
+      "id": "teamboard.waiting.send.v1",
+      "title": "Send changes that wait on this device",
+      "description": "For Mini itself: sends the board changes that were made without a connection, when Mini is back online and no board is open. Do not call it to change a task.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "room": {"type": "string", "description": "What the waiting changes are counted under"},
+          "sent": {"type": "integer"},
+          "refused": {"type": "integer", "description": "Not taken: the board shows them with what can be done"},
+          "left": {"type": "integer", "description": "Still waiting"}
+        },
+        "required": ["room", "sent", "refused", "left"]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "teamboard.personal.work.v1",
       "title": "Run the next task given to a bot",
       "description": "For Mini itself: runs the next task that is waiting for one of the person’s bots on their personal board, one at a time and asking first, and writes on the task how it went. Mini calls this in the background when the board changes; do not call it to do a task. A task that an app or an agent wrote waits for the person’s Start, unless their bot’s rules let it begin.",
