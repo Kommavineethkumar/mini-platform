@@ -46,10 +46,10 @@ vi.mock("../api/client", async (orig) => {
 
 import type { RecordFields } from "@mini/types/sharedItem";
 import { linkOf, stored } from "../../../../apps/teamboard/src/linkedWork";
-import { recordAt, setFor, setRecord } from "./madeRecords";
+import { addRecord, recordAt, setFor, setRecord } from "./madeRecords";
 import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
 import { activeTeamScope } from "./itemDiscussions";
-import { contexts, status, toasts } from "./store";
+import { eventTaps, contexts, status, toasts } from "./store";
 
 const APP = "local.leads", KEY = "record:leads:r1", TABLE = "k3y9k3y9.t-leads", LINKS = "k3y9k3y9.links";
 const tree = (role = "member", project?: string) => ({
@@ -294,6 +294,40 @@ describe("changing a shared record from outside its app", () => {
     expect(said()).toMatchObject({ status: "Talking", meet: "2031-03-03T14:30", "~at:meet": "2031-03-03T14:30+05:30" });
   });
 
+  it("does what the app does by itself at a stage: in the same change, for the task on the Board too, and going straight back takes it away", async () => {
+    const words = lead.output["x-record"] as { fields: Record<string, string>; rules?: object; says?: object };
+    words.fields = { ...words.fields, owner: "text", note: "long" };
+    words.rules = { "status: Talking": { owner: "me", call: "3 days after signed", "note?": "Send the offer" }, "status: Won": { owner: "", nowhere: "x" } };
+    words.fields.signed = "date";
+    const forget = () => { for (const tap of eventTaps) tap({ type: "apps.changed" } as never); };
+    forget();
+    try {
+      record({ signed: "2031-03-03", owner: "", note: "Prefers mornings" });
+      const calls = portal.calls.length;
+      expect(await setRecord(here(), APP, KEY, { status: "Talking" })).toEqual({ ok: true, was: { status: "New" } });
+      expect(portal.calls.slice(calls)).toHaveLength(1);
+      expect(said()).toMatchObject({ status: "Talking", owner: "Ben", call: "2031-03-06", note: "Prefers mornings", _auto: { did: [{ field: "status", from: "New", is: "Talking" }] } });
+      await setRecord(here(), APP, KEY, { status: "New" });
+      expect(said()).toMatchObject({ status: "New", owner: "", note: "Prefers mornings" }); expect(said()?.call ?? null).toBeNull();
+      // What is set in the same change stays, and so does what a teammate filled in meanwhile.
+      await setRecord(here(), APP, KEY, { status: "Talking", owner: "Priya" });
+      expect(said()).toMatchObject({ owner: "Priya", call: "2031-03-06" });
+      record({ signed: "2031-03-03" }); task(); await linked(); await moved("doing");
+      expect(said()).toMatchObject({ status: "Talking", owner: "Ben", note: "Send the offer" });
+      const added = await addRecord(here(), APP, "leads", { name: "Birch", status: "Talking", call: "2031-05-01" });
+      expect(added.ok && said(added.key.split(":")[2])).toMatchObject({ name: "Birch", owner: "Ben", call: "2031-05-01", note: "Send the offer" });
+      // What the app would refuse from a person is left out, and the change goes through.
+      words.says = { call: { checks: [{ op: "<=", to: { field: "signed" } }] }, owner: { start: "Kim" } };
+      forget(); record({ signed: "2031-03-03", call: "2031-03-01" });
+      expect(await setRecord(here(), APP, KEY, { status: "Talking" })).toMatchObject({ ok: true });
+      expect(said()).toMatchObject({ status: "Talking", owner: "Ben", call: "2031-03-01" });
+      const third = await addRecord(here(), APP, "leads", { name: "Cedar", status: "Talking" });
+      expect(third.ok && said(third.key.split(":")[2])).toMatchObject({ owner: "Kim", note: "Send the offer" });
+      // Without a rule nothing is kept beside the record.
+      record({}, "r2"); await setRecord(here(), APP, "record:leads:r2", { worth: 4 }); expect(said("r2")).not.toHaveProperty("_auto");
+    } finally { delete words.rules; delete words.says; for (const k of ["owner", "note", "signed"]) delete words.fields[k]; forget(); }
+  });
+
   it("finishes one that comes back as the app itself does: the next one with it, and gone again when it is opened again", async () => {
     const all = room(APP, TABLE);
     const start = () => { for (const k of Object.keys(all)) delete all[k]; record({ call: "2031-03-03", worth: 5, often: "Every week", photo: { id: "f1" }, addedBy: "Kim", addedById: "u_kim", createdAt: 1 }); };
@@ -322,6 +356,21 @@ describe("changing a shared record from outside its app", () => {
     expect(Object.keys(all)).toEqual(["r1"]);
   });
 
+  it("says no where the app itself would, but lets an Undo put back what was there", async () => {
+    const x = lead.output["x-record"] as Record<string, unknown>;
+    x.says = { worth: { checks: [{ op: ">=", to: { number: 1 } }, { op: "<=", to: { number: 50 } }] }, status: { was: { Chatting: "Talking" } } };
+    for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    try {
+      record({ worth: 99, status: "Chatting" });
+      expect((await recordAt(APP, KEY))?.table.says).toBeTruthy();
+      expect(await setRecord(here(), APP, KEY, { worth: 80 })).toEqual({ ok: false, why: "The worth must be from 1 to 50." });
+      expect(said()?.worth).toBe(99);
+      expect(await setRecord(here(), APP, KEY, { worth: 5 }, { status: "Talking" } as RecordFields)).toEqual({ ok: true, was: { worth: 99 } });
+      expect(said()).toMatchObject({ worth: 5, status: "Talking" });
+      expect(await setRecord(here(), APP, KEY, { worth: 99 }, { worth: 5 })).toMatchObject({ ok: true });
+      expect(said()?.worth).toBe(99);
+    } finally { delete x.says; for (const tap of eventTaps) tap({ type: "apps.changed" } as never); }
+  });
   it("changes the one a record was made one with, and adds nothing under the id it had", async () => {
     record({ "~:joined": ["r1"] }, "r2");
     const scope = activeTeamScope.peek();

@@ -89,6 +89,9 @@ const CSS = [
   "legend{padding:0 0 4px;font-size:var(--fs-sm,calc(12.5px*var(--text-scale,1)));color:var(--muted,GrayText)}",
   "label.pick{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 10px;align-items:baseline;padding:7px 0;cursor:pointer}",
   "label.pick input{width:16px;height:16px;margin:0;align-self:center;accent-color:var(--accent,auto)}",
+  // On Linux the browser draws an empty one white, also in the dark.
+  "label.pick input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}",
+  "label.pick input[type=radio]:not(:checked){border-radius:50%}",
   "label.box{display:grid;gap:4px}",
   "@media (pointer:coarse){button:not(.name-of){min-height:44px}textarea,input[type=text]{min-height:44px;font-size:calc(16px*var(--text-scale,1))}label.pick{padding:12px 0}}",
   "@media (prefers-reduced-motion:no-preference){.dock{animation:up .18s ease-out}@keyframes up{from{transform:translateY(8px);opacity:0}}}",

@@ -224,7 +224,7 @@ describe("maintainer: review gate", () => {
     await check("Acknowledge Files (read) host.fs");
     expect(present(button("Approve")).disabled).toBe(false);
     await click("Approve");
-    expect(present(byLabel("Review queue")).textContent).toContain("Nothing is waiting for review.");
+    await vi.waitFor(() => expect(present(byLabel("Review queue")).textContent).toContain("Nothing is waiting for review."));
     const cat = present(byLabel("Team catalog"));
     expect(cat.textContent).toContain("Support triage");
     expect(cat.textContent).toContain("approved by Ben");

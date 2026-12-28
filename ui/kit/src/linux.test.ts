@@ -26,6 +26,16 @@ describe("linux.css stays on Linux", () => {
   });
 });
 
+describe("the browser's own tick boxes", () => {
+  it("draws an empty one in Mini's colours, with no weight, so a box with its own look keeps it", () => {
+    for (const [kind, empty] of [["checkbox", ":not(:checked, :indeterminate)"], ["radio", ":not(:checked)"]] as const) {
+      const at = css.indexOf(`:where(:root[data-platform="linux"]) :where(input[type="${kind}"]${empty})`);
+      expect(at, kind).toBeGreaterThan(-1);
+      expect(css.slice(at, css.indexOf("}", at))).toMatch(/appearance: none; width: 12px; height: 12px; border: 1px solid var\(--muted\);.*background: var\(--field\)/);
+    }
+  });
+});
+
 describe("the desktop's own font", () => {
   it("asks WebKitGTK for the desktop's font by the one name it knows, then other engines", () => {
     expect(tokenOf("--sans")).toMatch(/^-webkit-system-font, "Mini Emoji", system-ui, var\(--cjk\), sans-serif$/);

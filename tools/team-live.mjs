@@ -15,6 +15,8 @@
 //   --made desk,equipment                                     ready-made apps of Builder for everyone, as `local.live<id>` (none when left out)
 //   --made-html board.html,parts.html                         apps from pages you wrote, as `local.live<file name>`: the page's title is their name
 //   --made-files a.minipkg,b.minipkg                          packages made elsewhere, for everyone
+//   --shelf tools/fixtures/thirty-made-apps.json              made apps their makers share with the workspace, that nobody has added yet:
+//                                                             [{ "id", "ready": a ready-made app, "name", "about", "by": one of the people, "people": only for these }]
 //   --project Launch                                          work in a project of that name instead of the whole workspace
 //   --size 1280x820                                           the windows
 //   --stay                                                    do not return: the team ends with this command
@@ -27,6 +29,7 @@
 //   await check("both see it", async () => { … });   counts, and keeps a picture of every window when it fails
 //   Errors of the pages since the last script are printed after it.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
@@ -43,17 +46,18 @@ const words = async (place, options = { timeout: 8000 }) => `${await place.locat
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Packages of Builder's ready-made apps, and of pages in files, made by Builder's own code, one file for each. */
-export async function madePackages(ids, dir, pages = []) {
+export async function madePackages(ids, dir, pages = [], shelf = []) {
   const vite = await import(createRequire(join(ROOT, "apps/builder/package.json")).resolve("vite").replace(/index\.cjs$/, "dist/node/index.js"));
   const server = await vite.createServer({ configFile: false, root: join(ROOT, "apps/builder"), logLevel: "error", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
   try {
     const [{ installPackage }, { withApp }, { draftOf }, { makeReady, READY }] = await Promise.all(["package", "app/history", "blueprints", "ready/index"].map((m) => server.ssrLoadModule(`/src/core/${m}.ts`)));
-    const made = [], not = ids.filter((id) => !READY.some((r) => r.id === id));
+    const made = [], not = [...ids, ...shelf.map((x) => x.ready)].filter((id) => !READY.some((r) => r.id === id));
     if (not.length) throw new Error(`No ready-made app is called ${not.join(" or ")}. There are: ${READY.map((r) => r.id).join(", ")}.`);
     const page = (path) => { const html = readFileSync(resolve(path), "utf8"), name = /<title>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() || basename(path, ".html"); return { html, header: { name, description: `${name}.`, icon: "grid", permissions: [] } }; };
-    const all = [...ids.map((id) => ({ id, read: () => makeReady(id) })), ...pages.map((path) => ({ id: basename(path, ".html").toLowerCase().replace(/[^a-z0-9]/g, ""), read: () => page(path) }))];
-    for (const { id, read } of all) {
-      const { html, header } = await read(), app = `local.live${id}`;
+    const named = async (x) => { const r = await makeReady(x.ready); return { ...r, header: { ...r.header, name: x.name, description: x.about ?? r.header.description } }; };
+    const all = [...ids.map((id) => ({ id, read: () => makeReady(id) })), ...shelf.map((x) => ({ id: x.id, app: `local.${x.id}-${createHash("sha256").update(x.id).digest("hex").slice(0, 6)}`, read: () => named(x) })), ...pages.map((path) => ({ id: basename(path, ".html").toLowerCase().replace(/[^a-z0-9]/g, ""), read: () => page(path) }))];
+    for (const { id, app = `local.live${id}`, read } of all) {
+      const { html, header } = await read();
       const file = join(dir, `${app}.minipkg`);
       // The key stays the same, so that what the team shared is still there in the app that is made and installed again.
       writeFileSync(file, installPackage({ ...withApp({ ...draftOf("focus"), id: app, name: header.name }, { html, header, turns: [], head: -1, snapshots: {} }), teamKey: `live${id}`.slice(0, 16) }));
@@ -72,9 +76,17 @@ async function up(o) {
   const apps = o.apps.split(",").filter(Boolean).map((a) => (a.includes(".") ? a : `dev.mini.${a}`));
   // First what can be refused for a wrong word, so that nothing is left running behind it.
   const list = (x) => (x ?? "").split(",").filter(Boolean), made = o.made || o["made-html"] ? await madePackages(list(o.made), tmp, list(o["made-html"])) : [];
+  const shelf = o.shelf ? JSON.parse(readFileSync(resolve(o.shelf), "utf8")) : [], strangers = shelf.flatMap((x) => [x.by, ...(x.people ?? [])]).filter((n) => !people.some((p) => p.name === n));
+  if (strangers.length) throw new Error(`Nobody here is called ${strangers.join(" or ")}.`);
+  const shared = shelf.length ? (await madePackages([], tmp, [], shelf)).map((m, i) => ({ ...m, ...shelf[i], id: m.id })) : [];
   const browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
   const t = await team({ people, apps, ...(o.project ? { project: o.project } : {}) }).catch(async (e) => { await browser.close(); throw e; });
   for (const file of (o["made-files"] ?? "").split(",").filter(Boolean)) made.push({ file: resolve(file) });
+  // As Builder's "Share" does it: each by its maker, for the workspace or for chosen people.
+  for (const m of shared) {
+    const by = t.of(m.by), who = m.people?.map((n) => t.of(n).id);
+    await by.call("POST", "/packages/publish", { path: m.file, account: by.account, scope: { kind: "workspace", id: by.context.workspace }, ...(who ? { people: who } : {}) });
+  }
   const [width, height] = o.size.split("x").map(Number);
   const says = [];
 
@@ -129,7 +141,7 @@ async function up(o) {
     };
     try {
       const script = await import(`${pathToFileURL(resolve(file)).href}?at=${Date.now()}`);
-      await script.default({ t, people: all, who, until, must, check, sleep, made, print, join: async (person) => { const p = await live(await t.join(person)); all.push(p); return p; } });
+      await script.default({ t, people: all, who, until, must, check, sleep, made, shared, print, join: async (person) => { const p = await live(await t.join(person)); all.push(p); return p; } });
     } catch (e) { failed++; print(`FAIL ${e.stack}`); }
     for (const line of new Set(says)) print(`page error: ${line}`);
     print(failed ? `${failed} failed · pictures in ${shots}` : "done");
@@ -179,7 +191,7 @@ function send(at, what) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values, positionals: [what, ...rest] } = parseArgs({ allowPositionals: true, options: {
-    people: { type: "string", default: "Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest" }, apps: { type: "string", default: USUAL.join(",") }, made: { type: "string" }, "made-html": { type: "string" }, "made-files": { type: "string" },
+    people: { type: "string", default: "Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest" }, apps: { type: "string", default: USUAL.join(",") }, made: { type: "string" }, "made-html": { type: "string" }, "made-files": { type: "string" }, shelf: { type: "string" },
     stay: { type: "boolean" }, project: { type: "string" }, size: { type: "string", default: "1280x820" }, at: { type: "string", default: join(ROOT, "target/team-live.json") },
   } });
   if (what === "up" && !values.stay) await upBehind(values.at);

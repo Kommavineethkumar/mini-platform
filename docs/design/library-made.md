@@ -17,6 +17,18 @@ question about shared records.
 The ways in: "See all" beside "Shared with you" and on Builder's "Shown in <team>", the Library's menu, the last step of sharing an app, and
 `made.all` in the command bar. In a personal workspace there is no team, so none of them shows.
 
+## When a team has many
+
+Tried with thirty apps shared by eight of ten people (`tools/fixtures/thirty-made-apps.json`). Two things keep it clear:
+
+* **Two apps with one name.** Three people can each make a "Request desk". Where another installed app has the same name, an app somebody
+  shares shows who does: "Request desk (Priya)" in the sidebar, the launcher, the command bar, settings and its own window
+  (`ui/shell/src/state/toldApart.ts`). It is a second name on this computer alone: nothing is renamed, what the team reads says "Request
+  desk", and it goes when the other one is removed. A request to allow something says "Request desk by Priya", for every shared app. The host
+  keeps who shares each one from the lists it reads anyway (`sharedBy` on `/apps`, `crates/mini-host/src/app_look.rs`).
+* **Many shares in the inbox.** From four on, the apps shared with one place are one row there, one in the count: "Lena and 7 others shared 29
+  apps with you". It opens this list. One new share under it reads and opens as any other (`packShares` in `inboxLogic.ts`).
+
 ## By project
 
 A team that works in projects can keep the apps of one piece of work together. Projects are the workspace's own: nothing new is named here.

@@ -6,21 +6,28 @@
 //
 // Never in a circle, and never twice: what came from the app carries the comment's id as its `clientId` (`rcm-…`), what came from the
 // discussion carries the message's id as its own (`m-…`), and neither is brought back.
+//
+// An answer to one comment (`re`, sdk/js/src/commentTalk.ts) is an answer to that message, and so tells whoever it is for, by name or
+// not; and the other way round. Words changed in one place change in the other: `said` in a comment says that they were changed, and
+// `heard` that it was in the discussion, where nothing is to be done about it any more.
 import type { Person } from "@mini/sdk/conversations";
 import { namedIn } from "@mini/sdk/atNames";
+import { answeredBy, talkOf, type InTalk } from "@mini/sdk/commentTalk";
+import { recordName } from "@mini/sdk/madeRecords";
 import { parseConversation, parseMessage, type CollabScope, type Message, type MiniEvent } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { QUESTION_SUBJECT } from "@mini/types/itemQuestion";
-import { commentsRoom, recordKeyOf, whoFieldOf } from "@mini/types/recordLinks";
-import { api } from "../api/client";
+import { commentsRoom, recordKeyOf, recordOfKey, whoFieldOf } from "@mini/types/recordLinks";
+import { api, HostError } from "../api/client";
 import { readTeamRoom, writeTeamRoom } from "./coreRooms";
 import { membersIn } from "./firstDayStore";
 import { HAVE, plainWords } from "./inboxAnswerLogic";
 import { bareId, entryOf, indexOf, loadIndex, orgPath, teamOfRow } from "./itemDiscussions";
 import type { DiscussedItem } from "./itemDiscussionsLogic";
-import { sendKept } from "./itemThread";
-import { nameForAll, recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
+import { joinTalk, sendKept } from "./itemThread";
+import { isRecord, nameForAll, recordAt, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
+import { hiddenFrom, resetDirectForTests, takeBackDirectly, tellDirectly } from "./recordDirect";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -33,6 +40,9 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const COMMENT_CHARS = 1000;
 /** Mini's own marks on a message about a record: said in the app, and what this person answered when asked for approval. */
 const FROM_APP = "rcm-";
+/** Such a mark also says where the app keeps its comments: a teammate who does not have the app can answer from the inbox, and the answer still stands with them. */
+const markOf = (comment: string, team: string): string => `${FROM_APP}${comment}_${team}`;
+const MARK = /^rcm-([^_]+)(?:_([a-z0-9]{2,16}))?$/;
 export const FROM_ANSWER = "rca-";
 const quietly = (work: Promise<unknown>): void => { work.catch((e) => console.warn("[mini] what was said about a record could not be brought along", e)); };
 
@@ -72,8 +82,27 @@ export async function recordOf(scope: CollabScope, conversation: string): Promis
   if (!is || !at) return null;
   return { item: { scope, appId: is.app, key: is.key, title: "" }, table: at.table, id: at.on.id, conversation, nameOf: (a) => namesOf.get(conversation)?.[a] };
 }
+/** What is known of a record without its app: where the team keeps it. */
+type Kept<T = Pick<SharedTable, "appId" | "team" | "table">> = Omit<TalkedRecord, "table"> & { table: T };
+/** The same for somebody who does not have the app. A comment that went from the app to the discussion says where it is kept, and it has to stand there, about this very record. */
+async function recordAway(scope: CollabScope, conversation: string): Promise<Kept | null> {
+  const ref = `${scope.key} ${conversation}`, under = conversations.get(ref) ?? readConversation(scope, conversation);
+  conversations.set(ref, under);
+  under.catch(() => conversations.delete(ref));
+  const is = await under, on = is && recordOfKey(is.key);
+  if (!is || !on) return null;
+  const there = new Map<string, Spoken[]>();
+  for (const m of (await latest(scope, conversation)).reverse()) {
+    const [, comment, team] = MARK.exec(m.clientId ?? "") ?? [];
+    if (!comment || !team) continue;
+    if (!there.has(team)) there.set(team, await spoken(scope, is.app, team, on.table));
+    if (!there.get(team)?.some((c) => c.key === comment && c.record === on.id)) continue;
+    return { item: { scope, appId: is.app, key: is.key, title: "" }, table: { appId: is.app, team, table: on.table }, id: on.id, conversation, nameOf: (a) => namesOf.get(conversation)?.[a] };
+  }
+  return null;
+}
 /** The same, with everybody's name in it who wrote or is named there now. */
-export async function withNames(scope: CollabScope, r: TalkedRecord, who: readonly string[]): Promise<TalkedRecord> {
+export async function withNames<R extends Kept>(scope: CollabScope, r: R, who: readonly string[]): Promise<R> {
   if (who.some((a) => !r.nameOf(a))) await readConversation(scope, r.conversation);
   return r;
 }
@@ -90,35 +119,76 @@ export function inLine(ref: string, work: () => Promise<unknown>): void {
 // ---------------------------------------------------------------- from the app to the discussion, and so to the inbox
 
 const list = new Intl.ListFormat("en");
+interface Spoken extends InTalk { by: string; record: string }
+/** What is said about the records of one table in its app, as it stands on the Portal. Not of one record alone: it can have been joined into another since. */
+async function spoken(scope: CollabScope, app: string, key: string, table: string): Promise<Spoken[]> {
+  return (await readTeamRoom(scope, app, commentsRoom(key))).flatMap((e) => {
+    const v = isObj(e.value) ? e.value : {};
+    return v.t === table && str(v.text).trim() ? [{ key: e.id, ...(str(v.re) ? { re: str(v.re) } : {}), at: typeof v.said === "number" ? Math.min(v.said, e.at) : e.at, by: e.by, record: str(v.r) }] : [];
+  });
+}
+/** What this window changed in a discussion because it was changed in the app: word of it comes back, and the app keeps its own words. */
+const corrected = new Map<string, string>();
+/** How far back an answer looks for what it answers. */
+const LATEST = 100;
+const latest = async (scope: CollabScope, conversation: string): Promise<Message[]> =>
+  ((await get<{ messages?: unknown[] }>(scope, `conversations/${enc(conversation)}/messages?limit=${LATEST}`))?.messages ?? []).flatMap((m) => parseMessage(m) ?? []);
+/** A message as the comment it is in the app, and back. */
+const commentOf = (m: Message): string => MARK.exec(m.clientId ?? "")?.[1] ?? `m-${m.id}`;
+/** This person's own comment as a message there, by id. Undefined where it never got there. */
+async function messageOf(scope: CollabScope, conversation: string, comment: string, team: string): Promise<string | undefined> {
+  if (comment.startsWith("m-")) return comment.slice(2);
+  try { return str((await get<{ receipt?: { messageId?: unknown } }>(scope, `conversations/${enc(conversation)}/messages/receipts/${enc(markOf(comment, team))}`))?.receipt?.messageId) || undefined; }
+  catch (e) { if (e instanceof HostError && e.status === 404) return undefined; throw e; }
+}
 async function forward(scope: CollabScope, app: string, key: string, comment: { id: string; value: unknown }): Promise<void> {
   const v = isObj(comment.value) ? comment.value : {}, text = str(v.text).trim(), table = (await sharedTables()).find((t) => t.appId === app && t.team === key && t.table === v.t), me = scope.self?.id;
   if (!text || !table || !str(v.r) || !me || !scope.capabilities.canWrite) return;
   const record = await readRecord(scope, table, str(v.r));
   if (!record) return;
   const item: DiscussedItem = { scope, appId: app, key: recordKeyOf({ table: table.table, id: str(v.r) }), title: await nameForAll(scope, table, record.value) };
-  const at = /(?:^|[^\p{L}\p{N}@])@[\p{L}\p{N}]/u.test(text), team = at ? await membersIn(scope, placePath(scope)).catch(() => null) : [];
+  const at = !!str(v.re) || /(?:^|[^\p{L}\p{N}@])@[\p{L}\p{N}]/u.test(text), team = at ? await membersIn(scope, placePath(scope)).catch(() => null) : [];
   if (!team) { toast("Your comment is there, but Mini could not reach your team, so nobody it names was told.", { icon: "warn" }); return; }
   const people = team.map((m) => ({ id: m.userId, name: m.name }));
   const { named, unclear } = namedIn(text, people), told = [...new Map(named.filter((n) => n.person.id !== me).map((n) => [n.person.id, n.person])).values()];
   if (unclear.length) toast(`More than one of your team is called ${list.format(unclear)}. Write the whole name after the @ to tell one of them.`, { icon: "warn" });
   if (indexOf(scope)?.status !== "ready") await loadIndex(scope);
-  if (!told.length && !entryOf(item)) return;
+  // Somebody in the workspace cannot see these records: then nothing of them is said where everybody can read it.
+  const hidden = await hiddenFrom(scope, app, key), there = hidden ? undefined : entryOf(item)?.conversation, changed = typeof v.said === "number";
+  // Whoever is answered is told as well, by the message they wrote. One they wrote in the app alone is no message: then by name.
+  const all = str(v.re) && !changed ? await spoken(scope, app, key, table.table) : [], own = all.find((c) => c.key === comment.id), to = own && answeredBy(all, own, (c) => c.by === me);
+  // They may be new to that discussion. Where it cannot be read, whoever they answer is told by name.
+  const heard = to && there ? await joinTalk(item).then(() => latest(scope, there)).catch(() => []) : [];
+  const reply = to && heard.find((m) => commentOf(m) === to.key && !m.removed)?.id, asked = to && people.find((p) => p.id === to.by);
+  const byName = !!asked && !reply && !told.includes(asked);
+  if (byName) told.unshift(asked);
+  if (hidden) {
+    await tellDirectly({ item: { ...item, title: recordName(table, record.value) }, appName: table.app, roles: hidden, comment: comment.id, text, told: team.filter((m) => told.some((p) => p.id === m.userId)), clientId: markOf(comment.id, key) });
+    return;
+  }
+  if (!told.length && !there) return;
   let body = "", from = 0;
   for (const n of named) { body += `${text.slice(from, n.from)}@{user:${n.person.id}}`; from = n.to; }
-  const said = await sendKept(item, told.map((p): Person => ({ address: `user:${p.id}`, name: p.name })), body + text.slice(from), FROM_APP + comment.id);
+  body += text.slice(from);
+  const sent = changed && there ? await messageOf(scope, there, comment.id, key) : undefined;
+  if (sent) { corrected.set(sent, body); await api.portal(scope.account ?? "", "PATCH", orgPath(scope, `conversations/${enc(there ?? "")}/messages/${enc(sent)}`), { body }); return; }
+  // Changed, and it was never there: there is something to tell only where it names somebody now.
+  if (changed && !told.length) return;
+  const said = await sendKept(item, told.map((p): Person => ({ address: `user:${p.id}`, name: p.name })), byName ? `@{user:${asked.id}} ${body}` : body, markOf(comment.id, key), reply);
   if (told.length && (!said.ok || said.warning)) toast(said.ok ? (said.warning ?? "") : `Your comment is there, but ${list.format(told.map((p) => p.name))} did not get it in the inbox: ${said.message}`, { icon: "warn" });
 }
 
 /** The most discussions of one app that are looked in for something that was taken back: the ones where something was said last. */
 const LOOK_IN = 20;
 /** A comment was taken back in the app: so is what it was in the discussion, and with it the word of it in the inbox. */
-async function takeBack(scope: CollabScope, app: string, id: string): Promise<void> {
+async function takeBack(scope: CollabScope, app: string, key: string, id: string): Promise<void> {
+  if (await takeBackDirectly(scope, id)) return;
   if (indexOf(scope)?.status !== "ready") await loadIndex(scope);
   const talks = [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app === app).sort((a, b) => b.lastAt - a.lastAt).slice(0, LOOK_IN);
   for (const { conversation } of talks) {
     try {
       const at = `conversations/${enc(conversation)}/messages`;
-      const message = id.startsWith("m-") ? id.slice(2) : (await get<{ receipt?: { messageId?: unknown } }>(scope, `${at}/receipts/${enc(FROM_APP + id)}`))?.receipt?.messageId;
+      const message = id.startsWith("m-") ? id.slice(2) : (await get<{ receipt?: { messageId?: unknown } }>(scope, `${at}/receipts/${enc(markOf(id, key))}`))?.receipt?.messageId;
       if (!str(message)) continue;
       await api.portal(scope.account ?? "", "DELETE", orgPath(scope, `${at}/${enc(str(message))}`));
       return;
@@ -130,24 +200,28 @@ async function takeBack(scope: CollabScope, app: string, id: string): Promise<vo
 export function commentsHeard(ev: MiniEvent, app: string, key: string): void {
   const scope = workspaceIn(ev), doc = parseCoreDoc(ev.data);
   if (!scope) return;
-  for (const e of doc.entries) if (e.id.startsWith("c-")) inLine(`${scope.key} ${app}`, () => forward(scope, app, key, e));
+  for (const e of doc.entries) if (e.id.startsWith("c-") ? !isObj(e.value) || e.value.heard !== true : e.id.startsWith("m-") && isObj(e.value) && typeof e.value.said === "number" && e.value.heard !== true) inLine(`${scope.key} ${app}`, () => forward(scope, app, key, e));
   // Many at once is the app making room, not a person taking something back.
   const [gone, ...more] = doc.gone;
-  if (gone && !more.length && /^[cm]-/.test(gone)) inLine(`${scope.key} ${app}`, () => takeBack(scope, app, gone));
+  if (gone && !more.length && /^[cm]-/.test(gone)) inLine(`${scope.key} ${app}`, () => takeBack(scope, app, key, gone));
 }
 
 // ---------------------------------------------------------------- from the discussion to the app
 
-async function keepComment(scope: CollabScope, r: TalkedRecord, m: Message, again: boolean): Promise<void> {
-  const id = m.clientId?.startsWith(FROM_APP) ? m.clientId.slice(FROM_APP.length) : `m-${m.id}`, room = commentsRoom(r.table.team);
+async function keepComment(scope: CollabScope, r: Kept, m: Message, again: boolean): Promise<void> {
+  const id = commentOf(m), room = commentsRoom(r.table.team);
   // Whoever may only look has said it in the discussion, and the app's comments stay as they are.
-  if (!scope.capabilities.canWrite || (!again && !id.startsWith("m-"))) return;
+  if (!scope.capabilities.canWrite || (!again && !id.startsWith("m-")) || (again && corrected.get(m.id) === m.body)) return;
   await withNames(scope, r, m.mentions);
   const words = m.removed ? "" : plainWords(m.body, undefined, (who) => r.nameOf(`user:${who}`), true), text = [...words].length > COMMENT_CHARS ? `${words.slice(0, COMMENT_CHARS - 1).replace(/[\ud800-\udbff]$/, "")}…` : words;
   const have = again ? (await readTeamRoom(scope, r.item.appId, room)).find((e) => e.id === id) : undefined;
-  if (again ? !have : !text || !(await readRecord(scope, r.table, r.id))) return;
-  if (isObj(have?.value) && have.value.text === text) return;
-  await writeTeamRoom(scope, r.item.appId, room, session, [text ? { op: "set", id, value: { t: r.table.table, r: r.id, text, ...(scope.self?.name ? { by: scope.self.name.slice(0, 80) } : {}) }, ifSeq: have?.seq ?? 0 } : { op: "del", id, ifSeq: have?.seq ?? 0 }]);
+  if (again ? !have : !text || !(await isRecord(scope, r.table, r.id))) return;
+  const was = isObj(have?.value) ? have.value : undefined;
+  if (was?.text === text) return;
+  // The comment it answers may have gone since, or have been a line that is no comment: then it is one of its own.
+  const parent = !have && m.replyTo ? (await latest(scope, r.conversation)).find((x) => x.id === m.replyTo) : undefined, to = parent && (await spoken(scope, r.item.appId, r.table.team, r.table.table)).find((c) => c.key === commentOf(parent));
+  const re = to ? talkOf(to) : str(was?.re), more = { ...(re ? { re } : {}), ...(have ? { said: typeof was?.said === "number" ? was.said : have.at, heard: true } : {}) };
+  await writeTeamRoom(scope, r.item.appId, room, session, [text ? { op: "set", id, value: { t: r.table.table, r: r.id, text, ...more, ...(scope.self?.name ? { by: scope.self.name.slice(0, 80) } : {}) }, ifSeq: have?.seq ?? 0 } : { op: "del", id, ifSeq: have?.seq ?? 0 }]);
 }
 
 /** "I have this", said to whoever handed the record over: the field that says whose it is follows, unless somebody else is in it. */
@@ -161,14 +235,14 @@ async function take(scope: CollabScope, r: TalkedRecord, from: string): Promise<
 }
 
 async function said(scope: CollabScope, conversation: string, seq: number, sent: unknown, again: boolean): Promise<void> {
-  const r = await recordOf(scope, conversation);
-  if (!r) return;
+  const r = await recordOf(scope, conversation), away = r ?? (await recordAway(scope, conversation));
+  if (!away) return;
   const m = parseMessage(sent) ?? parseMessage((await get<{ messages?: unknown[] }>(scope, `conversations/${enc(conversation)}/messages?since=${seq - 1}&limit=1`))?.messages?.[0]);
   // An ask for approval and its answer stand in a line of their own, and what was written for a person is not their word.
   if (!m || m.seq !== seq || m.from !== `user:${scope.self?.id}` || m.via || m.subject === QUESTION_SUBJECT || m.clientId?.startsWith(FROM_ANSWER)) return;
-  await keepComment(scope, r, m, again);
-  const taken = again ? null : HAVE.exec(m.body)?.[1];
-  if (taken) await take(scope, r, taken);
+  await keepComment(scope, away, m, again);
+  const taken = r && !again ? HAVE.exec(m.body)?.[1] : undefined;
+  if (r && taken) await take(scope, r, taken);
 }
 
 /** This person wrote in a conversation of a workspace, here or from the inbox. */
@@ -183,4 +257,4 @@ export function messageChanged(ev: MiniEvent): void {
 }
 
 /** For tests. */
-export function resetTalkForTests(): void { conversations.clear(); namesOf.clear(); lines.clear(); }
+export function resetTalkForTests(): void { conversations.clear(); namesOf.clear(); corrected.clear(); lines.clear(); resetDirectForTests(); }

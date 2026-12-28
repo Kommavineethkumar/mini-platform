@@ -6,7 +6,7 @@ const jobsearch: ReadySpec = {
   id: "jobsearch", name: "Job search", icon: "deal", style: STYLES.jobsearch,
   description: "Jobs you apply for, how far each one is, and what to do next.",
   tables: {
-    applications: { one: "job", many: "jobs", title: "job", labels: { papers: "Letter and papers" }, fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long", papers: "files" } },
+    applications: { one: "job", many: "jobs", title: "job", labels: { papers: "Letter and papers" }, rules: { "stage: Applied": { "appliedOn?": "today" }, "stage: Interview": { "appliedOn?": "today" }, "stage: Offer": { "appliedOn?": "today" } }, fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long", papers: "files" } },
     notes: NOTES("application"),
   },
   main: "applications",
@@ -32,7 +32,6 @@ const jobsearch: ReadySpec = {
   return line(\`\${open} in progress\`, talks > 0 && count(talks, "interview", "interviews"));
 }`),
   helpers: js('const isWaiting = (r) => r.stage !== "Closed" && !!(r.nextDate || r.nextStep);'),
-  after: { applications: js('(v, was) => (v.stage && !["Interested", "Closed"].includes(v.stage) && !v.appliedOn && !was.appliedOn ? { appliedOn: today() } : {})') },
   widget: js(`(own) => {
   const next = own("applications").filter(isWaiting).sort(byDate("nextDate"));
   return next.length
@@ -302,16 +301,16 @@ const members: ReadySpec = {
   show: {
     members: { lead: js("(r) => face(r.name)"), sub: js('(r) => (view === "fees" ? line(r.group, r.family) : line(r.group, r.phone || r.email))'), tag: js('(r) => (r.state === "Member" ? "" : r.state)'), side: js('(r) => (view === "fees" && term() && !isPaid(r) ? money(feeOf(r)) : "")'),
       done: js("(r) => isPaid(r)"), tick: js("(r) => ({ paid: isPaid(r) ? r.paid.filter((x) => !names(x, term())) : [...(r.paid || []), term().id] })"), tickWord: "Paid", tickOn: "fees" },
-    terms: { lead: js("(r) => ring(payers(r).length ? paidFor(r).length / payers(r).length : 0)"), sub: js('(r) => line(`from ${dateWords(r.starts)}`, r.fee !== null && money(r.fee))'), side: js("(r) => `${paidFor(r).length} of ${payers(r).length} paid`") },
+    terms: { lead: js("(r) => ring(paidFor(r).length / payers(r).length || 0)"), sub: js('(r) => line(`from ${dateWords(r.starts)}`, r.fee !== null && money(r.fee))'), side: js("(r) => `${paidFor(r).length} of ${payers(r).length} paid`") },
   },
   pages: {
-    members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('rows("terms").filter((t) => isPaid(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')], ["Has to pay for", js('rows("terms").filter((t) => t.starts <= soon() && owes(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')]], texts: ["notes"] },
+    members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('inOrder().filter((t) => isPaid(r, t)).map((t) => t.name).join(", ")')], ["Has to pay for", js('inOrder().filter((t) => t.starts <= soon() && owes(r, t)).map((t) => t.name).join(", ")')]], texts: ["notes"] },
     terms: { figures: js('(r) => [["Paid", paidFor(r).length, `of ${payers(r).length}`], ["Came in", money(cameIn(r))], ["Still to come", money(total(toPay(r), (m) => feeOf(m, r)))]]'), facts: ["starts", "fee"], texts: [] },
   },
   hues: { "Trying it out": HUE.blue, Left: HUE.grey, Member: HUE.green },
   headline: js(`() => {
   const t = term(), left = t ? toPay(t).length : 0;
-  return line(count(rows("members").filter((r) => r.state === "Member").length, "member", "members"), t && (left ? \`\${left} to pay for \${t.name}\` : payers(t).length > 0 && \`Everybody has paid for \${t.name}\`));
+  return line(count(who((r) => r.state === "Member").length, "member", "members"), t && (left ? \`\${left} to pay for \${t.name}\` : payers(t).length > 0 && \`Everybody has paid for \${t.name}\`));
 }`),
   // Said here and not in the page, which is close to the usual size. `picked` is the term picked above Fees: until one is picked it is
   // the one that goes on now, or that begins within a month. `names`: a payment is kept by the term's id, so a term can be renamed, and a
@@ -328,9 +327,10 @@ const owes = (r, t = term()) => {
   const next = inOrder().find((x) => x.starts > t.starts);
   return r.state === "Member" && !isPaid(r, t) && r.ownFee !== 0 && !(next && (r.joined || "") >= next.starts);
 };
-const payers = (t) => rows("members").filter((r) => isPaid(r, t) || owes(r, t));
-const paidFor = (t) => rows("members").filter((r) => isPaid(r, t));
-const toPay = (t) => rows("members").filter((r) => owes(r, t));
+const who = (is) => rows("members").filter(is);
+const paidFor = (t) => who((r) => isPaid(r, t));
+const toPay = (t) => who((r) => owes(r, t));
+const payers = (t) => who((r) => isPaid(r, t) || owes(r, t));
 const cameIn = (t) => total(paidFor(t), (r) => feeOf(r, t));
 function termBar() {
   const all = inOrder(), now = term();
@@ -362,14 +362,14 @@ function termBar() {
       { id: "e2", name: "Spring term", starts: on(-12), fee: 40 },
     ],
     members: [
-      { name: "Zoya Rahman", group: "Juniors", state: "Member", phone: "555 0126", email: "", family: "Imran Rahman", joined: on(-300), ownFee: null, notes: "Plays the violin.", paid: ["e1", "e2"] },
-      { name: "Oskar Lind", group: "Juniors", state: "Member", phone: "555 0139", email: "lind@mail.example", family: "Maja Lind", joined: on(-300), ownFee: null, notes: "", paid: ["e1"] },
+      { name: "Zoya Rahman", group: "Juniors", state: "Member", phone: "555 0126", family: "Imran Rahman", joined: on(-300), notes: "Plays the violin.", paid: ["e1", "e2"] },
+      { name: "Oskar Lind", group: "Juniors", state: "Member", phone: "555 0139", email: "lind@mail.example", family: "Maja Lind", joined: on(-300), paid: ["e1"] },
       { name: "Nia Lind", group: "Juniors", state: "Member", phone: "555 0139", email: "lind@mail.example", family: "Maja Lind", joined: on(-90), ownFee: 20, notes: "Half the fee, as a sister.", paid: ["e1"] },
-      { name: "Beatriz Costa", group: "Seniors", state: "Member", phone: "", email: "beatriz@mail.example", family: "", joined: on(-420), ownFee: null, notes: "Keeps the sheet music.", paid: ["e1", "e2"] },
-      { name: "Henry Adeyemi", group: "Seniors", state: "Member", phone: "555 0162", email: "", family: "", joined: on(-8), ownFee: null, notes: "", paid: [] },
-      { name: "Anja Vogel", group: "Leaders", state: "Member", phone: "555 0190", email: "anja@mail.example", family: "", joined: on(-700), ownFee: 0, notes: "Has the key to the hall.", paid: [] },
-      { name: "Sam Whitlock", group: "Seniors", state: "Trying it out", phone: "555 0114", email: "", family: "", joined: on(-3), ownFee: null, notes: "Decides after two evenings.", paid: [] },
-      { name: "Leila Karimi", group: "Juniors", state: "Left", phone: "", email: "", family: "", joined: on(-500), ownFee: null, notes: "Moved to another town.", paid: ["e1"] },
+      { name: "Beatriz Costa", group: "Seniors", state: "Member", email: "beatriz@mail.example", joined: on(-420), notes: "Keeps the sheet music.", paid: ["e1", "e2"] },
+      { name: "Henry Adeyemi", group: "Seniors", state: "Member", phone: "555 0162", joined: on(-8) },
+      { name: "Anja Vogel", group: "Leaders", state: "Member", phone: "555 0190", email: "anja@mail.example", joined: on(-700), ownFee: 0, notes: "Has the key to the hall." },
+      { name: "Sam Whitlock", group: "Seniors", state: "Trying it out", phone: "555 0114", joined: on(-3), notes: "Decides after two evenings." },
+      { name: "Leila Karimi", group: "Juniors", state: "Left", joined: on(-500), notes: "Moved to another town.", paid: ["e1"] },
     ],
   },
   plan: {

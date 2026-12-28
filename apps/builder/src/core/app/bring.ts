@@ -172,6 +172,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           } else changed.set(from.id, { from: before?.from ?? from, to });
           return to;
         }
+        // A choice always says something. Where the row does not, it is what the form for a new one begins with.
+        for (const f of can) if (f.type === "choice" && f.options?.includes(String(f.start)) && tools.blank(values[f.name])) values[f.name] = f.start;
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);
@@ -184,7 +186,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     },
     done: (): Taken => {
       // Finished here like anywhere else. Set back, it is set back alone.
-      for (const [id, u] of t.repeats ? changed : []) {
+      for (const [id, u] of t.repeats || (o.ids && t.rules?.length) ? changed : []) {
         const got = tools.roll(t, u.from, u.to, (k) => next.get(k));
         changed.set(id, { from: u.from, to: got.stays ?? got.to });
         if (got.next) out.after.push(got.next);
@@ -237,6 +239,9 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["ended", "closed", "closed at", "closed on", "date closed", "solved at", "resolved", "resolved at", "resolved on", "completed at", "completed on", "finished", "finished on", "done on", "end"],
     ["status", "state", "stage"],
     ["category", "type", "kind", "group", "topic"],
+    ["group", "section", "class", "team", "squad", "troop", "patrol", "year group", "form", "grade"],
+    ["parent or carer", "parent", "parents", "family", "guardian", "mother", "father", "mum", "mom", "dad", "mother father", "parent guardian", "next of kin", "emergency contact"],
+    ["joined", "joined on", "member since", "since", "date joined", "join date"],
     ["tags", "labels", "keywords"],
     ["owner", "assignee", "assigned", "assigned to", "responsible", "taken by", "who", "agent", "handled by", "answered by"],
     ["priority", "urgency", "importance", "urgent", "important"],
@@ -255,6 +260,9 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["bug", "something broken", "broken", "problem", "incident", "error", "fault", "defect", "issue"],
     ["how to", "question", "questions"],
     ["wish", "feature request", "feature", "idea", "suggestion", "enhancement"],
+    ["member", "active", "current", "full member"],
+    ["trying it out", "trial", "taster", "on trial", "prospect"],
+    ["left", "former", "former member", "ex member", "lapsed", "inactive", "resigned", "cancelled"],
     ...HIGH, ...LOW,
   ];
   const isOf = (list: readonly string[], word: string) => list.includes(word) || list.some((w) => word.startsWith(`${w} `));

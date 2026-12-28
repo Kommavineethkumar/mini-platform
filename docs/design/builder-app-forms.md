@@ -23,7 +23,9 @@ Two more objects in a table's declaration (`builder-app-records.md`), both optio
 
 One set of words says what is wrong, in the form, in the page's own calls and to the Agent: "The end cannot be before the start." A
 check is made only of what a save changes. A record from before the check was there, or that came in with a list, holds up no other
-change; a list that is brought in is not checked, so nothing is left out of it.
+change; a list that is brought in is not checked, so nothing is left out of it. An Undo may put back what a check of today would refuse,
+because the record had it a moment ago. A row of a spreadsheet that says nothing for a choice gets the one a new record starts with;
+a date is never guessed.
 
 The Agent, a job and Mini's search bar add a record with the same defaults, except `last` and `me`: those are for a person, who sees
 them in the form before saving. A field that must be given and has one of those two still has to be given there.

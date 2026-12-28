@@ -45,6 +45,9 @@ An app can keep its own list (`app:reminders`, [builder-app-surfaces](builder-ap
 of the app's own on the same day that names the record is marked as shown, also for the worker that runs while the app is closed. Reminders for other days or
 of other things stay the app's.
 
+An app can be newer than the Mini it runs in. `init.remindsDue` says that this Mini reminds of due records; where it is missing, `mini.reminded()` is empty, the app keeps its
+own reminders, and `mini.reminder()` neither says that Mini reminds nor offers `remind`.
+
 ## In the app
 
 - `mini.reminder("leads", id)` → `{ line, remind?() }` or `null`: "Due tomorrow. Mini reminds Ben on the day." Only for shared records, and without `remind` while offline.

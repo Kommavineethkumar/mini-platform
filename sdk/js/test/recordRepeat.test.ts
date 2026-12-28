@@ -128,3 +128,22 @@ describe("not finished after all", () => {
     expect(change(feb.to, { status: "Open" }, [feb.next as R], on(2027, 3, 1)).drop).toBe("a_r3");
   });
 });
+
+describe("in other languages and with what a form begins with", () => {
+  const table = (options: string[], start?: string): RepeatField[] => [{ name: "due", type: "date" }, { name: "stand", type: "choice", options, ...(start ? { start } : {}) }, { name: "repeats", type: "choice", options: [...REPEAT_OPTIONS], repeat: { date: "due", clear: [] } }];
+  it("knows the word for finished", () => {
+    const words = ["Erledigt", "Terminée", "Hecho", "Concluído", "Completato", "Afgerond", "Klart", "Zakończone", "Tamamlandı", "Готово", "Selesai", "Đã hoàn thành", "पूरा", "முடிந்தது", "పూర్తయింది", "مكتمل", "完了", "완료", "已完成"];
+    expect(words.map((w) => plan(table(["…", w])).done)).toEqual(words.map((w) => [w]));
+    expect(words.map((w) => plan(table(["…", w.normalize("NFD")])).done)).toHaveLength(words.length);
+    for (const w of ["Nicht erledigt", "À faire", "Por hacer", "Pas fini", "Не готово", "未完了", "未完成", "미완료", "Belum selesai", "In Arbeit", "Lost", "Ready", "Fertigung", "chưa xong"]) expect([w, typeof repeatPlanOf(table(["…", w]), table([])[2] as RepeatField, "x")]).toEqual([w, "string"]);
+  });
+  it("starts the next one as a new one starts, unless that is finished or only known later", () => {
+    const o = ["Asked", "Planned", "Done"];
+    expect([plan(table(o)).open, plan(table(o, "Planned")).open, plan(table(o, "Done")).open, plan(table(o, "last")).open]).toEqual(["Asked", "Planned", "Asked", "Asked"]);
+  });
+  it("goes without the day it was finished, and keeps a span's length", () => {
+    const f = (names: string[]): RepeatField[] => [...names.map((name) => ({ name, type: "date" })), { name: "fertig", type: "yesno" }, { name: "repeats", type: "choice", options: [...REPEAT_OPTIONS], repeat: { date: names[0], clear: [] } }];
+    expect(plan(f(["faellig", "erledigtAm"]))).toMatchObject({ status: "fertig", clear: { erledigtAm: null } });
+    expect([["von", "bis"], ["début", "fin"], ["inicio", "fin"]].map((n) => plan(f(n)).span)).toEqual(["bis", "fin", "fin"]);
+  });
+});

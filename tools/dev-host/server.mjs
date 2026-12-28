@@ -518,6 +518,13 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         res.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-cache", ...cors });
         return res.end(css);
       }
+      // What shows a document in a made app, from the shell's last build.
+      if (p === "/shared/v1/documents.js") {
+        const file = join(root, "ui/shell/dist/shared/documents.js");
+        if (!existsSync(file)) { res.writeHead(404, cors); return res.end("not found"); }
+        res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", ...cors });
+        return res.end(readFileSync(file));
+      }
       if ((m = p.match(/^\/apps\/([^/]+)\/([^/]+)\/(.+)$/))) {
         const app = apps.get(m[1]);
         const file = app && resolve(app.dir, decodeURIComponent(m[3]));
