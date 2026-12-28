@@ -42,7 +42,7 @@ function team(context: object = TEAM) {
   const at = place(context), rooms = new Map<string, Map<string, { value: unknown; seq: number }>>(), beside = new Map<string, Record<string, unknown>>();
   let seq = 0;
   const cut = { after: Infinity };
-  const room = (n: string) => rooms.get(n) ?? (rooms.set(n, new Map()), rooms.get(n) as Map<string, { value: unknown; seq: number }>);
+  const room = (n: string) => { const r = rooms.get(n) ?? new Map<string, { value: unknown; seq: number }>(); rooms.set(n, r); return r; };
   const put = (n: string, id: string, value: unknown) => room(n).set(id, { value: structuredClone(value), seq: ++seq });
   const step = async (what: string, input: object) => {
     let out = await at.act(what, input);
