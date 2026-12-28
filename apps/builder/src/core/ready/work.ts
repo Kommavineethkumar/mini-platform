@@ -395,7 +395,7 @@ const equipment: ReadySpec = {
   id: "equipment", name: "Equipment log", icon: "box", style: STYLES.equipment,
   description: "What you own, who has it, and when it is due back.",
   tables: {
-    items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text", notes: "long" } },
+    items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text unique", state: "choice: Works | In repair | Missing | No longer used", bought: "date", warrantyUntil: "date", notes: "long" } },
     loans: { one: "loan", many: "loans", title: "who", fields: { item: "link!: items", who: "text!", since: "date", dueBack: "date", returned: "date" } },
   },
   main: "items",
@@ -403,30 +403,37 @@ const equipment: ReadySpec = {
     out: { kind: "list", label: "Out now", about: "what is lent out, with late ones first; tick one when it is back", table: "loans", keep: js("(r) => !r.returned"),
       search: js('(r) => [nameOf("items", r.item), r.who]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("dueBack")'), group: js("(r) => dueGroup(r.dueBack)"),
       empty: ["Everything is here", "Add a loan when somebody takes something."] },
-    items: { kind: "list", label: "Equipment", about: "everything you own and where it is", table: "items", search: js('(r) => [r.name, r.kind, r.label, r.notes, loanOf(r.id)?.who || ""]'),
-      filters: { Kind: js("(r) => r.kind"), Place: js('(r) => (loanOf(r.id) ? "Out" : "Here")') }, sort: js('byName("name")'), empty: ["No equipment yet", "Add the things people borrow: a camera, a drill, a set of keys."] },
+    items: { kind: "list", label: "Equipment", about: "everything you own and where it is", table: "items", search: js('(r) => [r.name, r.kind, r.label, r.notes, loanOf(r.id)?.who || "", whereIs(r)]'),
+      filters: { Kind: js("(r) => r.kind"), Place: js("(r) => whereIs(r)") }, order: { Place: ["Here", "Out", "In repair", "Missing", "No longer used"] }, sort: js('(a, b) => gone(a) - gone(b) || byName("name")(a, b)'), empty: ["No equipment yet", "Add the things people borrow: a camera, a drill, a set of keys."] },
   },
   show: {
-    items: { sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js('(r) => (loanOf(r.id) ? "Out" : "Here")') },
+    items: { sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js("(r) => whereIs(r)"), done: js("(r) => gone(r)") },
     loans: { title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item) || "Removed item")'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
       due: js("(r) => (r.returned ? null : r.dueBack)"), done: js("(r) => !!r.returned"), tick: js("(r) => ({ returned: r.returned ? null : today() })"), tickWord: "Back" },
   },
   pages: {
-    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : "Here")'), facts: ["kind", "label"], texts: ["notes"],
+    items: { sub: js('(r) => (loanOf(r.id) ? `With ${loanOf(r.id).who}${loanOf(r.id).dueBack ? `, due back ${dateWords(loanOf(r.id).dueBack)}` : ""}` : whereIs(r))'), quick: ["state"], facts: ["kind", "label", "bought", "warrantyUntil"], texts: ["notes"],
       lists: [{ table: "loans", by: "item", sort: js('(a, b) => !!a.returned - !!b.returned || newestFirst("since")(a, b)'), empty: "Nobody has borrowed this yet." }] },
   },
-  tones: { Here: "calm" },
+  tones: { Here: "calm", "In repair": "wait", Missing: "hot", "No longer used": "calm" },
   headline: js(`() => {
   const out = rows("loans").filter((r) => !r.returned);
   const late = out.filter((r) => r.dueBack && daysTo(r.dueBack) < 0).length;
-  return line(\`\${out.length} of \${count(rows("items").length, "item", "items")} out\`, late > 0 && \`\${late} late\`);
+  const repair = rows("items").filter((r) => r.state === "In repair").length;
+  return line(\`\${out.length} of \${count(rows("items").filter((r) => !gone(r)).length, "item", "items")} out\`, late > 0 && \`\${late} late\`, repair > 0 && \`\${repair} in repair\`);
 }`),
   helpers: js(`/** The loan an item is out on, if it is. */
-const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);`),
+const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
+/** What does not work or is not there says so first; the rest is out on a loan or here. */
+const whereIs = (r) => (r.state && r.state !== "Works" ? r.state : loanOf(r.id) ? "Out" : "Here");
+/** Kept only for what it was: it counts nowhere. */
+const gone = (r) => r.state === "No longer used";`),
   fresh: { loans: js("() => ({ since: today(), dueBack: inDays(7) })") },
   check: { loans: js(`(v, id) => {
     const out = linked("loans", "item", v.item).find((r) => !r.returned && r.id !== id);
     if (out && !v.returned) return \`\${out.who} has this now. Tick that loan when it is back.\`;
+    const item = rows("items").find((r) => r.id === v.item);
+    if (!id && item && item.state && item.state !== "Works") return \`\${item.name} is marked "\${item.state}". Change that first.\`;
     return v.since && v.dueBack && v.dueBack < v.since ? "It would be due back before it was taken." : "";
   }`) },
   widget: js(`(own) => {
@@ -435,15 +442,15 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
     ? { label: "Out now", caption: count(out.length, "item", "items"), items: out.map((r) => glance(nameOf("items", r.item), r.who, r.dueBack, "items", r.item)) }
     : { label: "Out now", value: "0", caption: "Everything is here" };
 }`),
-  reminders: js('(own) => own("loans").filter((r) => !r.returned && r.dueBack).map((r) => ({ date: r.dueBack, set: r.updatedAt, text: `${nameOf("items", r.item)} is due back today from ${r.who}` }))'),
+  reminders: js('(own) => own("loans").filter((r) => !r.returned && r.dueBack).map((r) => ({ date: r.dueBack, set: r.updatedAt, text: `${nameOf("items", r.item)} is due back today from ${r.who}` })).concat(own("items").filter((r) => r.warrantyUntil && !gone(r)).map((r) => ({ date: inDays(daysTo(r.warrantyUntil) - 30), set: r.updatedAt, text: `The warranty of ${r.name} ends in 30 days` })))'),
   examples: {
     items: [
       { id: "e1", name: "Camera with two lenses", kind: "Photo", label: "PH-01", notes: "Charger is in the side pocket of the bag." },
       { id: "e2", name: "Projector", kind: "Events", label: "EV-04", notes: "" },
       { id: "e3", name: "Cordless drill", kind: "Tools", label: "TL-12", notes: "Second battery lasts longer." },
       { id: "e4", name: "Folding ladder", kind: "Tools", label: "TL-03", notes: "" },
-      { id: "e5", name: "Speaker set", kind: "Events", label: "EV-02", notes: "One cable is missing." },
-      { id: "e6", name: "Spare laptop", kind: "Computers", label: "PC-20", notes: "" },
+      { id: "e5", name: "Speaker set", kind: "Events", label: "EV-02", state: "In repair", notes: "One cable is broken." },
+      { id: "e6", name: "Spare laptop", kind: "Computers", label: "PC-20", bought: on(-400), warrantyUntil: on(330), notes: "" },
     ],
     loans: [
       { item: "e1", who: "Mei Tanaka", since: on(-10), dueBack: on(-3), returned: null },
@@ -454,9 +461,9 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
     ],
   },
   plan: {
-    who: "A team, a club or a school that lends out equipment and wants it back.",
-    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here", "Open an item to see everyone who has had it"],
-    rules: ["An item is out while it has a loan with no date under Returned; it cannot be lent twice at the same time", "Late: out, with a date under Due back before today"],
+    who: "A team, a club or a school that hands out equipment and wants to know where it is.",
+    features: ["Add, edit and remove equipment and loans, with Undo", "See what is out now, late ones first, and tick one when it is back", "Search the equipment and filter it by kind or by what is here, out, in repair or missing", "Open an item to see everyone who has had it"],
+    rules: ["An item is out while it has a loan with no date under Returned; it cannot be lent twice at the same time", "What is in repair, missing or no longer used cannot be lent; what is no longer used does not count", "Late: out, with a date under Due back before today"],
     widget: "what is out, the soonest due back first", doneWhen: ["Ticking a loan as back takes it off Out now and shows the item as Here; Undo puts it back"],
   },
 };
