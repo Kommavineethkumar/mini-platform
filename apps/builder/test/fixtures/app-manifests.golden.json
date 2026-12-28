@@ -951,6 +951,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1048,6 +1055,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1118,6 +1132,13 @@
           }
         },
         "sideEffect": "destructive",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1221,6 +1242,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1534,6 +1562,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1624,6 +1659,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1697,6 +1739,13 @@
           }
         },
         "sideEffect": "destructive",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1796,6 +1845,13 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "undoable",
+            "note": "For a day",
+            "windowMs": 86400000
+          }
+        },
         "handler": "worker"
       },
       {
@@ -1805,14 +1861,14 @@
         "input": {
           "type": "object",
           "properties": {
-            "change": {
+            "changeId": {
               "type": "string",
               "pattern": "^[a-z0-9]{8,40}$",
               "description": "Which change, from the \"undo\" of its answer"
             }
           },
           "required": [
-            "change"
+            "changeId"
           ],
           "additionalProperties": false
         },
@@ -1918,6 +1974,15 @@
           }
         },
         "sideEffect": "external",
+        "card": {
+          "undo": {
+            "state": "partly",
+            "note": "The old values can be set again"
+          },
+          "cost": {
+            "free": true
+          }
+        },
         "handler": "ui",
         "view": "main"
       },
@@ -2007,6 +2072,15 @@
           }
         },
         "sideEffect": "external",
+        "card": {
+          "undo": {
+            "state": "partly",
+            "note": "The old values can be set again"
+          },
+          "cost": {
+            "free": true
+          }
+        },
         "handler": "ui",
         "view": "main"
       },
@@ -2143,6 +2217,15 @@
           }
         },
         "sideEffect": "external",
+        "card": {
+          "undo": {
+            "state": "partly",
+            "note": "The old values can be set again"
+          },
+          "cost": {
+            "free": true
+          }
+        },
         "handler": "ui",
         "view": "main"
       },
@@ -2229,6 +2312,15 @@
           }
         },
         "sideEffect": "external",
+        "card": {
+          "undo": {
+            "state": "partly",
+            "note": "The old values can be set again"
+          },
+          "cost": {
+            "free": true
+          }
+        },
         "handler": "ui",
         "view": "main"
       },
