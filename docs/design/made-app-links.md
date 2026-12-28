@@ -117,7 +117,7 @@ nobody, and Mini says so.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
-it stand beside "Needs changes". A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
+it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
 of the answer in the discussion, and so in their inbox. Someone who may only look can answer: the Mini of whoever asked writes that down.
 
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
