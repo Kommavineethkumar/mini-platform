@@ -119,6 +119,36 @@ describe("the layout picker with shareable layouts", () => {
     portal.mockImplementation(() => new Promise(() => {}));
   });
 
+  it("names each widget the person built with what was typed in it, and sends one with something typed only when it is ticked", async () => {
+    contexts.value = tree("admin");
+    const custom = (id: string, title: string, input?: Record<string, unknown>) => ({ id, title, template: "metric", source: { action: "tables.query.v1", ...(input ? { input } : {}) }, map: { value: "$.n" }, refreshSec: 300 });
+    const dash = encodeBundle({ name: "Ops", parts: { dashboard: { items: [{ widget: "builtin:clock" }, { widget: "custom:c1" }, { widget: "custom:c2" }], customs: { c1: custom("c1", "Late orders", { customer: "Asha" }), c2: custom("c2", "Open tasks") } as never } } }) as Bundle;
+    const portal = vi.mocked(api.portal).mockImplementation(async (_a, method, path) => (method === "GET" ? (String(path).includes("/people") ? { people: [{ userId: "usr_v", name: "Vinny" }] } : { values: {}, sources: {} }) : { conversation: { id: "c1" } }) as never);
+    const dialog = () => $('[role="dialog"][aria-labelledby="sl-t"]') as HTMLElement;
+    const box = (name: string) => [...dialog().querySelectorAll<HTMLInputElement>('[aria-labelledby="sl-built"] input')].find((i) => i.parentElement?.textContent?.startsWith(name)) as HTMLInputElement;
+    mount();
+
+    act(() => { openShare(dash, "team"); });
+    expect(dialog().textContent).toContain("Late orderscustomer: Asha");
+    expect([box("Late orders").checked, box("Open tasks").checked]).toEqual([false, true]);
+    click(dialog().querySelector("button.primary"));
+    await vi.waitFor(() => expect(portal.mock.calls.some((c) => c[1] === "PUT")).toBe(true));
+    const put = JSON.stringify(portal.mock.calls.find((c) => c[1] === "PUT")?.[3]);
+    expect(put).toContain("Open tasks");
+    expect(put).not.toContain("Asha");
+    await vi.waitFor(() => expect(shareDialog.value).toBeNull());
+
+    act(() => { openShare(dash, "person"); });
+    await vi.waitFor(() => expect(dialog().querySelector('input[name="sl-who"]')).not.toBeNull());
+    click(dialog().querySelector('input[name="sl-who"]'));
+    click(box("Late orders"));
+    expect(box("Late orders").checked).toBe(true);
+    click(dialog().querySelector("button.primary"));
+    await vi.waitFor(() => expect(portal.mock.calls.some((c) => c[1] === "POST" && String(c[2]).endsWith("/messages"))).toBe(true));
+    expect(JSON.stringify(portal.mock.calls.find((c) => String(c[2]).endsWith("/messages") && c[1] === "POST")?.[3])).toContain("Asha");
+    portal.mockImplementation(() => new Promise(() => {}));
+  });
+
   it.each([
     { reason: "management is no longer available", role: "member", project: "pilot-one", message: "There’s no workspace or project available here to publish this layout to." },
     { reason: "the project changes to another of the same name", role: "admin", project: "pilot-two", message: "The selected destination isn’t available here. Choose a workspace or project above." },
