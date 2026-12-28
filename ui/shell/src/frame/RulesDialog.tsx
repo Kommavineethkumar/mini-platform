@@ -23,6 +23,9 @@ import { TEAMBOARD_APP } from "../state/inboxLogic";
 import { focusFrontView } from "./focusReturn";
 import { LookOnly } from "./LookOnly";
 import { AnswerFields } from "./QuestionAnswers";
+import { OtherStepFields } from "./RuleOtherFields";
+import { firstOther, otherTables } from "../state/ruleOtherDraft";
+import { waitsForLine } from "../state/ruleRecordDraft";
 import { RecordStepFields, RecordWhenFields, withTable } from "./RuleRecordFields";
 import { RulesTake } from "./RulesTake";
 import "./rules.css";
@@ -258,7 +261,7 @@ const WHEN_RECORD: (typeof WHEN)[number] = { name: "Your team’s own apps", of:
 const THEN: { value: Do; label: string }[] = [
   { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" }, { value: "ask", label: "Ask everybody a question" },
   { value: "note", label: "Start a note" }, { value: "event", label: "Put a time on the Schedule" },
-  { value: "record", label: "Add a record in an app" }, { value: "set", label: "Change the record in its app" },
+  { value: "record", label: "Add a record in an app" }, { value: "set", label: "Change the record in its app" }, { value: "other", label: "Change the record that goes with it in another app" },
 ];
 type Option = { value: string; label: string };
 const need = (value: string, options: Option[], ask: string): Option[] => (options.some((o) => o.value === value) ? options : [{ value, label: ask }, ...options]);
@@ -282,7 +285,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
   const tables = tableChoices(place), under = underChoices(place, draft.table);
   const sets = setChoices(place, labels, draft.label);
   const made = !!place.made?.length, whenAll = (made && place.whole) || draft.on === "record" ? [...WHEN, WHEN_RECORD] : WHEN;
-  const mayDo = (kind: Do, now: Do): boolean => stepsFor(draft.on).includes(kind) && (kind === now || (kind === "record" ? made && !!place.whole : kind !== "set" || made));
+  const mayDo = (kind: Do, now: Do): boolean => stepsFor(draft.on).includes(kind) && (kind === now || (kind === "record" ? made && !!place.whole : kind === "other" ? !waitsForLine(draft.what) && otherTables(place.made, draft.records).length > 0 : kind !== "set" || made));
   const whoever = startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : draft.on === "row" ? "Whoever wrote it" : "Whoever did it";
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
   // Another step comes in under the ones there are, one taken out fades, and what a step asks for pushes the next ones down.
@@ -325,7 +328,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
           return (
             <li key={s.key} data-flip-key={String(s.key)} data-step={s.key}>
               <div class="rules-kind">
-                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => mayDo(o.value, s.do))} disabled={busy} onChange={(kind) => step(s.key, { do: kind, ...(kind !== s.do && (kind === "record" || kind === "set") ? { sets: [], table: "" } : {}) })} />
+                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => mayDo(o.value, s.do))} disabled={busy} onChange={(kind) => step(s.key, { do: kind, ...(kind !== s.do && (kind === "record" || kind === "set") ? { sets: [], table: "" } : kind !== s.do && kind === "other" ? firstOther(place.made, draft.records) : {}) })} />
                 {draft.steps.length > 1 && <IconButton icon="x" label={`Take out step ${i + 1}`} disabled={busy} onClick={() => { onChange({ ...draft, steps: draft.steps.filter((x) => x.key !== s.key) }); setFocus((draft.steps[i + 1] ?? draft.steps[i - 1])?.key ?? null); }} />}
               </div>
               {s.do === "task" && <>
@@ -362,6 +365,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
                 <p class="rules-hint">By the clock of whoever’s Mini does this. Others see it in their own time.</p>
               </>}
               {(s.do === "record" || s.do === "set") && <RecordStepFields draft={draft} s={s} n={n} place={place} people={people} nobody={forNobody(draft.on)} who={whoever} busy={busy} onChange={(to) => step(s.key, to)} />}
+              {s.do === "other" && <OtherStepFields draft={draft} s={s} n={n} place={place} people={people} who={whoever} busy={busy} onChange={(to) => step(s.key, to)} />}
               {(s.do === "give" || s.do === "hand") && <Select ariaLabel={`Who gets it${n}`} value={s.to} options={need(s.to, people, "Choose somebody")} disabled={busy} onChange={(to) => step(s.key, { to })} />}
               {s.do === "move" && <Select ariaLabel={`Which column it goes to${n}`} value={s.column} options={need(s.column, columns(s.column), "Choose a column")} disabled={busy} onChange={(column) => step(s.key, { column })} />}
             </li>

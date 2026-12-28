@@ -143,6 +143,15 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
   }
 }
 
+/** A record as a rule leaves it with this in one field, if nobody has changed it since `seq`. Null when somebody has; "not_yours" when it is not this person's to change. Throws while the team cannot be reached. */
+export async function writeByRule(scope: CollabScope, t: SharedTable, row: { id: string; seq: number; value: Record<string, unknown> }, field: string, to: unknown): Promise<number | "not_yours" | null> {
+  const { id, seq } = row, value = { ...row.value, [field]: to, ...alongside({ [field]: to }, t.moved) };
+  const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), ruleSession, [{ op: "set", id, value, ifSeq: seq }]), at = r?.applied[0]?.seq;
+  if (at === undefined) return r?.rejected.some((x) => x.code === "not_yours") ? "not_yours" : null;
+  wroteIt(t.appId, id, at);
+  return at;
+}
+
 /** What a field of this kind holds in a record nobody has filled in, as the app's own page writes it. */
 const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", long: "", email: "", url: "", number: null, date: null, datetime: null, link: null, yesno: false, choice: "", list: [] };
 /** A new record with every field its table has, as the app's own page writes one. */
