@@ -133,7 +133,7 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true });
+  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true, ease: true });
 }
 
 function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, mode?: FrameMode): Promise<SmokePass> {

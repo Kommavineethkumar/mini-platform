@@ -12,6 +12,8 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { EASE_LIMITS, EASE_PASS, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
+import { screenTabs } from "../screens";
 import { EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { RECORD_PREFIX } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
@@ -136,6 +138,8 @@ export interface SmokePass {
   seen?: Seen;
   /** Everyday use (flows.ts), in the frames that ran it. */
   everyday?: EverydayReport;
+  /** Keyboard, screen reader and contrast (ease.ts), in the frame that looked. */
+  ease?: EaseReport;
 }
 export interface SmokeResult {
   run: FixtureRun;
@@ -147,9 +151,11 @@ export interface SmokeResult {
   seen?: SeenScreens;
   /** What came of using the app as a person does, when that was asked for and finished. */
   everyday?: EverydayReport;
+  /** What a person with a keyboard or a screen reader meets, when that was asked for and finished. */
+  ease?: EaseReport;
 }
 /** What a frame is for, when it isn't the ordinary run: using the app as a person does, or a look in a narrow window, with nothing filled or pressed. */
-export type FrameMode = EverydayMode | { kind: "narrow" };
+export type FrameMode = EverydayMode | EaseMode | { kind: "narrow" };
 /**
  * Runs the app once in a frame with `seed` in its storage: pressing everything, or what `mode` says (hand it to `smokeDoc`; a
  * narrow look also needs `SMOKE_NARROW_STYLE`). Must reject or settle when `signal` aborts.
@@ -164,6 +170,8 @@ export interface SmokeTiming {
 const TIMING: SmokeTiming = { settleMs: 150, stepMs: 40 };
 /** Longest an everyday step waits for the page to show its result: a search box may wait a third of a second before it filters. */
 const EVERYDAY_SHOW_MS = 600;
+/** After a key press: a redraw, and the page's own help (easeHelp.ts), which waits a frame for it. */
+const EASE_STEP_MS = 70;
 const MAX_SAVED_VALUE = 256 * 1024;
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
@@ -176,6 +184,7 @@ export function smokeDoc(
   mode?: FrameMode,
 ): string {
   const narrow = mode?.kind === "narrow";
+  if (mode?.kind === "ease") return buildAppDoc(html, { theme: "light", kv: seed, smoke: easeScript({ channel, ...timing, stepMs: Math.max(timing.stepMs, EASE_STEP_MS), ...EASE_LIMITS }, screenTabs.toString()) }, channel);
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
@@ -207,9 +216,9 @@ export function smokeDoc(
 /**
  * Runs Empty, then With sample data, then Started fresh and, with `narrow`, a look at a narrow window, each under the deadline, and
  * turns the reports into a `FixtureRun` and problems. With `everyday`, the app is used as a person uses it at the same time
- * (flows.ts), in frames of its own.
+ * (flows.ts), and with `ease` it is looked at with a keyboard and a screen reader in mind (ease.ts), each in frames of its own.
  */
-export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean }): Promise<SmokeResult> {
+export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
   const steps: FixtureStep[] = [];
@@ -218,6 +227,8 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
 
   const using = options.everyday ? useEveryday(runPass, signal, deadlineMs) : undefined;
   using?.catch(() => undefined);
+  const easing = options.ease ? timed((seed, passSignal) => runPass(seed, passSignal, { kind: "ease" }), {}, signal, deadlineMs) : undefined;
+  easing?.catch(() => undefined);
   const empty = await timed(runPass, {}, signal, deadlineMs);
   record(PASS_NAMES.empty, empty, steps, problems, warnings);
   let sample: Record<string, string> = {};
@@ -258,8 +269,15 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
     problems.push(...used.errors, ...everydayProblems(used.report));
   }
 
+  const eased = empty !== "timeout" && !empty.syntax ? await easing : undefined;
+  const ease = eased === "timeout" ? undefined : eased?.ease;
+  if (ease) {
+    steps.push({ action: EASE_PASS, ok: true, output: easeLine(ease) });
+    problems.push(...easeProblems(ease));
+  }
+
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));
-  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}) };
+  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}), ...(ease ? { ease } : {}) };
 }
 
 /** Uses the app from its first launch, then opens it again with what was saved. Undefined when the first frame did not finish. */
@@ -289,10 +307,11 @@ export function readSmokePass(data: unknown): SmokePass | null {
   if (isRecord(data.saved)) {
     for (const [k, v] of Object.entries(data.saved).slice(0, 200)) saved[k] = typeof v === "string" ? v : JSON.stringify(v) ?? "";
   }
-  const everyday = readEveryday(data.everyday);
+  const everyday = readEveryday(data.everyday), ease = readEase(data.ease);
   return {
     errors,
     ...(everyday ? { everyday } : {}),
+    ...(ease ? { ease } : {}),
     ...(isRecord(data.syntax) ? { syntax: { message: text(data.syntax.message), line: line(data.syntax.line) } } : {}),
     warnings,
     pressed: list(data.pressed, 100).map((v) => text(v, 60)),
