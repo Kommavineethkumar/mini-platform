@@ -45,7 +45,7 @@ function Sheet({ it }: { it: FormsAt }) {
   };
   // Live: a form, a request or a record it became changed, here or at a teammate's.
   const known = useRef<ReadonlySet<string>>(new Set());
-  known.current = new Set(got?.apps.map((a) => a.app));
+  known.current = new Set(got?.heard);
   useEffect(() => {
     void load();
     let timer: ReturnType<typeof setTimeout> | undefined;

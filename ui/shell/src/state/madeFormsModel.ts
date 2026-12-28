@@ -110,6 +110,11 @@ export function madeFormProblem(id: string, value: unknown, app: string, key: st
 export const readMadeForms = (entries: Iterable<CoreEntry>, app: string, key: string): MadeForm[] =>
   [...entries].flatMap((e) => (madeFormProblem(e.id, e.value, app, key) ? [] : [{ ...(e.value as MadeFormEntry), id: e.id, seq: e.seq }])).sort(formOrder);
 
+/** What a table keeps, left behind when a form of it is removed: whoever asked for something with it, without the app, still sees how it goes. */
+export const keptTable = (into: SharedTable) => ({ id: `table.${into.table}`, value: { v: 1 as const, into } });
+export const readKeptTables = (entries: Iterable<Pick<CoreEntry, "id" | "value">>, app: string, key: string): SharedTable[] =>
+  [...entries].flatMap(({ id, value: v }) => (isObj(v) && v.v === 1 && !tableProblem(v.into, app, key) && id === `table.${(v.into as SharedTable).table}` ? [v.into as SharedTable] : []));
+
 /** Mini's own list of the apps that have forms: ids only, so nobody learns a name there of something they may not open. */
 export const placed = (app: string, key: string) => ({ v: 1 as const, app, key });
 export const readPlaced = (entries: Iterable<Pick<CoreEntry, "id" | "value">>): { app: string; key: string }[] =>

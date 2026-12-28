@@ -89,7 +89,7 @@ afterEach(async () => { await act(async () => { closeForms(); render(null, root)
 
 const make = async () => { await as("u_asha", { app: true }); await open(); await click(button("Make a form")); await type("Name", "Ask for help"); await click(button("Save form")); };
 const ask = async (what = "My screen flickers") => { await as("u_priya"); await open(); await click(row("Ask for help")); await type("What do you need?", what); await click(button("Send request")); };
-const formId = () => must(Object.keys(room("forms"))[0]);
+const formId = () => must(Object.keys(room("forms")).find((id) => id.startsWith("form.")));
 const record = () => must(Object.entries(room("t-requests"))[0]);
 
 describe("making one", () => {
@@ -115,9 +115,9 @@ describe("making one", () => {
     await act(async () => { must(toasts.value.at(-1)).onAction?.(); }); await flush();
     expect(words()).not.toContain("Takes no requests for now");
     await click(button("More for Ask for help")); await click(button("Remove for everyone"));
-    expect(room("forms")).toEqual({});
+    expect(Object.keys(room("forms"))).toEqual(["table.requests"]);
     await act(async () => { must(toasts.value.at(-1)).onAction?.(); }); await flush();
-    expect(Object.keys(room("forms"))).toHaveLength(1);
+    expect(Object.keys(room("forms"))).toHaveLength(2);
     await click(button("More for Ask for help")); await click(button("Change this form")); await type("Name", "Mine");
     const e = must(room("forms")[formId()]); put("forms", formId(), { ...(e.value as object), name: "Theirs", at: 9 }, "u_ben");
     await click(button("Save changes"));
@@ -241,6 +241,18 @@ describe("following it", () => {
     await click(button("Add comment")); await flush();
     expect(Object.values(room("comments")).map((e) => [e.by, e.value])).toEqual([["u_priya", { t: "requests", r: record()[0], text: "It is worse now.", by: "Priya" }]]);
     expect(words()).toContain("It is worse now.");
+  });
+});
+
+describe("when its form is removed", () => {
+  it("still says how what was asked for goes, and the form is there again at once when it is put back", async () => {
+    await make(); await ask(); await as("u_asha", { app: true }); await open();
+    await click(button("More for Ask for help")); await click(button("Remove for everyone")); const undo = must(toasts.value.at(-1)).onAction;
+    await as("u_priya"); await open();
+    expect(row("Ask for help")).toBeUndefined();
+    expect(row("My screen flickers")?.textContent).toMatch(/Desk.*New/);
+    await act(async () => { undo?.(); for (const tap of eventTaps) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", target: { id: `${APP}/${KEY}.forms` }, scope: { kind: "workspace", workspaceId: "ws" }, data: {} } as never); await new Promise((r) => setTimeout(r, 400)); }); await flush();
+    expect(row("Ask for help")).toBeTruthy();
   });
 });
 

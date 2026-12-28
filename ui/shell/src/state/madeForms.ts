@@ -11,7 +11,7 @@ import { HostError } from "../api/client";
 import { readSharing } from "./appRecordsModel";
 import { readCoreRoom, readTeamRoom, roomClosed, writeCoreRoom, writeTeamRoom } from "./coreRooms";
 import {
-  answerFields, formsRoom, isMadeApp, madeFormOf, madeFormProblem, madeRequest, myRequests, outOfDate, placed, readMadeForms, readPlaced, requestId, requestsRoom, sameMadeForm, standing, withTable,
+  answerFields, formsRoom, isMadeApp, keptTable, madeFormOf, madeFormProblem, madeRequest, myRequests, outOfDate, placed, readKeptTables, readMadeForms, readPlaced, requestId, requestsRoom, sameMadeForm, standing, withTable,
   type FormDraft, type MadeForm, type MadeFormEntry, type MadeRequest, type Standing,
 } from "./madeFormsModel";
 import { asNow, freshRecord, sayOn, sharedTables, type SharedTable } from "./madeRecords";
@@ -35,7 +35,7 @@ export interface AppForms {
   /** The tables a form can be made for: only known with the app here. */
   tables: SharedTable[];
 }
-export interface FormsHere { apps: AppForms[]; mine: MyRequest[]; /** Some of it could not be read. */ missed: boolean }
+export interface FormsHere { apps: AppForms[]; /** Every app that was read, also one that shows nothing now. */ heard: string[]; mine: MyRequest[]; /** Some of it could not be read. */ missed: boolean }
 
 const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promise<R[]> => {
   const out: R[] = [];
@@ -63,29 +63,30 @@ export async function formsIn(scope: CollabScope): Promise<FormsHere> {
       // Turned off again: its records are each person's own now, so an answer would reach nobody.
       if (!forms || !sharing || !readSharing(sharing).on) return null;
       const tables = here.get(app) ?? [], mine = asked && scope.self ? myRequests(asked, scope.self.id) : [];
-      const all = readMadeForms(forms, app, key).map((f) => withTable(f, tables)), name = appById.peek().get(app)?.manifest.name ?? all[0]?.into.app ?? "";
-      return { app, key, name, here: here.has(app), forms: all, tables, mine };
+      const all = readMadeForms(forms, app, key).map((f) => withTable(f, tables)), kept = readKeptTables(forms, app, key), name = appById.peek().get(app)?.manifest.name ?? all[0]?.into.app ?? kept[0]?.app ?? "";
+      return { app, key, name, here: here.has(app), forms: all, tables, kept, mine };
     } catch { missed = true; return null; }
   });
   const apps = read.filter((a) => a !== null), asked = await some(apps.filter((a) => a.mine.length), async (a) => {
     try { return await standings(scope, a, a.mine.slice(0, 40)); } catch { missed = true; return a.mine.map((request): MyRequest => ({ app: a.app, appName: a.name, key: a.key, request })); }
   });
   return {
-    apps: apps.filter((a) => a.forms.length || a.tables.length).map(({ mine: _, ...a }) => a).sort((a, b) => a.name.localeCompare(b.name)),
+    apps: apps.filter((a) => a.forms.length || a.tables.length).map(({ mine: _, kept: __, ...a }) => a).sort((a, b) => a.name.localeCompare(b.name)), heard: [...places.keys()],
     mine: asked.flat().sort((a, b) => Number(!!a.now?.done) - Number(!!b.now?.done) || b.request.at - a.request.at), missed,
   };
 }
-/** What a table keeps, by its app when that is here and otherwise by a form that fills it. */
-const tableOf = (a: Pick<AppForms, "tables" | "forms">, table: string): SharedTable | undefined => a.tables.find((t) => t.table === table) ?? a.forms.find((f) => f.into.table === table)?.into;
-async function standings(scope: CollabScope, a: Pick<AppForms, "app" | "name" | "key" | "tables" | "forms">, mine: readonly MadeRequest[]): Promise<MyRequest[]> {
+type Told = Pick<AppForms, "app" | "name" | "key" | "tables" | "forms"> & { kept: readonly SharedTable[] };
+/** What a table keeps, by its app when that is here and otherwise by a form that fills it, or by what a removed one left. */
+const tableOf = (a: Told, table: string): SharedTable | undefined => [...a.tables, ...a.forms.map((f) => f.into), ...a.kept].find((t) => t.table === table);
+async function standings(scope: CollabScope, a: Told, mine: readonly MadeRequest[]): Promise<MyRequest[]> {
   const links = new Map(((await seen(scope, a.app, linksRoom(a.key))) ?? []).map((e) => [e.id, e.value])), rows = new Map<string, ReadonlyMap<string, CoreEntry>>();
   for (const table of new Set(mine.map((r) => r.table))) rows.set(table, new Map(((await seen(scope, a.app, recordsRoom(a.key, table))) ?? []).map((e) => [e.id, e])));
   return mine.map((request) => {
     const table = tableOf(a, request.table), e = rows.get(request.table)?.get(request.record), at = { app: a.app, appName: a.name, key: a.key, request };
-    return table ? { ...at, table, now: standing(table, valueOf(table, e), (id) => links.get(id), { table: request.table, id: request.record }) } : at;
+    return table ? { ...at, table, now: standing(table, valueIn(table, e), (id) => links.get(id), { table: request.table, id: request.record }) } : at;
   });
 }
-const valueOf = (t: SharedTable, e: CoreEntry | undefined): Record<string, unknown> | null => { const v = e && asNow(t, e).value; return isObj(v) ? v : null; };
+const valueIn = (t: SharedTable, e: CoreEntry | undefined): Record<string, unknown> | null => { const v = e && asNow(t, e).value; return isObj(v) ? v : null; };
 
 /** One thing this person asked for, with what was written in it and said on it. */
 export interface RequestSeen { now: Standing; value: Record<string, unknown> | null; said: { id: string; by: string; mine: boolean; text: string; at: number }[]; /** The names of the records its links name. */ names: ReadonlyMap<string, string> }
@@ -93,7 +94,7 @@ export async function requestSeen(scope: CollabScope, m: MyRequest, form?: MadeF
   const { table, request: r } = m;
   if (!table) throw new Error(FORM_GONE);
   const [rows, links, talk] = await Promise.all([recordsRoom(m.key, r.table), linksRoom(m.key), commentsRoom(m.key)].map((room) => seen(scope, m.app, room)));
-  const value = valueOf(table, rows?.find((e) => e.id === r.record)), link = new Map((links ?? []).map((e) => [e.id, e.value])), names = new Map<string, string>();
+  const value = valueIn(table, rows?.find((e) => e.id === r.record)), link = new Map((links ?? []).map((e) => [e.id, e.value])), names = new Map<string, string>();
   for (const a of form?.asks ?? []) if (a.from && typeof value?.[a.id] === "string" && value[a.id]) names.set(a.id, (await picksFrom(scope, form as MadeForm, a.id)).find((p) => p.id === value[a.id])?.name ?? "");
   const said = (talk ?? []).flatMap((e) => (isObj(e.value) && e.value.t === r.table && e.value.r === r.record && typeof e.value.text === "string" && e.value.text.trim()
     ? [{ id: e.id, by: appLine(e.value.by, 80) || "A teammate", mine: e.by === scope.self?.id, text: e.value.text.slice(0, 5_000), at: e.at }] : [])).sort((a, b) => a.at - b.at).slice(-50);
@@ -144,11 +145,11 @@ const tables = (): Promise<SharedTable[]> => sharedTables().catch(() => []);
 export type Changed = { ok: true; form: MadeForm | null; /** Puts it back as it was. */ undo: () => Promise<boolean> } | { ok: false; why: string };
 const no = (why: string): Changed => ({ ok: false, why });
 /** One write of a form, over what it was: nobody's change is written over unseen. */
-async function write(scope: CollabScope, app: string, key: string, op: CoreOp, was: MadeForm | null): Promise<Changed> {
+async function write(scope: CollabScope, app: string, key: string, op: CoreOp, was: MadeForm | null, also: CoreOp[] = []): Promise<Changed> {
   const room = formsRoom(key), name = was?.into.app ?? (op.op === "set" ? (op.value as MadeFormEntry).into.app : "this app");
   if (op.op === "set" && madeFormProblem(op.id, op.value, app, key)) return no(FORM_FAILED);
   try {
-    const r = await writeTeamRoom(scope, app, room, session, [op]), seq = r?.applied[0]?.seq;
+    const r = await writeTeamRoom(scope, app, room, session, [op, ...also]), seq = r?.applied.find((x) => x.i === 0)?.seq;
     if (barred(r)) return no(`In ${name}, you can't change this. Whoever manages the app says who can.`);
     if (seq === undefined) return no(r?.rejected.length ? FORM_CHANGED : FORM_FAILED);
     const back: CoreOp = was ? { op: "set", id: op.id, value: entryOf(was), ifSeq: op.op === "del" ? 0 : seq } : { op: "del", id: op.id, ifSeq: seq };
@@ -172,5 +173,5 @@ export const shutForm = (scope: CollabScope, f: MadeForm, shut: boolean): Promis
   const { shut: _, ...rest } = entryOf(f), by = scope.self;
   return write(scope, f.into.appId, f.into.team, { op: "set", id: f.id, value: { ...rest, ...(shut ? { shut: true } : {}), by: by ? { id: by.id, name: by.name } : f.by, at: Date.now() }, ifSeq: f.seq }, f);
 };
-export const dropForm = (scope: CollabScope, f: MadeForm): Promise<Changed> => write(scope, f.into.appId, f.into.team, { op: "del", id: f.id, ifSeq: f.seq }, f);
+export const dropForm = (scope: CollabScope, f: MadeForm): Promise<Changed> => write(scope, f.into.appId, f.into.team, { op: "del", id: f.id, ifSeq: f.seq }, f, [{ op: "set", ...keptTable(f.into) }]);
 export { formOrder, outOfDate };
