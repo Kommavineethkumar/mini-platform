@@ -138,7 +138,7 @@ function drawDay() {
   $("gone").firstChild.style.width = `${here.length ? Math.round((100 * done) / here.length) : 0}%`;
   $("after").disabled = day > today();
   $("before").disabled = daysTo(day) < -60;
-  $("none").hidden = all.length > 0;
+  $("none").hidden = all.some((j) => !j.demo) || (all.length > 0 && !may("add", "jobs"));
   $("parts").replaceChildren(...DAILY.flatMap((name, i) => { const some = here.filter((j) => partOf(j) === i); return some.length ? [make("section", "panel", make("h2", "", name), make("ul", "list", some.map(jobRow)))] : []; }));
 }
 /** Who did what in the last seven days, and what was left out. A day with nothing ticked was not a day at the desk. */

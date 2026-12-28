@@ -1299,6 +1299,13 @@ describe("the ready-made apps for a team", () => {
   it("ticks the desk's list each day anew, and says who has read what", { timeout: 60_000 }, async () => {
     const seed = { "app:me": JSON.stringify("Kim") };
     await use(frontdesk, async (by) => {
+      // A list to begin with stands under the examples too, and takes their place.
+      expect(by.text("#day-done")).toBe("3 of 9 done");
+      await by.press("Start with a usual list");
+      expect(by.text("#parts")).not.toContain("Leo Marsh");
+      expect((by.win.document.querySelector("#none") as unknown as HTMLElement).hidden).toBe(true);
+    });
+    await use(frontdesk, async (by) => {
       await by.press("Add a daily job"); await by.fill({ job: "Water the plants" });
       expect(by.text("#day-done")).toBe("0 of 1 done");
       await by.press("Done: Water the plants");
