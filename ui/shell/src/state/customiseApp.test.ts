@@ -69,7 +69,7 @@ describe("customiseApp helpers", () => {
     });
     expect(input).not.toHaveProperty("same");
     expect(input).not.toHaveProperty("tour");
-    const tour = { steps: [{ title: "Hello", text: "" }] }, toured = parseInstalledSource({ format: BUILDER_SOURCE_FORMAT, version: 1, ...src, tour });
+    const tour = { steps: [{ title: "Hello", text: "" }] }, toured = parseInstalledSource({ ...src, tour });
     expect(toured && sourceToTakeInput(toured, sha).tour).toEqual(tour);
     // The very app, for whoever looks after it now: its id, its version and what its shared records are kept under.
     expect(sourceToTakeInput(src, sha, { teamKey: "k3y9k3y9" }).same).toEqual({ id: src.appId, version: src.appVersion, teamKey: "k3y9k3y9" });

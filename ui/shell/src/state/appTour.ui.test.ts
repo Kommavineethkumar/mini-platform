@@ -48,7 +48,7 @@ it("is in the app's menu for everyone but its maker, and opens the app with it",
   menu(leads, onClose);
   act(() => { row()?.click(); });
   expect(onClose).toHaveBeenCalled();
-  expect(layout.value.items.map((i) => [i.appId, typeof i.params?.tour])).toEqual([[leads.id, "number"]]);
+  expect(layout.value.items.map((i) => [i.appId, typeof (i.params as { tour?: unknown } | undefined)?.tour])).toEqual([[leads.id, "number"]]);
   noteHome(leads.id, { workspace: "local:default" });
   menu({ ...leads });
   expect(row()).toBeUndefined();
