@@ -582,6 +582,16 @@ to show it is in sight, kept in that view's memory and let go with the card. It 
 | `apps/agent/src/ui/work/Together.tsx` `layOnBoard` | `Lay out on a board` in Tasks, By setup | `params: { layWork: "all" }` and no words: Canvas reads the rest itself | `dev.mini.canvas` main | everything about the tasks | `apps/canvas/test/workBoard.ui.test.tsx` |
 | `apps/canvas/src/taskMove.ts` `moveTask`, `useTaskMoves.tsx` | a column chosen on a task's card, in its right-click menu or in the command menu, and Undo in the notice after it | `teamboard.task.update.v1` `{ id, column }`, in the place of the Board the card is read from | Board, which decides whether this person may; Mini asks first where their rules say so | the board's own content; nothing is offered where Board is read only, and a column a team's Board keeps for the person opens Board | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
 
+### Records of an app the team made, on a board and in a note
+
+What a card is and what it says when it can't be read: [made-app-links](made-app-links.md).
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/thingReads.ts`, `useThings.tsx`; `apps/notes/src/teamrecords/useRecordCards.ts` | a board or a note's Preview that has a link to a record; again when the record changes, or the person comes back | `shared.look` `[{ app, key }]` | Mini's window, which reads the app's shared records as the person | everything about the board or note | `ui/shell/src/state/recordCards.test.ts`, `apps/canvas/test/recordThing.test.ts`, `apps/notes/test/teamrecords.ui.test.tsx` |
+| `apps/canvas/src/ThingPicker.tsx`; `apps/notes/src/teamrecords/RecordPicker.tsx` | "Add from your apps"; "/", "Record from a team app" | `shared.find` `{ query, limit }` | the same | the same | `apps/canvas/test/things.ui.test.tsx`, `apps/notes/test/teamrecords.ui.test.tsx` |
+| `apps/canvas/src/recordMove.ts`; `apps/notes/src/teamrecords/useRecordCards.ts` | the status on the card, and its Undo | `shared.set` `{ app, key, fields: { <status>: value }, expect }` | Mini's window, which changes the record as the person | the same | the same |
+
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |

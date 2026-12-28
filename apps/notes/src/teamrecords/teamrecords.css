@@ -1,0 +1,27 @@
+/* A record of a team's own app in a note (RecordCard.tsx): one quiet row in the column of the text. */
+.notes .record-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); box-sizing: border-box; margin: var(--sp-1) 0 var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); font-size: var(--fs-body); }
+.notes .record-card > svg { flex: none; color: var(--muted); }
+.notes .record-card .record-words { flex: 1 1 10em; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.notes .record-card .record-name { max-width: 100%; margin-inline-start: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); overflow: hidden; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-semibold); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.notes .record-card button.record-name { cursor: pointer; }
+.notes .record-card button.record-name:hover { background: var(--hover); }
+.notes .record-card button.record-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .record-card .record-under, .notes .record-card .record-said { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.notes .record-card .record-said.bad { color: var(--danger-ink); }
+.notes .record-card .record-status { flex: none; max-width: 14em; }
+.notes .record-card .record-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .record-card .record-status.done { color: var(--ok-ink); }
+.notes .record-card.gone { border-style: dashed; background: transparent; color: var(--muted); }
+.notes .md > .md-block:last-child > .record-card { margin-bottom: 0; }
+@media (forced-colors: active) { .notes .record-card { border-color: CanvasText; } }
+
+.record-picker .record-search { width: 100%; box-sizing: border-box; }
+.record-picker .record-list { max-height: min(46vh, 380px); overflow-y: auto; }
+.record-picker .record-list:empty { display: none; }
+.record-picker .record-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: var(--sp-05) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; }
+.record-picker .record-row > svg { flex: none; color: var(--muted); }
+.record-picker .record-row[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.record-picker .record-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-picker .record-row-sub { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.record-picker .record-none { margin: var(--sp-1) 0 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .record-picker .record-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

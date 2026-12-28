@@ -9,7 +9,7 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | --- | --- | --- |
 | Board | A record becomes a task. Its status and the task's column say the same | Mini, for whoever changed one of them |
 | Schedule | A record's dates stand on the calendar, and are moved there | Schedule asks Mini to set the record |
-| Canvas, Notes | A card that shows the record as it is now | The card only shows; its status is set through Mini |
+| Canvas, Notes | A card that shows the record as it is now, and sets its status | Nothing to keep the same: the card is read each time, and its status is set through Mini |
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
@@ -33,6 +33,23 @@ as someone else's word.
   never by the task's title or who has it.
 - **A no stays a no.** When the Board asks for a review first, the record keeps what the person said, and Mini says why the task did not move.
 - **Looking changes nothing.** A record on show catches up with a task that no Mini moved (an agent, a phone); its own status stays.
+
+## Cards on a board and in a note
+
+Mini's window reads the records for Canvas and Notes, as the person who looks (`ui/shell/src/state/recordCards.ts`, `sdk/types/recordCard.ts`):
+`shared.look` for the ones on show, `shared.find` for a search by words, and `shared.onRecords` when one changed. No app was given a new
+permission for it, and a teammate who may not read a record is told only that.
+
+- **What is kept.** The link, and the name the person chose it by. Dates, status and people are never written on the board or in the note. On
+  a project's board, or in a project's note, the picker writes "A record in Sales": not everyone in a project is in the workspace.
+- **When it can't be read.** Out of reach keeps what this window last knew and says so ("Was New. Can't be read now"). No longer shared
+  drops it. A record or an app that is gone says that, with the name from the link.
+- **Its status** is changed by whoever may change the record, with Undo. The card sends the status it showed, so what a teammate set in
+  between stays, and the card then shows theirs.
+- **Canvas** keeps it as one more kind of live card ([canvas-things](canvas-things.md)), so it is in Labs with them (`labsThings`).
+- **Notes** (`apps/notes/src/teamrecords/`) draws a line that is only a link to a record as its card, in Preview. The text stays a link, so an
+  export, a print and an older Notes have an ordinary one. This needs no switch, since looking writes nothing. "Record from a team app" in
+  the "/" menu comes with that menu (`labsQuickInsert`), in a team's workspace.
 
 ## What the app answers
 
