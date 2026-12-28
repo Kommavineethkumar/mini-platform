@@ -228,10 +228,9 @@ const attached = (file) => (file ? miniFile(file) : "");
 //#end
 /** A record as a row. `from`: the table whose page it stands on, which the row need not name. */
 function row(table, r, from) {
-  const show = SHOW[table];
-  const done = show.done ? show.done(r) : false;
+  const show = SHOW[table], ticks = show.tick/*#tickon*/ && [undefined, view].includes(show.tickOn)/*#end*/, done = show.done/*#tickon*/ && (ticks || !show.tick)/*#end*/ ? show.done(r) : false;
   const li = make("li", `item row${done ? " done" : ""}${show.words ? " words" : ""}`);
-  if (show.tick) {
+  if (ticks) {
     const box = make("input", "tick");
     box.type = "checkbox";
     box.checked = done;
@@ -243,14 +242,14 @@ function row(table, r, from) {
   }
   // Its picture stands in front, or at the end where there is a box to tick.
   const lead = show.lead?.(r, from);
-  if (lead && !show.tick) li.append(lead);
+  if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
   const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
-  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/, show.tick && lead].filter(Boolean);
+  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/, ticks && lead].filter(Boolean);
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }

@@ -258,7 +258,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     sam.add("Acme"); await see(sam.list, "Acme:New");
     show(); await see(() => feet().map((b) => b.textContent), ["Edit"]);
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
-    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Edit"]);
+    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Add to the Board", "Edit"]);
     feet()[0]?.click();
     await says(sam, "Comments on Acme");
     expect(root?.querySelector("dialog")?.open ?? false).toBe(false);
@@ -278,8 +278,8 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     const id = (sam.win as unknown as { first(): string }).first();
     sam.send({ type: "command", name: "view.params", args: { table: "deals", record: id } });
     const feet = () => [...(roots["MINI-RECORD"]?.querySelectorAll("footer button") ?? [])] as HTMLElement[];
-    await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "History", "Edit"]);
-    feet()[2]?.click();
+    await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Add to the Board", "History", "Edit"]);
+    feet().find((b) => b.textContent === "History")?.click();
     const past = () => roots["MINI-HISTORY"]?.querySelector("dialog")?.textContent ?? "";
     await vi.waitFor(() => expect(past()).toContain("Kim changed it"), { timeout: 3000 });
     expect(past()).toContain("Stage: was New→, now Won");

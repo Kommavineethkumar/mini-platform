@@ -2,7 +2,7 @@
 // its own app publishes (the way Check-ins gathers them), shaped here into items that carry a day, or a day and a time.
 // Pure apart from `gatherOverlays`, which only calls the client it is given.
 import { MiniApiError } from "@mini/sdk";
-import type { DateDone } from "@mini/sdk/dates";
+import type { DateDone, DateMove, DateRecordDone } from "@mini/sdk/dates";
 import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, type ScheduleEvent, type Span } from "./model";
 
 export const OVERLAY_SOURCES = ["board", "focus", "capital", "notes"] as const;
@@ -41,7 +41,11 @@ export interface OverlayItem {
   /** The project of the Board a task is on, as the Board says it (model.ts `EventAbout`). */
   project?: string;
   /** How it is ticked off without opening its app (appDates.ts). */
-  done?: DateDone;
+  done?: DateDone | DateRecordDone;
+  /** How it is put on another day without opening its app (appDates.ts). Left out: it stands where its app put it. */
+  move?: DateMove;
+  /** Stands here for everyone with this schedule, not because this person picked its app (appDates.ts). */
+  team?: true;
 }
 export type Timed = OverlayItem & Span;
 

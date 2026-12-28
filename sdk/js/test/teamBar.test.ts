@@ -3,7 +3,8 @@
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamLevel } from "../src/teamRoles";
-import { alsoOn, barView, didWords, itemTitle, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import { alsoOn, barView, didWords, itemTitle, linksLine, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import { NO_LINKS } from "@mini/types/recordLinks";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
@@ -14,7 +15,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -559,21 +560,44 @@ describe("comments on a record", () => {
     expect(shows.at(-1)).toEqual({ table: "deals", id: "a" });
     expect(bar()?.textContent).not.toContain("Hand to a teammate");
     may = true;
-    // Naming someone who is not in the app: they hear of it here, and at once when the record is handed to them.
-    await type("@Ben Ode can you?"); await press("Comment");
+    // Naming someone who is not in the app without an "@": they hear of it here, and at once when the record is handed to them.
+    await type("Ben Ode, can you?"); await press("Comment");
     expect(bar()?.textContent).toContain("Ben will see this in the app. Hand it to them, and it is in their inbox too.");
     await press("Hand to a teammate…");
     expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
     // Handed over: it is not suggested again. Naming them in another comment does.
-    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("in their inbox too");
-    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("in their inbox too");
-    await type("@Ben Ode and this?"); await press("Comment");
-    expect(bar()?.textContent).toContain("in their inbox too");
+    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("Hand it to them");
+    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("Hand it to them");
+    await type("Ben Ode, and this?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Hand it to them");
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
-    expect(bar()?.textContent).not.toContain("in their inbox too");
+    expect(bar()?.textContent).not.toContain("Hand it to them");
+    // With one it is in their inbox already, and nothing has to be handed over for that.
+    await type("@Ben can you?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Ben has this in the inbox too. An answer there stands here as well.");
+    expect(bar()?.textContent).not.toContain("Hand it to them");
     await press("Back");
     expect(shows.at(-1)).toBeNull();
+  });
+
+  it("says how its task stands and who approved it, and leads to the Board and to asking for approval", async () => {
+    const { team, to } = talkTeam({}, [ben("Who calls them?")]), ask = vi.fn(), buttons = () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+    let now: ReturnType<typeof team.links> = NO_LINKS, may = true;
+    Object.assign(team, { links: () => now });
+    off = mountTeamBar(team, document, undefined, { words, can: () => may, hand: () => {}, ask }); await tick();
+    await press("1 comment"); await press("Acme");
+    expect(buttons()).toEqual(expect.arrayContaining(["Add to the Board", "Ask for approval…"]));
+    await press("Add to the Board"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "board");
+    await press("Ask for approval…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "approve");
+    now = { task: { task: "t1", title: "Call Acme", column: "In progress", done: false, who: "Ben Ode" }, approval: { state: "asked", by: "Kim", to: ["Priya Rao"] } }; to({ here: ["Ben"] }); await tick();
+    expect(bar()?.textContent).toContain("On the Board: In progress, with Ben. Waiting for approval from Priya.");
+    expect(buttons()).toContain("Open its task"); expect(buttons()).not.toContain("Ask for approval…");
+    // Someone who may only look still gets to the task.
+    may = false; to({ here: [] }); await tick();
+    expect(buttons()).toContain("Open its task");
+    expect(linksLine({ task: null, approval: { state: "changes", by: "Priya Rao", note: "Add a price!" } })).toBe("Priya asked for changes: Add a price!");
+    expect(linksLine({ task: null, approval: { state: "approved", by: "" } })).toBe("Someone approved it.");
   });
 
   describe("a teammate's name put on a record", () => {
@@ -686,12 +710,12 @@ describe("comments on a record", () => {
     });
   });
 
-  it("does not send someone to the inbox who has the app open", async () => {
+  it("does not offer to hand it to someone who has the app open", async () => {
     const { team } = talkTeam({ here: ["Ben Ode"] });
     off = mountTeamBar(team, document, undefined, { words, can: () => true, hand: vi.fn() }); await tick();
-    await press("Comment"); await type("Acme"); await press("Acme"); await type("@Ben Ode can you?"); await press("Comment");
+    await press("Comment"); await type("Acme"); await press("Acme"); await type("Ben Ode, can you?"); await press("Comment");
     expect(bar()?.textContent).toContain("Hand to a teammate…");
-    expect(bar()?.textContent).not.toContain("in their inbox too");
+    expect(bar()?.textContent).not.toContain("Hand it to them");
   });
 
   it("one that was not sent stays in the box with the reason, and one's own can be taken back into it", async () => {

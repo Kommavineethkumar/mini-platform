@@ -7,8 +7,6 @@ import { appWords, isAppId, isFieldName, isRecordId } from "./appRecords";
 /** Lists: what is open, what comes next, what is newest, how many stand where. Numbers: all, the open ones, those with one choice, a field added up. */
 export const PIN_SHOWS = ["open", "next", "new", "by", "all", "left", "is", "sum"] as const;
 export type PinShow = (typeof PIN_SHOWS)[number];
-export type PinLook = "list" | "stages" | "number";
-export const pinLook = (show: PinShow): PinLook => (show === "by" ? "stages" : show === "open" || show === "next" || show === "new" ? "list" : "number");
 
 /** What to show of one app. `field` and `choice` for the ones that need them. */
 export interface PinWhat { app: string; table: string; show: PinShow; field?: string; choice?: string }

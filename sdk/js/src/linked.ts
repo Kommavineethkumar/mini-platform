@@ -34,6 +34,8 @@ export interface LinkedItem {
   state?: ItemState;
   /** For the preview: up to four plain things about it. Never an amount, an address, a code or a line of its text. */
   facts?: ItemFact[];
+  /** Not everyone in the workspace may see it: a place that everyone reads keeps what it is, and not its title. */
+  limited?: true;
 }
 /** Either the items of these keys, or the ones a few words find. */
 export type LinkedAsk = { keys: string[] } | { query: string; limit: number };
@@ -88,7 +90,7 @@ export function linkedItems(raw: unknown, items: Iterable<LinkedItem>): { items:
 export function parseLinkedItem(raw: unknown): LinkedItem | null {
   if (!isRecord(raw)) return null;
   const key = parseSharedKey(raw.key), title = keptLine(raw.title, LINKED_LIMITS.title), kind = keptLine(raw.kind, LINKED_LIMITS.kind), detail = keptLine(raw.detail, LINKED_LIMITS.detail);
-  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}), ...parsePreview(raw) } : null;
+  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}), ...parsePreview(raw), ...(raw.limited === true ? { limited: true as const } : {}) } : null;
 }
 /** An app's whole answer, or null when it is not one. Each key once. Never throws. */
 export function parseLinkedAnswer(raw: unknown): LinkedItem[] | null {

@@ -16,6 +16,7 @@ One optional field, `thing`, on an ordinary rectangle (`apps/canvas/src/things.t
 | `file` | `path` (in the workspace) | Files, `{ path }`; Tables for .csv, .tsv and .xlsx, and Reader for .pdf, where that app is installed |
 | `work` | `id` (a chat of the Agent's), maybe `part` | the Agent, `{ conversationId }` |
 | `setup` | `id`, maybe `part: "learned"` | the Agent |
+| `record` | `app`, `key` (`record:<table>:<id>`), maybe `from` (what the app was called) | the app of the team's it is in, by `mini.shared.openItem` |
 | `item` | `app` (its id), `id` (its row's id there), maybe `shared: true` | that app, by what is in the table under "From a row to a card"; with `shared`, `id` is the key of a team's shared item and `mini.shared.openItem` opens it |
 
 Every kind has `title`, the title as it was when it was put there (one line, 200 characters), and may have
@@ -27,12 +28,13 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
 
 ## Who sees what
 
-* **On a board other people can open** only a task is kept, and only one of that board's own Board. `splitThings` takes everything
+* **On a board other people can open** only a task of that board's own Board is kept, and a record of an app the team made, which is
+  the whole workspace's. `splitThings` takes everything
   else off each edit before it is written, and leaves a plain box with its words. `thingOf` reads by the same rule.
 * **An event marked private, or a busy time, is never offered or shown.** Schedule gives other apps a busy time without a name, and
   one that comes marked private is dropped. In a personal workspace that is every event, so when Schedule has some and none can be
   listed, the picker says "Your own events are private to Schedule, so they are not listed here."
-* **Shapes pasted onto a shared board** say once, for the whole paste, that only tasks can stay live there (`wentPlain`).
+* **Shapes pasted onto a shared board** say once, for the whole paste, that only tasks and records can stay live there (`wentPlain`).
 * **The Agent gets the stored title and nothing more.** Its picture of the board (`boardPicture`), its text of the board and the words
   sent with "Ask the Agent about this" are made from the board alone. Pass `ThingsNow` only to what the person sees or saves
   themselves: the board on screen and their own export.
@@ -41,6 +43,10 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
   read as `work`; one that belongs to a team stays an item. What a private task found is not in the Agent's answer at all.
 * **What is inside a thing** (below) is read for the person's own screen, with their own access to the app, and kept nowhere else.
 * **Off, no other app is asked anything.** Cards already on a board still show their title and still open.
+
+* **A record** is read by Mini as the person who looks (below), so each sees only what is theirs to read, and one that is no longer theirs loses
+  what was known of it. On a project's board it is kept as "A record in Sales" (`keptOn`): somebody may be in the project and not in the
+  workspace. On the workspace's own board, and on the person's, its name is kept as every other thing's is.
 
 ## How it is read
 
@@ -94,6 +100,19 @@ It is no part of the board's Undo, since nothing on the board changed: the notic
 * Nothing is offered where the list says `readOnly`. Where it says `finishOnBoard`, the last column opens the task on the Board.
 * The row under a card is where the task stands, "Open in Board" and "Show more". It is never wider than its card; "Show more" goes first
   and the state next, and the right-click menu has them all.
+
+## A record of an app the team made
+
+`recordMove.ts`. Mini's window reads it (`mini.shared.look`, [made-app-links.md](made-app-links.md)), so Canvas asks nothing of the app and no
+app has to let Canvas in. An older Mini cannot, and then none is offered.
+
+* The card has its name, "Lead · Call 30 Dec", and its status as the pill. `mini.shared.onRecords` says when anyone changed one, and it is read
+  again a third of a second later, and otherwise when the rest are.
+* Its status is the first button under it, as a task's column is, with the same notice and Undo (`useTaskMoves.tsx`). The value it had goes
+  with the new one, so what a teammate set in between stays. Someone who may only look gets no such button.
+* Gone, not shared with the person now, its app off, or the team out of reach: the card says which. Out of reach it says what the
+  status was.
+* It is found by its name in "Add from your apps", on shared boards too, and a pasted link to one is its card, whatever project it was copied in.
 
 ## The Agent's work on its cards
 

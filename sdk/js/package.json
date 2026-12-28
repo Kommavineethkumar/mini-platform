@@ -55,6 +55,10 @@
       "types": "./src/readAloud.ts",
       "default": "./src/readAloud.ts"
     },
+    "./appNamesNow": {
+      "types": "./src/appNamesNow.ts",
+      "default": "./src/appNamesNow.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
@@ -155,6 +159,14 @@
     "./history": {
       "types": "./src/history.ts",
       "default": "./src/history.ts"
+    },
+    "./atNames": {
+      "types": "./src/atNames.ts",
+      "default": "./src/atNames.ts"
+    },
+    "./madeRecords": {
+      "types": "./src/madeRecords.ts",
+      "default": "./src/madeRecords.ts"
     },
     "./linked": {
       "types": "./src/linked.ts",

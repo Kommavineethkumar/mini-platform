@@ -10,6 +10,7 @@ import { personalCollabScope, type CollabRole, type CollabScope } from "@mini/ty
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, settings: {} as Record<string, unknown>, openView: vi.fn(), toast: vi.fn(), call: vi.fn(), actions: [] as string[], visible: true, active: new Set<(on: boolean) => void>(),
   into: [] as unknown[], take: null as null | ((t: unknown) => unknown), openItem: vi.fn(), send: vi.fn(async () => ({ ok: true })), params: {} as unknown,
+  records: {} as Record<string, unknown>,
   minute: new Set<() => void>(), on: new Map<string, Set<(d: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -19,7 +20,7 @@ vi.mock("@mini/sdk", async (actual) => {
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1", account: "acc_1", org: "org_1" }; }, get settings() { return mocks.settings; }, get view() { return { params: mocks.params }; },
       pages: { into: (what: unknown, more: { rows?: unknown }) => { mocks.into.push([what, more?.rows ?? null]); }, onTake: (fn: (t: unknown) => unknown) => { mocks.take = fn; return () => { mocks.take = null; }; } },
-      shared: { show: () => {}, onOpen: () => () => {}, did: () => {}, openItem: mocks.openItem },
+      get shared() { return { show: () => {}, onOpen: () => () => {}, did: () => {}, openItem: mocks.openItem, ...mocks.records }; },
       on: (e: string, cb: (d: unknown) => void) => { const set = mocks.on.get(e) ?? new Set(); set.add(cb); mocks.on.set(e, set); return () => { set.delete(cb); }; },
       handle, duplicate: real.makeDuplicate(handle), ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView },
       activeInterval: (fn: () => void) => { mocks.minute.add(fn); return () => { mocks.minute.delete(fn); }; },
@@ -92,7 +93,7 @@ describe("cards from your other apps", () => {
 
   beforeEach(() => {
     net = relay(); room = undefined; mocks.settings = { labsThings: true }; mocks.actions = EVERY; mocks.visible = true; mocks.active.clear(); mocks.minute.clear(); mocks.on.clear();
-    mocks.openView.mockReset(); mocks.toast.mockReset(); mocks.openItem.mockReset(); mocks.into = []; mocks.params = {}; painted.length = 0;
+    mocks.openView.mockReset(); mocks.toast.mockReset(); mocks.openItem.mockReset(); mocks.records = {}; mocks.into = []; mocks.params = {}; painted.length = 0;
     answers = {
       [READS.task]: { board: BOARD, tasks: [{ id: "t1", title: "Fix login", columnId: "doing", assignee: "Ben" }, { id: "t2", title: "Ship it", columnId: "todo", assignee: null }] },
       [READS.note]: { note: { id: "n1", title: "Plan", text: "Plan\nFirst words", updatedAt: Date.now() - 7_200_000 } }, "notes.list.v1": { notes: [{ id: "n1", title: "Plan", updatedAt: Date.now() }] }, "notes.search.v1": { notes: [] },
@@ -272,7 +273,7 @@ describe("cards from your other apps", () => {
     await press(must(menuRows("Board").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
     await tick(80);
     expect(rows()).toEqual(["Fix login", "Ship it"]);
-    expect(picker()?.textContent).toContain("only tasks from its own Board can go on it");
+    expect(picker()?.textContent).toContain("only tasks from its own Board and records from your team's apps can go on it");
     expect(asked("notes.list.v1")).toEqual([]);
     expect(asked(READS.task).at(-1)?.[2]).toMatchObject({ context: { account: "acc_1", org: "org_1", workspace: "ws_1" } });
   });
@@ -286,7 +287,7 @@ describe("cards from your other apps", () => {
     await tick(60);
     expect(shapes().map((s) => [s.text, "thing" in s])).toEqual([["Plan", false], ["Fix login", true]]);
     expect(JSON.stringify([...net.entries.values()])).not.toContain("n1");
-    expect(mocks.toast.mock.calls.filter(([t]) => /plain box/.test(String(t)))).toEqual([["Only tasks can stay live on a shared board, so this was added as a plain box."]]);
+    expect(mocks.toast.mock.calls.filter(([t]) => /plain box/.test(String(t)))).toEqual([["Only tasks and records from your team's apps can stay live on a shared board, so this was added as a plain box."]]);
   });
 
   it("offers nothing of an app that is not installed", async () => {
@@ -689,6 +690,96 @@ describe("cards from your other apps", () => {
       await press(must(menuRows("Selected shapes").find((r) => rowLabel(r) === "Move to Done"), "Done"));
       expect(moved()).toEqual([]);
       expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
+    });
+  });
+
+  describe("a record of an app the team made", () => {
+    const APP = "dev.mini.sales", KEY = "record:leads:r1", LINK = `mini://open?app=${APP}&item=${encodeURIComponent(KEY)}&ws=ws_1`, RECORD = { kind: "record", app: APP, key: KEY, from: "Sales", title: "Acme" };
+    const CHOICES = ["New", "Talking", "Won"].map((v) => ({ label: v, value: v, done: v === "Won" }));
+    let is: string, value: string, may: boolean, tell: (c: object) => void, set: ReturnType<typeof vi.fn>, look: ReturnType<typeof vi.fn>;
+    const lead = () => ({ app: APP, key: KEY, appName: "Sales", title: "Acme", kind: "Lead", dates: [], status: { field: "stage", value, label: value, done: value === "Won", choices: may ? CHOICES : [] } });
+    beforeEach(() => {
+      is = "here"; value = "New"; may = true; tell = () => {};
+      set = vi.fn(async (o: { fields: { stage: string }; expect: { stage: string } }) => { if (o.expect.stage !== value) return { ok: false, why: "Somebody has changed this lead since.", moved: true }; const was = { stage: value }; value = o.fields.stage; return { ok: true, was }; });
+      look = vi.fn(async (items: object[]) => items.map((i) => ({ ...i, is, ...(is === "here" ? { record: lead() } : {}) })));
+      mocks.records = { look, set, find: async ({ query }: { query: string }) => ({ records: "acme".includes(query) ? [lead()] : [], missed: false }), onRecords: (cb: typeof tell) => { tell = cb; return () => {}; } };
+    });
+
+    it("is pasted onto a shared board, changed there in one press, and taken back", async () => {
+      await open(teamScope("member"));
+      await pasteText(LINK);
+      expect(shapes().map((s) => readThing(s.thing))).toEqual([{ ...RECORD, place: { workspace: "ws_1" } }]);
+      await eventually(() => expect(hint()).toContain("Lead: Acme, New, in Sales"));
+      await press(button("New: change the status of Acme"));
+      expect(menuRows("Change its status").map((r) => [r.textContent, r.getAttribute("aria-current")])).toEqual([["Change to New", "true"], ["Change to Talking", null], ["Change to Won", null]]);
+      await press(must(menuRows("Change its status")[2], "Won"));
+      expect(set.mock.calls).toEqual([[{ app: APP, key: KEY, fields: { stage: "Won" }, expect: { stage: "New" } }]]);
+      await eventually(() => expect(hint()).toContain("Lead: Acme, Won"));
+      expect(must(document.querySelector(".mini-toast"), "the notice").textContent).toMatch(/Now Won.*In Sales/);
+      await press(must(document.querySelector<HTMLButtonElement>(".mini-toast .ta button"), "Undo"));
+      await eventually(() => expect(hint()).toContain("Lead: Acme, New"));
+      expect(value).toBe("New");
+      expect(JSON.stringify(shapes())).not.toMatch(/Won|Lead/);
+      await press(button("Open in Sales: Acme"));
+      expect(mocks.openItem).toHaveBeenCalledWith({ app: APP, key: KEY });
+    });
+
+    it("shows a teammate's change soon after, asks for nothing else, and leaves what they set in between", async () => {
+      await open(teamScope("member"), { "a:1": card(RECORD), "a:2": card(TASK, { x: 300 }) });
+      await eventually(() => expect(painted).toContain("New"));
+      const before = asked().length, looks = look.mock.calls.length;
+      value = "Talking";
+      await clickAt(100, 50);
+      await press(button("New: change the status of Acme"));
+      await press(must(menuRows("Change its status")[2], "Won"));
+      await eventually(() => expect(document.body.textContent).toContain("It was not changed. Somebody has changed this lead since."));
+      await eventually(() => expect(hint()).toContain("Lead: Acme, Talking"));
+      value = "Won";
+      tell({ app: APP, keys: ["record:leads:other"] });
+      await tick(400);
+      expect(look.mock.calls.length).toBe(looks + 1);
+      tell({ app: APP, keys: [KEY] });
+      tell({ app: APP, keys: [KEY] });
+      await eventually(() => expect(hint()).toContain("Lead: Acme, Won"));
+      expect([look.mock.calls.length, asked().length]).toEqual([looks + 2, before]);
+    });
+
+    it("can be looked at and not changed by someone who may only look, and says when it is gone or no longer theirs", async () => {
+      may = false;
+      await open(teamScope("viewer"), { "a:1": card(RECORD) }, "viewer");
+      await eventually(() => expect(painted).toContain("New"));
+      await clickAt(100, 50);
+      expect([...host.querySelectorAll(".source-way button")].map((b) => b.textContent)).toEqual(["Open in Sales"]);
+      is = "gone";
+      tell({ app: APP });
+      await eventually(() => expect(hint()).toContain("no longer in Sales"));
+      is = "closed";
+      tell({});
+      await eventually(() => expect(hint()).toContain("not shared with you now"));
+    });
+
+    it("is found by its name for a shared board, beside the tasks", async () => {
+      await open(teamScope("member"));
+      await mouse("contextmenu", 700, 500);
+      await press(must(menuRows("Board").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+      await tick(80);
+      expect(rows()).toEqual(["Fix login", "Ship it", "Acme"]);
+      expect(search().placeholder).toBe("Search tasks and records");
+      expect(picker()?.textContent).toContain("From apps your team made");
+      await act(async () => { search().value = "acme"; search().dispatchEvent(new Event("input", { bubbles: true })); });
+      // Until what was typed is what is listed.
+      await tick(300);
+      await eventually(() => expect([...document.querySelectorAll(".thing-row")].at(-1)?.textContent).toContain("Lead in Sales · New"));
+      await press(must([...document.querySelectorAll<HTMLElement>(".thing-row")].at(-1), "Acme"));
+      await eventually(() => expect(shapes().map((s) => readThing(s.thing)?.kind)).toEqual(["record"]));
+    });
+
+    it("off, is asked nothing about, and a pasted link stays words", async () => {
+      mocks.settings = {};
+      await open(teamScope("member"), { "a:1": card(RECORD) });
+      await pasteText(LINK);
+      expect(look).not.toHaveBeenCalled();
+      expect(shapes().map((s) => !!s.thing)).toEqual([true, false]);
     });
   });
 });

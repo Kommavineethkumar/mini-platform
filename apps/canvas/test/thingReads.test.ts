@@ -201,7 +201,7 @@ describe("where an app or a place is another", () => {
   it("gives every thing a state whatever comes back", async () => {
     const all = [TASK, NOTE, EVENT, FILE];
     for (const bad of [undefined, null, 4, "x", [], {}, { tasks: 1, events: 1, entries: 1, note: 1, board: {} }]) {
-      for (const k of THING_KINDS) apps[READS[k]] = bad;
+      for (const action of Object.values(READS)) apps[action] = bad;
       const read = await readThings(all, at());
       expect(all.map((t) => read.get(thingKey(t))?.is), JSON.stringify(bad)).toEqual(["unread", "unread", "unread", "unread"]);
     }
@@ -210,10 +210,10 @@ describe("where an app or a place is another", () => {
 
 describe("what can be added", () => {
   const titles = async (kind: ThingKind, query = "", o: Partial<ReadAt> = {}) => (await findThings(kind, query, at(o))).rows.map((f) => f.thing.title);
-  it("lists only the apps that are here, and tasks alone on a shared board", () => {
-    expect(offeredKinds(EVERY, false)).toEqual(["task", "note", "event", "file", "work", "setup", "app", "session"]);
-    expect(offeredKinds(new Set([READS.note]), false)).toEqual(["note"]);
-    expect([offeredKinds(EVERY, true), offeredKinds(null, false)]).toEqual([["task"], []]);
+  it("lists only the apps that are here, and on a shared board tasks and records, which Mini lists itself", () => {
+    expect(offeredKinds(EVERY, false)).toEqual(["task", "note", "event", "file", "work", "setup", "app", "session", "record"]);
+    expect(offeredKinds(new Set([READS.note]), false)).toEqual(["note", "record"]);
+    expect([offeredKinds(EVERY, true), offeredKinds(null, false)]).toEqual([["task", "record"], ["record"]]);
   });
   it("lists my open tasks, else any open one, and those that match", async () => {
     apps[READS.task] = (i: Record<string, unknown>) => ({ board: BOARD, tasks: i.assignee === "me" ? [task({ title: "Mine" }), task({ id: "t2", title: "Mine, done", columnId: "done" })] : [task({ title: "Any" })] });

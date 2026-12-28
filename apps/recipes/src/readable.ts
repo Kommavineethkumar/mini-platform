@@ -3,6 +3,9 @@
 // a run's details (runDiff.ts); ui/Readable.tsx draws it. Pure: no DOM, nothing stored.
 //
 // Links stay text on purpose: what a step returns can come from a web page or another person, so nothing in it can be pressed.
+import { keyLabel, keyWords } from "@mini/sdk/madeRecords";
+
+export { keyLabel, keyWords };
 
 /** A piece of a value: text that is known, or the 1-based number of the step it comes from once that step has run. */
 export type Part = { text: string } | { from: number };
@@ -34,18 +37,6 @@ const MAX_ROWS = 40;
 const MAX_DEPTH = 6;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Mixed);
-
-/** `tabId`, `created_at`, `HTMLText` → its words, lower case. */
-export function keyWords(key: string): string[] {
-  return key.replace(/IDs(?=[A-Z_]|$)/g, "Ids").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w.toLowerCase());
-}
-
-/** A field's name as words: "tabId" → "Tab ID", "created_at" → "Created at". */
-export function keyLabel(key: string): string {
-  const words = keyWords(key).map((w) => (w === "id" || w === "url" ? w.toUpperCase() : w === "ids" ? "IDs" : w));
-  const s = words.join(" ") || key;
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 const SECRET_WORDS = new Set(["password", "passwords", "passwd", "pwd", "passphrase", "passcode", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "cookie", "cookies", "bearer", "jwt", "otp", "totp", "cvv", "cvc", "pin", "ssn"]);
 const SECRET_JOINED = /password|passwd|passphrase|secret|credential|(?:api|access|private|signing|encryption|auth|session|recovery)(?:key|token)|(?:auth|security|verification|recovery|backup|onetime)code|sessionid|recoveryphrase|seedphrase|token$/;

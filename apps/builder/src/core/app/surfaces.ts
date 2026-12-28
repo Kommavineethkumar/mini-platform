@@ -46,6 +46,7 @@ import {
 } from "./records";
 import { rowTaker } from "./bring";
 import { teamKeyFor } from "./team";
+import { linkAnswers, linkManifestActions, linkWorkerConfig } from "./madeLinks";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -566,9 +567,11 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       handler: "worker",
     });
   }
-  const teamKey = teamKeyFor(d, uses);
-  if (uses.tables) out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
-  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKey ? sharedManifestActions(namespaceOf(d.id), name, uses.tables, teamKey) : []));
+  if (uses.tables) {
+    out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
+    const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
+    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
+  }
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
     out.actions.push(...launch.actions);
@@ -663,7 +666,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
-    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App") } : {}),
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App", teamKeyFor(d, uses)) } : {}),
   };
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const data = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -671,8 +674,9 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   let table = base("");
   if (config.tables) {
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
-    // The actions and the launcher's screens go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
+    const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
+    // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

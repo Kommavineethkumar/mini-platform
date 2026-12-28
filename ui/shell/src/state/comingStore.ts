@@ -11,6 +11,7 @@ import { NotDone, dropTask, peopleOf, putTask, type Put } from "./firstDayStore"
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
+import { keepListHere, listHere } from "./listHere";
 import { parseBoard, type BoardTask, type Member } from "./newHere";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
@@ -90,10 +91,8 @@ export async function undoComing(scope: CollabScope, k: Kept): Promise<void> {
 // ------------------------------------------------------------------ on Home
 
 const KEY = "mini.coming.v1", KEPT = 200;
-const ls = typeof localStorage === "undefined" ? undefined : localStorage;
-let held: string[] = [];
 /** The invites this person said "Not now" to, on this computer. */
-function put(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
+let held: string[] = [];
 export const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const found = signal<{ place: string; scope: CollabScope; who: Invited[] } | null>(null);
 /** People this person invited here who have not come yet, and for whom nobody has anything ready. */
@@ -101,8 +100,8 @@ export const coming = computed(() => { const f = found.value; return f?.who.leng
 export function notComingNow(): void {
   const f = found.peek();
   if (!f) return;
-  held = [...put(), ...f.who.map((i) => i.id)].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(held)); } catch { /* kept for this window */ }
+  held = [...listHere(KEY, held), ...f.who.map((i) => i.id)].slice(-KEPT);
+  keepListHere(KEY, held);
   found.value = null;
 }
 
@@ -113,7 +112,7 @@ export async function lookComing(again = false): Promise<void> {
   if (!scope || !place || !mayGetReady(scope) || connection.peek() !== "online" || (!again && Date.now() - (asked.get(place) ?? 0) < AGAIN_MS)) return;
   asked.set(place, Date.now());
   try {
-    const no = new Set(put()), invited = (await readInvited(scope)).filter((i) => !no.has(i.id));
+    const no = new Set(listHere(KEY, held)), invited = (await readInvited(scope)).filter((i) => !no.has(i.id));
     const ready = new Set(invited.length ? (await readAll(scope)).map((c) => c.key) : []);
     const who = (await Promise.all(invited.map(async (i) => (ready.has(await keyFor(scope, i.mail)) ? null : i)))).filter((i) => i !== null);
     found.value = who.length ? { place, scope, who } : null;

@@ -10,9 +10,11 @@ export interface Owed {
   id: string; /** When it was done: the same thing done again is another one. */ at: number;
   task?: { account: string; org: string; workspace: string; project: string; task: string; added?: Seen; moved?: Seen; given?: Seen; since: number };
   item?: { account: string; org: string; workspace: string; project: string; app: string; key: string; title: string; moment: Moment; mute?: true };
+  /** A record of a made app was added or changed. `was`: what the fields said before that rules ask for; null when there was none, left out when that is not known. */
+  record?: { account: string; org: string; workspace: string; app: string; table: string; id: string; seq: number; ts: number; was?: Record<string, unknown> | null };
 }
 
-const good = (v: unknown): v is Owed => !!v && typeof v === "object" && typeof (v as Owed).id === "string" && typeof (v as Owed).at === "number" && (!!(v as Owed).task || !!(v as Owed).item);
+const good = (v: unknown): v is Owed => !!v && typeof v === "object" && typeof (v as Owed).id === "string" && typeof (v as Owed).at === "number" && (!!(v as Owed).task || !!(v as Owed).item || !!(v as Owed).record);
 function all(): Owed[] {
   try { const v: unknown = JSON.parse(localStorage.getItem(OWED_KEY) ?? "[]"); return Array.isArray(v) ? v.filter(good) : []; } catch { return []; }
 }

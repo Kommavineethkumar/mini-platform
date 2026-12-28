@@ -127,7 +127,7 @@ export interface LauncherGroups {
 
 /** Palette items for apps: the same ranking the palette uses, so "Open app…" and the launcher agree. */
 export function appItems(apps: ShellApp[], installs?: ReadonlyMap<string, readonly InstallLike[]>): PaletteItem[] {
-  return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...everydayWords(a.id), ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
+  return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...(a.nameBefore ? [a.nameBefore] : []), ...everydayWords(a.id), ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
 }
 
 /**

@@ -1,6 +1,6 @@
 // Which teammates "@" offers while a comment is written, and what stands in the text once one is picked.
 import { describe, expect, it } from "vitest";
-import { namesAt, withName } from "../src/atNames";
+import { namedIn, namesAt, withName } from "../src/atNames";
 
 const people = [{ id: "me", name: "Kim Park" }, { id: "a", name: "Asha Rao" }, { id: "b", name: "Ben Ode" }, { id: "o", name: " Olga  Benn " }, { id: "x", name: " " }];
 const at = (text: string, all = people, caret = text.length) => namesAt(text, caret, all, "me")?.names.map((p) => p.word) ?? null;
@@ -34,4 +34,15 @@ describe("names after an @", () => {
     expect(withName("Ask @be", 7, 4, "Ben")).toEqual({ text: "Ask @Ben ", caret: 9 });
     expect(withName("Ask @be today", 7, 4, "Ben")).toEqual({ text: "Ask @Ben today", caret: 9 });
   });
+});
+
+describe("whom a comment names", () => {
+  const team = ["Kim Park", "Kim Lee", "Ben Ode", "Ana Sofía Cruz"].map((name) => ({ name }));
+  const who = (text: string) => { const { named, unclear } = namedIn(text, team); return [named.map((n) => `${text.slice(n.from, n.to)}=${n.person.name}`), unclear]; };
+  it("a first name only one person has, or a whole name", () => {
+    expect(who("@Ben can you? And @kim park, (@Ana Sofía Cruz)")).toEqual([["@Ben=Ben Ode", "@kim park=Kim Park", "@Ana Sofía Cruz=Ana Sofía Cruz"], []]);
+  });
+  it("nobody where two people have the name, and it says which name", () => { expect(who("@Kim look")).toEqual([[], ["Kim"]]); });
+  it("nobody without an @, in an address, or in a longer word", () => { expect(who("Ben, mail ben@ben.example or @Bennet, @@Ben")).toEqual([[], []]); });
+  it("nobody where two people have the same whole name", () => { expect(namedIn("@Ben Ode", [{ name: "Ben Ode" }, { name: "Ben Ode" }])).toEqual({ named: [], unclear: ["Ben Ode"] }); });
 });

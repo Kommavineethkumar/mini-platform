@@ -338,6 +338,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.update.v1", "local"],
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
+      ["com.acme.pipeline.dates.list.v1", "none"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
       ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);
@@ -505,6 +506,26 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
+  });
+
+  it("a look-up reads what the workspace has now, and a word that is no choice is refused", async () => {
+    const mini = shared(), { cap } = mini.host;
+    const lead = (company: string, stage: string) => ({ company, stage, createdAt: 5 });
+    mini.host.cap = async (capability, op, args) =>
+      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] } as never;
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+    expect((await run("leads.list", { stage: "Talking" })).items).toMatchObject([{ id: "S", company: "Acme", stage: "Talking" }]);
+    expect((await run("leads.list")).note).toBe("These leads are shared with the workspace.");
+    await expect(run("leads.list", { stage: "Chatting" })).rejects.toThrow(/Talking/);
+  });
+
+  it("the actions tell the Agent whose the records are and which one changes shared ones", () => {
+    const said = (team?: string) => Object.fromEntries(recordManifestActions("a", "App", tablesOf(APP), team).map((a) => [a.id, String(a.description)]));
+    expect(said("k3y9")["a.leads.list.v1"]).toMatch(/the same for everyone in it, and a name in one may be a teammate's/);
+    for (const id of ["a.leads.add.v1", "a.leads.update.v1"]) {
+      expect(said("k3y9")[id]).toContain("a.leads.change-shared.v1 does it");
+      expect(said()[id]).not.toContain("shared");
+    }
   });
 
   it("a look-up says the times as this person's clock has them, whoever wrote them where", async () => {

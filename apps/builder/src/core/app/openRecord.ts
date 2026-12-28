@@ -10,7 +10,7 @@
 // Pure: no DOM at module level, no Preact.
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
-import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { type WindowWords, windowWords } from "./windowWords";
 
@@ -19,7 +19,7 @@ export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
 
 /** The builder's line (prompt.ts, beside the other lines about records). */
 export const OPEN_RECORD_BUILD_TEXT =
-  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press on it does; return false where the app has no page for it, and Mini shows it.";
+  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press does; return false where the app has no page for it: Mini shows it.";
 
 /** What Mini opened: names from outside the page, not checked yet. */
 export interface OpenedAt {
@@ -108,7 +108,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -137,11 +137,13 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       // Opened again meanwhile: only the last press counts.
       if (mine !== turn) return;
       if (record && handler) {
+        const back = mini().front?.();
         try {
           if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
         } catch (err) {
           fail(err);
         }
+        back?.();
       }
       // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
       if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
@@ -154,6 +156,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       onOpen: (fn: unknown) => {
         if (typeof fn === "function") handler = fn as typeof handler;
       },
+      // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
+      showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
     };
   });
 }
@@ -351,12 +355,24 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
       body.append(s);
     }
+    const where = mini().links?.(t.name, r.id);
+    if (where?.task || where?.approval) {
+      const s = el("section");
+      s.append(el("h3", say("With your team")));
+      const { task, approval: a } = where;
+      if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
+      const by = a?.by || say("Someone");
+      if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
+      body.append(s);
+    }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
     const foot = el("footer");
     // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count === 1 ? say("1 comment") : said.count ? say("{0} comments", said.count) : say("Comment"), () => { close(); said.open(); }));
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
+    // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
+    if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);

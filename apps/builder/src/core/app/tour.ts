@@ -116,7 +116,13 @@ export function tourWay(win: Window & typeof globalThis, cfg: TourWayConfig, cap
       if (!asked) { keep("later"); await settled(); }
       await load();
       const tour = tours[cfg.name];
-      if (tour) await new Promise<void>((end) => tour.run({ asked, end }));
+      // The page with a person's own work gives way for as long as it lasts (yours.ts).
+      const says = (up: boolean) => doc.dispatchEvent(new win.CustomEvent("mini-tour", { detail: up }));
+      if (tour) {
+        says(true);
+        await new Promise<void>((end) => tour.run({ asked, end }));
+        says(false);
+      }
       if (tour) keep("seen");
     } finally {
       up = false;

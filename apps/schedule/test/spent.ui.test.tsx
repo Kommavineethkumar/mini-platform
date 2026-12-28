@@ -121,6 +121,8 @@ it("asks the Board nothing without such time, and says nothing when the Board is
   await start();
   expect(reads()).toBe(0);
   await act(() => render(null, root));
+  // What is installed was read a moment ago, for the dates of the team's own apps.
+  moment();
   lab.mine.rows = [plan("p")]; lab.actions = [];
   await start();
   expect(reads()).toBe(0);

@@ -2,6 +2,7 @@
 import { oneAsk } from "@mini/kit";
 import { actionsPath, type ActionsWanted, mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
+import { appIconMark } from "@mini/types/appNames";
 import type { Bridge } from "./bridge";
 import { BLOCKS_ACTION, DAY_ACTION, HOURS_ACTION, OUTCOMES_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
 
@@ -114,7 +115,7 @@ export function createHost(bridge: Bridge): HostApi {
         return { count: ids.length, apps: ids.map((id) => ({ id, name: id })), sessions: null, source: "actions" };
       }
     },
-    appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
+    appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon${appIconMark(id)}`,
     openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
     async askAgent(prompt, attachments, asked) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.

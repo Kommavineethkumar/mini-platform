@@ -22,7 +22,7 @@ use crate::{apps, dispatch};
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mini_contract::shared_data::{FieldKind, SharedSet, KINDS, ROW_ID};
+use mini_contract::shared_data::{FieldKind, SharedSet, KINDS, ROW_ID, ROW_WAS, ROW_WAS_MAX};
 use mini_contract::{now_ms, ActionDef, Actor, CapCall, CapOutput, Context, ErrorCode, Event, Grant, Handler, InstalledApp, MiniError, MiniResult, RequestKind, RuleDecision, SideEffect};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -227,8 +227,12 @@ fn checked(set: &SharedSet, said: &Value) -> MiniResult<Value> {
         }
         if set.record.is_some() {
             // Whole or not at all: a cut id would be another record's.
-            let id = row.get(ROW_ID).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= MAX_ID && !s.chars().any(char::is_control));
-            clean.insert(ROW_ID.into(), id.map_or(Value::Null, |s| json!(s)));
+            let id = |v: &Value| v.as_str().filter(|s| !s.is_empty() && s.len() <= MAX_ID && !s.chars().any(char::is_control)).map(|s| json!(s));
+            clean.insert(ROW_ID.into(), row.get(ROW_ID).and_then(id).unwrap_or(Value::Null));
+            let was: Vec<Value> = row.get(ROW_WAS).and_then(Value::as_array).map(|l| l.iter().filter_map(id).take(ROW_WAS_MAX).collect()).unwrap_or_default();
+            if !was.is_empty() {
+                clean.insert(ROW_WAS.into(), Value::Array(was));
+            }
         }
         out.push(Value::Object(clean));
     }
@@ -714,10 +718,10 @@ mod tests {
     #[test]
     fn a_row_carries_its_records_id_only_when_the_set_says_what_it_is() {
         let of = |record: Value| -> SharedSet { serde_json::from_value(json!({ "id": "s", "title": "S", "description": "d", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": record })).unwrap() };
-        let said = json!({ "rows": [{ "_id": "r1", "name": "a" }, { "_id": "x".repeat(MAX_ID + 1), "name": "b" }, { "name": "c" }] });
+        let said = json!({ "rows": [{ "_id": "r1", "_was": ["r0", 7, "", "x".repeat(MAX_ID + 1), "a\nb"], "name": "a" }, { "_id": "x".repeat(MAX_ID + 1), "name": "b" }, { "name": "c" }] });
         assert_eq!(checked(&of(Value::Null), &said).unwrap()[0], json!({ "name": "a" }));
         let rows = checked(&of(json!({ "kind": "thing", "one": "thing", "name": "name" })), &said).unwrap();
-        assert_eq!(rows, json!([{ "_id": "r1", "name": "a" }, { "_id": null, "name": "b" }, { "_id": null, "name": "c" }]));
+        assert_eq!(rows, json!([{ "_id": "r1", "_was": ["r0"], "name": "a" }, { "_id": null, "name": "b" }, { "_id": null, "name": "c" }]));
     }
 
     #[test]

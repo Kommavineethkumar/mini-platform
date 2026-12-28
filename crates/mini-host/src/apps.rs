@@ -428,7 +428,7 @@ pub fn list_json(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
 
 /// [`list_json`] with each row's manifest in `view` (the rest of every row is the same).
 pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> MiniResult<Vec<Value>> {
-    Ok(visible_installs(state, ctx)?
+    let mut rows: Vec<Value> = visible_installs(state, ctx)?
         .into_iter()
         .map(|(_, installs)| {
             let mut v = app_json_view(&runtime_guard(installs[0].clone()), view);
@@ -461,16 +461,19 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
             }
             v
         })
-        .collect())
+        .collect();
+    crate::app_look::tell(state, &mut rows);
+    Ok(rows)
 }
 
 /// `GET /api/v1/apps` for an app, which may only see which apps are here: each row of [`list_json`] without its
 /// manifest and where it came from.
 pub fn overview_rows(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
+    let mark = crate::app_look::marks(state);
     Ok(visible_installs(state, ctx)?
         .into_iter()
         .map(|(_, installs)| runtime_guard(installs[0].clone()))
-        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": icon_url(&a.id), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
+        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": format!("{}{}", icon_url(&a.id), mark(&a)), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
         .collect())
 }
 

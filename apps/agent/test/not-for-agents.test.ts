@@ -42,6 +42,12 @@ describe("notForAgents", () => {
     expect(notForAgents("other.launcher.anything.v1")).toBe(true);
     expect(notForAgents("platform.launcher.show.v1")).toBe(false);
   });
+  it("takes the dates of an app the team made, and leaves its records", () => {
+    expect(notForAgents("local.pipeline.dates.list.v1")).toBe(true);
+    for (const rest of ["leads.list.v1", "leads.change-shared.v1", "leads.remove-shared.v1", "linked.items.v1"]) expect(notForAgents(`local.pipeline.${rest}`)).toBe(false);
+    // No app may lose an action it means an agent to have: all that end like this are in the list by name.
+    expect(ALL.filter((a) => a.id.endsWith(".dates.list.v1") && !NOT_FOR_AGENTS.has(a.id))).toEqual([]);
+  });
   it.each(["read", "ask", "full"] as const)("is never offered in %s mode, even when an allowlist names it", (mode) => {
     for (const allowedActions of [undefined, ["*"], [...NOT_FOR_AGENTS]]) {
       const f = { mode, tables: true, ...(allowedActions ? { allowedActions } : {}) } as Parameters<typeof filterActions>[1];
