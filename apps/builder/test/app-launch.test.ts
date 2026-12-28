@@ -242,9 +242,16 @@ describe("what people do most with a record, right after opening it (core/app/qu
     await w.run(act.action.replace(/^com\.acme\.shop\.|\.v1$/g, ""), act.input);
     expect(kv.get("tb:tasks:t1")).toMatchObject({ title: "Chairs", status: "Doing", due: "2020-01-02" });
   });
-  it("is left out of an app in another language", async () => {
-    const { items } = await worker(late(), draft(page(TASKS, 'const tasks = mini.table("tasks");').replace("<html>", '<html lang="de">'))).screen({ table: "tasks" });
-    expect(titles(byTitle(items, "Chairs"))).not.toContain("Move to tomorrow");
+  it("goes by the words of an app in another language, and is left out where Mini has no words of it", async () => {
+    const asked = async (lang: string, options: string) => {
+      const kv = late(), got = kv.get("tb:tasks:t1") as object;
+      kv.set("tb:tasks:t1", { ...got, status: options.split(" | ")[0] });
+      const tables = { tasks: { ...TASKS.tasks, fields: { ...TASKS.tasks.fields, status: `choice: ${options}` } } };
+      const { items } = await worker(kv, draft(page(tables, 'const tasks = mini.table("tasks");').replace("<html>", `<html lang="${lang}">`))).screen({ table: "tasks" });
+      return titles(byTitle(items, "Chairs")) ?? [];
+    };
+    expect((await asked("de", "Offen | In Arbeit | Erledigt")).slice(0, 4)).toEqual(["Open task", "Mark as In Arbeit", "Mark as Erledigt", "Move to tomorrow"]);
+    expect(await asked("cy", "Open | Doing | Done")).not.toContain("Move to tomorrow");
   });
 });
 
