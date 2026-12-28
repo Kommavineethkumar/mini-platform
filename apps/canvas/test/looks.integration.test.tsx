@@ -103,7 +103,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a frame goes from the first ask to agre
     pb.shut();
 
     // ---- Chen answers from the inbox, in Mini's own words for it. That counts.
-    const reply = (n: { conversationId: string; messageId: string } | undefined, body: string) => chen.call("POST", `/portal/${chen.account}/orgs/${chen.context.org}/conversations/${n?.conversationId}/messages`, { body: `@{user:${asha.id}} ${body}`, clientId: `inb-${Math.random()}`, replyTo: n?.messageId });
+    const reply = (n: { conversationId: string; messageId: string } | undefined, body: string, who = chen) => who.call("POST", `/portal/${who.account}/orgs/${who.context.org}/conversations/${n?.conversationId}/messages`, { body: `@{user:${asha.id}} ${body}`, clientId: `inb-${Math.random()}`, replyTo: n?.messageId });
     await reply(chens, "Looks good.");
     const card = await pa.card("Asked by you");
     await until("Chen's answer", () => card.textContent?.includes("Both looked, 1 needs changes"));
@@ -139,12 +139,37 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a frame goes from the first ask to agre
     await until("Ben to be waited for", () => pb.says() === "Waiting for your look");
     pa.shut();
 
-    // ---- Both say it looks good, one here and one from the inbox.
+    // ---- Both say it looks good, one here and one from the inbox. Ben said so from his inbox first, thought again, and took that back:
+    // nothing he said is left, also not what he wrote before.
+    await reply((await looks(ben)).at(-1), "Looks good", ben);
     const second = await pb.card("Ben (you)");
+    await until("Ben's reply", () => second.textContent?.includes("1 of 2 looked"));
+    await pb.press("Needs changes…", () => second);
+    await pb.press("Say it needs changes", () => second);
+    await until("Asha to see that", () => pa.says() === "Needs changes");
+    await pb.press("Take back", () => second);
+    await until("nothing of Ben's", () => pa.says() === "0 of 2 looked" && second.textContent?.includes("0 of 2 looked"));
     await pb.press("Looks good", () => second);
     await reply((await looks(chen)).at(-1), "Looks good");
     await until("everyone", () => pa.says() === "Looks good to all");
     expect((await looks(ben)).length).toBe(2);
+    pb.shut();
+
+    // ---- It changes once more, and Ben is the one who asks again. It stays Asha's round, with Ben in it; only Chen is called.
+    const ashas = (await looks(asha)).length;
+    await shapes.update("seed:2", at({ parent: { id: "seed:1", pos: "V" }, x: 20, y: 40, w: 100, h: 60, text: "Pay 41 euros" }));
+    const third = await pb.card("Ben (you)");
+    await pb.press("Ask again", () => third);
+    await until("Chen to be asked", async () => (await looks(chen)).length === 3);
+    const both = await pa.card("Asked by you and Ben");
+    expect(both.textContent).toContain("All answers are to an earlier version");
+    expect([(await looks(ben)).length, (await looks(asha)).length]).toEqual([2, ashas]);
+    pa.shut();
+    const again = await pb.card("Ben (you)");
+    await pb.press("Looks good", () => again);
+    await until("Asha to hear it", async () => (await looks(asha)).length === ashas + 1);
+    await reply((await looks(chen)).at(-1), "Looks good");
+    await until("everyone again", () => pa.says() === "Looks good to all");
     pb.shut();
 
     // ---- Agreed, and its own task is offered its next step for one press.

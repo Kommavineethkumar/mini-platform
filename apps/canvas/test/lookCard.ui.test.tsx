@@ -86,6 +86,28 @@ it("offers Agreed once everyone said it looks good, and asking again once the fr
   expect(buttons()).toEqual(["Change the mark…"]);
 });
 
+it("offers to ask again only where there is somebody else to ask, and says who asked", async () => {
+  const mine = round(look({ says: "changes", earlier: true }), undefined, { changed: true });
+  // Only Ben's own answer is to an earlier version: he looks again, and there is nobody for him to ask again.
+  show(mine, BEN);
+  expect(buttons()).toEqual(["Looks good", "Needs changes…", "Change the mark…"]);
+  show(mine, CHEN);
+  expect(buttons()).toContain("Ask again");
+  show(round(undefined, undefined, { sender: { id: BEN, name: "Ben" } }), CHEN);
+  expect(card()?.querySelector(".look-by")?.textContent).toMatch(/^Asked by Asha and Ben, just now\.$/);
+  show(round(undefined, undefined, { sender: { id: BEN, name: "Ben" } }), ASHA);
+  expect(card()?.querySelector(".look-by")?.textContent).toMatch(/^Asked by you and Ben, /);
+});
+
+it("keeps who is in somebody else's round, and counts only who is told", async () => {
+  const people: Askable[] = [{ person: { id: BEN, name: "Ben" }, label: "Ben" }, { person: { id: "usr_dana", name: "Dana" }, label: "Dana" }], ask = vi.fn(async (): Promise<string | null> => null);
+  act(() => render(<AskForLook name="Checkout" where="Launch" people={people} load={() => {}} online was={[{ id: BEN, name: "Ben" }]} stays tells={(p) => p.filter((x) => x.id !== BEN)} ask={ask} onClose={() => {}} />, host));
+  const [ben, dana] = [...(card()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])], go = () => card()?.querySelector<HTMLButtonElement>("button.primary");
+  expect([ben?.checked, ben?.disabled, dana?.disabled, go()?.disabled]).toEqual([true, true, false, true]);
+  await act(async () => { dana?.click(); });
+  expect([go()?.textContent?.trim(), go()?.disabled]).toEqual(["Ask", false]);
+});
+
 it("says that they were not told, and tells them", async () => {
   const p = show(round(), ASHA, { untold: true });
   expect(card()?.textContent).toContain("They have not been told yet.");
@@ -96,7 +118,7 @@ it("says that they were not told, and tells them", async () => {
 it("lists who can be asked, says who will be told, and keeps the choice when it did not go", async () => {
   const people: Askable[] = [{ person: { id: BEN, name: "Ben" }, label: "Ben" }, { person: { id: CHEN, name: "Chen" }, label: "Chen" }];
   const load = vi.fn(), onClose = vi.fn(), ask = vi.fn(async (): Promise<string | null> => "This could not be saved.");
-  const put = (p: Parameters<typeof AskForLook>[0]["people"], was: { id: string; name: string }[] = []) => act(() => render(<AskForLook name="Checkout" where="Launch" people={p} load={load} online was={was} ask={ask} onClose={onClose} />, host));
+  const put = (p: Parameters<typeof AskForLook>[0]["people"], was: { id: string; name: string }[] = []) => act(() => render(<AskForLook name="Checkout" where="Launch" people={p} load={load} online was={was} stays={false} tells={(p) => p} ask={ask} onClose={onClose} />, host));
   put(null);
   expect(load).toHaveBeenCalledOnce();
   expect(card()?.textContent).toContain("Finding the people here…");
