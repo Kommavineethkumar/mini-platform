@@ -2240,6 +2240,36 @@ describe("the ready-made apps for a team", () => {
       expect(at("#own")).not.toContain("Exam");
     });
   });
+  it("gives the shift in return back when somebody else had the shift first, also for a swap made with no connection", { timeout: 60_000 }, async () => {
+    const page = { ...shifts, html: shifts.html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =") };
+    await use(page, async (by) => {
+      const win = by.win as unknown as { kept: Record<"branches" | "shifts" | "answers", { add(v: object): { id: string }; update(id: string, v: object): void; get(id: string): { who: string } | null }>; Date: DateConstructor; navigator: object; Event: typeof Event; dispatchEvent(e: Event): void };
+      const { branches, shifts: all, answers } = win.kept, now = Date.now;
+      let on = true;
+      Object.defineProperty(win.navigator, "onLine", { get: () => on, configurable: true });
+      const north = branches.add({ name: "North" }).id, shift = (who: string, n: number) => all.add({ what: "Till", branch: north, who, starts: `${day(n)}T09:00`, until: "17:00" }).id;
+      const kims = shift("Kim", 1), lees = shift("Lee", 2);
+      answers.add({ shift: kims, who: "Kim", says: "Cannot come" }); answers.add({ shift: kims, who: "Lee", says: "Can take it", instead: lees });
+      await drawn();
+      on = false;
+      await by.press(by.all('[data-view="open"]')[0]);
+      await by.press("Swap them");
+      expect([all.get(kims)?.who, all.get(lees)?.who]).toEqual(["Lee", "Kim"]);
+      // Long after: the connection is back, and Ana had the shift first.
+      win.Date.now = () => now() + 3_600_000;
+      on = true;
+      win.dispatchEvent(new win.Event("online"));
+      all.update(kims, { who: "Ana" });
+      await drawn();
+      expect([all.get(kims)?.who, all.get(lees)?.who]).toEqual(["Ana", "Lee"]);
+      // Once it is settled, a change is a change.
+      win.Date.now = () => now() + 7_200_000;
+      all.update(lees, { who: "Kim" });
+      await drawn();
+      expect(all.get(lees)?.who).toBe("Kim");
+      win.Date.now = now;
+    });
+  });
   it("says which hours nobody is planned for, and needs no choice with one branch", { timeout: 60_000 }, async () => {
     await use(shifts, async (by) => {
       await by.press("Add a branch"); await by.fill({ name: "Desk", need: "2", opens: "08:00" });
