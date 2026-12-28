@@ -924,7 +924,9 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
   const better = async (html: string): Promise<boolean> => {
     const found: string[] = [];
     const fixed = clean({ ...best, html }, found, style);
-    if (fixed.html === best.html || !sameWork(best.html, fixed.html)) return false;
+    // A dialog that would not close on Escape has a listener too many.
+    const work = (page: string) => page.replace(/addEventListener(?=\s*\(\s*["'`]cancel["'`])/g, "");
+    if (fixed.html === best.html || !sameWork(work(best.html), work(fixed.html))) return false;
     const now = await inspect(request, fixed);
     const fresh = (list: readonly RepairProblem[], was: readonly RepairProblem[]) => list.some((p) => !was.some((q) => q.code === p.code));
     if (now.errors.length > 0 || !now.ease || fresh(now.review, state.review) || polishScore(now.polish) > polishScore(state.polish)) return false;
@@ -935,11 +937,13 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
     left = mine(now.ease);
     return true;
   };
-  const quick = easeByCode(best.html, left);
-  if (quick.tried > 0) {
+  const byCode = async () => {
+    const quick = easeByCode(best.html, left);
+    if (quick.tried === 0) return;
     request.emit(PROGRESS.easing);
     await better(quick.html);
-  }
+  };
+  await byCode();
   if (!small && easeScore(left) >= EASE_MIN_SCORE) {
     const messages = easeMessages(best.html, left);
     if (messages) {
@@ -948,7 +952,8 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
         const reply = await stream(request, messages, best.html, { limit: EASE_MAX_TOKENS });
         const parsed = reviewHolds(reply) ? undefined : parseReply(reply);
         const edited = parsed?.kind === "edits" ? applyEdits(best.html, parsed.blocks) : undefined;
-        if (edited?.ok) await better(edited.html);
+        // What it drew anew may want the same small things as the rest.
+        if (edited?.ok && (await better(edited.html))) await byCode();
       } catch (e) {
         if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
       }
