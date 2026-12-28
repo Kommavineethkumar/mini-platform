@@ -37,9 +37,16 @@ const SETS_MAX = 40;
 export const LATE_DAYS = 7;
 /** A Mini that has not looked for this many days cannot tell who is new: it only learns who is there. */
 export const JOINED_DAYS = 21;
+/** Of the runs for rows of a table: a busy one adds many in a week, and each device knows by itself which rows it has seen. */
+export const ROWS_MAX = 600;
+export const SAYS_MAX = 80;
 
 export interface Column { id: string; name: string }
 export type Milestone = Column;
+/** A table a team shares, in the Tables app. */
+export interface Table extends Column { columns: Column[] }
+/** What a row has to say under one column of its table, however it is written there. */
+export interface Says extends Column { is: string }
 /** An app whose items a rule is for, with the name it had when the rule was written. */
 export interface App { id: string; name: string }
 /** The day a task is due starts a rule, and nobody does. */
@@ -67,10 +74,13 @@ export type Standing = "still" | "free";
  * Mini, or the first one that is open after that.
  *
  * `joined`: somebody new may work here. The first Mini that notices sees to it.
+ *
+ * `row`: a row was added to this table; or, with `where`, one of its rows says this under that column. The Mini of whoever wrote it sees to it, or the
+ * first other one that notices.
  */
 export type When =
   | { on: "done"; label?: string } | { on: "added"; label?: string } | { on: "moved"; column: Column; label?: string } | { on: "given"; to?: Actor; label?: string } | { on: DueDay; label?: string } | { on: Standing; column: Column; days: number; label?: string }
-  | { on: "all"; label: string } | { on: "all"; milestone: Milestone } | ({ on: "time" } & Each) | { on: Ending } | { on: "joined" }
+  | { on: "all"; label: string } | { on: "all"; milestone: Milestone } | ({ on: "time" } & Each) | { on: Ending } | { on: "joined" } | { on: "row"; table: Column; where?: Says }
   | { on: "kept" | "good" | "changes" | "decided" | "settled"; app?: App } | { on: "handed"; to?: Actor; app?: App };
 /** Who gets a new task: nobody yet, whoever did what started the rule, or this person. */
 export type For = "none" | "who" | Actor;
@@ -101,12 +111,12 @@ export const isEnding = (on?: On): on is Ending => on === "reached" || on === "c
 export const isStanding = (on?: On): on is Standing => on === "still" || on === "free";
 /** A task starts it, by the Portal's own word; anything else is an item in any app. */
 export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
-/** The team itself: its goals, its polls and who is in it. No item in an app starts it, so no app can be named. */
-export const aboutTeam = (on?: On): on is Ending | "joined" => isEnding(on) || on === "joined";
+/** The team itself: its goals, its polls, who is in it, and what it writes in its tables. No item somebody did something about starts it, so no app can be named. */
+export const aboutTeam = (on?: On): on is Ending | "joined" | "row" => isEnding(on) || on === "joined" || on === "row";
 /** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. A set of tasks is no
  *  one item: what is done about it is new. A day is for work to come, and a look back for what is behind the team. Where a day starts it there is no item at all.
- *  A goal and a poll are the team's own, not items in an app: nothing is written on them, nor are they handed on. A poll that closes asks no new one. Somebody who joins gets first tasks, and a time to say hello. */
-export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "ask", "note", "event", "look"] : on === "reached" ? ["look", "task", "ask", "note", "event"] : on === "closed" || on === "joined" ? ["task", "note", "event"] : on === "all" ? ["look", "task", "say", "ask", "note", "event"]
+ *  A goal and a poll are the team's own, not items in an app: nothing is written on them, nor are they handed on. A poll that closes asks no new one. Somebody who joins gets first tasks, and a time to say hello. A row has no discussion and nobody has it, so what is done about it is new. */
+export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "ask", "note", "event", "look"] : on === "reached" ? ["look", "task", "ask", "note", "event"] : on === "closed" || on === "joined" || on === "row" ? ["task", "note", "event"] : on === "all" ? ["look", "task", "say", "ask", "note", "event"]
   : startsWithTask(on) ? (["task", "say", "give", "move", "label", "due", "shelf", "look", "note", "event"] as const).filter((d) => (d !== "due" || on === "added" || on === "moved" || on === "given") && (d !== "look" || on === "done"))
   : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
 /** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
@@ -143,6 +153,11 @@ function parseWhen(v: unknown): When | null {
     return v.app != null || (v.label != null && v.milestone != null) ? null : label ? { on: "all", label } : milestone && { on: "all", milestone };
   }
   if (isObj(v) && v.on === "time") { const each = parseEach(v); return each && v.label == null && v.app == null ? { on: "time", ...each } : null; }
+  if (isObj(v) && v.on === "row") {
+    const table = named(v.table, "A table"), col = named(v.where, "A column"), is = isObj(v.where) ? ruleLine(v.where.is, SAYS_MAX) : "";
+    // A rule that said "only when it says this" and lost it would run for every row.
+    return table && v.label == null && v.app == null && (v.where == null || (col && is)) ? { on: "row", table, ...(col ? { where: { ...col, is } } : {}) } : null;
+  }
   if (isObj(v) && (v.on === "reached" || v.on === "closed" || v.on === "joined")) return v.label == null && v.app == null ? { on: v.on } : null;
   const w = parseOn(v);
   if (!w || !isObj(v) || (v.label == null && v.app == null)) return w;
@@ -232,14 +247,15 @@ export function whenWords(w: When): string {
     case "reached": return "a goal is reached";
     case "closed": return "a poll closes";
     case "joined": return "somebody joins";
+    case "row": return w.where ? `a row in ${w.table.name} says “${w.where.is}” under ${w.where.name}` : `a row is added to ${w.table.name}`;
     case "settled": return `a discussion${app ? ` about ${it}` : ""} is resolved`;
   }
 }
 const inDays = (n: number): string => (n === 0 ? "the same day" : n === 1 ? "the next day" : n % 7 === 0 ? (n === 7 ? "a week later" : `${n / 7} weeks later`) : `${n} days later`);
 /** "10:00", or "10:00 AM" where people write it so. */
 export const clock = (minutes: number): string => new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-/** Whoever set the rule off. Nobody does anything to a task when a day passes: then it is whoever has it. A poll is whoever's who asked. When somebody joins it is they. */
-export const whoWords = (on?: On): string => (startsByDay(on) ? "whoever has it" : on === "closed" ? "whoever asked" : on === "joined" ? "whoever joined" : "whoever did it");
+/** Whoever set the rule off. Nobody does anything to a task when a day passes: then it is whoever has it. A poll is whoever's who asked. When somebody joins it is they. A row was written by somebody. */
+export const whoWords = (on?: On): string => (startsByDay(on) ? "whoever has it" : on === "closed" ? "whoever asked" : on === "joined" ? "whoever joined" : on === "row" ? "whoever wrote it" : "whoever did it");
 /** "add a task “Check it” for Priya, due the next day" */
 export function stepWords(s: Step, on?: On): string {
   switch (s.do) {
@@ -278,30 +294,42 @@ export const whenLabel = (w: When): string | undefined => ("label" in w ? w.labe
 export const whenMilestone = (w: When): Milestone | undefined => ("milestone" in w ? w.milestone : undefined);
 /** The column a task has to come to, or stand in. */
 export const whenColumn = (w: When): Column | undefined => (w.on === "moved" || w.on === "still" || w.on === "free" ? w.column : undefined);
+/** The table whose rows it is for. */
+export const whenTable = (w: When): Column | undefined => (w.on === "row" ? w.table : undefined);
 /** The app an item has to be in, if the rule asks for one. */
 export const whenApp = (w: When): App | undefined => ("app" in w ? w.app : undefined);
-/** What a rule names that is no longer here: its column, its milestone, or somebody who has left. Null when it can do all it says. */
 /** What this board asks of every new task that a rule cannot say, in words. Null when there is nothing, or the rule adds none. */
 export const askedOfNew = (needs: readonly string[] | undefined): string | null => (needs?.length ? `Every new task here needs ${new Intl.ListFormat("en").format(needs)}, which a rule cannot fill in.` : null);
-export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; needs?: readonly string[] }): string | null {
+/** What a rule names that is no longer here: its column, its milestone, its table, or somebody who has left. Null when it can do all it says. */
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; tables?: readonly Table[]; needs?: readonly string[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [whenColumn(r.when), ...r.does.map((s) => (s.do === "move" ? s.column : undefined))].filter((c) => c !== undefined);
   const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
   const m = whenMilestone(r.when);
   if (m && place.milestones && !place.milestones.some((x) => x.id === m.id)) return `The milestone ${m.name} is no longer here.`;
+  if (r.when.on === "row" && place.tables) {
+    const { table, where } = r.when, here = place.tables.find((t) => t.id === table.id);
+    if (!here) return `The table ${table.name} is no longer shared here.`;
+    if (where && !here.columns.some((x) => x.id === where.id)) return `The column ${where.name} is no longer in ${here.name}.`;
+  }
   return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : r.does.some((s) => s.do === "task") ? askedOfNew(place.needs) : null;
 }
-/** The rule with the names its columns, people, milestone and app have now, for a list that says them. */
-export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[] }): T {
+/** The rule with the names its columns, people, milestone, table and app have now, for a list that says them. */
+export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[]; tables?: readonly Table[] }): T {
   const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;
   const app = whenApp(r.when), m = whenMilestone(r.when);
   const w: When = m ? { on: "all", milestone: place.milestones?.find((x) => x.id === m.id) ?? m } : app ? ({ ...r.when, app: place.apps?.find((x) => x.id === app.id) ?? app } as When) : r.when;
   return {
     ...r,
-    when: w.on === "moved" || w.on === "still" || w.on === "free" ? { ...w, column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { ...w, to: who(w.to) } : w,
+    when: w.on === "row" ? inTable(w, place.tables) : w.on === "moved" || w.on === "still" || w.on === "free" ? { ...w, column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { ...w, to: who(w.to) } : w,
     does: r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { do: "move", column: col(s.column) } : p ? ({ ...s, to: who(p) } as Step) : s; }),
   };
+}
+
+function inTable(w: Extract<When, { on: "row" }>, tables: readonly Table[] | undefined): When {
+  const t = tables?.find((x) => x.id === w.table.id), col = t?.columns.find((c) => c.id === w.where?.id);
+  return t ? { ...w, table: { id: t.id, name: t.name }, ...(w.where && col ? { where: { ...w.where, name: col.name } } : {}) } : w;
 }
 
 // ---------------------------------------------------------------- does it fit
@@ -369,7 +397,7 @@ export interface RunItem { app: string; key: string; title: string }
 export interface Run {
   id: string; rule: string; /** What the rule said then. A rule that was changed or taken out keeps its history. */ words: string;
   item: RunItem; steps: StepDone[]; /** "doing": claimed; its Mini may have been closed in the middle. */ state: "doing" | "done" | "undone";
-  /** It ran because the task was late, due soon or standing still, and `who` had it; or because nobody took it, a day came, a goal was reached, a poll closed or somebody joined, in `who`'s Mini. They need not have done anything to set it off. */ day?: Day | "free" | "time" | "joined" | Ending;
+  /** It ran because the task was late, due soon or standing still, and `who` had it; or because nobody took it, a day came, a goal was reached, a poll closed, somebody joined or a row was written, in `who`'s Mini. They need not have done anything to set it off. */ day?: Day | "free" | "time" | "joined" | "row" | Ending;
   /** While it is "doing": which of the rule's steps comes next. */ next?: number;
   /** Since when nothing had happened to the task. */ since?: number;
   /** It was so before the rule was set, and whoever saved the rule had it do this once for what was there. */ asked?: true;
@@ -408,7 +436,7 @@ export function parseRun(e: CoreEntry): Run | null {
   });
   const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
   // Taking it back writes it again: it ran when it ran.
-  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), ...(v.set === true ? { set: true as const } : {}), ...(state === "doing" && typeof v.next === "number" && v.next > 0 && v.next < STEPS_MAX ? { next: v.next } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.row === true ? { day: "row" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), ...(v.set === true ? { set: true as const } : {}), ...(state === "doing" && typeof v.next === "number" && v.next > 0 && v.next < STEPS_MAX ? { next: v.next } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
 }
 /** Newest first. */
 export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);
@@ -420,10 +448,10 @@ export const seenTo = (entries: readonly CoreEntry[], now: number): Set<string> 
 /** What to take out with the next write, so that the room stays small. What is no run goes too. */
 export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
   // What was done about a late task stays until the task is too late for rules, or it would be done again; about one that is due soon, until
-  // it is not; about one that stood still, for as long as that can be; about a day that came, until the next one; and about a goal or a poll, for as long as rules see to one that is over; about somebody who joined, for as long as a Mini can tell that they are new. So does what was done in the last day, where a lot happens: a Mini that was away still sees to a day (teamRulesRun.ts).
+  // it is not; about one that stood still, for as long as that can be; about a day that came, until the next one; and about a goal or a poll, for as long as rules see to one that is over; about somebody who joined, for as long as a Mini can tell that they are new; and about a row, for as long as rules see to one. So does what was done in the last day, where a lot happens: a Mini that was away still sees to a day (teamRulesRun.ts).
   // And a set of tasks is finished once, also when one of them is opened and finished again days later.
-  const all = runsOf(entries), sets = new Set(all.filter((r) => r.set).slice(0, SETS_MAX));
-  const known = new Set(all.filter((r, i) => (sets.has(r) && now - r.at < RUNS_MS) || (r.day && now - r.at < (r.day === "soon" ? 3 : r.day === "joined" ? JOINED_DAYS + 1 : LATE_DAYS + 1 + (r.day === "still" || r.day === "free" ? STILL_MAX : 0)) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
+  const all = runsOf(entries), sets = new Set(all.filter((r) => r.set).slice(0, SETS_MAX)), rows = new Set(all.filter((r) => r.day === "row").slice(0, ROWS_MAX));
+  const known = new Set(all.filter((r, i) => (sets.has(r) && now - r.at < RUNS_MS) || (r.day && (r.day !== "row" || rows.has(r)) && now - r.at < (r.day === "soon" ? 3 : r.day === "joined" ? JOINED_DAYS + 1 : LATE_DAYS + 1 + (r.day === "still" || r.day === "free" ? STILL_MAX : 0)) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
   return entries.filter((e) => !known.has(e.id)).sort((a, b) => a.at - b.at).slice(0, 40);
 }
 
