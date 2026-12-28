@@ -28,6 +28,8 @@ export interface RepeatField extends StatusFieldFrom {
   required?: boolean;
   unique?: boolean;
   works?: unknown;
+  /** `file`: it holds several. */
+  many?: true;
   /** Of the field that says how often: what the declaration names. */
   repeat?: { date?: string; clear: string[] };
 }
@@ -39,7 +41,7 @@ const START = /^(?:start|starts|starting|from|begin|begins|check in|arrive|arriv
 const END = /^(?:end|ends|ending|until|till|to|finish|finishes|check out|return|returns|back)\b/;
 const isDate = (f: RepeatField) => (f.type === "date" || f.type === "datetime") && !f.works;
 const emptyOf = (f: RepeatField): unknown =>
-  f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" ? [] : ["number", "date", "datetime", "link", "file"].includes(f.type) ? null : "";
+  f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : ["number", "date", "datetime", "link", "file"].includes(f.type) ? null : "";
 
 /** The plan of a table whose field `f` says how often, or what is missing for one. `at` names the field in the sentence. */
 export function repeatPlanOf(fields: readonly RepeatField[], f: RepeatField, at: string): RepeatPlan | string {

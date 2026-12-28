@@ -15,6 +15,7 @@ const PAGE = 40;
 const FIELDS = 6;
 /** Several things often happen at once: they are read together. */
 const CALM_MS = 300;
+const holdsFile = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
 /** A file that no record names stays in the workspace for this long (teamFiles.ts). */
 const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week after it is taken off its record, so this one may not open any more.";
 
@@ -22,7 +23,7 @@ const FILE_MS = 7 * 24 * 60 * 60_000, OLD_FILE = "A file is kept for a week afte
 export function pastValue(v: unknown, f: PastField, linked: (table: string, id: unknown) => string): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "empty";
   if (f.type === "link") return (f.table && linked(f.table, v)) || "one that was removed";
-  if (Array.isArray(v)) return short(v.map(String).join(", "), 160);
+  if (Array.isArray(v)) return short(v.map((x) => (f.type === "file" ? pastValue(x, f, linked) : String(x))).join(", "), f.type === "file" ? 600 : 160);
   if (typeof v === "object") { const { name } = v as { name?: unknown }; return typeof name === "string" && name ? short(name, 80) : f.type === "record" ? "a record" : "a file"; }
   if (f.type === "long") return short(String(v), 600);
   return (typeof v === "string" && !/^date/.test(f.type) ? short(v, 160) : fieldValue(v, f.type)) || String(v);
@@ -45,14 +46,14 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "nume
 
 const CSS = [
   ":host{all:initial;color-scheme:inherit}",
-  "dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));height:min(40rem,calc(100vh - 4rem));padding:0;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,0 12px 40px rgb(0 0 0/.22));font:400 var(--fs-body,13px)/1.5 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);overflow:hidden}",
+  "dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));height:min(40rem,calc(100vh - 4rem));padding:0;border:1px solid var(--border,var(--hair,GrayText));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,0 12px 40px rgb(0 0 0/.22));font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif);overflow:hidden}",
   "dialog[open]{display:flex;flex-direction:column}",
   "dialog::backdrop{background:var(--scrim-modal,rgb(0 0 0/.35))}",
   "header{display:flex;align-items:flex-start;gap:8px;padding:16px 16px 8px}",
   "header>div{flex:1;min-width:0}",
   ".kind,.day,.when,.k,.was,.note,.quiet{color:var(--muted,GrayText)}",
-  ".kind,.day,.note,.when{font-size:var(--fs-sm,12px)}",
-  "h2{margin:0;font-size:var(--fs-lg,16px);font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
+  ".kind,.day,.note,.when{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+  "h2{margin:0;font-size:var(--fs-lg,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
   ".tabs{display:flex;gap:4px;padding:0 16px 10px}",
   ".tabs button{min-height:30px;padding:0 12px;border-color:transparent;border-radius:999px;color:var(--muted,GrayText)}",
   ".tabs button[aria-pressed=true]{border-color:var(--border,var(--hair,GrayText));color:inherit;background:color-mix(in srgb,currentColor 7%,transparent)}",
@@ -160,7 +161,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   const move = (f: PastField, from: unknown, to: unknown, wide = true): HTMLElement => {
     const line = el("div", "", wide ? "f wide" : "f"), [a, was] = apart(pastValue(from, f, linked), pastValue(to, f, linked));
     // Two photos are often called the same.
-    const b = (f.type === "file" || f.type === "record") && a === was && a !== "empty" ? `another ${f.type} with that name` : was;
+    const b = (f.type === "file" || f.type === "record") && a === was && a !== "empty" ? (Array.isArray(to) && to.length > 1 ? "other files with those names" : `another ${f.type} with that name`) : was;
     const arrow = el("span", "→", "arrow");
     arrow.setAttribute("aria-hidden", "true");
     line.append(el("span", `${fieldName(f.name)}: `, "k"), el("span", "was ", "sr"), el("span", a, a === "empty" ? "k" : "was"), arrow, el("span", ", now ", "sr"), el("span", b));
@@ -188,7 +189,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     if (!mayPut(c)) return row;
     const key = keyOf(c);
     if (!now) {
-      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && c.before?.[f.name])) row.append(el("div", OLD_FILE, "note wide")); const d = el("div", "", "do wide"); d.append(button("Put it back", `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
+      if (c.kind === "gone" && !later.length && c.before) { if (Date.now() - c.at > FILE_MS && fields(c.table).some((f) => f.type === "file" && holdsFile(c.before?.[f.name]))) row.append(el("div", OLD_FILE, "note wide")); const d = el("div", "", "do wide"); d.append(button("Put it back", `put ${key}`, () => void put(c.table, [c], whole), "main")); row.append(d); }
       return row;
     }
     if (!c.before) return row;
@@ -210,7 +211,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
       listen.call(tick, "change", () => { at.ticks.set(p.field.name, tick.checked); draw(); });
       label.append(tick, move(p.field, p.now, p.was, false));
       if (p.since) label.append(el("span", `${p.since.mine ? "You" : p.since.name} changed it since${ticked(p) ? "." : ", so it stays as it is now."}`, "note"));
-      if (p.field.type === "file" && p.was && Date.now() - c.at > FILE_MS) label.append(el("span", OLD_FILE, "note"));
+      if (p.field.type === "file" && holdsFile(p.was) && Date.now() - c.at > FILE_MS) label.append(el("span", OLD_FILE, "note"));
       box.append(label);
     });
     const d = el("div", "", "do"), names = shown.filter(ticked).map((p) => p.field), kept = keptNow(c.table, c.id) ?? now;

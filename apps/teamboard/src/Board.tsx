@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { openTeamRules } from "./ViaPill";
+import { MOVE_WORK_LABEL, followMoved, moveBoard, useArchived, useCanMoveBoard } from "./moveAway";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
@@ -22,13 +23,14 @@ import { takeAway, waitingKey } from "./sendAway";
 import { telling } from "./tellRoutines";
 import { useSavedElsewhere } from "./savedElsewhere";
 import { viewStore } from "./viewStore";
-import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
+import { AssignedAgentPlanReview, BoardMentions, LaneBoard, DisplayMenu, PeriodPick, ShareDialog, ShortcutsDialog, RoundList, RoundNotice, RoundSetting, SelectBar, LinkedWork } from "./later";
+import type { ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 import type { CompletionReference, NewTask, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
-import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
+import { BoardCollaboration, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
-import { taskLinkKey } from "./linkedTasks";
+import { isBoardKey, taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, LabelPill, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
@@ -45,13 +47,10 @@ import type { AgentGate, TimelineGroup } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
 import type { Quick } from "./triage";
-import { LaneBoard } from "./LaneBoard";
-import { DisplayMenu } from "./DisplayMenu";
 import { historyKey } from "./boardHistory";
 import { useBoardHistory } from "./useBoardHistory";
 import { currentOf, estimatesOf, leftOf, stateOf, tasksIn, totalWords } from "./periods";
 import { usePeriods } from "./usePeriods";
-import { PeriodPick } from "./PeriodParts";
 import { FieldRows, NotesStart, StepsBar } from "./CardParts";
 import { PLAIN_LOOK, isPlainLook, type CardLook, type CardPart } from "./cardLook";
 import { cardColor, colorChoices, colorKey, type CardColor } from "./cardColor";
@@ -76,7 +75,6 @@ import { reviewColumnOf, whoReviews } from "./reviewAsk";
 import { holderSays } from "./TaskWaits";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
-import { ShareDialog, ShortcutsDialog } from "./Overlays";
 import { useBoardLabs } from "./useBoardLabs";
 import { parseList } from "./listTasks";
 import { pastedTasks, type PastedTasks } from "./pastedTasks";
@@ -99,7 +97,7 @@ import { useTableEdits } from "./useTableEdits";
 import { patchFor, withSet, type CellSet } from "./tableCells";
 import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
 import { dateOrder } from "@mini/kit/src/quickAdd";
-import { askedWith, formOfKey, type RequestForm } from "./forms";
+import { askedWith, formOfKey, requestFor, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
@@ -123,7 +121,8 @@ import { inProject } from "./inProject";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { CardMenu, CardMenuButton, useCardMenu } from "./CardMenu";
 import { RenameBox, RenameBy, type Renaming } from "./RenameCard";
-import { DueRead, useDueRead } from "./DueRead";
+import { useDueRead } from "./DueRead";
+import { NewTaskWords, WhoCouldBe, useNewTaskWords } from "./NewTaskWho";
 import "./cardRow.css";
 import "./cardLook.css";
 import { HereAlreadyList } from "./HereAlreadyList";
@@ -131,9 +130,8 @@ import { planSaid, useLinePlan, useTaskLine, type LineAdd, type LineOf, type Lin
 import { boardLabels, priorityField } from "./lineRead"; // Labs
 import { QuickCatch } from "./QuickCatch";
 import { everyWords, roundKey, ruleOf } from "./comesRound";
-import { RoundList, RoundNotice, RoundSetting } from "./ComesRoundView";
 import { useRounds } from "./useRounds";
-import { PickBox, SelectBar, useSeveral } from "./SelectBar";
+import { PickBox, useSeveral } from "./SelectBar";
 import { ColumnMenu, asOnScreen, selectionTitle, talkInSession, useCreativeHere } from "./sessionTalk";
 import { StepsBadge, stepsIn } from "./StepsBadge";
 import type { Several } from "./SelectBar";
@@ -146,7 +144,7 @@ import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 import { addDayOf, addTo, knownLengths } from "./week";
 import type { WeekCard } from "./WeekBoard";
 import { readCalendar, type CalendarPrefs } from "./calendar";
-import { LinkedCount, LinkedWork } from "./WorkLinks";
+import { LinkedCount } from "./WorkLinks";
 import { TaskCode } from "./TaskCode";
 import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
 import type { AddWorkRead } from "./linkedWork";
@@ -342,6 +340,7 @@ const activeInspectionScope = (ctx: Ctx) => {
 };
 
 export function Board({ ctx }: { ctx: Ctx }) {
+  const mayMove = useCanMoveBoard(ctx), archived = useArchived(ctx, !inOrganisation(ctx));
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
@@ -977,10 +976,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }), [personal]);
   // A task that was linked to, or a request form a teammate linked to: Mini opened this board where the link says it is, and gives only its
   // key. A person's own and a team's have keys of their own, and one is never taken for the other.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (isBoardKey(key)) return; if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-  const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
+  /** `pressed`: the person asked for this task just now, so where its board was moved to may open. A layout that comes back by itself never takes them there. */
+  const missing = (id: string, pressed: boolean) => {
+    openRows.current?.forget(id);
+    void (pressed ? followMoved(id, personal) : Promise.resolve(false)).then((went) => { if (!went) unfound(); });
+  };
   /**
    * The project of a row's task that is not on this board: sidebar rows span the projects of this workspace. Null when it is not
    * on any other. Only a still-assigned exact card counts for one of mine; any other open task is asked of the portal itself.
@@ -1000,11 +1003,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Beside a draft: the board to show a pressed task on, in a pane of its own.
   const elsewhere = useRef<(id: string, row: RowKind) => Promise<Context | null>>(async () => null);
   elsewhere.current = async (id, row) => {
-    if (personal) { missing(id); return null; }
+    if (personal) { missing(id, true); return null; }
     try {
       const at = await Promise.race([projectOf(id, row), new Promise<never>((_, late) => setTimeout(late, WHERE_MS))]);
       if (at) return boardContext(at.project);
-      missing(id);
+      missing(id, true);
     } catch { unfound(); } // the portal may just be out of reach: the row stays
     return null;
   };
@@ -1085,7 +1088,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     // This board may have been read before the task was added somewhere else in Mini, so it is read again before saying so.
     const notHere = () => {
-      if (reread === "read") missing(id);
+      if (reread === "read") missing(id, !!row);
       else if (reread) mini.ui.toastError("This board could not be read just now, so that task was not found. Try again.");
       else void load(true).then((read) => {
         if (!current() || liveBoardApi.current !== api) return;
@@ -1190,8 +1193,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     (e?.code === "not_found" || e?.status === 404) && !(can.restore && (await api.goneTasks?.())?.some((t) => t.id === id)));
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
   const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
-  hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
+  hear.current = (h) => follows.hear(h, requestFor(forms.requests, h.task)?.person);
   const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id) ?? sentAway.current[id], ready: forms.mayAsk && follows.open,
     mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
   wentOut.current = later.look;
@@ -1616,10 +1619,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });
-  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
+  const sharedLinks = useRef(NO_LINKS);
+  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true), links: (id) => sharedLinks.current.get(id) ?? [] });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   // Linked work: what was added to these tasks from other apps, shared with the board (linkedWork.ts) or only here (privateWork.ts)
   const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write, isGone });
+  sharedLinks.current = linked.links;
   const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
   const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
   const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
@@ -1628,10 +1633,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [linking, setLinking] = useState<string | null>(null);
   const linkingTo = linking !== null && linking === openId ? linking : null;
   useEffect(() => setLinking(null), [openId]);
-  const names = useAppNames(!!arrival || !!linkingTo || (!!openId && links.has(openId)));
+  const names = useAppNames(!!arrival || !!linkingTo || !!formsOpen || (!!openId && links.has(openId)));
   const canLink = can.write && linked.writable;
   /** An event the board shares on that task already needs no link of the person's own beside it. */
-  const addLink = async (task: string, w: AnyWork) => onlyHere(task) ? Promise.reject(new Error("This task is not sent yet. Link it once you are online.")) : (!isPrivate(w) ? linked.add(task, w) : sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w));
+  const addLink = async (task: string, w: AnyWork) => {
+    if (onlyHere(task)) throw new Error("This task is not sent yet. Link it once you are online.");
+    if (isPrivate(w)) return sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w);
+    const how = await linked.add(task, w), t = latestBoard.current?.tasks.find((x) => x.id === task);
+    if (how === "added" && t && !personal) follows.hear({ task: t, link: w });
+    return how;
+  };
   const meetings = useMeetings(open?.id, (open && links.get(open.id)) || []);
   const [freshWork, setFreshWork] = useState<string>();
   const cameFrom = useCallback((id: string) => origins.of(id), [origins.known]);
@@ -1710,7 +1721,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     let n = 0;
     try {
       for (const l of lines) {
-        const made = await makeOne({ title: l.title, column, ...joinsShown(values, l.due ?? on), ...(l.notes ? { notes: l.notes } : {}) });
+        const made = await makeOne({ title: l.title, column, ...joinsShown(values, l.due ?? on, l.who), ...(l.notes ? { notes: l.notes } : {}) });
         madeNow.current.push(made); n++;
         if (liveBoardApi.current !== api) return false;
       }
@@ -1750,8 +1761,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       const to = columns.find((c) => c.id === column)?.name ?? "the board";
-      say(`${made.title} added to ${to}${dueOn ? `, due ${shortDay(dueOn)}` : ""}`);
-      if (said) void linePlan.added(made, to, onlyHere(made.id) ? null : said.time, filtering ? " The board is filtered, so it may not show." : "");
+      say(`${made.title} added to ${to}${dueOn ? `, due ${shortDay(dueOn)}` : ""}${said?.who ? `, for ${said.who === meId ? "you" : people.find((p) => p.id === said.who)?.name ?? "a teammate"}` : ""}`);
+      if (said && line) void linePlan.added(made, to, onlyHere(made.id) ? null : said.time, filtering ? " The board is filtered, so it may not show." : "");
       // Only the person puts a thing in their project, so the new card is not in it and does not show.
       if (projectOnly) mini.ui.toast(`Task added. It is not in ${projectOnly.name}, so it does not show here.`);
       return true;
@@ -2111,7 +2122,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data]);
   /** A request that was turned down is on the board again: nobody reads any more that it is not, and whoever asked hears of it. */
   const tookOn = (t: Task) => {
-    const asker = forms.refusals.has(t.id) ? forms.requests.get(t.id)?.person : undefined;
+    const asker = forms.refusals.has(t.id) ? requestFor(forms.requests, t)?.person : undefined;
     forms.takenBack(t.id);
     if (asker) follows.hear({ task: t, asker, back: true });
   };
@@ -2138,7 +2149,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const { id } = task, from = origins.of(id);
     focusBeside(id); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
     // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
-    const asker = no === undefined ? undefined : forms.requests.get(id)?.person, deleted = surface.deleted(id);
+    const asker = no === undefined ? undefined : requestFor(forms.requests, task)?.person, deleted = surface.deleted(id);
     const linkedElsewhere = !!surface.linkOf(id), told = !!asker && follows.reaches(asker), words = asker ? `Turned down ${task.title}.${told ? ` ${task.createdBy.name} is told.` : ""}` : deleted;
     if (asker) {
       follows.hear({ task, asker, no: no ?? "" });
@@ -2568,7 +2579,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const nothingMatches = filtering && !searchPending && shown.length === 0 && tasks.length > 0;
   const noMatches = <NoMatches words={query.trim() ? `No tasks match “${query.trim()}”${activeCount > 0 ? " with these filters" : ""}.` : undefined} onShowAll={showAllTasks} />;
   const embedded = inShell();
-  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
+  const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board<span class="tb-personal-where"> · On this device</span></Pill></span> : archived && subtitle ? <>{subtitle} <Pill icon="box">Archived</Pill></> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
   // the empty state owns the primary "New task", so the header leaves it out while the board is empty
   // The empty state carries its own "New task" unless it reports a failed read, so the header leaves it out only then.
   const emptyHasNew = empty && !(!personal && boardReadError);
@@ -2662,9 +2673,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const round = open && rounds.kept ? { words: `${openRule ? `${everyWords(openRule.every)}. ` : ""}On this device only`, onOpen: () => rounds.set(open.id) } : undefined;
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
+  const movable = mayMove && !!data && data.tasks.length > 0;
   // A long menu keeps how the board is set up under one name, and what brings tasks in and out under another when it is still long.
   const setUpRows = [data && planning.known, data && !personal, data, data && !personal, canConfigure].filter(Boolean).length;
-  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal, movable].filter(Boolean).length + 2;
   const setUpFolds = setUpRows > 1 && setUpRows + moreRows > MORE_ROWS, shareFolds = moreRows + (setUpFolds ? 1 : setUpRows) > MORE_ROWS;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
@@ -2812,6 +2824,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {data && !personal && mayShareHere(mini) && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {movable && <MenuItem icon="move" onClick={() => { closeMore(); if (!keepPendingAdd()) void moveBoard(personal, data?.board.project?.name ?? "", sheetHeld() ? "draft" : waitsHere ? "waiting" : null); }}>{MOVE_WORK_LABEL}</MenuItem>}
           </MenuGroup>
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
@@ -2979,7 +2992,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
       )}
       {data && !personal && formsOpen && (
-        <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
+        <RequestForms ctx={ctx} store={forms} data={data} api={api} links={linked.links} names={names} onTask={afterSave} place={place}
+          onOpenWork={(l) => void openAny(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) }).then((no) => { if (no) mini.ui.toastError(no); })} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
           canWrite={can.write} tasks={tasks} came={asked.came} onHand={handTask} find={(id) => latestBoard.current?.tasks.find((t) => t.id === id)} waits={(id) => !!kept?.now().waiting.has(id)} start={formsOpen} sentAs={(id) => kept?.sentAs(id)} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && can.write && catching && (
@@ -3005,7 +3019,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}<PeriodPick plan={plan} task={open} today={today} mayWrite={planning.mayWrite} onPick={(to) => void toPeriod(open, to)} onManage={() => setPeriodsOpen(true)} /></>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} asksKnown={forms.asksKnown && open.boardId === data.board.id} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
           meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
@@ -3399,9 +3413,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
   const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
   // Words that came back are selected: typing starts over, and a press or an arrow goes on with them.
   useEffect(() => { ref.current?.focus({ preventScroll: true }); if (before?.title) ref.current?.select(); reveal(); }, []);
-  const reading = useDueRead(), read = reading.of(text);
-  // The line with the day makes the form taller.
-  useLayoutEffect(() => { if (read) reveal(); }, [!!read]);
+  const day = useDueRead(), reading = useNewTaskWords(day, people, meId), read = reading.of(text);
+  // The lines with the day and the person make the form taller.
+  useLayoutEffect(() => { if (read) reveal(); }, [!!read?.due, !!read?.who]);
   const missing = missingRequired(defs, values);
   const fieldId = (d: FieldDef) => `qa-${column}-${d.id}`.replace(/\s+/g, "_");
   const ready = !!text.trim() && missing.length === 0;
@@ -3420,7 +3434,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
     submitting.current = true;
     setSending(true);
     try {
-      const as = line && reads.settle(title), now: LineAdd | null = as ? as instanceof Promise ? await as : as : reading.of(title);
+      const as = line && reads.settle(title), plain = line ? null : reading.of(title);
+      const now: LineAdd | null = as ? as instanceof Promise ? await as : as : plain && { title: plain.title, ...(plain.due ? { due: plain.due } : {}), ...(plain.who ? { said: { who: plain.who.id, time: null } } : {}) };
       if (await onSubmit(now?.title ?? title, fields, now?.due, now?.said)) {
         reading.reset(); reads.clear();
         currentTitle.current = ""; currentValues.current = {};
@@ -3481,7 +3496,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
           else if (e.key === "Escape") { e.stopPropagation(); close(); }
         }} />
-      {line ? reads.view : <DueRead read={read} onKeep={reading.keep} />}
+      {line ? <>{reads.view}<WhoCouldBe text={text} people={people} box={ref} onText={updateTitle} /></> : <NewTaskWords text={text} read={read} reading={reading} day={day} people={people} meId={meId} box={ref} onText={updateTitle} />}
       {!sending && already?.(line ? reads.title : text, titleComposing)}
       {defs.map((d) => {
         const id = fieldId(d);

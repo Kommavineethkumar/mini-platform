@@ -7,6 +7,7 @@
 // looked through is bounded here.
 import { ago } from "@mini/kit";
 import type { Actor } from "@mini/types/discussionIndex";
+import type { DecidedThing } from "../../../../apps/schedule/src/decidedHere";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { ACTIVITY_KEEP, agoWords, type ActivityEntry } from "./teamActivityLogic";
 import { namesOf, teamLine } from "./homeTeam";
@@ -40,7 +41,7 @@ export interface TeamItem {
   discussed?: number;
   /** The last change by a teammate. */
   changed?: { name: string; at: number };
-  /** Only this person's own changes brought it here: no row by its name, since it is in their own lists. */
+  /** Only this person's own changes brought it here, or only what was decided in it: no row by its name, since it is in other lists by that. */
   own?: true;
 }
 
@@ -55,13 +56,15 @@ export interface TeamEvent {
   to?: Actor;
   /** What the app said was done, oldest first; empty for a change nobody described. */
   words?: readonly string[];
-  decision?: { id: string; text: string };
+  decision?: { id: string; text: string; /** It was decided in a meeting or a poll, and opens there (decidedStore.ts). */ in?: "meeting" | "poll" };
 }
 
 export interface TeamSources {
   shelf: Iterable<ShelfEntry>;
   discussions: Iterable<DiscussionEntry>;
   activity: Iterable<ActivityEntry>;
+  /** What meetings and polls here decided. */
+  decided?: Iterable<DecidedThing>;
   people: readonly Person[];
   /** What the views here show in the same workspace or project: how an item is called right now. */
   views: Iterable<{ appId: string; key: string; title: string }>;
@@ -72,7 +75,7 @@ export interface TeamSources {
 }
 
 /** What a candidate stands for: the item by its title, or one of its decisions by its words. */
-interface Candidate { item: string; decision?: true }
+interface Candidate { item: string; decision?: true; /** The decision itself, when a meeting or a poll made it. */ in?: DecidedThing }
 export interface TeamIndex {
   items: ReadonlyMap<string, TeamItem>;
   /** What the words are looked for in. A row of its own for each title and each decision, the same object while it reads the same, so ranking it again is cheap. */
@@ -90,7 +93,7 @@ const newest = <T>(all: Iterable<T>, at: (x: T) => number): T[] => [...all].sort
 
 /** `was`: the list before this one, whose rows are used again where nothing about them changed. */
 export function teamIndex(from: TeamSources, was: TeamIndex = NO_TEAM): TeamIndex {
-  const items = new Map<string, TeamItem>(), decisions: { item: string; id: string; text: string }[] = [], events: TeamEvent[] = [];
+  const items = new Map<string, TeamItem>(), decisions: { item: string; id: string; text: string; in?: DecidedThing }[] = [], events: TeamEvent[] = [];
   const at = (appId: string, key: string, title: string, viewId?: string): TeamItem | null => {
     if (appId === CORE) return null;
     const id = discussionEntryId(appId, key), have = items.get(id);
@@ -125,6 +128,15 @@ export function teamIndex(from: TeamSources, was: TeamIndex = NO_TEAM): TeamInde
     delete i.own;
     i.changed ??= { name: teamLine(e.by.name, "A teammate"), at: e.at };
   }
+  for (const d of newest(from.decided ?? [], (x) => x.at)) {
+    if (d.from !== "meeting" && d.from !== "poll") continue;
+    const key = d.opens.by === "view" ? d.opens.params.eventId ?? "" : d.opens.key, appId = d.opens.by === "poll" ? CORE : d.opens.app;
+    const id = discussionEntryId(appId, key), had = items.get(id), i: TeamItem | null = had ?? (d.opens.by === "poll" ? { id, appId, key, title: d.about, app: "Poll" } : at(appId, key, d.about));
+    if (!i || !d.text) continue;
+    if (!had) { i.own = true; items.set(id, i); }
+    decisions.push({ item: id, id: d.id, text: d.text, in: d });
+    events.push({ item: i, did: "decided", by: d.who ?? { id: "", name: "" }, at: d.at, decision: { id: d.id, text: d.text, in: d.from } });
+  }
   for (const v of from.views) { const i = items.get(discussionEntryId(v.appId, v.key)); if (i && v.title) i.title = v.title; }
 
   const people = new Map<string, string>();
@@ -134,13 +146,13 @@ export function teamIndex(from: TeamSources, was: TeamIndex = NO_TEAM): TeamInde
   for (const e of events) { known(e.by); if (e.to) known(e.to); }
 
   const old = new Map(was.rows.map((r) => [r.id, r]));
-  const row = (id: string, title: string, data: Candidate): PaletteItem => { const r = old.get(id); return r?.title === title ? r : { id, kind: "shared", title, data }; };
+  const row = (id: string, title: string, data: Candidate): PaletteItem => { const r = old.get(id); return r?.title === title && (r.data as Candidate).in === data.in ? r : { id, kind: "shared", title, data }; };
   return {
     items, events, people,
     ...(changes.length >= ACTIVITY_KEEP ? { changesFrom: changes.at(-1)?.at ?? 0 } : {}),
     rows: [
       ...[...items.values()].filter((i) => i.title && !i.own).map((i) => row(`${TEAM_ROW}${i.id}`, i.title, { item: i.id })),
-      ...decisions.map((d) => row(`${TEAM_DECISION}${d.item}:${d.id}`, d.text, { item: d.item, decision: true })),
+      ...decisions.map((d) => row(`${TEAM_DECISION}${d.item}:${d.id}`, d.text, { item: d.item, decision: true, ...(d.in ? { in: d.in } : {}) })),
     ],
   };
 }
@@ -171,7 +183,7 @@ interface Found { appId: string; kind: string; ref?: string }
 export const sameItem = (h: Partial<Found>, i: Pick<TeamItem, "appId" | "key">): boolean => !!h.ref && h.appId === i.appId && (i.key === h.ref || i.key === `${h.kind}:${h.ref}`);
 
 /** A row's data. `ref` and `title` are what "Open now" knows a thing by (frame/palette/openNow.ts). */
-export interface TeamRowData { appId: string; ref: string; title: string; team: TeamItem; decision?: true; /** The row its own app found for the same item, for what else can be done with it. */ found?: PaletteItem }
+export interface TeamRowData { appId: string; ref: string; title: string; team: TeamItem; decision?: true; /** The decision's own id, when it was made in a meeting or a poll: it opens there. */ decided?: string; /** The row its own app found for the same item, for what else can be done with it. */ found?: PaletteItem }
 
 /**
  * The rows for `ranked` (`rankTeam`, or what calmRows left of it): each item once, by its title when that is named, else by the
@@ -189,7 +201,7 @@ export function teamRows(index: TeamIndex, ranked: readonly PaletteItem[], now: 
     const shown = titled.get(id) ?? r, decision = shown !== titled.get(id);
     out.push({
       ...shown, sub: teamSub(i, now, decision), ...(decision ? { icon: "check" } : {}),
-      data: { appId: i.appId, ref: i.key, title: i.title, team: i, ...(decision ? { decision: true as const } : {}) } satisfies TeamRowData,
+      data: { appId: i.appId, ref: i.key, title: i.title, team: i, ...(decision ? { decision: true as const } : {}), ...(decision && (shown.data as Candidate).in ? { decided: (shown.data as Candidate).in?.id } : {}) } satisfies TeamRowData,
     });
   }
   return out;
@@ -200,7 +212,8 @@ export function foldFound<H extends Found>(rows: readonly PaletteItem[], hits: r
   if (!rows.length || !hits.length) return { rows: [...rows], hits: [...hits] };
   const gone = new Set<H>();
   const out = rows.map((r) => {
-    const d = r.data as TeamRowData, same = hits.filter((h) => sameItem(h, d.team));
+    // What was decided in a meeting is not the meeting: that stays a row of its own.
+    const d = r.data as TeamRowData, same = d.decided ? [] : hits.filter((h) => sameItem(h, d.team));
     for (const h of same) gone.add(h);
     const [found] = asRows(same.slice(0, 1));
     return found ? { ...r, data: { ...d, found } } : r;

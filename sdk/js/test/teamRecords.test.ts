@@ -328,6 +328,34 @@ describe("who uses the shared records", () => {
   });
 });
 
+describe("two people who did the same", () => {
+  const next = { task: "Send the list", due: "2027-01-04", createdAt: 5, addedBy: "Sam", addedById: "sam" };
+  async function both() {
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim"), kim = await kimP.open(), lost = vi.fn();
+    await sam.share({ copy: false }); await settle(); await kim.join(); await settle();
+    kim.onLost(lost);
+    return { o, sam, kim, kimP, lost, now: () => o.room("t-deals")?.entries["a~2"]?.value };
+  }
+  it("at the same moment: the first one stands, and the second is told of no loss, as there is none", async () => {
+    const { sam, kim, lost, now } = await both();
+    const done = await Promise.allSettled([sam.store("deals").set("a~2", next), kim.store("deals").set("a~2", { ...next, createdAt: 6, addedBy: "Kim", addedById: "kim" })]); await settle();
+    expect(done.map((d) => d.status)).toEqual(["fulfilled", "rejected"]);
+    expect(now()).toMatchObject({ addedBy: "Sam" });
+    expect([kim.state().notice, lost.mock.calls]).toEqual([undefined, []]);
+  });
+  it("one of them without a connection: the same once it is back, and what differs is still told", async () => {
+    for (const task of [next.task, "Send another list"]) {
+      const { o, sam, kim, kimP, lost, now } = await both(), ask = kimP.host.host.request;
+      kimP.host.host.request = (async () => { throw new MiniApiError("network_error", "Offline."); }) as typeof ask;
+      await kim.store("deals").set("a~2", { ...next, task, createdAt: 6, addedBy: "Kim", addedById: "kim" }).catch(() => {});
+      await sam.store("deals").set("a~2", next);
+      kimP.host.host.request = ask; kimP.host.hostEmit("hello", {}); await settle(); await settle();
+      expect(o.room("t-deals")).toBeDefined(); expect(now()).toMatchObject({ addedBy: "Sam", task: next.task });
+      expect(lost.mock.calls).toHaveLength(task === next.task ? 0 : 1);
+    }
+  });
+});
+
 describe("an answer that fails as the app opens", () => {
   beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
   afterEach(() => { vi.useRealTimers(); });
@@ -887,6 +915,13 @@ describe("back from being offline, where someone changed the same record", () =>
     await back();
     return { o, sam, kim, kimP, waited, back, now: () => (room.entries.a.tomb ? undefined : room.entries.a.value) };
   };
+
+  it("photos both put on the record are both there, and nobody is asked", async () => {
+    const file = (id: string) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 });
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, photos: [file("mine")] }, start), (set) => set({ photos: [file("theirs")] }));
+    expect(now()).toMatchObject({ photos: [file("theirs"), file("mine")] });
+    expect(kim.clashes()).toEqual([]);
+  });
 
   it("says what waits, and one of them can be taken back while it does", async () => {
     const o = office(), sam = await o.person("sam").open();
@@ -1542,6 +1577,9 @@ describe("what a record was before", () => {
     expect((await rowsOf(sam))[0]?.value).toMatchObject({ stage: "New" });
     await lee.past.forget("deals", "a");
     expect(asked.at(-1)).toEqual(["DELETE", `${KEY}.t-deals`, "id=a"]);
+    // A Mini from before that has no way to ask, whatever the Portal keeps.
+    o.state.past = () => { throw new MiniApiError("not_found", "No such endpoint.", 404); };
+    await expect(lee.past.read({ table: "deals", id: "a" })).rejects.toThrow("Update Mini to see what these records were before.");
     o.state.up = false; await lee.store("deals").set("b", { name: "Offline" }).catch(() => {}); await settle();
     await expect(lee.past.putBack("deals", [{ id: "a", value: { name: "x" }, base: null }])).rejects.toThrow();
   });

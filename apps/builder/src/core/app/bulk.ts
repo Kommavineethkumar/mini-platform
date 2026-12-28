@@ -62,7 +62,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       }
       return words;
     }
-    if (Array.isArray(v)) return v.map(String).join(", ");
+    if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x))).join(", ");
     if (typeof v === "object") return typeof (v as { name?: unknown }).name === "string" ? (v as { name: string }).name : "";
     return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
   };
@@ -170,8 +170,11 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   /** Every link to `t`, in any table. */
   const linksTo = (t: TableSpec) => tables.flatMap((o) => o.fields.filter((f) => f.type === "link" && f.table === t.name).map((f) => ({ o, f })));
 
-  /** Deletes many, and empties the links to them. One that another record must have stays, as with Mini's Agent (`needed`). */
-  const remove = (t: TableSpec, ids: Iterable<string>): BulkPlan => {
+  /**
+   * Deletes many, and empties the links to them. One that another record must have stays, as with Mini's Agent (`needed`). `may`:
+   * whether this person may change that record; a link in one that is not theirs is left, as when the app deletes one by itself.
+   */
+  const remove = (t: TableSpec, ids: Iterable<string>, may: (table: string, id: string) => boolean = () => true): BulkPlan => {
     const now = byId(t.name);
     const gone = new Map(Array.from(ids).flatMap((id): [string, AppRecord][] => { const r = now.get(id); return r ? [[id, r]] : []; }));
     const plan: BulkPlan = { moves: [], left: [], already: 0, links: 0 };
@@ -186,7 +189,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     for (const { o, f } of links)
       if (!f.required)
         for (const r of rowsOf(o.name)) {
-          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id))) continue;
+          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id)) || !may(o.name, r.id)) continue;
           const had = cleared.get(`${o.name}:${r.id}`);
           cleared.set(`${o.name}:${r.id}`, { table: o.name, from: r, to: { ...(had?.to ?? r), [f.name]: null, updatedAt: Date.now() } });
           plan.links++;

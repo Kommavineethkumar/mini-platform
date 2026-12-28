@@ -34,8 +34,8 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Terminal, the foot of the pane after git pull, git merge or git switch",
   },
   afterwards: {
-    sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
-    where: "Schedule, in an event that is over: \"Plan a follow-up\"",
+    sentence: "Once a meeting is over, send what came of it to Notes or another app you pick. You can also plan a follow-up of one time of a repeating meeting.",
+    where: "Schedule, in an event that is over: \"Send what came of it\"",
   },
   agentids: {
     sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
@@ -422,8 +422,8 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Schedule, on the card of the meeting that is on, in Up next",
   },
   earliertimes: {
-    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
-    where: "Schedule, in a repeating event: \"Earlier\"",
+    sentence: "A repeating meeting, or a follow-up, keeps its thread: what was decided at earlier times, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event or a follow-up: \"Earlier\"",
   },
   edgemarks: {
     sentence: "A teammate out of your view shows as a tab in their colour on the edge of the board; press it to glide to them.",

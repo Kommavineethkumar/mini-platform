@@ -11,16 +11,30 @@ Mini's own **Records** window (`builder-app-import.md`) has it, the same in ever
 | The window, the saving, the one Undo | `core/app/recordsPanel.ts` |
 | Many at once over what is stored by then | `batch` in `core/app/saving.ts` |
 
+## From the app's own list
+
+A list with search has **Select several** beside it: every finder (`core/app/everyday.ts`) and every list of the ready-made apps, with
+nothing to write for the model that makes the app. `mini.several(table)` (`recordsPanel.ts`) gives the button, `look(records)` tells it
+what the list shows. It is there when that is more than one record and the person may change or delete at least one; examples do not count.
+
+It opens the same table with just what the list shows, in the list's order, so that what was found there does not have to be found again.
+"Show all 40" brings the rest. Another table and the same one twice are not offered there, because they are not about this list, and
+**Done** goes back to the button. The window and its one Undo are the same from both ways in.
+
 ## On the screen
 
 - **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
-  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Delete**. Ticks stay when the search changes, and
+  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
 - **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
   field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
 - **Delete** first says what goes with it: links to them are emptied, and a record that another one must have (`link!`) stays, as with
   Mini's Agent.
+- **Hand over**, while the records are shared and there is a teammate to hand to. The person picks who, and the field their name goes
+  in (one like Owner or Assignee is offered, "No field" is a choice). The name is put in as one act with its Undo; then the window
+  closes and Mini's own "Hand to a teammate" opens on the first record, with a note about the others. Nothing is sent before the person
+  presses there.
 - **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces.
   One group at a time, side by side, up to five; the one with most in it is offered. Its empty fields are filled from the others, what
   is lost is crossed out, links to the others point at it, the others go. Nothing is made one without a press. "Leave them" hides a
@@ -41,6 +55,8 @@ order they stand in.
   only the fields the act changed, and only where nobody changed that field again.
 - The same-one-twice screen is drawn again when one of its records changes, and a press on what is no longer true is refused.
 - While records are shared the acts need a connection and a role that may change them; else the table can only be looked at.
+- Where a person may only add, an act is for the ticked records they added. The number on its button is of those, and the line says how
+  many of the ticked ones stay as they are. Links to what they delete are emptied in their own records, and left in those of others.
 
 ## Size and speed
 

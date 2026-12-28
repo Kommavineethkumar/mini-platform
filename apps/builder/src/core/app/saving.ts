@@ -409,7 +409,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
 
   const css = [
     ":host{all:initial;position:fixed;inset:auto 0 0 0;z-index:2147483000;display:flex;justify-content:center;padding:0 12px 12px;pointer-events:none}",
-    "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
+    "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 calc(13px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
     "section[data-calm]{width:auto;border-color:var(--border,currentColor)}",
     "section[data-small]{width:auto;padding:0;border-radius:999px}",
     "div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}",
@@ -440,6 +440,12 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const to = open ?? doc.body;
     if (host.parentNode !== to) to.appendChild(host);
   };
+  /** How much of the bottom it takes: an app's own message, with its Undo, stands above it (kit.ts, `.toast`). */
+  const above = () => {
+    const high = drawn && host?.isConnected ? host.getBoundingClientRect().height : 0;
+    if (high) doc.documentElement.style.setProperty("--mini-saves", `${Math.ceil(high) - 12}px`);
+    else doc.documentElement.style.removeProperty("--mini-saves");
+  };
   const button = (label: string, press: () => void, mark?: string) => {
     const b = doc.createElement("button");
     b.type = "button";
@@ -463,6 +469,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     if (!n) {
       host?.remove();
       drawn = "";
+      above();
       hidden = "";
       copied = "";
       return;
@@ -514,6 +521,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       box.append(text, ...(n.calm ? [] : [row]));
     }
     root.replaceChildren(style, box);
+    above();
     // The pressed button is another one now: a person on the keyboard goes on from the same place.
     if (had) {
       const all = Array.from(root.querySelectorAll("button"));

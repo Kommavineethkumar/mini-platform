@@ -10,7 +10,8 @@ import { useRef } from "preact/hooks";
 import type { Proposal, ShownLine } from "../core/dashWrite";
 import type { DashWriter } from "../dashWriter";
 import type { Store } from "../store";
-import { CatalogPreview, type CatEntry } from "./Catalog";
+import { CatalogPreview } from "../later";
+import type { CatEntry } from "./Catalog";
 import { audience } from "./Redacted";
 import { cards } from "./Suggested";
 

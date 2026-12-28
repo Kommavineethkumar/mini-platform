@@ -349,17 +349,18 @@ Somebody goes on holiday, moves to another project or leaves, and what was with 
 answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now" behind More) gives it to one teammate in one go.
 
 * **What it lists.** Everything that is with the person in the place in front, all of it chosen: open tasks with the due ones first,
-  discussions handed to them that are still open, and what they are named for in "Who to ask". Only people who may change the place can take
+  discussions handed to them that are still open, what they are named for in "Who to ask", and in a workspace the open records of the
+  apps the team made that name them (below). Only people who may change the place can take
   it on. The button says what will move. Meetings stay with whoever holds them, and the dialog says so.
 * **What moves.** Each thing where it is kept: a task on the board, and only while it is still with the giver; a discussion as "Hand to a
-  teammate" does it, with a line in it; a topic in the list. Anything somebody changed a moment before stays as it is and is named, and the
+  teammate" does it, with a line in it; a topic in the list; a record in its app. Anything somebody changed a moment before stays as it is and is named, and the
   dialog stays open with what is left. "Undo" gives back what nobody has touched since; the lines in the discussions stay.
 * **What the teammate finds.** A card on Home (`frame/HandedWorkCard.tsx`): who handed it, their note, and each thing one press away. It
   stays until "Got it". Handing over twice before that makes one card, not two. The other suggestions wait behind it.
 * **Somebody who left** cannot hand anything over. While open work here is still with them, the dialog offers "Whose work", and the person
   who is looking may take it on too. Mini says it only when it could read everybody in the place, and never of an owner or admin of
-  the organisation, who is in every place of it without being named there. There is no way back, as nothing can be given to somebody who is
-  not here.
+  the organisation, who is in every place of it without being named there. There is no way back for tasks, discussions and topics, as
+  nothing can be given to somebody who is not here. Records are put back with "Undo", because an app keeps a name and not a person.
 * **Home says it** (`frame/WorkLeftCard.tsx`) to those who are told that somebody joined: "Cal left, and 3 things in Atlas are still
   theirs". It opens the dialog on that person's work. The place is read for it every six hours at most, and "Not now" holds on that
   computer until somebody else leaves.
@@ -369,22 +370,58 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
 The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
 `state/handWorkStore.ts`.
 
+### Records of the apps the team made
+
+An app made in Builder shares its records with the workspace ([builder-team-data.md](builder-team-data.md)) and keeps who has one in a
+field, by name. When that person leaves, nobody is reminded and nobody sees that it waits.
+
+* **Which records.** Open ones whose field says who has the work and holds this person's name: owner, assignee, lead, reviewer, "taken by"
+  and words like them, and "who" where the record can be finished, is due or has a time (not beside "asked by", where "who" may be whom it is for). A field that says what somebody did ("added by", "decided by") is what
+  happened and stays. Finished records and the app's own examples are left out. In a list of people only that one name changes.
+* **Whose name it is.** The whole name, in any case. A first name alone counts only when nobody else who is known has it. When somebody
+  who is here has the same name, nothing is guessed. Who used an app is kept beside its records, so a person is found there after they left.
+* **Who sees them.** Only records that the person who looks may change are listed. On Home they are said to those who are told that somebody
+  left, and to whoever manages the app. "Who can do what" of the app says it too, with the way to the dialog.
+* **Who can get them.** A teammate who may not change records in an app gets none of it, and the dialog says why. Records are listed by app,
+  so one app's can go to one person and another's to somebody else.
+* **What goes along.** All that the app does with the name: its reminders go to the new person, and work that repeats is theirs from the
+  next time on, because both are read from the record. The history of the record says who changed it.
+* **What the teammate reads.** How many records in which app, and the app a press away. Not what they are called: the note can be read by
+  everybody in the place, and not everybody there may see the app.
+* **Undo** puts the name back where nobody has put in another since, and keeps whatever else changed in the record.
+* **Not found:** somebody who never opened the app and has nothing else here, and private records, which are on their own device.
+
+The rules are in `state/handRecordsLogic.ts` (pure), what reads and changes them in `state/handRecords.ts`.
+
 ## While you are away
 
 Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
 (`frame/AwayDialog.tsx`, in the command bar and behind "More" in "Here now") asks for the day they are back, who covers, and what that person should know.
 
+* **Said once.** Days away that the person shared in Schedule (`schedule-away`) are what the dialog starts with: the day after the last of them,
+  the words and the cover. From a project's Schedule it takes the days and the cover and leaves the words, because what is said here is read in
+  the whole workspace and in the person's others, which the dialog names. While it is not known yet whether the one they named is here, nobody
+  can be asked: the button waits and says so. After sharing days that have begun, Schedule offers "Ask Ben to cover…", which opens it (`mini.collab.away`). For
+  days ahead, Home and one notice offer the same on the first of them ("Your days away have begun", `state/awayDays.ts`), until it is said or
+  "Not now". A status counts as soon as it is written, so it cannot be said ahead, and Mini says nothing in anybody's name.
 * **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
-  Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
+  Ben covers". When somebody who is away is about to be asked, written to, handed a discussion or given
+  a task on the Board, the form says so before it is sent, and "Choose Ben instead" is one press; nothing changes by itself. The Board knows
+  only the days shared in Schedule, not a status. It goes by itself as the day begins.
 * **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
   changes hands; "Hand over your work instead…" is there for whoever wants that.
 * **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
-  when, the note, and the tasks that cannot wait, each one press away in its own project. Nothing waits behind this card, because it is up
-  for days. There they keep a note for when the other is back, and add to it as things come up.
-* **Back again.** "I am back" on Home ends it early, for everybody. What was noted for them stays on Home until "Got it".
+  when, the note, and one list by day of what is theirs meanwhile: the tasks that are due, the meetings the other runs and the days they are on
+  duty, each one press away in its own place (`state/coverThings.ts`). It is read with their own access from the shared schedules and the
+  duties, so a private event is never in it. "I’ll cover" tells the other that they said yes, with an Undo. Nothing waits behind this card,
+  because it is up for days. What was read stays: a task is read again when that task changes, and the meetings when a schedule of this workspace does. There they keep a note for when the other is back, and add to it as things come up.
+* **Back again.** "I am back" on Home ends it early, for everybody. Home then says what came of the tasks that were due
+  meanwhile ("2 done, 1 with Ben now, 1 still yours") beside what was noted for them, until "Got it". "Back to work…" opens the Board's own
+  page with those tasks (`params: { back: { at, tasks } }` for its view `mine`), where one can be asked for back.
 * **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
   person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
-  keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  keeps the cover while its end stays the same. Which tasks were due is `gone-tasks~<who is away>` in the `starters` room, by id alone, so any
+  computer can say what came of them; after "Got it" it stays without tasks until that day, so that nobody is asked to say the same absence again. "I’ll cover" is `yes-<them>~<who covers>`. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,

@@ -2,6 +2,7 @@
 // another list has of the same item, and that a key pressed costs a ranking and nothing else.
 import { describe, expect, it } from "vitest";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import type { DecidedThing } from "../../../../apps/schedule/src/decidedHere";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 import { calmRows } from "./calmRows";
 import type { Person } from "./peopleHereLogic";
@@ -82,6 +83,32 @@ describe("a decision, by its words", () => {
   });
   it("can still be read when the app is not here", () => {
     expect(said(find({ discussions: [talk("a", "Launch plan", { app: GONE, ...decided("Ship on Friday") })] }, "friday"))).toEqual(["Ship on Friday | Decided in Launch plan. Its app is not installed here"]);
+  });
+});
+
+describe("what a meeting or a poll decided", () => {
+  const SCHEDULE = "dev.mini.schedule";
+  const meeting = (text: string, over: Partial<DecidedThing> = {}): DecidedThing => ({ id: `meeting:${text}`, from: "meeting", at: NOW - HOUR, text, about: "Design review", who: priya, opens: { by: "view", app: SCHEDULE, view: "main", params: { eventId: "e1", day: "2026-12-22" } }, ...over });
+  const poll: DecidedThing = { id: "poll:p1", from: "poll", at: NOW, text: "Tuesday", about: "Which day for the demo?", who: sara, opens: { by: "poll", key: "poll:p1:u_sara" } };
+  const app = (id: string) => (id === SCHEDULE ? { name: "Schedule" } : { blocked: "Its app is not installed here." });
+  it("is found by its words, says where, and carries its own id to open there", () => {
+    const rows = [...find({ decided: [meeting("Ship on Tuesday"), poll], app }, "tuesday")];
+    expect(said(rows).sort()).toEqual(["Ship on Tuesday | Schedule · decided in Design review", "Tuesday | Poll · decided in Which day for the demo?"]);
+    expect(rows.map((r) => (r.data as TeamRowData).decided).sort()).toEqual(["meeting:Ship on Tuesday", "poll:p1"]);
+  });
+  it("lists no meeting and no poll by its name for that, and keeps both decisions of one meeting for a phrase about them", () => {
+    const over = { decided: [meeting("Ship on Tuesday"), meeting("Blue logo"), poll], app };
+    expect(find(over, "design review")).toEqual([]);
+    expect(find(over, "which day")).toEqual([]);
+    expect(teamIndex(from(over)).events.map((e) => [e.did, e.decision?.text, e.decision?.in])).toEqual([["decided", "Tuesday", "poll"], ["decided", "Ship on Tuesday", "meeting"], ["decided", "Blue logo", "meeting"]]);
+  });
+  it("leaves the meeting's own row where Schedule found it", () => {
+    const rows = find({ decided: [meeting("Review on Friday")], app }, "review on friday");
+    const hit = { id: "h", kind: "event", title: "Design review", appId: SCHEDULE, ref: "e1" };
+    expect(foldFound(rows, [hit], () => []).hits).toEqual([hit]);
+  });
+  it("says why it cannot be opened when Schedule is not here", () => {
+    expect(said(find({ decided: [meeting("Ship on Tuesday")] }, "ship"))).toEqual(["Ship on Tuesday | Decided in Design review. Its app is not installed here"]);
   });
 });
 

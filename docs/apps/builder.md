@@ -12,6 +12,11 @@ When the words say too little ("inventory", "make me an app"), Builder asks one 
 Each has answers to tap, or you type your own. `Choose for me` goes on without an answer. A request that already says what the app
 keeps or does is built at once, and nothing is asked twice ([how it decides](../design/builder-plan-first.md)).
 
+When you change an app that you shared with others, Builder first says what the change means for the people using it and for what they put
+in, and then makes it. It waits for `Make the change` only when some of what they put in would no longer show. Everyone keeps the version
+they have until you share the next one. An app that only you use is changed right away
+([more](../design/builder-says-first.md)).
+
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
 project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
@@ -83,6 +88,11 @@ tick some and press `Copy to your Mini`. What you put in stays when Builder clos
 **Sample records.** An app that keeps records can be filled with made-up ones, to see it in use: press `Records` in the app, then
 `Fill it with samples`, or pick `With sample data` in Builder. Each is marked `Sample`, only you see them, and `Clear samples` takes
 them all away and leaves your own. No AI model is needed ([how it works](../design/builder-samples.md)).
+
+**Tests of its main jobs.** Builder writes a few with each app (`Add a lead`, `The total adds up`) and runs them after every
+change, also one you make by hand. When a change breaks one, Builder mends it first, and says so in the chat if it can't. See them, stop
+one or add one in your own words in `Test`, under `What it should do`. They run on a copy with nothing in it, never on what you
+saved ([how it works](../design/builder-tests.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say

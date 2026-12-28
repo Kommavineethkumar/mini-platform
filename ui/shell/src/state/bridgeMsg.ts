@@ -28,6 +28,7 @@ import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@m
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
+import { parseWorkAsk, type WorkAsk } from "@mini/types/moveWork";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseHandNote, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
@@ -46,6 +47,7 @@ import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gr
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
 import { OTHERS_ASKED, OTHERS_OPEN, parseOthersAsked, parseOthersOpen, type OthersAskedMessage, type OthersOpenMessage } from "./otherSchedulesMsg";
+import { cleanStatus, dayStart, parseCover } from "@mini/types/teamStatus";
 import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
@@ -279,6 +281,9 @@ export type AppMessage =
   | { type: "appRecords.kinds"; id: string }
   | { type: "appRecords.read"; id: string; app: string; table: string }
   | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  // One thing of the app's own to another workspace (frame/moveWorkFrames.ts checks the app and the frame). Answered with
+  // `work.move.result {re, ok}`.
+  | ({ type: "work.move"; id: string } & WorkAsk)
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -299,6 +304,7 @@ export type AppMessage =
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
   | { type: "collab.who"; item?: string; ask?: true }
+  | { type: "collab.away"; from: string; to: string; words?: string; cover?: { id: string; name: string } }
   | { type: "collab.keeps"; room: string; waiting: number }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
@@ -915,6 +921,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const withWords = d.carries === "shape" ? plainParams(d.withWords, TAKE_NAMED_BYTES_MAX) : null;
       return withWords ? { type: "places.take", id, view, params, carries: d.carries, withWords, what } : null;
     }
+    case "work.move": {
+      const ask = parseWorkAsk(d);
+      return id && ask ? { type: "work.move", id, ...ask } : null;
+    }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
       if (!isObj(d.note)) return null;
@@ -1022,6 +1032,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
       const item = parseSharedItem({ key: "n", title: d.item })?.title;
       return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
+    }
+    case "collab.away": { // days that are none open nothing; words or a cover that cannot be shown are left out
+      if (dayStart(d.from) === null || dayStart(d.to) === null || (d.to as string) < (d.from as string)) return null;
+      const words = cleanStatus(d.words), cover = parseCover(d.cover, "");
+      return { type: "collab.away", from: d.from as string, to: d.to as string, ...(words ? { words } : {}), ...(cover ? { cover: { id: cover.id, name: cover.name } } : {}) };
     }
     case "collab.keeps": { // team changes an app keeps outside its rooms
       const room = str(d.room, 64), waiting = num(d.waiting);

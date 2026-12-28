@@ -137,6 +137,23 @@ it("keeps the plain Reply for somebody else who was told, for work that moved on
   expect(names()).toEqual(["Reply", "Open thread"]);
 });
 
+it("asks whoever asked for it with a form whether it is what they needed", async () => {
+  task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "Asked with the form “Design request”." };
+  await mount();
+  expect(names()).toEqual(["This is it", "Not quite…", "Open thread"]);
+  expect(text()).toContain("Is this what you needed? Your answer tells Ben Oduya.");
+  await press("Not quite…");
+  await type("The date");
+  await press("Send it back");
+  expect(writes).toEqual([["PATCH", "doing"], ["POST", notYetBody("ben", "The date")]]);
+  await act(async () => render(null, root));
+  task = { ...task, column: "done" };
+  notices.push(told("n2", say(BEN, finishedBody(["asha"], "With the date"))));
+  await mount();
+  await press("This is it", 2);
+  expect(writes.slice(2)).toEqual([["POST", looksGoodBody("ben")]]);
+});
+
 it("offers nothing to somebody who may only read there", async () => {
   await mount(session("viewer"));
   expect(names()).toEqual(["Open thread"]);
@@ -152,4 +169,45 @@ it("answers the newest note only, and says what was already answered on the boar
   await mount();
   expect(names()).not.toContain("Looks good");
   expect(text()).toContain("You said that it looks good.");
+});
+
+/** Board's message to whoever asked for the task, in the channel about it. */
+const asksFit = (id: string): OrgNotification => ({ id, kind: "message", title: "the task “Launch page”", sender: "Ben Oduya", workspaceId: "w", projectId: "p", createdAt: ++clock, readAt: null, conversationId: "ch", messageId: `x${id}`,
+  body: "@{user:asha}: Finished: moved from Doing to Done. Is this what you needed?\nmini://open?app=dev.mini.teamboard&item=task%3At1&ws=w&prj=p" }) as OrgNotification;
+
+it("puts the answer to Board's message on the task, not in the channel it came from", async () => {
+  comments = []; notices = [asksFit("m1")]; task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "" };
+  await mount();
+  expect(names()).toEqual(["This is it", "Not quite…", "Open in Teamboard"]);
+  expect(text().split("Is this what you needed?")).toHaveLength(2);
+  await press("Not quite…"); await type("The date"); await press("Send it back");
+  expect(writes).toEqual([["PATCH", "doing"], ["POST", notYetBody("ben", "The date")]]);
+  expect(world.request.mock.calls.some(([, method, path]) => method === "POST" && String(path).includes("/messages"))).toBe(false);
+  expect(notices[0]?.readAt).toBeTruthy();
+});
+
+it("makes one row of that message and the note on the task, and one answer reads both", async () => {
+  notices.push(asksFit("m1")); task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "Asked with the form “Design request”." };
+  await mount();
+  expect(names()).toEqual(["This is it", "Not quite…", "Open in Teamboard"]);
+  expect(text()).toContain("Two images are in");
+  await press("This is it");
+  expect(writes).toEqual([["POST", looksGoodBody("ben")]]);
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+});
+
+it("leaves no blank for a name when nobody has the task", async () => {
+  comments = []; notices = [asksFit("m1")]; task = { ...task, assignee: null, assigneeLabel: null, assignedBy: null, createdBy: ASHA, notes: "" };
+  on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "invalid_input", status: 400, message: "Not now." }; };
+  await mount();
+  expect(text()).toContain("Your answer goes on the task.");
+  await press("Not quite…");
+  expect(root.querySelector('[aria-label="Say what is missing"]')).toBeTruthy();
+  expect(text()).toContain("The task is opened again. Everyone on the board can read it.");
+  await type("The date"); await press("Send it back");
+  expect(text()).toContain("The task is open again, but your words are not on it yet.");
+  on = () => {};
+  await press("Send again");
+  expect(writes.at(-1)).toEqual(["POST", "Not finished yet.\nThe date"]);
+  expect(text()).not.toMatch(/Tell {2}|with ,|to ,|Told {2}|Told what/);
 });

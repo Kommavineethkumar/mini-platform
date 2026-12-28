@@ -287,7 +287,7 @@ const LINE_CSS = [
   "*{box-sizing:border-box}",
   "[hidden]{display:none!important}",
   ":focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}",
-  ".line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1,4px) var(--sp-3,12px);padding:var(--sp-15,6px) var(--sp-3,12px);border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:var(--r-lg,8px);color:var(--text,inherit);font:400 var(--fs-body,13px)/1.5 var(--font-ui,system-ui,sans-serif);font-variant-numeric:tabular-nums}",
+  ".line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1,4px) var(--sp-3,12px);padding:var(--sp-15,6px) var(--sp-3,12px);border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:var(--r-lg,8px);color:var(--text,inherit);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font-ui,system-ui,sans-serif);font-variant-numeric:tabular-nums}",
   "p{flex:1 1 180px;margin:0}",
   ".acts{display:flex;flex-wrap:wrap;gap:var(--sp-1,4px)}",
   "button{min-height:28px;padding:0 var(--sp-2,8px);border:1px solid var(--border-strong,var(--border,currentColor));border-radius:var(--r-md,6px);background:var(--card,transparent);color:inherit;font:inherit;font-weight:500;cursor:pointer}",
@@ -296,7 +296,7 @@ const LINE_CSS = [
 ].join("");
 /** In the app's own page: the word beside a sample's name. The app's examples have a line of their own, which is not true of these. */
 const MARK_CSS = [
-  '[data-mini-made="after"]::after,[data-mini-made="under"]::after,[data-mini-made="before"]::before{content:"Sample";display:inline-block;padding:0 var(--sp-15,6px);border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:var(--r-full,999px);background:var(--card,transparent);color:var(--muted,inherit);font:500 11px/16px var(--font-ui,system-ui,sans-serif);letter-spacing:0;text-transform:none;text-decoration:none;white-space:nowrap;vertical-align:middle}',
+  '[data-mini-made="after"]::after,[data-mini-made="under"]::after,[data-mini-made="before"]::before{content:"Sample";display:inline-block;padding:0 var(--sp-15,6px);border:1px dashed var(--border-strong,var(--border,currentColor));border-radius:var(--r-full,999px);background:var(--card,transparent);color:var(--muted,inherit);font:500 calc(11px*var(--text-scale,1))/1.45 var(--font-ui,system-ui,sans-serif);letter-spacing:0;text-transform:none;text-decoration:none;white-space:nowrap;vertical-align:middle}',
   '[data-mini-made="after"]::after{margin-inline-start:var(--sp-15,6px)}[data-mini-made="before"]::before{margin-inline-end:var(--sp-15,6px)}[data-mini-made="under"]::after{display:table;margin-block:var(--sp-05,2px)}',
   "html[data-mini-samples-on] :is(#examples,.examples){display:none!important}",
 ].join("");
@@ -355,7 +355,7 @@ function sampleMarks(win: Window, io: RecordsIo, css: { line: string; mark: stri
         draw();
       }));
     } else if (stage === "keep") {
-      words.textContent = `You changed ${mine} of the samples. Keep ${mine === 1 ? "it" : "them"} as your own?${with_ ? ` Everyone in ${with_.workspace} then sees ${mine === 1 ? "it" : "them"}.` : ""}`;
+      words.textContent = `You changed ${mine} of the samples. Keep ${mine === 1 ? "it" : "them"} as your own?${with_ ? ` ${with_.readers} then sees ${mine === 1 ? "it" : "them"}.` : ""}`;
       acts.replaceChildren(button(`Keep ${mine}, clear the rest`, () => clear(true)), button("Clear all", () => clear(false)), button("Cancel", () => {
         stage = "count";
         draw();

@@ -5,20 +5,27 @@ import type { CollabScope } from "@mini/types";
 import type { TeamLevel } from "@mini/sdk/team-roles";
 import { api, explain } from "../api/client";
 import { bare } from "./inboxLogic";
-import { levelOps, readAppRoles, roleOps, type AppRoles } from "./appRoles";
+import { levelOps, personRows, readAppRoles, roleOps, type AppRoles } from "./appRoles";
 import { membersOf } from "./firstDayStore";
+import { namesOf } from "./whoCanSee";
+import { readLists } from "./whoCanSeeStore";
 
 /** `key`: the app's own sharing key, which travels in its package (`records.teamKey`). */
 export interface RolesSheet { scope: CollabScope; appId: string; name: string; key: string; /** The project the app is open in. */ project?: { id: string; name: string } }
 export const rolesSheet = signal<RolesSheet | null>(null);
 const KEY = /^[a-z0-9]{2,16}$/;
-/** Whether the window opened. An app's records are shared with the whole workspace, also when it is open in one of its projects. */
-export function openWhoCanDo(o: RolesSheet): boolean {
-  if (!o.scope.account || !o.scope.orgId || o.scope.capabilities.isPersonal || !KEY.test(o.key)) return false;
+/** Which records these are. Null where nothing can be shared. An app's records are shared with the whole workspace, also when it is open in one of its projects. */
+function recordsOf(o: RolesSheet): RolesSheet | null {
+  if (!o.scope.account || !o.scope.orgId || o.scope.capabilities.isPersonal || !KEY.test(o.key)) return null;
   // The records are the workspace's, also where the project is another one's: its people are listed, and it is the one named.
   const { projectId, sharedFrom: _shares, ...rest } = o.scope, { project, ...label } = o.scope.label;
-  rolesSheet.value = { ...o, scope: { ...rest, label, kind: "workspace" }, ...(o.scope.kind === "project" && projectId && project ? { project: { id: projectId, name: project } } : {}) };
-  return true;
+  return { ...o, scope: { ...rest, label, kind: "workspace" }, ...(o.scope.kind === "project" && projectId && project ? { project: { id: projectId, name: project } } : {}) };
+}
+/** Whether the window opened. */
+export function openWhoCanDo(o: RolesSheet): boolean {
+  const it = recordsOf(o);
+  if (it) rolesSheet.value = it;
+  return !!it;
 }
 export const closeWhoCanDo = (): void => { rolesSheet.value = null; };
 
@@ -49,3 +56,15 @@ async function send(o: RolesSheet, opsOf: (me: Me) => unknown[]): Promise<string
 export const sayRole = (o: RolesSheet, a: AppRoles, can: TeamLevel | null, person: { id: string; name: string } | null) => send(o, (me) => roleOps(a, me, can, person));
 /** The same for everybody and several people in one go. */
 export const sayLevels = (o: RolesSheet, a: AppRoles, all: TeamLevel, people: Parameters<typeof levelOps>[3]) => send(o, (me) => levelOps(a, me, all, people));
+
+/** The people of the workspace who may only look at an app's shared records, and the ones who do not see them, by id. Null where that is not
+ *  said: an app of Mini's own, one that shares nothing, and one whose maker nobody asked to keep it to some. */
+export async function readReach(scope: CollabScope, appId: string): Promise<{ looks: ReadonlySet<string>; blind: ReadonlySet<string> } | null> {
+  if (appId.startsWith("dev.mini.")) return null;
+  const { teamKey } = await api.appSource(appId), o = teamKey ? recordsOf({ scope, appId, name: "", key: teamKey }) : null;
+  if (!o) return null;
+  const [lists, app] = await Promise.all([readLists(o.scope), readApp(o)]);
+  if (!app.roles) return null;
+  const rows = personRows(lists, namesOf(o.scope), o.scope.self ?? null, app), ids = (can: TeamLevel) => new Set(rows.filter((r) => r.can === can).map((r) => r.id));
+  return { looks: ids("view"), blind: ids("none") };
+}
