@@ -515,6 +515,17 @@ describe("month", () => {
       expect(jobs.at(-1)?.due).toBe("2026-12-09T14:30");
     });
 
+    it("says why where the day does not fit what the table takes, and moves nothing", () => {
+      draw({ records: jobs, onMove: () => { throw Object.assign(new Error("The due cannot be before today."), { check: "due" }); } });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(texts("[data-mini-toast] span")).toEqual(["The due cannot be before today."]);
+      expect($("[data-mini-toast] button")).toBeNull();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
+    });
+
     it("goes along into the next month and the next year, and back with Undo", () => {
       const months: string[] = [];
       movable({ onMonth: (m: string) => months.push(m) });

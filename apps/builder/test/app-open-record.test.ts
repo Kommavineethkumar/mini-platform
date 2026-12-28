@@ -117,7 +117,9 @@ describe("an app without it", () => {
     const submit = () => p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
     field(0).value = "";
     submit();
-    expect(p.dialog().querySelector("[role=alert]").textContent).toBe("Give the name of the customer.");
+    // Beside the field, which has the focus again.
+    expect(p.dialog().querySelector("#f0-e").textContent).toBe("Give the name of the customer.");
+    expect(field(0).getAttribute("aria-invalid")).toBe("true");
     field(0).value = "Bo Lindh";
     field(2).checked = false;
     // The Agent changes another field while the form is open.
@@ -126,6 +128,41 @@ describe("an app without it", () => {
     submit();
     await vi.waitFor(() => expect(p.kv.get("tb:customers:c1")).toMatchObject({ name: "Bo Lindh", vip: false, stage: "New", tags: ["a", "b"], notes: "One.\nTwo." }));
     expect(p.shown()).toContain("CustomerBo Lindh");
+  });
+
+  it("a field says what does not fit as it is left, and what was typed is there again after the app was closed", async () => {
+    const tables = { visits: { one: "visit", title: "what", fields: { what: "text!", rating: "number", stage: "choice: New | Done" }, checks: { rating: "1 to 5" } } };
+    const html = `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script><script>mini.table("visits");</script></body></html>`;
+    const seed = { "tb:visits:v1": rec("v1", { what: "Garden", rating: 3, stage: "New" }) };
+    let p = await open('mini.table("visits");', seed, { table: "visits", record: "v1" }, html);
+    const type = (n: number, value: string, leave: boolean) => {
+      const el = p.dialog().querySelector(`#f${n}`);
+      el.value = value;
+      el.dispatchEvent(new (p.win as any).Event("input", { bubbles: true }));
+      if (leave) el.dispatchEvent(new (p.win as any).Event("focusout", { bubbles: true }));
+    };
+    const said = (n: number) => { const e = p.dialog().querySelector(`#f${n}-e`); return e.hidden ? "" : e.textContent; };
+    p.press("Edit");
+    type(1, "8", true);
+    expect(said(1)).toBe("The rating must be from 1 to 5.");
+    type(1, "4", false);
+    expect(said(1)).toBe("");
+    type(0, "Garden and shed", true);
+    await vi.waitFor(() => expect([...p.kv.keys()].filter((k) => k.startsWith("df:"))).toEqual(["df:visits:v1"]));
+    p = await open('mini.table("visits");', { ...Object.fromEntries(p.kv), "tb:visits:v1": rec("v1", { what: "Garden B", rating: 3, stage: "Done" }) }, { table: "visits", record: "v1" }, html);
+    p.press("Edit");
+    expect([0, 1, 2].map((n) => p.dialog().querySelector(`#f${n}`).value)).toEqual(["Garden and shed", "4", "Done"]);
+    expect(p.shown()).toMatch(/Your draft from .+ is back\. Only you see it\./);
+    expect(p.shown()).toContain("Changed meanwhile to “Garden B”. Saving puts yours back.");
+    p.press("Start over");
+    expect(p.dialog().querySelector("#f0").value).toBe("Garden B");
+    type(1, "5", true);
+    p.press("Cancel");
+    p.press("Edit");
+    expect(p.dialog().querySelector("#f1").value).toBe("3");
+    type(1, "5", true);
+    p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await vi.waitFor(() => expect(p.kv.get("tb:visits:v1")).toMatchObject({ what: "Garden B", rating: 5 }));
   });
 
   it("hostile text is text", async () => {
