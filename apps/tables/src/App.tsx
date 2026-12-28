@@ -19,7 +19,7 @@ import { readGiven } from "./made";
 import { appsSource } from "./appsSource";
 import { AppsView, viewItem, viewOfItem } from "./AppsView";
 import { AppsViewSetup } from "./AppsViewSetup";
-import type { ListedView } from "./appsView";
+import type { ListedView } from "./appsModel";
 import { useAnswerRoom, useSwapped } from "./motion";
 import { boardPath, useOnBoards } from "./onBoards";
 import { FollowLine, MOMENT, useFollowed } from "./Followed";

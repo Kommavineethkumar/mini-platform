@@ -8,7 +8,7 @@ import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
-import type { ListedView, MadeKind } from "./appsView";
+import type { ListedView, MadeKind } from "./appsModel";
 import type { Listed } from "./teamTables";
 import type { TeamTables } from "./useTeamTables";
 import type { TeamViews } from "./useTeamViews";

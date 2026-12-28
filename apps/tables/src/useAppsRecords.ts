@@ -2,7 +2,7 @@
 // changing one. A change shows at once. It goes back to what the app says when the app refused it, or has the new value itself.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppsSource, Changed, Fields, KindRead } from "./appsSource";
-import { type FromApp, kindId, type ListedView, type MadeKind, type MadeRecord, rolesOf, type Row, rowKeyOf, toRow } from "./appsView";
+import { type FromApp, kindId, type ListedView, type MadeKind, type MadeRecord, rolesOf, type Row, rowKeyOf, toRow } from "./appsModel";
 
 /** Undefined until they were asked for, null where they could not be. Nothing is asked for without a source. */
 export function useKinds(source: AppsSource | undefined, turn = 0): readonly MadeKind[] | null | undefined {

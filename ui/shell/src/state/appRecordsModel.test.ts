@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "./coreRooms";
 import { checkedFields, declaredKinds, movedOn, readSharing, rememberedKey, toRecord } from "./appRecordsModel";
 import { made } from "./appRecordsFixture";
+import type { AppRecordKind } from "@mini/types/appRecords";
 
-const kind = declaredKinds("local.repairs", "Repair desk", made())[0]!.kind;
+const kind = declaredKinds("local.repairs", "Repair desk", made())[0]?.kind as AppRecordKind;
 const entry = (value: unknown, id = "r1"): CoreEntry => ({ id, value, seq: 1, by: "u", at: 1 });
 
 describe("the kinds an app declares", () => {
@@ -24,7 +25,7 @@ describe("the kinds an app declares", () => {
     expect(declaredKinds("local.repairs", "Repair desk", null)).toEqual([]);
   });
   it("say no key when the app was built before, or says something else", () => {
-    for (const key of [null, "", "K3Y1", "a/b", "a".repeat(17), 5]) expect(declaredKinds("local.repairs", "Repair desk", made({}, key))[0]!.key).toBeUndefined();
+    for (const key of [null, "", "K3Y1", "a/b", "a".repeat(17), 5]) expect(declaredKinds("local.repairs", "Repair desk", made({}, key)).map((d) => d.key)).toEqual([undefined]);
   });
 });
 

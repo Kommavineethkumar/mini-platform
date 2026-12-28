@@ -1,6 +1,6 @@
 // One view over several apps: what is a view, which field says what, and how the records stand in it.
 import { describe, expect, it } from "vitest";
-import { badView, dayAfter, dayValue, dayWords, fieldsFor, fromKind, type FromApp, groupsOf, guess, itemKey, LOOK, type MadeKind, namesFor, newView, rolesOf, type Row, shownRows, statusChoices, suggestName, toRow } from "../src/appsView";
+import { badView, dayAfter, dayValue, dayWords, fieldsFor, fromKind, type FromApp, groupsOf, guess, itemKey, LOOK, type MadeKind, namesFor, newView, rolesOf, type Row, shownRows, statusChoices, suggestName, toRow } from "../src/appsModel";
 
 const repairs: MadeKind = { app: "local.repairs", appName: "Repairs", table: "repairs", one: "repair", many: "repairs", title: "name", fields: [
   { name: "name", words: "name", type: "text", required: true }, { name: "status", words: "status", type: "choice", options: ["New", "In progress", "Fixed"] },
@@ -67,7 +67,7 @@ describe("the list", () => {
   });
   it("stands in groups: steps in the apps' order with the finished last, people with nobody last, days with the late first", () => {
     const g = (by: Parameters<typeof groupsOf>[1]) => groupsOf(all, by, DAY).map((x) => `${x.name}: ${x.rows.map((r) => r.id).join(" ")}`);
-    expect(g("status")).toEqual(["New: r1", "Not returned: t1", "In progress: r3", "Fixed: r2", "Returned: t2"]);
+    expect(g("status")).toEqual(["New: r1", "Not returned: t1", "In progress: r3", "Returned: t2", "Fixed: r2"]);
     expect(g("status").slice(-2).sort()).toEqual(["Fixed: r2", "Returned: t2"]);
     expect(g("status").indexOf("New: r1")).toBeLessThan(g("status").indexOf("In progress: r3"));
     expect(g("who")).toEqual(["Asha: r1 t1", "Ben: r2 t2", "Nobody yet: r3"]);

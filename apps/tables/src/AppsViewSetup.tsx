@@ -3,7 +3,7 @@
 import { AppIcon, BusyButton, Button, Checkbox, Dialog, Field, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { appIcon } from "./AppsRow";
-import { fieldsFor, fromKind, type FromApp, kindId, type ListedView, type MadeKind, MOST_KINDS, newView, type Role, ROLES, rolesOf, suggestName, upper, viewName } from "./appsView";
+import { fieldsFor, fromKind, type FromApp, kindId, type ListedView, type MadeKind, MOST_KINDS, newView, type Role, ROLES, rolesOf, suggestName, upper, viewName } from "./appsModel";
 import type { TeamViews } from "./useTeamViews";
 import { roomWords } from "./useTeamRoom";
 

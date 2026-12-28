@@ -70,7 +70,7 @@ async function look(place: Place): Promise<Shared[]> {
       try {
         const { app, version, all } = next, key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
         const sharing = key && readSharing(await readTeamRoom(place.scope, app, `${key}.sharing`));
-        if (key && sharing && sharing.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people })));
+        if (key && sharing?.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people })));
       } catch (e) { if (!roomClosed(e)) failed++; }
     }
   };
@@ -153,7 +153,7 @@ async function namesIn(scope: CollabScope): Promise<readonly string[]> {
 
 const findShared = async (place: Place, of: { app: string; table: string }, fresh = false): Promise<Shared | null | undefined> => {
   const all = await sharedHere(place, fresh);
-  return all && all.find((s) => s.kind.app === of.app && s.kind.table === of.table);
+  return all?.find((s) => s.kind.app === of.app && s.kind.table === of.table);
 };
 
 export async function readRecords(ctx: FrameCtx, of: { app: string; table: string }): Promise<AppRecordsRead> {
@@ -242,7 +242,7 @@ export function wireAppRecords(): void {
   handleCentrally("appRecords.kinds", (ctx, msg) => {
     const place = placeFor(ctx);
     if (place && !askers.has(ctx)) askers.set(ctx, new Set());
-    void (place ? sharedHere(place) : Promise.resolve([])).then((all): readonly AppRecordKind[] | null => all && all.map((s) => s.kind)).then((kinds) => post(ctx, { type: "appRecords.kinds.result", re: msg.id, kinds }));
+    void (place ? sharedHere(place) : Promise.resolve([])).then((all): readonly AppRecordKind[] | null => all?.map((s) => s.kind) ?? null).then((kinds) => post(ctx, { type: "appRecords.kinds.result", re: msg.id, kinds }));
   });
   handleCentrally("appRecords.read", (ctx, msg) => { void readRecords(ctx, msg).catch(() => NO_APP_RECORDS).then((read) => post(ctx, { type: "appRecords.read.result", re: msg.id, read })); });
   handleCentrally("appRecords.change", (ctx, { id, type: _type, ...c }) => {

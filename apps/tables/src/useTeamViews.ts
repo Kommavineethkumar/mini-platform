@@ -1,8 +1,8 @@
-// The views over several apps that the team keeps together (appsView.ts): the list, making one, changing what is in it, and taking one
+// The views over several apps that the team keeps together (appsModel.ts): the list, making one, changing what is in it, and taking one
 // off. No record of any app is in this room.
 import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
-import { type AppsView, badView, type ListedView, viewIdOf, viewKey, VIEWS_ROOM } from "./appsView";
+import { type AppsView, badView, type ListedView, viewIdOf, viewKey, VIEWS_ROOM } from "./appsModel";
 import { mayTakeOff } from "./teamTables";
 import { placeName, useTeamRoom } from "./useTeamRoom";
 

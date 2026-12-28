@@ -1,7 +1,7 @@
-// Where the records of a view over several apps come from (appsView.ts): the apps the team made in Builder that share their records with
+// Where the records of a view over several apps come from (appsModel.ts): the apps the team made in Builder that share their records with
 // the workspace. Mini's window reads and changes them with the person's own access (`mini.appRecords`, CONTRACT § 5).
 import { type AppFieldValue, type AppRecordChanged, type AppRecordsRead, mini } from "@mini/sdk";
-import type { MadeKind } from "./appsView";
+import type { MadeKind } from "./appsModel";
 
 /** How a kind of record stands here: as Mini says, or not known yet. */
 export type KindRead = Omit<AppRecordsRead, "state"> & { state: AppRecordsRead["state"] | "loading" };

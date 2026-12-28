@@ -4,7 +4,7 @@ import { AppIcon, Avatar, Button, DateField, DateTimeField, Field, Icon, MenuIte
 import { type AppFieldValue, mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
 import type { Fields } from "./appsSource";
-import { dayAfter, dayValue, dayWords, isLate, plainName, type Role, type Row, statusChoices, upper } from "./appsView";
+import { dayAfter, dayValue, dayWords, isLate, plainName, type Role, type Row, statusChoices, upper } from "./appsModel";
 import { Chip } from "./views/Chip";
 
 export const appIcon = (app: string): string => `${mini.hostUrl.replace(/\/+$/, "")}/api/v1/apps/${encodeURIComponent(app)}/icon`;
@@ -75,9 +75,9 @@ function Day({ row, day, timed, required, label, onPick }: { row: Row; day: stri
   const was = row.day ? (timed ? `${row.day}T${row.time || "09:00"}` : row.day) : "", [value, setValue] = useState(was);
   const go = () => { const [d = "", t = ""] = value.split("T"); if (d && value !== was) onPick(d, t.slice(0, 5)); };
   const soon = [["Today", day], ["Tomorrow", dayAfter(day, 1)], ["In a week", dayAfter(day, 7)]] as const;
-  return <div class="ap-pick" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); go(); } }}>
+  return <form class="ap-pick" onSubmit={(e) => { e.preventDefault(); go(); }}>
     {timed ? <DateTimeField label={label} value={value} onInput={setValue} /> : <DateField label={label} value={value} onInput={setValue} />}
     <div class="ap-days">{soon.map(([words, d]) => <Button key={d} size="sm" onClick={() => onPick(d, row.time)}>{words}</Button>)}</div>
-    <div class="ap-days ap-do">{row.day && !required ? <Button size="sm" kind="ghost" onClick={() => onPick("", "")}>No date</Button> : <span />}<Button size="sm" kind="primary" disabled={!value || value === was} onClick={go}>Set the date</Button></div>
-  </div>;
+    <div class="ap-days ap-do">{row.day && !required ? <Button size="sm" kind="ghost" onClick={() => onPick("", "")}>No date</Button> : <span />}<Button size="sm" kind="primary" type="submit" disabled={!value || value === was}>Set the date</Button></div>
+  </form>;
 }

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Asked, AppsRow, Change } from "./AppsRow";
 import { AppsViewSetup } from "./AppsViewSetup";
 import type { AppsSource, Fields } from "./appsSource";
-import { type By, groupsOf, isBy, itemKey, type ListedView, LOOK, type Look, type MadeKind, namesFor, plainName, type Row, shownRows, today, upper } from "./appsView";
+import { type By, groupsOf, isBy, itemKey, type ListedView, LOOK, type Look, type MadeKind, namesFor, plainName, type Row, shownRows, today, upper } from "./appsModel";
 import { huesAmong } from "./hues";
 import type { Store } from "./keep";
 import { told, useOnShow } from "./told";
