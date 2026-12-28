@@ -463,7 +463,7 @@ export function recordChooser(doc: Document, say: { one: string; many: string },
     "label small{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)));color:var(--muted);overflow-wrap:anywhere}",
     "input{flex:none;width:1.1rem;height:1.1rem;margin:0;accent-color:var(--accent);outline:none}",
     // On Linux the browser draws an empty one white, also in the dark.
-    "input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}",
+    "input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}", // style-ok: a tick box in the made app, as round as the browser's own
     "footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px);border-top:1px solid var(--border,var(--hair))}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",
