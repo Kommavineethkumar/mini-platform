@@ -8,7 +8,8 @@
 // Pure: who can be asked, whom a text asks, what a thread says, and the words of the notice. Reading, writing and telling them is
 // useAsks.ts.
 import { mentionToken } from "@mini/sdk/conversations";
-import { userAddress } from "@mini/types";
+import { userAddress, type ChatMessage } from "@mini/types";
+import { repliesTo } from "./frameLooks";
 import type { Ask, Author, ThreadId, ThreadView } from "./feedback";
 
 export interface AskPerson { id: string; name: string; email?: string }
@@ -70,16 +71,30 @@ export function insertName(text: string, at: { start: number; query: string }, l
   return { text: text.slice(0, at.start) + name + text.slice(at.start + 1 + at.query.length), caret: at.start + name.length };
 }
 
+/**
+ * The threads, each with what the person it asks answered from their inbox. The question reached them as a line of the board's chat, so a
+ * reply there answers it, and nobody has to say it a second time on the board. A thread nobody answered that way is the same object.
+ */
+export function withReplies(views: readonly ThreadView[], items: readonly ChatMessage[]): ThreadView[] {
+  const notes = new Map(views.flatMap((v) => (v.value.ask ? [...(v.value.ask.earlier ?? []), v.value.ask.note].map((n) => [n, v.id as string] as const) : [])));
+  const replies = notes.size ? repliesTo(notes, items) : null;
+  if (!replies?.size) return views as ThreadView[];
+  return views.map((v) => {
+    const last = replies.get(v.id)?.filter((r) => r.by === v.value.ask?.to.id).at(-1), text = last && oneLine(last.body.replace(/@\{[^{}\s]+\}/g, " ")).replace(/^[\s,.:;]+/, "");
+    return last && text ? { ...v, inbox: { text, at: last.at } } : v;
+  });
+}
+
 export type AskState = "waiting" | "on" | "answered";
 
 /** Where a thread's ask stands, or null when nobody is asked. A resolved thread is finished: nobody is waited for. */
-export function askState(v: Pick<ThreadView, "value" | "replies">): AskState | null {
+export function askState(v: Pick<ThreadView, "value" | "replies" | "inbox">): AskState | null {
   const a = v.value.ask;
   if (!a || v.value.resolved) return null;
   const from = a.after === undefined ? 0 : v.replies.findIndex((r) => r.id === a.after) + 1;
   // The reply they were asked after has not come yet (0): only what they wrote since counts.
   const since = a.after !== undefined && !from ? v.replies.filter((r) => r.value.created >= a.at) : v.replies.slice(from);
-  if (since.some((r) => r.value.author.id === a.to.id)) return "answered";
+  if (v.inbox || since.some((r) => r.value.author.id === a.to.id)) return "answered";
   return a.on === undefined ? "waiting" : "on";
 }
 

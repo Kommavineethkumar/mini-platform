@@ -151,6 +151,8 @@ export interface ThreadView {
   pending?: true;
   /** The frame is gone (deleted, or no longer a frame): the thread stays, marked, and comes back with the frame. */
   orphan: boolean;
+  /** What the person asked last wrote in answer from their inbox (asks.ts `withReplies`), where it is a line of the board's chat. */
+  inbox?: { text: string; at: number };
 }
 
 /**

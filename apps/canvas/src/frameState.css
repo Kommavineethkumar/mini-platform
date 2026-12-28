@@ -4,6 +4,12 @@
 /* Ready to look at asks for someone; Agreed is settled. Their words and icons say it too, and one that changed since is quiet again. */
 .canvas-app .state-mark[data-state="ready"]:not([data-changed]) { color: var(--ink); }
 .canvas-app .state-mark[data-state="agreed"]:not([data-changed]), .canvas-app button.state-mark[data-state="agreed"]:not([data-changed]):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ok-ink); }
+/* Waiting for this person, or for changes, asks for more than a frame that is only ready. */
+.canvas-app .state-mark[data-look="mine"] { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.canvas-app .state-mark[data-look="changes"], .canvas-app button.state-mark[data-look="changes"]:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--warn-ink); }
+/* Who looked, in small faces that lie over each other. */
+.canvas-app .state-faces { display: inline-flex; flex: none; padding-inline-start: var(--sp-05); }
+.canvas-app .state-faces > * { margin-inline-start: -2px; box-shadow: 0 0 0 1px var(--pop); }
 /* No room for the words beside the name: the icon stays, and the button's name says the rest. */
 .canvas-app .state-mark[data-small] { width: calc(var(--sp-4) + var(--sp-05)); padding: 0; justify-content: center; }
 .canvas-app .state-mark[data-small] > span { display: none; }

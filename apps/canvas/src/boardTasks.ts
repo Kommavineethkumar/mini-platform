@@ -66,8 +66,9 @@ const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800
 export const canBeTask = (s: Shape | undefined): boolean => isBox(s) && !thingOf(s, false) && (s.kind === "frame" || !!oneLine(textOf(s) ?? "") || !!cardOf(s));
 
 /** The first line is the task, and what follows, or did not fit, its notes. */
-export function taskWords(s: Shape | undefined): { title: string; notes: string } {
-  const lines = (cardOf(s)?.title ?? (s ? textOf(s) : "") ?? "").split("\n"), first = lines.findIndex((l) => oneLine(l));
+export const taskWords = (s: Shape | undefined): { title: string; notes: string } => wordsAsTask(cardOf(s)?.title ?? (s ? textOf(s) : "") ?? "");
+export function wordsAsTask(text: string): { title: string; notes: string } {
+  const lines = text.split("\n"), first = lines.findIndex((l) => oneLine(l));
   if (first < 0) return { title: "", notes: "" };
   const line = oneLine(lines[first] ?? ""), long = line.length > TITLE_MAX;
   const rest = lines.slice(first + 1).join("\n").trim();
@@ -75,6 +76,14 @@ export function taskWords(s: Shape | undefined): { title: string; notes: string 
     title: long ? `${cut(line, TITLE_MAX - 1).trimEnd()}…` : line,
     notes: cut([long ? line : "", rest].filter(Boolean).join("\n\n"), NOTES_MAX),
   };
+}
+
+/** A task of a comment (feedback.ts) is kept as one of a shape is, under the comment's own id, which no shape has. A Canvas that does not know of these finds no such shape and shows nothing of it. */
+export const isThreadLink = (id: string): boolean => /^t:[a-z0-9]{8,32}$/.test(id);
+/** What a comment gives its task: its words, and where they were said. */
+export function threadWords(text: string, who: string, frame: string): { title: string; notes: string } {
+  const { title, notes } = wordsAsTask(text), from = `From ${who}’s comment on “${cut(oneLine(frame), 120)}”.`;
+  return { title, notes: cut([notes, from].filter(Boolean).join("\n\n"), NOTES_MAX) };
 }
 
 // ------------------------------------------------------------------ what the Board says
