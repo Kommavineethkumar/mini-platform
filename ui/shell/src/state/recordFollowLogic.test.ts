@@ -1,7 +1,7 @@
 // "Tell me what is new" on a record of a made app: the choice as it is kept, and the rows it makes of what teammates did.
 import { expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { madeOf } from "./inboxLogic";
+import { group, madeOf } from "./inboxLogic";
 import { rowsMade } from "./inboxAppsLogic";
 import { changedIn, changedWords, FOLLOWS_MAX, followKey, followRowsOf, NO_FOLLOWS, overFor, parseFollows, parsePast, pastOf, removedIn, together, withFollow, withoutFollows, type Follow, type FollowTable, type Past } from "./recordFollowLogic";
 
@@ -21,6 +21,17 @@ it("says who changed the record and what it holds now, and never a change of one
   expect(rows(past([change({ at: NOW - 20 * DAY, began: NOW - 20 * DAY })]), [], follow({ at: NOW - 30 * DAY }))).toEqual([]);
   // Somebody who left is still named by the Portal; one nobody can name is a teammate.
   expect(words(rows(past([change({ by: "gone" }), change({ seq: 4, by: "nobody", began: NOW - 30 * MIN, at: NOW - 30 * MIN })])))).toEqual(["Gil Moss changed Acme in Leads: Stage: Won", "A teammate changed Acme in Leads: Stage: Won"]);
+});
+
+it("says in one row what two teammates did, what was said before what was changed", () => {
+  const two = past([change(), change({ seq: 4, by: "gone", began: NOW - 9 * MIN, at: NOW - 8 * MIN, before: { due: "" }, after: { value: 40 } })]);
+  const row = (r: ReturnType<typeof rows>) => group(null, r, NOW)[0]?.items[0];
+  expect(row(rows(two))).toMatchObject({ who: "Ben Ode", said: "Stage: Won", also: { who: "Gil Moss", words: "Value: 40" }, count: 2 });
+  expect(row(rows(two))?.label).toContain("Gil Moss: Value: 40.");
+  expect(row(rows(past([change({ at: NOW - MIN }), change({ seq: 4, by: "gone", began: NOW - 2 * MIN, at: NOW - 2 * MIN })]), [comment("c1", { at: NOW - 9 * MIN })]))?.also).toEqual({ who: "Ben Ode", words: "They called" });
+  // One change says itself, and what was read already is told no more.
+  expect(row(rows(past([change()])))?.also).toBeUndefined();
+  expect(row(rows(two).map((i, n) => (n ? { ...i, note: { ...i.note, readAt: NOW } } : i)))?.also).toBeUndefined();
 });
 
 it("names what changed in words: values that are short, only the name of what is long, and at most four", () => {

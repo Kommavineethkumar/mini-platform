@@ -122,6 +122,12 @@ describe("for more or fewer people", () => {
     expect(times("salt to taste", 5)).toBe("salt to taste");
     expect(times("For the sauce:", 5)).toBe("For the sauce");
   });
+  it("says many pinches in teaspoons", () => {
+    expect(times("1 pinch salt", 4)).toBe("4 pinches salt");
+    expect(times("1 pinch salt", 12)).toBe("¾ tsp salt");
+    expect(times("2 pinches salt", 24)).toBe("1 tbsp salt");
+    expect(times("9 pinches salt", 1 / 3)).toBe("3 pinches salt");
+  });
   it("is never far off", () => {
     for (const unit of ["cup", "tbsp", "tsp", "g", "ml", "oz"] as const) for (const by of [0.25, 1 / 3, 0.5, 0.75, 1.25, 1.5, 2, 3, 5, 12]) for (const n of [1, 1.5, 2, 3, 10, 100]) {
       const r = scaleAmount({ min: n }, unit, by), base = (x: number, u: typeof r.unit): number => x * ({ cup: 48, tbsp: 3, tsp: 1, kg: 1000, l: 1000, lb: 16 } as Record<string, number>)[u ?? ""] || x;
