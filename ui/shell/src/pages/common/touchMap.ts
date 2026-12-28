@@ -1,6 +1,6 @@
 // "What it can touch" (design hub top ten #8): the capabilities an app asks for, laid out as fixed tiles grouped by
 // the area of Mini or the computer they reach. Pure data over capabilityInfo; CapabilityMap.tsx draws it.
-import type { CapabilityRequest, Grant } from "@mini/types";
+import { actionInApp, type CapabilityRequest, type Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
@@ -93,7 +93,7 @@ export function actionsByApp(ids: readonly string[]): AppActions[] {
   const add = (app: string, id: string, words: string) => byApp.set(app, [...(byApp.get(app) ?? []), { id, words }]);
   for (const id of ids) {
     const n = known[id];
-    if (n) { add(n.app, id, /^\p{Lu}(?!\p{Lu})/u.test(n.title) ? n.title.charAt(0).toLowerCase() + n.title.slice(1) : n.title); continue; }
+    if (n) { add(n.app, id, actionInApp(n)); continue; }
     const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
     const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
     add(name, id, rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any");

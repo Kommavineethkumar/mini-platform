@@ -176,6 +176,7 @@ async fn looking_needs_no_more_than_the_install_and_each_kind_of_change_is_asked
     assert!(t.page().await["kinds"][0]["changedAt"].is_null(), "a change the other app turned down is none");
     let (q, (st, r)) = t.ask(ADD, "allow_always").await;
     assert_eq!((st, q["summary"].as_str()), (200, Some("Job sheet wants to change “Clients” in Client book")), "{r}");
+    assert_eq!(q["detail"]["card"]["what"]["sub"], "Add a client", "{q}");
     assert_eq!((t.call(ADD).await.0, t.asked().await), (200, 0), "one yes is enough");
     // What the whole team sees, and taking away, are not in that yes.
     let (q, (st, _)) = t.ask(TEAM, "allow_once").await;

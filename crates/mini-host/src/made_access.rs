@@ -245,10 +245,11 @@ fn yes(other: &InstalledApp, kind: &str, title: &str, reach: &str) -> Value {
 fn is_for(c: &Value, app: &str, kind: &str) -> bool {
     c["app"] == json!(app) && c["kind"] == json!(kind)
 }
-/// What a yes covers, in the other app's own words: "Add a client, Change a client".
+/// What a yes covers, in the other app's own words: "Add a client, change a client".
 fn takes(other: &InstalledApp, kind: &str, reach: &str) -> String {
-    let all: Vec<&str> = other.manifest.actions.iter().filter(|a| a.side_effect != SideEffect::None && reach_of(a.side_effect) == reach && kind_of(&other.id, &a.id) == kind).map(|a| a.title.as_str()).take(6).collect();
-    all.join(", ")
+    let named = |a: &ActionDef| invoke_scope::in_app(&invoke_scope::ActionName { app: other.manifest.name.clone(), title: a.title.clone() });
+    let all: Vec<String> = other.manifest.actions.iter().filter(|a| a.side_effect != SideEffect::None && reach_of(a.side_effect) == reach && kind_of(&other.id, &a.id) == kind).map(named).take(6).collect();
+    capital(&all.join(", "))
 }
 fn kind_of(app: &str, action: &str) -> String {
     parts(action).filter(|(a, _)| a == app).map_or_else(|| WHOLE.to_string(), |(_, k)| k)
