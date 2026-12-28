@@ -214,7 +214,7 @@ updates("a computer whose Mini is from before keeps its own records and takes no
     await until("the line on the laptop", () => b.bar());
     b.deals.add({ name: "Birch", stage: "New" });
     await new Promise((r) => setTimeout(r, 2500));
-    console.log("LAPTOP", b.list(), "|", b.bar(), "|", a.list());
+    expect([b.list(), b.bar(), a.list()]).toEqual(["Birch New -", expect.not.stringContaining("other computers"), "Acme New -"]);
     await b.close();
 
     await laptop.update();
