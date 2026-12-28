@@ -282,7 +282,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     const say = () => {
       const s = steps[at];
       if (!s) return;
-      const left = mine(), i = left.indexOf(at), last = i === left.length - 1;
+      const left = maker ? steps.map((_, n) => n) : mine(), i = left.indexOf(at), last = i === left.length - 1;
       const put = (q: string, words: string) => { const el = get(q); if (el.textContent !== words) el.textContent = words; el.hidden = !words; };
       put("h2", s.title);
       put("#p", s.text);

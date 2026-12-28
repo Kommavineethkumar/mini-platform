@@ -247,7 +247,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
                   <b>{tour?.off ? "No tour" : "A short tour"}</b>
                   <span class="muted">{tour?.off ? "People who open it for the first time are not shown around." : lostSteps ? `${lostSteps === 1 ? "One step points" : `${lostSteps} steps point`} at a part the app no longer has, so people skip ${lostSteps === 1 ? "it" : "them"}.` : "Shown once, when someone opens an app you shared for the first time."}</span>
                 </div>
-                <Button size="sm" label="See or change the tour" onClick={() => { onClose(); onTour(); }}>{tour?.off ? "Change" : "See it"}</Button>
+                <Button size="sm" onClick={() => { onClose(); onTour(); }}>{tour?.off ? "Change the tour" : "See the tour"}</Button>
               </div>
             </div>
           </Section>
