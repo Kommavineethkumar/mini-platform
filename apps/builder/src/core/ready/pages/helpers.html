@@ -85,6 +85,7 @@
 const TABLES = { jobs: mini.table("jobs"), names: mini.table("names") };
 const PARTS = { jobs: [["names", "job"]] };
 const WHO = { jobs: ["lead"], names: ["who"] };
+const HOLDS = { jobs: "lead" };
 // "since" is when somebody said yes: whoever was first has the place.
 const QUIET = { names: ["title", "job", "since"] };
 const MOMENTS = { jobs: { until: "time" } };

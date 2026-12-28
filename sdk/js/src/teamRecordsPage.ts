@@ -238,7 +238,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
         await team.many(t, part.map((m) => {
           const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
           return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
-        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
+        }), (i) => { const m = part[i]; if (!m) return; held[!m.to ? "removed" : m.from ? "changed" : "added"]++; if (m.to) { const value = outgoing(t, m.to), was = m.from ? seen(t).get(m.to.id) : undefined; seen(t).set(m.to.id, value); if (hand && was) kept({ table: t, id: m.to.id }, was, value); } else seen(t).delete(m.from?.id ?? ""); saved([m]); }).finally(told);
       }
     },
     sharing() {
@@ -318,7 +318,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
-  const shown: TeamShown = { ...told, hand: (on, to) => { told.hand(on, to ?? personOn(team, o.words, on)); handed?.(on); } };
+  const shown: TeamShown = { ...told, hand: (on, to, note) => { told.hand(on, to ?? personOn(team, o.words, on), note); handed?.(on); } };
   let kept: Parameters<NonNullable<BarApp["onKept"]>>[0] | undefined;
   let counts: (() => void) | undefined;
   let missing: Parameters<NonNullable<BarApp["onMissing"]>>[0] | undefined;
