@@ -2,6 +2,7 @@
 // own declaration. All of it is read from the host's list of actions, where an app made in Builder says
 // `x-record` beside its list (apps/builder/src/core/app/records.ts `recordWords`). An app's words are text to show, nothing more:
 // they are cut to one short line, and a table that does not say itself in the expected shape is not offered. Pure.
+import { plainLong } from "@mini/types/plainLong";
 import { type RepeatPlan, readRepeatPlan } from "@mini/types/recordRepeat";
 import { readSteps, type Step, STEP_LIMITS } from "@mini/types/recordSteps";
 import { type RecordRule, readRules } from "@mini/types/recordRules";
@@ -111,7 +112,9 @@ export const tableOf = (tables: readonly MadeTable[], appId: string, table: stri
 
 /** A record that a teammate may have written, as its table says it: a field that is not of its kind reads as empty. */
 export function recordName(t: MadeTable, value: unknown): string {
-  return (isRecord(value) ? appLine(value[t.title], 120) : "") || `${upper(t.one)} without a name`;
+  const said = isRecord(value) ? value[t.title] : "";
+  // One named by a long text goes by its words, without the marks of its headings and lists.
+  return appLine(typeof said === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plainLong(said) : said, 120) || `${upper(t.one)} without a name`;
 }
 /** What any record of a table is called, where not everyone may see which one: "A request". */
 export const anyName = (t: Pick<MadeTable, "one">): string => `${/^[aeiou]/i.test(t.one) ? "An" : "A"} ${t.one}`;

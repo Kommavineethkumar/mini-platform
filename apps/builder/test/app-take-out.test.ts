@@ -133,6 +133,7 @@ describe("the screen to print or save", () => {
     // What a record does not have takes no room on the paper.
     expect(h.printed[0]?.text).toContain("BirchStageNew");
     expect(h.printed[0]?.css).not.toContain("landscape");
+    expect(h.all(".out .sub").map((e) => e.textContent).join(" ")).toContain("Save as .csv instead. Notes are plain words in it.");
     await h.press("Save as .csv instead");
     await wait(() => expect(h.p.saved).toHaveLength(1));
     expect(await h.p.saved[0]?.text()).toContain("Company,Stage,Follow up\r\n");
