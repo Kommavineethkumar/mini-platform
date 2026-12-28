@@ -287,9 +287,19 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
       const i = el as HTMLInputElement;
       return i.placeholder || (i.type === "submit" || i.type === "button" ? i.value : "");
     }
-    const t = (el.textContent || "").replace(/\s+/g, " ").trim();
-    return t.length > 40 ? `${t.slice(0, 39)}…` : t;
+    // Words of two blocks are two words, also where the page has no space between them.
+    const walk = doc.createTreeWalker(el, 4);
+    let t = "", was: Element | null = null;
+    for (let n = walk.nextNode(); n && t.length < 200; n = walk.nextNode()) {
+      const at = n.parentElement?.closest("address,article,aside,button,dd,div,dt,fieldset,footer,form,h1,h2,h3,h4,h5,h6,header,label,li,main,nav,ol,option,p,script,section,style,summary,table,td,th,tr,ul") ?? el;
+      if (at.matches("script,style")) continue;
+      if (was && at !== was) t += " ";
+      was = at;
+      t += n.nodeValue || "";
+    }
+    return cut(t);
   };
+  const cut = (words: string) => { const t = words.replace(/\s+/g, " ").trim(); return t.length > 40 ? `${t.slice(0, 39)}…` : t; };
   const pathOf = (el: Element): string => {
     const parts: string[] = [];
     let node: Element | null = el;
@@ -406,14 +416,15 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
     let all: Element[] | undefined;
     parts.slice(0, 11).forEach((p, i) => {
       if (typeof p?.path !== "string") return;
-      const same = (el: Element) => kindOf(el) === p.kind && wordsOf(el) === p.text;
+      // What was pointed at in an earlier version of Builder has the words of its blocks run together.
+      const same = (el: Element) => kindOf(el) === p.kind && (wordsOf(el) === p.text || cut(el.textContent || "") === p.text);
       let el = find(p.path);
       if (!el || !same(el)) {
         if (!all) all = Array.from(doc.body.querySelectorAll("*")).filter((x) => pick(x) === x);
         const named = p.text ? all.filter(same) : [];
         el = named.length === 1 ? named[0] : null;
       }
-      if (el) found.push({ i, kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html: el.outerHTML.split(' tabindex="00"').join("").slice(0, 200) });
+      if (el) found.push({ i, kind: p.kind, text: p.text, path: pathOf(el), html: el.outerHTML.split(' tabindex="00"').join("").slice(0, 200) });
     });
     if (found.length) post({ type: "located", found });
     // An app may draw its rows a moment after it opens.

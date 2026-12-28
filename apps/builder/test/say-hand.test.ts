@@ -19,7 +19,7 @@ describe("what is done at once", () => {
     expect(does("red")).toEqual({ look: { color: "#d92d20" } });
     expect(does("make it red", button)).toEqual({ look: { background: "#d92d20" } });
     expect(does("give it a yellow background", button)).toEqual({ look: { background: "#f5cd47" } });
-    expect(does("change the background to green", card)).toEqual({ look: { background: "#1f8241" } });
+    expect(does("change the background to green", card)).toEqual({ look: { background: "#1f82412e" } });
     expect(does("change the text color to teal")).toEqual({ look: { color: "#0f7f79" } });
     expect(does("change the text to teal")).toEqual({ look: { color: "#0f7f79" } });
     expect(does("red text")).toEqual({ look: { color: "#d92d20" } });
@@ -86,6 +86,18 @@ describe("what is left to the model", () => {
   });
   it("a button that loses its background keeps words that can be read", () => {
     expect(does("no background", button)).toEqual({ look: { background: "transparent", color: "var(--text)" } });
+  });
+});
+
+describe("a color behind a part that holds others", () => {
+  it("is a soft one, so what is in it still reads, on a light page and on a dark one", () => {
+    expect(does("make it red", card)).toEqual({ look: { background: "#d92d202e" } });
+    expect(sayHand("make it red", card)?.says).toBe("makes the background a soft red");
+    expect(does("yellow background", card)).toEqual({ look: { background: "#f5cd472e" } });
+  });
+  it("is one of the app's own only where the words read on it, and any other goes to the model", () => {
+    expect(does("make it the sand color", card)).toEqual({ look: { background: "var(--sand)" } });
+    for (const ask of ["make it black", "make it #d92d20", "make it the text color"]) expect(sayHand(ask, card)).toBeNull();
   });
 });
 

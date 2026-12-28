@@ -211,6 +211,16 @@ describe("the pointer inside the preview", () => {
     expect(got[0]?.html).toBe("<h1>Habits</h1>");
   });
 
+  it("keeps the words of two blocks apart in the name of a part, and still finds one named before it did", () => {
+    const { posted, cmd } = boot();
+    document.body.innerHTML = "<main><section><h2>Open</h2><p>To<b>day</b>.</p></section></main>";
+    cmd("point", { on: true });
+    (document.querySelector("section") as HTMLElement).click();
+    expect(posted[0]).toMatchObject({ kind: "area", text: "Open Today." });
+    cmd("locate", { parts: [{ path: "main > section", kind: "area", text: "OpenToday." }] });
+    expect(posted.find((m) => m.type === "located")?.found).toMatchObject([{ i: 0, text: "OpenToday.", path: "body > main > section" }]);
+  });
+
   it("ignores commands from anywhere but the parent on its own channel", () => {
     const { posted } = boot();
     window.dispatchEvent(new MessageEvent("message", { data: { mini_preview_cmd: 1, channel: "c1", type: "point", on: true } }));

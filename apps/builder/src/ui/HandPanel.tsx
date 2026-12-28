@@ -9,7 +9,7 @@ import { listFull, type Pointed, pinLabel, pointedName, tweaksFor } from "../cor
 import { sayHand } from "../core/sayHand";
 import { type Part, type PartText, readPart } from "../core/handFrame";
 import {
-  applyHand, type AttrName, type HandLook, type HandOp, handMade, sameTag, handSays, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
+  applyHand, type AttrName, type HandLook, type HandOp, handMade, sameTag, handSays, isSoft, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
 } from "../core/hand";
 import { isHex } from "../core/app/look";
 import { arrange, NEW_PARTS, type NewPart, whyFixed } from "../core/arrange";
@@ -547,7 +547,7 @@ function Look({ hand, part, onStyle }: { hand: HandState; part: Part; onStyle?: 
 const near = (n: number) => (n < 4 ? "0" : n < 12 ? "8" : n < 40 ? "16" : "999");
 
 function Colours({ label, value, now, palette, none = false, onPick }: { label: string; value: string | undefined; now: string; palette: readonly (PaletteName & { drawn: string })[]; none?: boolean; onPick: (v: string | undefined) => void }) {
-  const own = value !== undefined && isHex(value), named = palette.find((p) => value === `var(${p.name})`);
+  const own = value !== undefined && (isHex(value) || isSoft(value)), named = palette.find((p) => value === `var(${p.name})`);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of colors, each of which can be taken back, not a form's set of fields
     <div class="bd-hand-row bd-hand-colours" role="group" aria-label={label}>
@@ -560,7 +560,7 @@ function Colours({ label, value, now, palette, none = false, onPick }: { label: 
         ))}
         <label class="bd-hand-swatch bd-hand-own" title="Any color" data-on={own ? "" : undefined} style={{ "--swatch": own ? value : "var(--fill2)" }}>
           {!own && <Icon name="plus" size={14} />}
-          <input type="color" aria-label={`${label}: any color`} value={own ? value : toHex(now)} onInput={(e) => { const v = e.currentTarget.value.toLowerCase(); if (isHex(v)) onPick(v); }} />
+          <input type="color" aria-label={`${label}: any color`} value={own ? value.slice(0, 7) : toHex(now)} onInput={(e) => { const v = e.currentTarget.value.toLowerCase(); if (isHex(v)) onPick(v); }} />
         </label>
       </div>
     </div>

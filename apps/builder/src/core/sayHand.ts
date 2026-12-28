@@ -38,6 +38,9 @@ export interface SayPart {
 // style-ok: colors a person asks for by name in their own app
 const COLOURS: Record<string, string> = { red: "#d92d20", orange: "#c2570c", yellow: "#8f6a00", green: "#1f8241", teal: "#0f7f79", blue: "#2f6fdb", purple: "#8a4fd8", violet: "#8a4fd8", pink: "#cf3a85", brown: "#96633b", gray: "#737780", grey: "#737780", black: "#000000", white: "#ffffff" }; // style-ok: as above
 const YELLOW_FILL = "#f5cd47"; // style-ok: as above
+/** How much of a color goes behind a part that holds others (as #rrggbbaa): the words and boxes in it have colors of their own, which
+ *  a full one would drown. */
+const SOFT = "2e";
 /** Under this, words are hard to make out: then it is not done by itself. */
 const LEAST = 3;
 
@@ -129,14 +132,14 @@ function wordsTo(to: string, p: SayPart): One | null {
 }
 
 /** A color by its name: the app's own come first, then the usual ones. */
-function colourOf(name: string, p: SayPart): { ink: string; fill: string; says: string } | null {
+function colourOf(name: string, p: SayPart): { ink: string; fill: string; soft?: string; says: string } | null {
   const whole = name.toLowerCase().trim(), n = whole.replace(/^(?:the |my )?(?:app[’']?s )?/, "").replace(/ colou?r$/, "");
   // "Card" or "text" alone is a part, not a color.
   const own = /colou?r$/.test(whole) || n === "accent" || n in COLOURS ? p.palette.find((c) => c.label.toLowerCase() === n || c.name.toLowerCase() === `--${n.replace(/ /g, "-")}`) : undefined;
   if (own) return { ink: `var(${own.name})`, fill: `var(${own.name})`, says: n in COLOURS ? n : `the app’s ${own.label.toLowerCase()} color` };
   if (/^#[0-9a-f]{6}$/.test(n)) return { ink: n, fill: n, says: n };
   const hex = COLOURS[n];
-  return hex ? { ink: hex, fill: n === "yellow" ? YELLOW_FILL : hex, says: n } : null; // style-ok: a color by its name
+  return hex ? { ink: hex, fill: n === "yellow" ? YELLOW_FILL : hex, ...(n === "black" || n === "white" ? {} : { soft: `${n === "yellow" ? YELLOW_FILL : hex}${SOFT}` }), says: n } : null; // style-ok: a color by its name
 }
 
 type Scope = "text" | "background" | "corners" | "size" | "";
@@ -165,6 +168,11 @@ function lookOf(raw: string, it: string, p: SayPart): One | null {
     if (scope && what && scope !== where) return null;
     const back = where === "background" || (where === "" && FILLS.includes(p.kind));
     if (back ? !fill : !ink) return null;
+    if (back && p.kind !== "button" && FILLS.includes(p.kind)) {
+      if (colour.soft) return { look: { background: colour.soft }, says: `makes the background a soft ${colour.says}` };
+      const under = p.palette.find((x) => colour.fill === `var(${x.name})`)?.drawn;
+      return under && (contrast(now.color, under) ?? 0) >= 4.5 ? { look: { background: colour.fill }, says: `makes the background ${colour.says}` } : null;
+    }
     if (back) return { look: { background: colour.fill }, says: `makes the background ${colour.says}` };
     // On a button whose own background is set by hand, both are the person's to choose.
     return { look: { color: colour.ink }, says: `makes the text ${colour.says}` };
