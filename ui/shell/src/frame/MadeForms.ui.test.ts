@@ -33,7 +33,7 @@ vi.mock("../api/client", async (orig) => {
     if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
     const applied: object[] = [], rejected: object[] = [];
     (body?.ops ?? []).forEach((op, i) => {
-      if (portal.barred.includes(name)) { rejected.push({ i, code: "not_yours" }); return; }
+      if (portal.barred.includes(name) || portal.barred.includes(`${name} ${op.id}`)) { rejected.push({ i, code: "not_yours" }); return; }
       if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
       if (op.op === "set") room[op.id] = { value: op.value, seq: ++portal.seq, by: portal.me, at: Date.now() }; else { portal.seq++; delete room[op.id]; }
       applied.push({ i, seq: portal.seq });
@@ -123,6 +123,12 @@ describe("making one", () => {
     await click(button("Save changes"));
     expect(words()).toContain("Somebody changed this form meanwhile");
     expect(room("forms")[formId()]?.value).toMatchObject({ name: "Theirs" });
+  });
+  it("goes away also where what its table keeps was left by somebody else", async () => {
+    await make(); portal.barred = [`${APP}/${KEY}.forms table.requests`];
+    await click(button("More for Ask for help")); await click(button("Remove for everyone"));
+    expect(room("forms")).toEqual({});
+    expect(toasts.value.at(-1)?.text).toContain("Removed “Ask for help”");
   });
   it("is not offered to somebody without an app that shares its records", async () => {
     await as("u_priya"); await open();
@@ -259,7 +265,7 @@ describe("when its form is removed", () => {
 describe("getting there", () => {
   it("opens from the search, and closes with its workspace", async () => {
     await as("u_priya");
-    await act(async () => { must(STARTER_COMMANDS.requestForms)({} as never); }); await flush();
+    await act(async () => { must(STARTER_COMMANDS.requestForms)(); }); await flush();
     expect(formsSheet.value).not.toBeNull();
     await act(async () => { contexts.value = { active: { workspace: "local:me" }, local: [{ id: "local:me", name: "Mine" }], accounts: [] } as never; });
     expect(formsSheet.value).toBeNull();

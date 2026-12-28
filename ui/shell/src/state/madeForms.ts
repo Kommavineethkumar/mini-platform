@@ -114,7 +114,8 @@ export async function picksFrom(scope: CollabScope, form: MadeForm, ask: string)
   return ((await seen(scope, appId, recordsRoom(team, from.table))) ?? []).filter((e) => isObj(e.value)).map((e) => ({ id: e.id, name: recordName(t, e.value) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
-const barred = (r: { rejected: { code: string }[] } | null): boolean => !!r?.rejected.some((x) => x.code === "not_yours");
+/** Only the first write counts: what is written along with it may be somebody else's already. */
+const barred = (r: { rejected: { i: number; code: string }[] } | null): boolean => !!r?.rejected.some((x) => x.i === 0 && x.code === "not_yours");
 const full = (e: unknown): boolean => e instanceof HostError && isObj(e.detail) && e.detail.code === "collab_too_large";
 
 export type Sent = { ok: true; request: MyRequest; /** It is there, but not among this person's requests. */ loose?: true } | { ok: false; why: string; /** The form as it is now, when it is another one than was filled in; null when it is gone. */ now?: MadeForm | null };
@@ -151,7 +152,7 @@ async function write(scope: CollabScope, app: string, key: string, op: CoreOp, w
   try {
     const r = await writeTeamRoom(scope, app, room, session, [op, ...also]), seq = r?.applied.find((x) => x.i === 0)?.seq;
     if (barred(r)) return no(`In ${name}, you can't change this. Whoever manages the app says who can.`);
-    if (seq === undefined) return no(r?.rejected.length ? FORM_CHANGED : FORM_FAILED);
+    if (seq === undefined) return no(r?.rejected.some((x) => x.i === 0) ? FORM_CHANGED : FORM_FAILED);
     const back: CoreOp = was ? { op: "set", id: op.id, value: entryOf(was), ifSeq: op.op === "del" ? 0 : seq } : { op: "del", id: op.id, ifSeq: seq };
     return { ok: true, form: op.op === "set" ? { ...(op.value as MadeFormEntry), id: op.id, seq } : null, undo: async () => { try { return !!(await writeTeamRoom(scope, app, room, session, [back]))?.applied.length; } catch { return false; } } };
   } catch (e) { return no(roomClosed(e) ? `You can look at ${name} and not change its forms.` : full(e) ? "There is no room for another form there." : FORM_FAILED); }
