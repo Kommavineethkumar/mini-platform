@@ -600,7 +600,7 @@ describe("milestones", () => {
     const teammateDate = "2040-04-12";
     must(milestones.find(m => m.id === "ms1"), "fixture milestone").dueDate = teammateDate;
     await click(button("Save", must(sheet(), "sheet()")));
-    expect(sent("PATCH", /^milestones\/ms1$/).map(write => write.body)).toEqual([{ title: "Release 1.4.1", status: "closed" }]);
+    expect(sent("PATCH", /^milestones\/ms1$/).map(write => write.body)).toEqual([{ title: "Release 1.4.1", status: "closed", base: { title: "Release 1.4", status: "open" } }]);
     expect(milestones.find(m => m.id === "ms1")?.dueDate).toBe(teammateDate);
     expect(must(sheet(), "sheet()").textContent).toContain("Closed");
 
