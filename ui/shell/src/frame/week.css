@@ -17,6 +17,19 @@
 .week-lines dd { margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .week-lines .week-more { color: var(--muted); font-size: var(--fs-sm); }
 
+/* The team's own apps: each with its icon, and what happened in it. */
+.week-apps { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.week-apps .week-apps-title { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh); }
+.week-apps ul { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.week-apps li { display: flex; gap: var(--sp-3); min-width: 0; }
+.week-apps li > div { min-width: 0; }
+.week-app-icon { flex: none; display: grid; place-items: center; block-size: var(--sp-6); }
+.week-app { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.week-apps p { margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.week-apps p b { font-weight: var(--fw-medium); }
+.week-apps p b[data-late] { color: var(--warn-ink); }
+.week-apps p span { color: var(--muted); }
+
 .week-told { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); text-align: start; }
 .week-top { display: flex; align-items: center; gap: var(--sp-3); }
 .week-mark { flex: none; display: grid; place-items: center; inline-size: var(--sp-8); block-size: var(--sp-8); border-radius: var(--r-pill); background: var(--wash); }
