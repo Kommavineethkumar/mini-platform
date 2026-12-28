@@ -13,6 +13,7 @@ import { api } from "../../api/client";
 import { CROSS_MIN_CHARS, SEARCH_SOURCE_TIMEOUT_MS } from "../../state/crossSearch";
 import { lettingGo } from "../../state/letGo";
 import { titleMatch, type PaletteItem } from "../../state/rank";
+import type { RecordHome } from "../../state/recordFind";
 import { findKindly, hasWords } from "../../state/words";
 import type { PaletteGroup } from "../palette/bar";
 import { plain } from "./rows";
@@ -58,7 +59,8 @@ export function appSearches(apps: readonly AppLike[], actions: readonly ActionIn
 
 /** `changes`: from an app that did not come with Mini, and a press changes something at once, or opens the form that will. */
 /** `close`: found but for a slip in what was typed ("pasport"), by these words. Listed only when nothing has the words themselves. */
-export interface ThingData { search: AppSearch; item: LauncherItem; changes?: true; close?: string }
+/** `found`: Mini looked for it itself among the app's records (recordThings.ts); the app was not told what was typed. */
+export interface ThingData { search: AppSearch; item: LauncherItem; changes?: true; close?: string; found?: RecordHome }
 export const thingOf = (it: PaletteItem | undefined): ThingData | null => (it?.kind === "thing" ? (it.data as ThingData) : null);
 
 const wordsOf = (i: LauncherItem): string[] => [i.title, i.subtitle ?? "", ...(i.keywords ?? []), ...(i.tags ?? []).map((t) => t.text)];
@@ -79,7 +81,7 @@ export function thingRows(search: AppSearch, output: unknown, query: string, who
   return [...found.filter((i) => !changes(i)).slice(0, most - add.length), ...add]
     .map((item) => rowFor(search, item, changes(item) ? { changes: true } : {}));
 }
-const rowFor = (search: AppSearch, item: LauncherItem, more: Pick<ThingData, "changes" | "close">): PaletteItem =>
+export const rowFor = (search: AppSearch, item: LauncherItem, more: Pick<ThingData, "changes" | "close" | "found">): PaletteItem =>
   ({ id: `thing:${search.appId}:${item.id}`, kind: "thing", title: item.title, sub: item.subtitle, icon: item.icon ?? "doc", keywords: item.keywords, data: { search, item, ...more } satisfies ThingData });
 
 /** Rows found but for a slip only stand where no app has the words as they were typed. */
@@ -87,7 +89,7 @@ export const exactThings = (rows: PaletteItem[]): PaletteItem[] => { const exact
 /** The words a list of nothing but such rows was made for. */
 export const thingsInstead = (rows: readonly PaletteItem[]): string | undefined => { const first = rows[0] && thingOf(rows[0])?.close; return first && rows.every((r) => thingOf(r)?.close) ? first : undefined; };
 
-const changes = (r: PaletteItem): boolean => thingOf(r)?.changes === true;
+export const changes = (r: PaletteItem): boolean => thingOf(r)?.changes === true;
 /** Rows that add what was typed are few, however many apps answer with one: of two apps, those named in the words first. */
 export function fewChanges(rows: readonly PaletteItem[], query: string): PaletteItem[] {
   const typed = ` ${query.toLowerCase()} `, named = (r: PaletteItem) => (typed.includes(thingOf(r)?.search.appName.toLowerCase() ?? "") ? 0 : 1);

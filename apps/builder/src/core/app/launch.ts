@@ -16,7 +16,7 @@
 import { mustGive } from "./fieldRules";
 import type { recordWords } from "./openRecord";
 import type { QuickRead, quickWords } from "./quickWords";
-import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, SharedReader, TableField, TableSpec } from "./records";
 
 export const LAUNCH_LIMITS = {
   /** Commands of one app; the other tables are reached through "Search everything". */
@@ -191,7 +191,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       return to && target ? tools.title(to, target) : "";
     });
 
-  const cards = async (t: TableSpec, rowsOf: Rows, linked: Map<string, Map<string, AppRecord>>, query: string, shared: boolean) => {
+  const cards = async (t: TableSpec, rowsOf: Rows, linked: Map<string, Map<string, AppRecord>>, query: string, copy: SharedReader | null) => {
     const own = await rowsOf(t.name);
     // Searching every table, a full one is not read a second time for the names in it, nor at all for a table with nothing in it.
     if (tables.some((o) => o.fields.some((f) => f.type === "link" && f.table === t.name))) linked.set(t.name, new Map(own.map((r) => [r.id, { id: r.id, [t.title]: r[t.title] } as AppRecord])));
@@ -211,7 +211,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       .map((r) => ({ r, n: at(tools.title(t, r)) }))
       .sort((a, b) => b.n - a.n || b.r.updatedAt - a.r.updatedAt || (a.r.id < b.r.id ? -1 : 1))
       .map((x) => x.r);
-    return { own, find: (q: string) => find(fold(q).split(/\s+/).filter(Boolean)), found: find(wanted), card: (r: AppRecord) => card(t, r, linked, shared) };
+    return { own, find: (q: string) => find(fold(q).split(/\s+/).filter(Boolean)), found: find(wanted), card: (r: AppRecord) => card(t, r, linked, copy && (copy.live() ? "now" : "kept")) };
   };
 
   /** What the buttons of a row call. Shared records have actions of their own; without them a row only opens and copies. */
@@ -222,7 +222,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     return shared ? { add: own("change"), change: own("change"), remove: own("remove") } : { add: ids.add, change: ids.update, remove: ids.remove };
   };
 
-  const card = (t: TableSpec, r: AppRecord, linked: Map<string, Map<string, AppRecord>>, shared: boolean): Row => {
+  const card = (t: TableSpec, r: AppRecord, linked: Map<string, Map<string, AppRecord>>, shared: "now" | "kept" | null): Row => {
     const name = tools.title(t, r);
     const title = one(name, 200) || `${cap(one(t.one, 40) || "record")} without ${an(tools.say(t.fields.find((f) => f.name === t.title) ?? t.title))}`;
     const filled = t.fields.map((f) => ({ f, v: said(f, r, linked) })).filter((x) => x.v !== "");
@@ -241,9 +241,9 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     const text = long.map((x) => (long.length > 1 ? `${label(x.f)}\n${x.v}` : x.v)).join("\n\n");
     // The title is over it already, unless it was too long to be shown whole.
     const facts = filled.filter((x) => x.f.type !== "long" && !(x.f.name === t.title && title === name)).map((x) => ({ label: label(x.f), value: one(x.v, 300) })).filter((x) => x.value).slice(0, shared ? 19 : 20);
-    if (shared) facts.push({ label: "Shared", value: one(`As it was when ${app} was last open here`, 300) });
+    if (shared === "kept") facts.push({ label: "Shared", value: one(`As it was when ${app} was last open here`, 300) });
 
-    const use = verbs(t, shared);
+    const use = verbs(t, !!shared);
     const actions: Row[] = [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: r.id } }];
     const settable = t.fields.filter((f) => f.type !== "file" && !f.works);
     if (use && JSON.stringify(r).length <= cfg.limits.form) {
@@ -355,7 +355,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       const skip = typeof q.cursor === "string" && /^\d{1,6}$/.test(q.cursor) ? Number(q.cursor) : 0;
       const only = q.table === undefined || q.table === null || q.table === "" ? null : tables.find((t) => t.name === String(q.table).toLowerCase());
       if (only === undefined) throw new Error(`${app} keeps no list of that name.`);
-      const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix);
+      const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix, undefined, cfg.records.team);
       const copy = await store.shared();
       /**
        * One full table at a time, and of a table that is only linked to (`slim`) just what names a record: a worker could not hold
@@ -385,7 +385,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       };
 
       if (only) {
-        const { own, found, card: make } = await cards(only, rowsOf, linked, typed, !!copy);
+        const { own, found, card: make } = await cards(only, rowsOf, linked, typed, copy);
         const items = fill(found, skip, cfg.limits.page, make);
         const end = skip + items.length >= found.length;
         const exact = found.some((r) => fold(tools.title(only, r)) === fold(typed));
@@ -404,7 +404,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       // At most one row that adds, in the table the line fits best; the first of the app's where it fits several.
       let best: { n: number; row: Row; offer: boolean } | null = null;
       for (const t of tables) {
-        const { own, find, found: all, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
+        const { own, find, found: all, card: make } = await cards(t, rowsOf, linked, typed, copy);
         const got = await readAs(t, typed, rowsOf, linked, !!copy);
         // "customer Kim" may mean the one there is, who is shown before a row that would add another.
         const found = all.length === 0 && got?.named && got.name && got.said.length === 0 ? find(got.name) : all;

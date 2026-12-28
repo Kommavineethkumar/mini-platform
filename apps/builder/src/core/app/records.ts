@@ -1310,10 +1310,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       if (!at && !(always && team)) return null;
       let copies = 0;
       const read = async (table: string): Promise<unknown[]> => {
-        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+        // The copy stands in only while the workspace cannot be asked.
+        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => (e?.code === "forbidden" || e?.code === "not_found" ? { live: true, entries: [] } : null))) as { live?: unknown; entries?: unknown } | null | undefined) : null;
         if (room?.live === true && Array.isArray(room.entries)) {
           return (room.entries as Array<{ id?: unknown; value?: unknown; at?: unknown } | null>).flatMap((e) =>
-            e && typeof e.id === "string" && e.value && typeof e.value === "object" && !Array.isArray(e.value) ? [{ ...e.value, id: e.id, updatedAt: typeof e.at === "number" ? e.at : 0 }] : []);
+            e && typeof e.id === "string" && e.value && typeof e.value === "object" && !Array.isArray(e.value) ? [{ ...here(e.value as Record<string, unknown>), id: e.id, updatedAt: typeof e.at === "number" ? e.at : 0 }] : []);
         }
         copies += 1;
         if (!at) return [];

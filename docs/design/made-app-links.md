@@ -114,6 +114,11 @@ dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-i
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
 key that is left out a record that is gone.
 
+## Found from the launcher
+
+A record is found by what it says and opens in its app, also with the app closed ([builder-app-surfaces.md](builder-app-surfaces.md), "Everywhere in Mini"). What each person finds is what the Portal gives them then.
+Somebody who has not opened the shared records in that app yet is asked to first, and then the record opens.
+
 ## Team rules and the Agent
 
 - **A rule** hears of a record from the Portal's own message about the room, compares it with what the record was, and runs in the Mini of whoever

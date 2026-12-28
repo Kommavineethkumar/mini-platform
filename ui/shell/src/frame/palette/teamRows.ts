@@ -1,5 +1,6 @@
 // The team's shared items as rows of the launcher (state/teamFind.ts finds them): what Return does with one, what else its Actions
 // menu has, and which rows of other lists they stand in for. Palette.tsx holds the state.
+import { recordOfKey } from "@mini/types/recordLinks";
 import type { PaletteItem } from "../../state/rank";
 import { teamOf, type TeamItem, type TeamRowData } from "../../state/teamFind";
 import { canDiscuss, canLink, copyTeamLink } from "../../state/teamFindLive";
@@ -17,9 +18,9 @@ export function withoutShelfRows(items: readonly PaletteItem[], team: readonly P
   const said = new Set(team.flatMap((r) => { const d = teamOf(r); return d ? [shelfRowOf(d.team)] : []; }));
   return items.filter((i) => !said.has(i.id));
 }
-/** What apps found, less what a team's row shows already. An app that lists what is shared beside the person's own puts "team:" before the key. */
+/** What apps found, less what a team's row shows already. An app that lists what is shared beside the person's own puts "team:" before the key; a record of a made app goes by its table and id. */
 export function withoutThings(things: readonly PaletteItem[], team: readonly PaletteItem[]): PaletteItem[] {
-  const said = new Set(team.flatMap((r) => { const t = teamOf(r), i = t?.decided ? undefined : t?.team; return i ? [`${i.appId} ${i.key}`, `${i.appId} team:${i.key}`] : []; }));
+  const said = new Set(team.flatMap((r) => { const t = teamOf(r), i = t?.decided ? undefined : t?.team, on = i && recordOfKey(i.key); return i ? [`${i.appId} ${i.key}`, `${i.appId} team:${i.key}`, ...(on ? [`${i.appId} ${on.table}:${on.id}`] : [])] : []; }));
   return said.size ? things.filter((r) => { const t = thingOf(r); return !t || !said.has(`${t.search.appId} ${t.item.id}`); }) : [...things];
 }
 

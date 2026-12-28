@@ -74,15 +74,20 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 - **The screen.** One read-only action answers every table: rows by title match, then newest change; a second line (what it belongs to, then the
   first fields); tags for choices and yes/no; every field in words beside it; 40 a page and never over the launcher's limit. A row opens the
   record, edits it in a form, marks each short choice, copies, and deletes (Mini asks first). What changes a record is the table's own action.
-- **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them once
-  the person has pressed "Look in" the app, or lets it look as they type: Mini shows no app from outside what is typed before that.
+- **Search.** Typing a customer's name in Mini finds the customer. Mini's own window reads the lists and looks in them itself
+  (`ui/shell/src/state/recordFind.ts`, `recordFindLive.ts`, `ui/shell/src/frame/picker/recordThings.ts`), so what a person types still goes to no
+  app they did not choose. The person's own records come from each table's list action, once for each opening of the launcher. What a workspace shares comes from
+  the Portal, asked as the person, and stays in step while the launcher is open: a change, a deletion, access given or taken away. The app's copy of
+  shared records is used only while the Portal cannot be reached, and the row says so. An app that is off or hidden, a locked Mini and another workspace's records are left out.
+  The package's `launcher.search` (CONTRACT § 2) is as it was: "Look in" the app sends it the words, and a record that both find is one row.
 - **Adding from one line.** "Ana Ruiz, call Friday, Talking" is read as a record and offered as one row: [builder-quick-add.md](builder-quick-add.md).
-- **Shared records** are read from the copy on this device, and the row says so. Changes go through the `-shared` actions, which ask. The "Add"
-  command cannot know that they are shared when the app is packaged: it is refused with where to go instead.
+- **Shared records** on the app's own screen are read from the workspace, and from the copy on this device while the workspace cannot be asked: then the row says
+  how old they are. Changes go through the `-shared` actions, which ask. The "Add" command cannot know that they are shared when the app is packaged:
+  it is refused with where to go instead.
 
 ### Opening a record
 
-The view opens with the params `{ table, record }`: from the launcher, from a widget row that carries `"table"` and `"record"`, or any link to the
+The view opens with the params `{ table, record }`: from the launcher (a shared record is asked for by its shared item, `record:<table>:<id>`), from a widget row that carries `"table"` and `"record"`, or any link to the
 view. A view that is open already gets them as `view.params`. A ready-made app shows its page
 of the record; a note has none, so the page of what it belongs to opens. The page checks that the table is declared and the record is there (up to 2.5 s, for
 one just added), then calls the app's `mini.onOpen(function (record, table) { ... })`. Without one, or when it returns `false` or fails, Mini draws
