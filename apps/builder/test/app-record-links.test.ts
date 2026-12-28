@@ -206,12 +206,12 @@ describe("in the page", () => {
     const p = await open({ refuse: true });
     void p.mini.records("customer").pick(null);
     await settle();
-    expect(p.dialog()?.textContent).toContain("You have not let this app look in Clients.");
+    expect(p.dialog()?.textContent).toContain("Mini asks you before this app looks in Clients.");
     expect([...p.dialog()!.querySelectorAll("footer button")].map((b) => b.textContent)).toEqual(["Allow…"]);
     p.press("Close");
     p.mini.records("customer").show({ ref: ACME, name: "Acme" });
     await settle();
-    expect(p.dialog()?.textContent).toContain("You have not let this app look in Clients.");
+    expect(p.dialog()?.textContent).toContain("Mini asks you before this app looks in Clients.");
   });
 
   it("still reads with the other app gone, and offers no way in that does not work", async () => {
