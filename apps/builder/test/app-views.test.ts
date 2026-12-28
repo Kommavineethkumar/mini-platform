@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVERYDAY_SIGNATURES } from "../src/core/app/everyday";
 import { blocksFor } from "../src/core/app/kit";
-import { type AppView, type TeamViews, VIEW_LIMITS, viewKeeper, type Views } from "../src/core/app/views";
+import { type AppView, type TeamViews, VIEW_LIMITS, type ViewField, viewKeeper, type Views } from "../src/core/app/views";
 
 type Row = Record<string, unknown> & { id: string };
 const TABLES = {
@@ -36,8 +36,10 @@ function workspace() {
 }
 
 const local = (m = new Map<string, string>()) => ({ m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) });
+/** What is known of the fields' earlier names (records.ts). */
+let keptOf: ViewField[] = [];
 const quiet = { addEventListener: () => {} };
-const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null));
+const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null), () => keptOf);
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const names = (v: Views) => v.list().map((x) => `${x.team ? "team" : "own"}:${x.name}`);
 
@@ -148,6 +150,7 @@ describe("saved views on the finder", () => {
     document.head.innerHTML = "";
     store = local();
     mine = { who: "" };
+    keptOf = [];
     rows.clients = [{ id: "c1", name: "Alder" }, { id: "c2", name: "Birch" }];
     rows.Leads = [
       { id: "l1", company: "Atlas", stage: "New", value: 90, client: "c1", owner: "Ana", createdAt: 1 },
@@ -321,6 +324,51 @@ describe("saved views on the finder", () => {
     expect([select("Client").selectedOptions[0]?.textContent, shown, button("Save changes")]).toEqual(["Client: not here any more", [], undefined]);
     button("Show all")?.click();
     expect([mine.who, shown.length, select("View").value]).toEqual(["", 3, ""]);
+  });
+
+  it("a view goes on working in the versions of the app before and after a field got another name", async () => {
+    const w = workspace();
+    const at = (name: string, fields: ViewField[] = []) => { keptOf = fields; return open(w.as("Ana", "edit"), { by: [name, "client"] }); };
+    const table = TABLES.Leads as { fields: Record<string, string> }, before = table.fields;
+    const pick = (label: string) => { set(select("View"), [...select("View").options].find((o) => o.textContent?.includes(label))?.value ?? "", "change"); };
+    at("stage");
+    await settle();
+    set(select("Stage"), "New", "change");
+    set(select("Sort"), "-value", "change");
+    button("Save view")?.click();
+    set(dialog().querySelector("input") as HTMLInputElement, "Fresh");
+    button("Everyone in Sales")?.click();
+    await submit();
+    try {
+      // The app's next version calls the field Step, its value Fresh, and what a lead is worth Worth.
+      table.fields = { company: "text!", step: "choice: Fresh | Talking | Won", worth: "number", client: "link: clients" };
+      rows.Leads = (rows.Leads ?? []).map(({ stage, value, ...r }) => ({ ...r, step: stage === "New" ? "Fresh" : stage, worth: value }) as Row);
+      const next: ViewField[] = [{ name: "company" }, { name: "step", moved: [{ name: "stage" }], was: { New: "Fresh" } }, { name: "worth", moved: [{ name: "value" }] }, { name: "client" }];
+      store = local();
+      at("step", next);
+      await settle();
+      pick("Fresh");
+      expect([shown, select("Step").value, select("Sort").value, button("Edit view") !== undefined]).toEqual([["Comet", "Atlas"], "Fresh", "-worth", true]);
+      set(select("Step"), "Won", "change");
+      button("Save for everyone")?.click();
+      await settle();
+      expect([shown, button("Save for everyone")]).toEqual([["Birch"], undefined]);
+      // Kept under the first name, which every version of the app reads.
+      expect([...w.kept.values()].map((k) => k.value.state)).toEqual([{ by: { stage: "Won" }, sort: "-value" }]);
+    } finally {
+      table.fields = before;
+    }
+  });
+
+  it("a view that goes by a filter this list does not have is named, and cannot be picked", async () => {
+    const w = workspace(), other = keeper({ team: () => theirs })("Leads"), theirs = w.as("Ana", "edit");
+    const id = await other.save({ name: "North", state: { by: { stage: "New", region: "North" } }, team: true });
+    store.setItem("app:view:Leads", JSON.stringify(id));
+    open(w.as("Ben", "edit"));
+    await settle();
+    expect([[...select("View").options].map((o) => [o.textContent, o.disabled]), shown.length]).toEqual([[["Views", false], ["North (not for this list)", true]], 3]);
+    set(select("View"), id, "change");
+    expect([shown.length, button("Save changes"), button("Edit view")]).toEqual([3, undefined, undefined]);
   });
 
   it("the model knows how a filter of the app's own is kept", () => {
