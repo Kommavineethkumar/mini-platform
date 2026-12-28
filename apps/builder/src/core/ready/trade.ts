@@ -6,7 +6,7 @@ const stock: ReadySpec = {
   id: "stock", name: "Shop stock", icon: "shop", style: STYLES.stock,
   description: "What you have, how many are left, and what is running low.",
   tables: {
-    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", orderFrom: "text", place: "text", notes: "long" } },
+    items: { one: "item", many: "items", title: "item", fields: { item: "text!", kind: "text", inStock: "number!", lowAt: "number", price: "number", currency: "text", orderFrom: "text", place: "text", notes: "long" } },
   },
   main: "items",
   views: {
@@ -66,7 +66,7 @@ const orders: ReadySpec = {
   id: "orders", name: "Orders and deliveries", icon: "truck", style: STYLES.orders,
   description: "Each order with what is in it, what it costs and when it goes out.",
   tables: {
-    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", notes: "long" } },
+    orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", currency: "text", notes: "long" } },
     lines: { one: "item", many: "items", title: "item", fields: { order: "link!: orders", item: "text!", amount: "number!", price: "number" } },
   },
   main: "orders",
@@ -134,7 +134,7 @@ const hours: ReadySpec = {
   id: "hours", name: "Client hours", icon: "timer", style: STYLES.hours,
   description: "The hours you work for each client, and how much there is to invoice.",
   tables: {
-    clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", contact: "text", notes: "long" } },
+    clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", currency: "text", contact: "text", notes: "long" } },
     work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
   },
   main: "work",
@@ -204,7 +204,7 @@ const contracts: ReadySpec = {
   description: "Who you buy from, what each contract costs, and the last day to cancel it.",
   tables: {
     suppliers: { one: "supplier", many: "suppliers", title: "name", fields: { name: "text!", whatFor: "text", contact: "text", email: "email", phone: "text", notes: "long" } },
-    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
+    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", currency: "text", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
   },
   main: "contracts",
   views: {

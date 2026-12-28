@@ -129,7 +129,7 @@ import {
 import { closeFloating as closeFloatingPalette, handOver as dispatchPalettePayload, holdFloating } from "./palette/floating";
 import { FloatSaid } from "./palette/FloatSaid";
 import { useFloating } from "./palette/useFloating";
-import { isWayBack } from "../state/backstage";
+import { isForMini, isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
@@ -393,7 +393,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands));
   const screens = screenActions(commandApps);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
-    if (screens.has(`action:${a.id}`) || isWayBack(a)) continue;
+    if (screens.has(`action:${a.id}`) || isWayBack(a) || isForMini(a)) continue;
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);

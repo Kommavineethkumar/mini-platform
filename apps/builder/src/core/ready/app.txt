@@ -75,9 +75,11 @@ const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of this computer's place, until the person picks another. It only changes how an amount is written.
+// The money of this computer's place, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
 const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
-const currency = () => load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD");
+let coin = "";
+const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && Object.values(CURRENCIES).includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+const currency = () => (coin ||= cash()[0]?.currency || load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD"));
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
@@ -590,7 +592,11 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...(FRESH[table] ? FRESH[table]() : {}), ...given });
+//#money
+  // Picked once for the whole app, below.
+  for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
+//#end
   $("editor").showModal();
   form.focus();
 }
@@ -657,6 +663,11 @@ function draw() {
     if (Date.now() - wasAt.at < 10000) page = wasAt.page;
     wasAt = null;
   }
+//#money
+  coin = "";
+  pickCurrency.value = currency();
+  pickCurrency.disabled = CASH.some((t) => rows(t).some((r) => !r.demo && !mini.can("edit", t, r.id)));
+//#end
   const v = VIEWS[view];
   $("headline").textContent = headline();
   const both = beside();
@@ -698,10 +709,14 @@ addEventListener("resize", () => { if (page && beside() !== document.querySelect
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
 //#money
-const pickCurrency = make("select", "field", ...[...new Set([...Object.values(CURRENCIES), currency()])].sort().map((c) => new Option(c, c)));
-pickCurrency.value = currency();
+const pickCurrency = make("select", "field", ...[...new Set(Object.values(CURRENCIES))].sort().map((c) => new Option(c, c)));
 pickCurrency.setAttribute("aria-label", "Currency");
-pickCurrency.addEventListener("change", () => { save("currency", pickCurrency.value); draw(); });
+pickCurrency.addEventListener("change", () => {
+  const to = pickCurrency.value;
+  save("currency", to);
+  for (const t of CASH) for (const r of rows(t)) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
+  draw();
+});
 $("currency").append("Amounts are in", pickCurrency);
 //#end
 for (const table of Object.values(TABLES)) table.onChange(draw);

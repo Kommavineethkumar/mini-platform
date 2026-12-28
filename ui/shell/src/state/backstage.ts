@@ -2,7 +2,8 @@
 // one app asks another, the steps an agent takes, and anything that wants an id nobody knows by heart. A manifest has no field
 // that says so, so it is read from the action's id and from what it must be given. The launcher keeps every one of them, for
 // whoever types its name, and lists them after everything else for a word they only share (state/rank.ts). The exceptions are
-// a way back that must be told which change it takes back (`isWayBack`), and what refuses a person (`isForTheClock`).
+// a way back that must be told which change it takes back (`isWayBack`), what refuses a person (`isForTheClock`), and what says
+// of itself that Mini alone uses it (`isForMini`).
 import type { ActionInfo } from "@mini/types";
 
 const PART = /\.(launcher|kept|dates|linked|stain|agent_storage|liveboard|console|network|snapshot|store|deadletter)(\.|$)/;
@@ -34,3 +35,7 @@ export const isWayBack = (a: Pick<ActionInfo, "id"> & { input?: unknown }): bool
 /** Runs at the times a person set, called by Mini's own schedule as the app itself. It refuses everybody else, the person too. */
 const CLOCK = /^testing\.watch\.run\.v/;
 export const isForTheClock = (id: string): boolean => CLOCK.test(id);
+
+/** Its own description begins with "For Mini's own timer", "For Mini itself" and the like: pressed by a person it is refused, or does nothing they see. */
+const MINI = /^For (Mini(['’]s (own|Agent only)\b| itself\b)|the app['’]s own window\b)/;
+export const isForMini = (a: Pick<ActionInfo, "description">): boolean => MINI.test(a.description ?? "");

@@ -102,7 +102,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
-  link, and the helpers `money` (with a currency to pick at the foot of the app), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
 
 ## Tools and games
 
@@ -144,7 +144,8 @@ keeps the record: it gives and takes nothing by itself and says so with "To do b
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
 was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
 person wrote. The eighth is **Helpers** (what there is to do, how many people it takes, and who signed up), for a school, a club or volunteers:
-a few people plan and many come now and then.
+a few people plan and many come now and then. The ninth is **Purchases** (who asks to buy something, who says yes, what each
+budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
