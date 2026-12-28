@@ -1,4 +1,4 @@
-/* Colours: tint() in the script sets --hue, a place on the colour wheel. --soft is lit from the top left, as an app's icon is. */
+/* tint() in the script sets --hue, a place on the colour wheel. */
 .tint {
   --dot: oklch(.65 calc(.15 * var(--chroma, 1)) var(--hue));
   --fill: color-mix(in oklab, var(--dot) 16%, var(--card));
@@ -69,8 +69,8 @@ li.row:hover { background: none; }
 .open:hover::after { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .open:focus-visible { outline: none; }
 .open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-.name { font-weight: 500; overflow-wrap: anywhere; }
-.open .sub { overflow-wrap: anywhere; }
+.name { font-weight: 500; }
+.name, .open .sub, #record-name, .facts dd, .button.link, .long { overflow-wrap: anywhere; }
 .open .sub:empty { display: none; }
 .words .name { font-weight: 400; white-space: pre-wrap; }
 .ends { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; }
@@ -130,7 +130,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 /* A record's own page. */
 #record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 #back { justify-self: start; margin-inline-start: -10px; }
-#record-name { font-size: 22px; overflow-wrap: anywhere; }
+#record-name { font-size: 22px; }
 #record-lead { display: grid; margin-inline-end: 6px; --size: 48px; }
 #record-lead:empty, #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
 .result { align-content: start; }
@@ -156,10 +156,10 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .facts { display: grid; align-items: baseline; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .facts dt { color: var(--muted); }
-.facts dd { margin: 0; overflow-wrap: anywhere; }
-.button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.facts dd { margin: 0; }
+.button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; }
 .small { font-size: 13px; }
-.long { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.long { margin-top: 4px; white-space: pre-wrap; }
 .record-body > #record-lists:not(:empty) + #notes { grid-column: 1 / -1; }
 #note-form { display: grid; gap: 8px; }
 #note-form .button { justify-self: end; }

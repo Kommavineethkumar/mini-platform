@@ -50,7 +50,7 @@ const SCENES: Readonly<Record<ReadyView["kind"], { back: string; at: readonly [x
 export function emptyPicture(icon: string, kind: ReadyView["kind"]): string {
   const { back, at: [x, y, size] } = SCENES[kind], glyph = glyphBody(icon), k = size / 24;
   // The symbol's own paths have no colour: they take the group's.
-  const front = glyph && `<g transform="translate(${x - size / 2} ${y - size / 2}) scale(${k})" fill="none" stroke="${kind === "board" ? "paper" : "accent"}" stroke-width="2">${glyph}</g>`;
+  const front = glyph && `<g transform="translate(${x - size / 2} ${y - size / 2}) scale(${+k.toFixed(3)})" fill="none" stroke="${kind === "board" ? "paper" : "accent"}" stroke-width="2">${glyph}</g>`;
   const shapes = `${back}${front ?? ""}`;
   return readArt(shapes).ok ? shapes : FALLBACK_ART;
 }

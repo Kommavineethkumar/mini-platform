@@ -45,13 +45,13 @@ function nearWords(date) {
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
   return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
 }
-/** The heading a date goes under. Lists that use it are in date order, so the headings are too. */
+/** The heading a date goes under, in a list in date order. */
 function dueGroup(date) {
   if (!date) return "No date";
   const n = daysTo(date);
   return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
 }
-/** One line of the widget, which opens its record. The date is written out, so it stays right while the app is closed. */
+/** One line of the widget, which opens its record. The date is written out, to stay right while the app is closed. */
 const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
 const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
 const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
@@ -114,7 +114,7 @@ function ticked(table, done, what) {
 }
 
 // ---- Colours and pictures ----
-/** Gives an element the colour of a word (HUES), or one that a name always gets; with `known`, only the first. */
+/** Gives an element the colour of a word (HUES), or, without `known`, of a name. */
 function tint(el, words, known) {
   const has = Object.hasOwn(HUES, words);
   if (known && !has) return el;
@@ -139,7 +139,7 @@ function face(name) {
 const faces = (names, most = 3) => make("span", "faces", ...names.slice(0, most).map(face), names.length > most ? unread(make("span", "sub", `+${names.length - most}`)) : null);
 //#end
 //#mark
-/** What kind of thing it is: the picture of its kind (MARKS), or a first letter. `by`: what its colour goes by. */
+/** The picture of a kind (MARKS), or a first letter. `by`: what its colour goes by. */
 function mark(kind, by = kind) {
   const el = unread(tint(make("span", "mark"), by || ""));
   /*#marks*/if (MARKS[kind]) el.innerHTML = `<svg viewBox="0 0 24 24"><use href="#mark-${MARKS[kind]}"></use></svg>`; else /*#end*/el.textContent = ([...(by || "")][0] || "").toUpperCase();
@@ -148,7 +148,7 @@ function mark(kind, by = kind) {
 }
 //#end
 //#sign
-/** The picture or the colour of a word, in front of it as a heading. `plain`: its colour alone, when the lines below have pictures. */
+/** The picture of a word, in front of it as a heading. `plain`: its colour alone. */
 const sign = (words, plain) => /*#marks*/MARKS[words] && !plain ? mark(words) : /*#end*/Object.hasOwn(HUES, words) ? unread(tint(make("span", "dot"), words)) : null;
 //#end
 //#leaf
@@ -161,7 +161,7 @@ function leaf(date, late) {
 }
 //#end
 //#ring
-/** How far along something is, from 0 to 1, as a ring with the share in it. */
+/** A share from 0 to 1, as a ring. */
 function ring(share) {
   const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
   const el = make("span", `ring${part === 100 ? " full" : ""}`, make("span", "digits", String(part)));
@@ -185,7 +185,7 @@ const weekStrip = (of, nobody) => make("ol", "panel week", ...Array.from({ lengt
 }));
 //#end
 //#mix
-/** How many there are of each word of a choice, as one line in parts. `of`: what one of them counts for. */
+/** How many of each word of a choice, as a line in parts. `of`: what one counts for. */
 function mixBar(table, by, of = () => 1) {
   const parts = keeps(table).words(by).map((words) => [words, rows(table).filter((r) => r[by] === words).reduce((n, r) => n + of(r), 0)]).filter(([, n]) => n > 0);
   if (!parts.length) return null;
@@ -204,7 +204,7 @@ function dueTag(date, done) {
   return el;
 }
 //#bar
-/** How far along something is: a share from 0 to 1, drawn as a line. */
+/** A share from 0 to 1, as a line. */
 function bar(share) {
   const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
   const el = make("span", "bar-track", make("i", ""));
@@ -231,7 +231,7 @@ function steps(table, r) {
 }
 //#end
 //#photo
-/** A kept photo as a picture, any other file by its name; a press opens it large. miniFile() is Mini's. */
+/** A photo as a picture, any other file by its name; a press opens it. miniFile() is Mini's. */
 const attached = (file) => (file ? miniFile(file) : "");
 //#end
 /** A record as a row. `from`: the table whose page it stands on, which the row need not name. */
@@ -262,7 +262,7 @@ function row(table, r, from) {
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
-/** Rows, under headings if `group` is given. `all`: what the headings count, when only a part is drawn. */
+/** Rows, under headings by `group`. `all`: what the headings count, when only a part is drawn. */
 function list(table, records, { group, from, cards, all = records } = {}) {
   const parts = new Map();
   for (const r of records) {
@@ -278,11 +278,11 @@ function list(table, records, { group, from, cards, all = records } = {}) {
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
-/** Whether an open record stands beside its list (a wide window) or in place of it. */
+/** Whether an open record stands beside its list, in a wide window. */
 const beside = () => !!page && VIEWS[view].kind === "list" && document.querySelector("main").clientWidth >= 940;
-/** The page that was open when its table went for a moment, as sharing the records does. */
+/** The page that was open when its table went for a moment, as in sharing. */
 let wasAt = null;
-/** The button's words as the page has them. A view of other records than the first one's names its own. */
+/** The button's words as the page has them. A view of other records names its own. */
 const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
@@ -309,7 +309,7 @@ function drawList(name, v) {
 //#end
   const bar = $(`${name}-bar`);
   bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
-  // A filter is worth showing only when there is something to choose between.
+  // Only when there is something to choose between.
   for (const [words, by] of Object.entries(v.filters || {})) {
     const select = bar.querySelector(`[data-filter="${words}"]`);
     const of = filterOf(by);
@@ -423,7 +423,7 @@ function madeView(v) {
   const at = (r) => (r[date] || "").slice(0, 10);
   const over = (r) => Boolean(SHOW[table].done && SHOW[table].done(r));
   const picks = v.only && v.only.map((x) => kept.was?.[by]?.[x[by]] ?? x[by]);
-  // What is late shows in a list of what comes up only where the app can tell that it is over.
+  // What is late shows only where the app can tell that it is over.
   const near = (r) => at(r) !== "" && daysTo(at(r)) <= v.days && (daysTo(at(r)) >= 0 || Boolean(v.soon && SHOW[table].done)) && !(v.soon && over(r));
   const byTitle = (a, b) => over(a) - over(b) || titleOf(table, a).localeCompare(titleOf(table, b), undefined, { numeric: true });
   const base = {
@@ -480,10 +480,10 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
+/** Pressed in Mini's search. With a form open here, Mini shows the record. */
 mini.onOpen((r, table) => {
   if ($("editor").open) return false;
-  // A note, or anything else with no page of its own, is on the page of the record it belongs to.
+  // What has no page of its own is on the page of the record it belongs to.
   const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
   openRecord(...(on[0] || [table, r.id]));
 });
@@ -623,13 +623,13 @@ $("quick-form").addEventListener("submit", (e) => {
 //#end
 
 // ---- Mini: the widget and the reminders ----
-/** Both are worked out from the person's own records, never from the examples. */
+/** From the person's own records, never the examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
   save("widget", widget(own));
 //#remind
-  // One reminder at nine on the day. A date set later than that on the day itself needs none.
+  // At nine on the day. A date set later than that on the day itself needs none.
   const at = (date) => new Date(`${date}T09:00`).getTime();
   save("reminders", reminders(own)
     .filter((x) => x.date >= today() && at(x.date) > x.set)
@@ -639,7 +639,7 @@ function tellMini() {
 }
 
 // ---- Drawing ----
-/** Everything on screen, from the records. Called after every change, whoever made it. */
+/** Everything on screen, from the records, after every change. */
 function draw() {
   const held = document.activeElement?.dataset?.key;
   if (page && !TABLES[page.table].get(page.id)) {

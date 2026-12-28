@@ -161,7 +161,8 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   }));
   const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
-  const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
+  // An empty one needs no words.
+  const part = (comment: string, name: string, value: unknown) => `${value && typeof value === "object" && !Object.keys(value).length ? "" : `// ${comment}\n`}const ${name} = ${print(value)};`;
   return [
     "// ---- What this app keeps, and how each thing looks ----",
     `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
@@ -173,7 +174,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
     part("How a record looks in a list: its picture (lead), its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
     part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
-    part("The colour of a word, as a place on the colour wheel from 0 to 359; null is grey. A word that is not here is in the accent, or as TONES says.", "HUES", spec.hues ?? {}),
+    part("The colour of a word, from 0 to 359 on the colour wheel; null is grey. One that is not here is in the accent, or as TONES says.", "HUES", spec.hues ?? {}),
     ...(spec.marks ? [part('The picture of a kind of thing: the symbols "mark-…" at the end of the page.', "MARKS", spec.marks)] : []),
     part("The views, in the order of their tabs.", "VIEWS", views),
     part("The page a record opens on. A table that is not here opens in the form.", "PAGES", pages),
@@ -188,11 +189,14 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   ].join("\n\n");
 }
 
+/** Without the empty fields: the runtime (app/records.ts) puts those in by itself. */
+const said = (r: object) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v !== null && v !== false));
+
 /** Examples come in the order of the tables, so one that a link points at is there first. */
 const examples = (spec: ReadySpec) => [
   "// ---- Examples ----",
   "// They show until the person adds a first record of their own, and are never saved.",
-  ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all)});`),
+  ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all.map(said))});`),
 ].join("\n");
 
 /** The parts of app.txt and of the markup this app uses. */
