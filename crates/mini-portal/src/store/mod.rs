@@ -10,6 +10,7 @@ pub mod escalation;
 pub mod workspace_access;
 pub mod profiles;
 pub mod project_access_request;
+pub mod project_shares;
 pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
