@@ -822,7 +822,7 @@ function WithMadeApps({ appId, toast }: { appId: string; toast: (t: string) => v
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) void pairs.reload(); }, 15_000); return () => clearInterval(t); }, [pairs.reload]);
   if (!pairs.data?.pairs.length) return null;
   return (
-    <div data-app-section="between"><Section title="With other apps" sub="How far it goes in the apps you made, and they in it.">
+    <div data-app-section="between"><Section title="With other apps" sub="What it may look at or change in other apps, and what they may in it.">
       <Pairs pairs={pairs.data.pairs} props={{ toast, navigate: (page, params) => shellNavigate(page, params) }} reload={pairs.reload} />
     </Section></div>
   );
