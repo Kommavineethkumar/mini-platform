@@ -6,7 +6,7 @@ import * as MINI from "@mini/types/appIds";
 import { addressParts, appNotificationWords, isAppNotification, isOwnNotice, isThanks, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
-import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
+import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, taskIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
 export const TEAMBOARD_APP = MINI.teamboard;
@@ -69,11 +69,11 @@ const plain = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
 
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
- * mentions in its comments and its bot work), the conversation (mentions in its messages), the app (shared, asked about, answered), or the announcement. Rows group by it.
+ * mentions in its comments, its bot work and what Board says of it to who follows it), the conversation (mentions in its messages), the app (shared, asked about, answered), or the announcement. Rows group by it.
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : taskIn(n) ? `task:${taskIn(n)}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -215,7 +215,7 @@ const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back", and as a reminder "Ana is still waiting for your look at". */
-const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
+const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", fit: "finished", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
@@ -226,7 +226,10 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const cameOf = (i: InboxItem) => (isAppNotification(i.note) || plain(i.note) ? undefined : outcomeOf(i.note, words?.me?.(i.account))?.came);
   const since = (...came: Outcome["came"][]) => Math.max(0, ...all.filter((i) => came.includes(cameOf(i) as Outcome["came"])).map((i) => i.note.createdAt));
   const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
-  const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
+  // "Is this what you needed?" is asked because it is finished: that answers nothing. It goes when the task moves on.
+  const fits = (i: InboxItem) => !isAppNotification(i.note) && !plain(i.note) && askedOf(i.note, words?.me?.(i.account))?.asks === "fit";
+  const moved = Math.max(0, ...all.filter((i) => !isAppNotification(i.note) && taskIn(i.note) && /^(?:@\{[^{}]+\}: )?(?:Finished: moved|Moved) from /.test("body" in i.note ? i.note.body : "")).map((i) => i.note.createdAt));
+  const open = fresh.filter((i) => (fits(i) ? i.note.createdAt >= moved : i.note.createdAt >= settled) && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
   const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && !plain(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
@@ -238,7 +241,9 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const request = isAppNotification(n) || plain(n) ? null : requestIn(n);
   const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) || plain(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
   const via = action === "handed you" ? words?.via?.(item)?.trim() : n.kind === "task_assigned" && typeof n.via === "string" ? n.via.trim() : undefined, by = via ? `${who} via ${via}` : who;
-  const said = isAppNotification(n) ? undefined : saidIn(n, me);
+  // What was done, when they wrote it on the task, stands before the question.
+  const wrote = asks === "fit" ? all.find((i) => cameOf(i) === "finished" && !isAppNotification(i.note) && outcomeOf(i.note, me)?.note) : undefined;
+  const said = isAppNotification(n) ? undefined : [wrote && !isAppNotification(wrote.note) && saidIn(wrote.note, me)?.replace(/[\p{L}\p{N}”")]$/u, "$&."), saidIn(n, me)].filter(Boolean).join(" ") || undefined;
   const title = request?.what ?? noteTitle(item, words);
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);

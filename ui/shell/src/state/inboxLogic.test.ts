@@ -52,6 +52,18 @@ describe("inbox rows", () => {
     // Once it is read it is history like the rest.
     expect(group(tree, items({ ...given, readAt: 9 } as OrgNotification), 60_000).map((x) => x.id)).toEqual(["earlier"]);
   });
+  it("keeps what the Board says of a task in the task's own row, and asks whether it is what was needed until it moves on", () => {
+    const link = "mini://open?app=dev.mini.teamboard&item=task%3At_f&ws=ws_1&prj=prj_1", mine = { app: () => undefined, item: () => undefined, me: () => "u" };
+    const told = (id: string, at: number, words: string) => ({ ...msg, id, messageId: id, createdAt: at, title: "the task “Logo”", body: `@{user:u}: ${words}\n${link}` }) as OrgNotification;
+    const ask = told("ask", 10, "Finished: moved from Doing to Done. Is this what you needed?");
+    // "Finished", with what was done, came right after: one row, that still asks.
+    const note = { ...task("n", 12), taskId: "t_f", title: "Logo", body: "Finished. @{u}\nIn two sizes." } as OrgNotification;
+    const all = items(told("m", 5, "Moved from To do to Doing."), ask, note), [g, ...more] = group(tree, all, 60_000, mine);
+    expect([unreadCount(all), more.length, g.id, g.items.length]).toEqual([1, 0, "yours", 1]);
+    expect(g.items[0]).toMatchObject({ what: "finished", title: "the task “Logo”", said: "In two sizes. Is this what you needed?", count: 3 });
+    // Moved out of Done again: nothing is asked any more.
+    expect(group(tree, items(ask, told("back", 20, "Moved from Done to Doing.")), 60_000, mine)[0]).toMatchObject({ id: "new", items: [{ said: "Moved from Done to Doing." }] });
+  });
   it("puts a question to the reader with what waits, after work that has answers of its own", () => {
     const asked = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), sender: "Ben", taskId: "t_q", title: "Fix it", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => undefined, me: () => "u" };
