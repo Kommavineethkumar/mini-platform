@@ -77,6 +77,7 @@ const CHECK = {
   contracts: (v) => (editing.sign && !v.signedOn ? "Signed on: choose the day." : editing.sign && v.goesOn !== NO_END && !v.ends ? "Choose the last day." : v.notice !== null && !(v.notice >= 0 && v.notice <= 730) ? "Days of notice: a number up to 730." : editing.stop && !v.stopped ? "Write why it stops." : ""),
   drafts: (v) => (!v.file && !v.page ? "Add the document or a link." : v.state === "They want changes" && !v.said ? "Write what they want changed." : ""),
   answers: (v) => (v.yes || v.said ? "" : "Write what has to change."),
+  asks: (v) => (v.who && editing.given?.draft && !newNames(v.who, editing.given.draft).length ? `${v.who.trim()} ${v.who.includes(",") ? "are" : "is"} asked already.` : ""),
 };
 const GOES = "Goes on until somebody cancels", NO_END = "Has no last day";
 
@@ -202,10 +203,14 @@ function askAll(d, list) {
   redraw();
   undoToast(`Asked again: ${made.length}`, () => { for (const a of made) if (!answerOf(a)) TABLES.asks.remove(a.id); });
 }
+/** The names somebody wrote, each once, without who is asked about that draft already. */
+const newNames = (text, draft, but) => {
+  const have = asksOf({ id: draft }).filter((a) => a.id !== but).map((a) => a.who.trim().toLowerCase());
+  return text.split(",").map((x) => x.trim()).filter((x) => x && !have.includes(x.toLowerCase()) && have.push(x.toLowerCase()));
+};
 const askFor = (d) => ask("asks", ["who", "about"], { given: { draft: d.id }, title: "Ask for a yes", why: "Put a comma between several names. They see it under To do.", words: "Ask", then: (a) => {
-  const names = a.who.split(",").map((x) => x.trim()).filter((x, i, all) => x && all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
-  if (names.length < 2) return;
-  TABLES.asks.update(a.id, { who: names[0] });
+  const names = newNames(a.who, d.id, a.id);
+  if (names[0] !== a.who) TABLES.asks.update(a.id, { who: names[0] });
   for (const who of names.slice(1)) add("asks", { draft: d.id, who, about: a.about });
 } });
 function stageNext(c, stage, d, n) {
@@ -216,12 +221,12 @@ function stageNext(c, stage, d, n) {
   return {
     "To draft": ["Nothing to read yet", "Add our draft, or the one they sent.", [draft("primary"), theirs()]],
     "To check": [d && agreed(d) ? `${c.other} ${d.state === "Here" ? "sent this one" : "agrees"}` : "A new draft", "Read it, then ask whoever has to say yes.", [...yes, ...(d && !agreed(d) ? [out(""), mail()] : [draft("")])]],
-    "Waits for a yes": [`Waits for ${said.filter(([, x]) => !x).map(([a]) => a.who).join(", ")}`, when, d?.state === "With them" ? heard : [d?.state === "Here" && d.side === "Ours" && out("")]],
+    "Waits for a yes": [`Waits for ${said.filter(([, x]) => !x).map(([a]) => a.who).join(", ")}`, when, d?.state === "With them" ? heard : [d?.state === "Here" && d.side === "Ours" && out(""), draft("quiet")]],
     "To change": [they ? `${c.other} wants changes` : `Not yet: ${noes.map(([a]) => a.who).join(", ")}`, [they && d.said, ...noes.map(([a, x]) => `${a.who}: ${x.said}`)].filter(Boolean).join("\n"), [draft("primary"), theirs()]],
-    "To send": ["Everybody here said yes", "Mini sends nothing: send it as you always do, then say so here.", [out("primary"), mail()]],
+    "To send": ["Everybody here said yes", "Mini sends nothing: send it as you always do, then say so here.", [out("primary"), mail(), draft("quiet")]],
     "With them": [`${c.other} has it`, when, heard],
     "No answer yet": [`No answer from ${c.other}`, when, [...heard, on("Another day", "quiet", () => sent(c, d)), mail(true)]],
-    "To sign": [`Ready to sign: draft ${n}`, "Everybody said yes to this one. Mini signs nothing: sign it as you always do, then keep the signed copy here.", [on("It is signed", "primary", () => sign(c))]],
+    "To sign": [`Ready to sign: draft ${n}`, "Everybody said yes to this one. Mini signs nothing: sign it as you always do, then keep the signed copy here.", [on("It is signed", "primary", () => sign(c)), draft("quiet")]],
     Stopped: ["Stopped", c.stopped, [on("Go on with it", "", () => change(c, { stopped: "" }, "Goes on"))]],
   }[stage];
 }

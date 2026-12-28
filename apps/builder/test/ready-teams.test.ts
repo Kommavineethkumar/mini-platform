@@ -132,6 +132,11 @@ describe("the ready-made apps for a team", () => {
       await by.press("Ask for a yes");
       await by.fill({ who: "Priya Rao, Tom Reed, priya rao", about: "The price" });
       expect(by.text("#verdict h3")).toBe("Waits for Priya Rao, Tom Reed");
+      // Nobody is asked twice about one draft.
+      await by.press("Add somebody"); await by.fill({ who: "tom reed" });
+      expect(by.text("#editor .form-error")).toBe("tom reed is asked already.");
+      await by.press("Cancel"); expect(by.text("#verdict h3")).toBe("Waits for Priya Rao, Tom Reed");
+      expect(by.text("#verdict")).toContain("Add a draft");
       await by.press("Not yet: Tom Reed, Coffee for the office");
       await by.fill({});
       expect(by.text("#editor .form-error")).toBe("Write what has to change.");
