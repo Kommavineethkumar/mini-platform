@@ -67,6 +67,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /packages/{id}` · `…/versions` | `{package, publisher, latestVersion, isPublisher}` · `{versions}` |
 | `POST /packages/{id}/versions/{v}/listings`, `…/listings/{id}/decide`, `…/withdraw` | `{listing}` |
 | `POST /packages/{id}/unshare` | `{withdrawn, stillSharedBy}` |
+| `POST /packages/{id}/use` · `GET /packages/{id}/use` | `{counted}` · `{now, weeks}` |
 | `GET /catalog` | `{context:{org, workspace, project}, items}` |
 | `GET /listings/pending`, `GET /orgs/{o}/listings` | `{listings}` |
 | `GET/POST /orgs/{o}/templates` · `PUT /templates/{id}` | `{templates}` · `{template}` |
@@ -243,6 +244,10 @@ Packages and catalog
   * A listing carries `vibe: {check, checks, waitsFor?, held?, passes?, guide}` for whoever may decide on it and whoever asked. The verdict is worked out by the portal from the items, never taken from the caller. `held` says why a bot left it to an admin: `look`, `unchecked`, `wait`, `own`, `refused`, `access`, `required`, or `failed` when it was sent back. `passes` is there with `mustPass`.
   * `GET /health` lists `listing.vibe` in `features`.
 * `POST /packages/{id}/unshare {scopeKind, scopeId}` → `{withdrawn, stillSharedBy}`: withdraws every approved and pending listing the caller made of that package in that scope. `stillSharedBy` names others who still share it there.
+* **Whether an app is used** (`features` has `app.use`): how many people opened a shared app in a week, never who.
+  * `POST /packages/{id}/use` (no body) → `{counted}`: the caller opened it today. Somebody who can see an approved listing of it in an organisation, workspace or project counts, once a week however often it is sent; for anybody else it is `404`. The publisher's own opens answer `{counted: false}`.
+  * `GET /packages/{id}/use` → `{now, weeks}`, for its publisher only (`404` for everybody else). Each is `{from, people}`, or `{from, few: true}` when one or two people opened it; `from` is the Monday it starts on (UTC, unix ms). `now` is this week up to yesterday, null on a Monday; `weeks` are up to 12 weeks before, the newest first.
+  * A week that runs is kept as marks made with a secret of that week, which say nobody's name. When it is over, the marks and the secret are deleted and the number stays.
 * Project listings carry a review gate (P46-WS1), held by the portal; org, workspace, user and public listings are unchanged.
   * `reject` needs a non-empty `note` (`400 invalid_input`).
   * `approve` needs `acknowledged: [capabilityId]` naming every capability that is new or widened against the newest approved version of the same package in that project (an operator-blocked version does not count; with none, every capability is new). Widened means a host or root that version did not list, or `mode: "rw"` where it did not write; absent `hosts` or `roots` count as none. Narrowing or dropping needs nothing; extra ids are accepted. Otherwise `400 invalid_input` naming the ids, `detail: {missing: [id], against: version|null}`. The audit row `listing.approve` stores `acknowledged` and `against`.

@@ -5,6 +5,7 @@ pub mod access;
 pub mod access_reviews;
 pub mod admin;
 pub mod announcements;
+pub mod app_use;
 pub mod blocked_escalation;
 pub mod bots;
 pub mod builder_starters;

@@ -15,6 +15,7 @@ mod announcements;
 mod api;
 mod app_servers;
 mod app_sharing;
+mod app_use;
 mod appconfig;
 mod blocked_escalation;
 mod board_load;

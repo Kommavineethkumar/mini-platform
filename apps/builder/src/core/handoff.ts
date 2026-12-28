@@ -8,6 +8,8 @@
 // turns stay here.
 import { readWorkBlueprint, readWorkScreen, type WorkBlueprint, type WorkScreen } from "@mini/sdk";
 import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
+import { ASK_ID, MAX_ASK } from "@mini/types/appAsks";
+import { cleanLines } from "@mini/types/teamStatus";
 import type { Part } from "./app/changes";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
@@ -134,6 +136,12 @@ export function nameAppParam(params: unknown): string | null {
 export function changeAppParam(params: unknown): string | null {
   const p = rec(params);
   return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
+}
+
+/** `{ changeApp, words, once, ask }` in the view params: Mini's list of what people ask of an app (ui/shell/src/frame/AppAsksDialog.tsx). The words go into that app's box one time, to be read and changed before they are sent; a view that is opened again brings the same `once`. `ask`: which ask it is, among the team's. */
+export function changeWordsParam(params: unknown): { words: string; once: string; ask?: string } | null {
+  const p = rec(params), words = p && typeof p.words === "string" ? cleanLines(p.words, MAX_ASK) : "";
+  return p && changeAppParam(p) && words && typeof p.once === "string" && ID.test(p.once) ? { words, once: p.once, ...(typeof p.ask === "string" && ASK_ID.test(p.ask) ? { ask: p.ask } : {}) } : null;
 }
 
 /** `{ fixVibe: "org.you.stock", once }` in the view params: the app that the vibe check found something in, to put it right one time. A view that is opened again brings the same `once`. */

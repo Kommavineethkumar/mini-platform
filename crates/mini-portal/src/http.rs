@@ -593,6 +593,7 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/packages/{id}/unshare", post(unshare_package))
+        .route("/packages/{id}/use", get(read_app_use).post(app_opened))
         .route("/catalog", get(catalog))
         .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
@@ -1156,7 +1157,8 @@ async fn health() -> Json<Value> {
             // Portal would ignore the names and share with everyone.
             // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
             // `listing.vibe`: it knows the vibe check, so a Mini may send one with a share.
-            "features": ["listing.people", "policy.keys", "listing.vibe"]}),
+            // `app.use`: it counts how many people open a shared app, and tells its publisher.
+            "features": ["listing.people", "policy.keys", "listing.vibe", "app.use"]}),
     )
 }
 
@@ -1926,6 +1928,8 @@ async fn upload_package(
 tx_handlers! {
     read get_package(Path(id): Path<String>) |tx, u| packages::get_package(tx, u, &id);
     read list_versions(Path(id): Path<String>) |tx, u| packages::list_versions(tx, u, &id);
+    read read_app_use(Path(id): Path<String>) |tx, u| service::app_use::read_now(tx, u, &id);
+    write app_opened(Path(id): Path<String>) |tx, u| service::app_use::opened_now(tx, u, &id);
     write unshare_package(Path(id): Path<String>, JsonIn(b): JsonIn<service::app_sharing::StopIn>) |tx, u| service::app_sharing::stop(tx, u, &id, b);
 }
 async fn download(

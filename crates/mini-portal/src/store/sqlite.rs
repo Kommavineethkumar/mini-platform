@@ -2,6 +2,7 @@
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 mod announcement;
+mod app_use;
 mod builder_starters;
 mod knowledge;
 pub mod message_later;
@@ -1613,6 +1614,8 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
     // Organisation-shared Builder starters (service/builder_starters.rs).
     Migration { name: "builder_starters", hooks: &[], sql: builder_starters::SCHEMA },
+    // How many people opened a shared app in a week, never who (service/app_use.rs).
+    Migration { name: "app_use", hooks: &[], sql: app_use::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
