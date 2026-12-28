@@ -16,6 +16,7 @@
 // Pure: no DOM at module level, no Preact. `sharedDataHost` and `bootSharedData` are serialised with `toString()`, so
 // neither may reference anything outside its own body.
 import type { RepairProblem } from "./prompt";
+import { timesHere } from "@mini/types/recordTimes";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
 import { RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
@@ -394,12 +395,12 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
   const from = tables.filter((t) => t.fields.some((f) => f.moved) && sets.some((s) => s.from.kind === "table" && (s.from.table === t.name || s.fields.some((f) => f.names?.table === t.name))));
-  const read = from.length ? `,{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "";
-  return `(${sharedDataHost.toString()})(${data}${read})`;
+  const read = from.length ? `{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)})}` : "undefined";
+  return `(${sharedDataHost.toString()})(${data},${read},(${timesHere.toString()}))`;
 }
 
 /** Serialised into worker.js — must not reference anything outside its own body. */
-function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; tools: Pick<ReturnType<typeof recordTools>, "read"> }) {
+function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; tools: Pick<ReturnType<typeof recordTools>, "read"> }, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere) {
   const coerce = (val: unknown, kind: string): string | number | boolean | null => {
     if (val === null || val === undefined) return null;
     if (kind === "text") {
@@ -493,7 +494,7 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
         if (at) {
           const out = new Map<string, Record<string, unknown>>();
           const put = (id: unknown, value: unknown, time: unknown) => {
-            if (typeof id === "string" && isObj(value) && value.demo !== true) out.set(id, { ...value, id, updatedAt: time });
+            if (typeof id === "string" && isObj(value) && value.demo !== true) out.set(id, { ...here(value), id, updatedAt: time });
           };
           const [live, waiting] = await Promise.all([room(`${cfg.teamKey}.t-${table}`), under(`${at}${table}/q2/`, 5000)]);
           if (live === "no") return [];

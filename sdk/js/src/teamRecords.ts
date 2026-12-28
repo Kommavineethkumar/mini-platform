@@ -10,6 +10,7 @@
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
+import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
@@ -20,6 +21,7 @@ import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
 import { addClash, asksOf, readClashes, takeApart, wantedIn, type Clash, type TeamClash } from "./teamJoin";
 import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
+import { onThisClock, type TimedRoom } from "./teamTimes";
 
 export type RecordValue = Record<string, unknown>;
 /** `at`: when it was last changed, where the store knows. It is not part of the value: two people's edits of one record would otherwise always collide on it. */
@@ -332,7 +334,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   let known: Remembered = {};
   let offline = false, removed = false, notice: string | undefined;
   /** Shared rooms that are open, one per table, while this person uses the team's records. */
-  let rooms: Map<string, CollabRoom<RecordValue, unknown>> | null = null;
+  let rooms: Map<string, TimedRoom> | null = null;
   let using: "mine" | "team" = "mine";
   /** What people say about the records, in a room beside the tables. Null where it could not be opened: the records do without. */
   let talk: CollabRoom<RecordValue, unknown> | null = null;
@@ -597,14 +599,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const stoodAt = new Map<string, number>();
   /** The tables, and what is said about them. */
   const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
-  async function openRooms(): Promise<Map<string, CollabRoom<RecordValue, unknown>>> {
+  async function openRooms(): Promise<Map<string, TimedRoom>> {
     if (rooms) return rooms;
     if (team && !known.cached) await amend(team, (k) => ({ ...k, cached: true }));
-    const opened = new Map<string, CollabRoom<RecordValue, unknown>>();
+    const opened = new Map<string, TimedRoom>();
     if (team) await remember(team);
     try {
       // Who has the app open is said once, in the room of its first table.
-      await Promise.all(tables.map(async (t, i) => { opened.set(t, await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", ...(i ? { presenceMs: 0 } : {}), maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") })); }));
+      await Promise.all(tables.map(async (t, i) => { opened.set(t, onThisClock(await createCollabRoom<RecordValue>(teamHost, roomName(t), { scope: "team", ...(i ? { presenceMs: 0 } : {}), maxEntryBytes: 64 * 1024, validate: (_id, v) => (isRecord(v) ? null : "a record is an object") }))); }));
     } catch (e) { for (const r of opened.values()) r.close(); throw e; }
     if (closed) { for (const r of opened.values()) r.close(); return opened; }
     for (const [t, room] of opened) {
@@ -666,7 +668,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       was = readWas(await host.kv.get(wasKey(s), ws), round);
       for (const t of tables) {
         const prefix = `collab/v1/t/${s.key}/${roomName(t)}/e/`;
-        for (const [k, row] of await readKvPrefix(host.kv, prefix, ws)) if (isRecord(row) && row.tomb !== true && isRecord(row.value)) shown.set(`${t}/${k.slice(prefix.length)}`, row.value);
+        for (const [k, row] of await readKvPrefix(host.kv, prefix, ws)) if (isRecord(row) && row.tomb !== true && isRecord(row.value)) shown.set(`${t}/${k.slice(prefix.length)}`, timesHere(row.value));
       }
       recalled = true;
     } catch { /* the workspace moved on, or nothing is kept: then a change is named without what it was */ }
@@ -1216,8 +1218,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       await settle();
     }),
     people: () => (using === "team" ? Object.entries(known.people ?? {}).filter(([id]) => levelOf(known.roles ?? null, id) !== "none").map(([id, name]) => { const version = known.versions?.[id]; return { id, name, ...(version ? { version } : {}) }; }).sort((a, b) => a.name.localeCompare(b.name)) : []),
-    async now(t, id, value) {
-      const s = team, room = roomOf(t);
+    async now(t, id, given) {
+      const s = team, room = roomOf(t), value = given && room ? room.sentAs(id, given) : given;
       if (!s || using !== "team") throw new Error("These records are not shared.");
       if (!room) throw new Error(OPENING);
       if (room.readOnly) throw new Error(READ_ONLY);

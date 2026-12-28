@@ -50,6 +50,8 @@ type Person = string | {
   window?: boolean;
   /** The Mini they have, with the apps and the SDK that came with it. "newer" when left out. */
   mini?: Version;
+  /** The time zone of their computer, like "Asia/Kolkata". This one's when left out. */
+  zone?: string;
 };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
@@ -156,7 +158,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
-      const { name, role, elsewhere, window, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+      const { name, role, elsewhere, window, zone, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
       const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
@@ -166,7 +168,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
       const home = join(tmp, name), profile = join(home, "profile");
       let url: string, shell: string, version = has, ran: { p: ChildProcess } | undefined;
       const serve = async () => {
-        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home, {}, version);
+        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home, zone ? { TZ: zone } : {}, version);
         ran = host;
         // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
         const at = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
@@ -174,7 +176,7 @@ export async function team({ people, apps, project, portal: portalVersion = "new
       };
       if (window) {
         // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
-        const opened = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" }, version);
+        const opened = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1", ...(zone ? { TZ: zone } : {}) }, version);
         ran = opened;
         const run = await until(`${name}'s window`, async () => {
           if (opened.p.exitCode !== null) throw new Error(opened.text.slice(-800));
