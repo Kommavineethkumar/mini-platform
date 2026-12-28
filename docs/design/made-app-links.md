@@ -211,7 +211,8 @@ pane's header; the same words are in the pane's menu, the command bar (also foun
   app. A Portal that keeps no changes still says who changed it last, without the fields. A record is read again only when something was written to it.
 - **Who can ask for it.** Everybody who can read the record: guests and viewers, who cannot comment, find it in the pane's menu and the command bar.
 - **It ends by itself** when the Portal closes the record's room to the person, the app stops being shared, or they are no longer in the workspace: the choice
-  and its rows go in every window, and it does not begin again when they are let back in. Being offline or signed out ends nothing. A removed record is let go of after two weeks.
+  and its rows go in every window, and it does not begin again when they are let back in. Whichever workspace is in front is all the same: Mini goes to the
+  person's own when they are taken out of the one they were in. With Mini closed or offline it ends once the account is connected again. Being offline or signed out ends nothing. A removed record is let go of after two weeks.
 - **Beside the app's choice.** With *Everything* a comment is told once. With *Nothing* the rows wait under Muted, and the person reads that when they press.
 - **Where it is kept.** The core setting `inbox.follows`, on this computer, at most 50 records: the record's name, its app and what its table holds, so that it
   works from another workspace too, and the record's number at the Portal then, because a change that began before the choice can go on

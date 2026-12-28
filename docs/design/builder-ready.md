@@ -251,11 +251,23 @@ homes, and Front desk for what a desk does every day.
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
+There is also **Lab samples** (every sample from the door to the report: what to measure in it, the values, and who checked them), for a small
+lab that measures water, food, soil or parts for others. Whoever measured a value does not check it, and a value somebody has looked at is never
+written over: it is measured again, and both stay. What is normal is copied into each measurement, so a later change leaves old results alone.
+Beside it is **Shared machines** (who has which machine and when), for a lab or a workshop. It is the page of Rooms with other words and
+examples, exchanged when the page is built (`pages/machines.ts`), so what is put right in one is right in both. A word that is no longer there fails
+a test. Equipment log stays for what is lent and brought back, and Shared machines is for what is booked ahead.
 
 For whoever plans training for others there is **Courses** (the next dates of each course and who comes, a waiting list whose first gets the place that comes free, who came,
 what they thought and what should change, and who has to do a course again): a few people plan and many
 sign up now and then. The places are worked out from the sign-ups, so two people who take the last one at the same time are both on the list and
 the second waits. Whoever was on a date that is called off waits for the next one. When a date moves, whoever signed up for the old one is asked whether the new one suits them. It sends nothing: the message to them is copied.
+
+For a sports club, or any team that plays, there is **Matches** (who can play and who is in the team, who drives and who needs a lift, and who
+brings the kit). An answer holds for the time and place it was given for, so when a match moves everybody is asked again. A seat goes to whoever
+asked first, and somebody who asked for a full car moves up when a seat gets free. A parent can answer for a child. Fees and who belongs to a
+team stay in Members and fees, whose groups give each team its players; pitches are booked in Rooms, and what the club lends is in the Equipment
+log.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,

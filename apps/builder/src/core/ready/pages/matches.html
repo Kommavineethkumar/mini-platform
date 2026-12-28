@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matches</title>
+<style>
+/*together*/
+
+.split { display: grid; grid-template-columns: 270px minmax(0, 1fr); align-items: start; gap: var(--gap, 20px); }
+.split > * { min-width: 0; }
+.side { padding: 10px; }
+.side .press { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border-radius: 12px; }
+.side .press:hover { background: var(--faint); text-decoration: none; }
+.side .press[aria-current="true"] { background: var(--accent-soft); }
+.side strong { font-weight: 600; overflow-wrap: anywhere; }
+.one { display: grid; gap: var(--gap, 20px); }
+.top { display: grid; gap: 6px; border-color: color-mix(in srgb, var(--accent) 18%, transparent); background: linear-gradient(color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--card))); }
+.top h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.top .when { font-size: 15px; font-weight: 600; }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.off h2 { text-decoration: line-through; }
+/* One line for each person this device answers for: oneself, and one's children. */
+.answers { display: grid; gap: 10px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.answer, .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.answer > .grow { min-width: 130px; }
+/* A quiet button that opens a row stands under the words above it. */
+.acts > .quiet:first-child { margin-left: -14px; }
+.changed { padding: 10px 14px; border-radius: 12px; background: var(--accent-soft); }
+.need { color: var(--wait); }
+.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 18px; margin: 8px 0 0; padding: 0; list-style: none; }
+.players li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.players .grow { min-width: 0; overflow-wrap: anywhere; }
+.players .acts { flex-wrap: nowrap; }
+.group { margin-top: 16px; }
+.group h3 { font-size: 13px; font-weight: 600; color: var(--muted); }
+.car .acts { margin-top: 8px; }
+.foot { margin-top: 14px; }
+.score { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 760px) { .split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .answer > .grow, .one .head > .grow { flex-basis: 100%; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Matches</h1><p class="sub">Who plays, who drives, and who brings the kit</p></div><button class="button primary" type="button" id="new" data-mini-needs="add matches">New match</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a match of your own.</p>
+  <div class="toolbar">
+    <nav class="view-tabs" role="tablist" aria-label="Views">
+      <button type="button" role="tab" data-view="next">Next matches</button>
+      <button type="button" role="tab" data-view="played">Played</button>
+    </nav>
+    <span class="grow"></span>
+    <select class="field" id="team" aria-label="Which team"></select>
+  </div>
+
+  <section class="view" data-tab="next">
+    <div class="split" id="split"><nav class="panel side" id="list" aria-label="Matches to come"></nav><div class="one" id="one"></div></div>
+    <div class="panel empty" id="none"><h2>No match to come</h2><p>Add the next one with its day and place. Then everybody can say whether they can play.</p><button class="button primary" type="button" id="first" data-mini-needs="add matches">Add a match</button></div>
+  </section>
+
+  <section class="view" data-tab="played" hidden>
+    <section class="panel" id="results-box"><h2 id="tally"></h2><ul class="list" id="results"></ul></section>
+    <section class="panel" id="games-box"><h2>How often each of us played</h2><p class="sub">In the last twelve months, by name. For a fair turn, not for a prize.</p><ul class="players" id="games"></ul></section>
+    <div class="panel empty" id="played-none"><h2>Nothing played yet</h2><p>Once a match is over, it stands here for its result.</p></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"matches":{"one":"match","many":"matches","title":"title","fields":{"title":"text!","team":"text","at":"datetime!","meet":"text","place":"choice: At home | Away","where":"text","players":"number","lead":"text","state":"choice: On | Called off","us":"number","them":"number","note":"long"},"labels":{"title":"who against whom","at":"starts","meet":"meet at","where":"which ground or hall","players":"how many players it takes","lead":"who picks the team","state":"is it on","us":"our score","them":"their score","note":"good to know"}},
+ "answers":{"one":"answer","many":"answers","title":"who","fields":{"match":"link!: matches","who":"text!","state":"choice: Can play | Not sure | Can't play","since":"text","agreed":"text"},"labels":{"who":"player","state":"can they play"}},
+ "picks":{"one":"pick","many":"picks","title":"who","fields":{"match":"link!: matches","who":"text!","state":"choice: In | Out","since":"text"},"labels":{"who":"player","state":"in the team"}},
+ "cars":{"one":"car","many":"cars","title":"who","fields":{"match":"link!: matches","who":"text!","seats":"number!","from":"text","leaves":"text","agreed":"text"},"labels":{"who":"driver","seats":"free seats, without the driver","from":"where it leaves from","leaves":"leaves at"}},
+ "rides":{"one":"lift","many":"lifts","title":"who","fields":{"match":"link!: matches","who":"text!","car":"text","since":"text"},"labels":{"who":"who needs a lift"}},
+ "jobs":{"one":"job","many":"jobs","title":"what","fields":{"match":"link!: matches","what":"text!","who":"text","done":"yesno"},"labels":{"what":"what is to bring or do","who":"who does it"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { matches: mini.table("matches"), answers: mini.table("answers"), picks: mini.table("picks"), cars: mini.table("cars"), rides: mini.table("rides"), jobs: mini.table("jobs") };
+const PARTS = { matches: [["answers", "match"], ["picks", "match"], ["cars", "match"], ["rides", "match"], ["jobs", "match"]] };
+const WHO = { matches: ["lead"], answers: ["who"], picks: ["who"], cars: ["who"], rides: ["who"], jobs: ["who"] };
+const HOLDS = { matches: "lead", jobs: "who" };
+// "since" is when somebody said it: the last word of a person counts, and seats go to whoever asked first.
+// "agreed" is the time and the place they answered for: when the match moves, they are asked again.
+const QUIET = { answers: ["match", "since", "agreed"], picks: ["match", "since", "state"], cars: ["match", "agreed"], rides: ["match", "car", "since"], jobs: ["match", "done"] };
+const MOMENTS = { matches: { meet: "time" }, cars: { leaves: "time" } };
+// What every match needs. A new match starts with the list of the one before it.
+const KIT = ["Bring the shirts", "Wash the shirts after", "Balls and water", "First aid bag"];
+const whole = (n, most) => n == null || (n >= 0 && n <= most && n % 1 === 0);
+const CHECK = {
+  matches: (v) => (!whole(v.players, 100) ? "Say how many players it takes, up to 100." : v.meet && v.meet > v.at.slice(11) ? "You meet after it starts. Check the two times." : (v.us == null) !== (v.them == null) ? "Give both scores, or leave both empty." : !whole(v.us, 9999) || !whole(v.them, 9999) ? "A score is a whole number." : ""),
+  cars: (v) => (!whole(v.seats, 60) || !v.seats ? "Say how many people can come along, from 1 to 60." : ""),
+};
+
+//together
+
+// ---- One match ----
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const key = (who) => who.trim().toLowerCase();
+const now = () => new Date().toISOString();
+const dayIn = (m) => m.at.slice(0, 10);
+/** Over three hours after it starts, or once it has a result. */
+const isOver = (m) => m.us != null || +new Date(m.at) + 10800000 < Date.now();
+const isOn = (m) => m.state !== "Called off";
+const inTeam = (m) => !team || same(m.team, team);
+const inTime = (a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt;
+const ahead = () => once("ahead", () => rows("matches").filter((m) => !isOver(m) && inTeam(m)).sort(inTime));
+const titled = (m) => line(m.team, m.title);
+const atMeet = (m) => (m.meet ? `meet at ${clock(`${m.at.slice(0, 11)}${m.meet}`)}` : "");
+const inWords = (m) => line(nearWords(dayIn(m)), clock(m.at), m.where || m.place, atMeet(m));
+const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+/** What each person said last about a match, by name. Two of us may have written for the same person, also offline. */
+const saidIn = (table, m) => once(`said ${table} ${m.id}`, () => {
+  const all = new Map();
+  for (const r of partsOf(table, "match", m.id).sort((a, b) => (a.since || "").localeCompare(b.since || "") || a.createdAt - b.createdAt || a.id.localeCompare(b.id))) all.set(key(r.who), r);
+  return all;
+});
+/** Says something for a person. A line you can't change gets a new one beside it, and the last word counts. */
+function say(table, m, who, values, words) {
+  const r = saidIn(table, m).get(key(who)), all = { ...values, since: now() };
+  if (r && may("edit", table, r.id)) return changeAll(table, [[r.id, all]], words);
+  const made = add(table, { match: m.id, who: who.trim(), ...all });
+  if (words) undoToast(words, () => TABLES[table].remove(made.id));
+}
+const canSay = (table, m, who) => { const r = saidIn(table, m).get(key(who)); return may("add", table) || (!!r && may("edit", table, r.id)); };
+const asked = (m) => [m.at, (m.where || "").trim(), m.place].join("|");
+/** "Can play", "Not sure", "Can't play", "Again" when the match has moved since, or "" for no answer. */
+const answerOf = (m, who) => { const r = saidIn("answers", m).get(key(who)); return !r ? "" : r.state !== "Can't play" && r.agreed && r.agreed !== asked(m) ? "Again" : r.state; };
+const isIn = (m, who) => saidIn("picks", m).get(key(who))?.state === "In";
+const inIt = (m) => [...saidIn("picks", m).values()].filter((p) => p.state === "In").map((p) => p.who);
+/** Whoever was picked, or, where nobody picked a team, whoever could play. */
+const played = (m) => { const some = inIt(m); return some.length ? some : [...saidIn("answers", m).values()].filter((a) => a.state === "Can play").map((a) => a.who); };
+
+// ---- Who is in a team ----
+/** Members of an app that keeps them, such as Members and fees, whose group is called as the team is. It only reads. */
+const members = mini.records("member");
+let club = [], asks = "";
+members.watch((all, info) => {
+  club = info.sample ? [] : all;
+  asks = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+/** The members of the team, or whoever answered or played in its last matches. */
+const squadOf = (m) => once(`squad ${m.id}`, () => {
+  const all = new Map(), put = (who) => who && !all.has(key(who)) && all.set(key(who), who.trim());
+  const listed = m.demo ? [] : club.filter((x) => m.team && same(x.values.group, m.team) && x.values.state !== "Left");
+  for (const x of listed) put(x.name);
+  if (!listed.length) for (const o of rows("matches")) if (o.id !== m.id && !!o.demo === !!m.demo && same(o.team, m.team) && Math.abs(daysTo(dayIn(o)) - daysTo(dayIn(m))) < 120) { for (const a of saidIn("answers", o).values()) put(a.who); for (const p of saidIn("picks", o).values()) put(p.who); }
+  for (const a of saidIn("answers", m).values()) put(a.who);
+  for (const p of saidIn("picks", m).values()) put(p.who);
+  return [...all.values()].sort((a, b) => a.localeCompare(b));
+});
+/** Of the last five matches of the team, how many each played, so that everybody gets a turn. */
+const lately = (m) => once(`lately ${m.id}`, () => {
+  const last = rows("matches").filter((o) => isOver(o) && isOn(o) && same(o.team, m.team) && o.at < m.at && o.id !== m.id).sort((a, b) => inTime(b, a)).slice(0, 5), sets = last.map((o) => new Set(played(o).map(key)));
+  return { of: last.length, by: (who) => sets.filter((s) => s.has(key(who))).length };
+});
+
+// ---- Lifts ----
+/** Who sits in which car, in the order they asked, and who still needs a lift: also when a car is gone or full. */
+const liftsOf = (m) => once(`lifts ${m.id}`, () => {
+  const cars = partsOf("cars", "match", m.id).map((c) => ({ c, in: [] })), without = [];
+  for (const r of [...saidIn("rides", m).values()].sort((a, b) => (a.since || "").localeCompare(b.since || ""))) {
+    if (!r.car) continue;
+    const at = cars.find((x) => x.c.id === r.car);
+    if (at && at.in.length < at.c.seats) at.in.push(r.who); else without.push(r.who);
+  }
+  return { cars, without };
+});
+/** The match has another time or place than when the driver said when and where the car leaves. */
+const moved = (m, c) => !!c.agreed && c.agreed !== asked(m);
+const freeIn = (x) => x.c.seats - x.in.length;
+
+// ---- What you say ----
+let ours = load("ours", []), open = load("open", ""), team = load("team", "");
+/** Before anything is said, a name is typed once: it goes along with the first thing one says. */
+const asMe = (table, m, values) => edit(table, { given: { match: m.id, since: now(), ...values }, title: "What is your name?", why: "Everybody who uses this app can see what you say about matches.", then: (r) => { save("me", r.who); redraw(); } });
+const YES = [["Can play", "can play"], ["Not sure", "may play"], ["Can't play", "can't play"]];
+const answer = (m, who, state, does) => say("answers", m, who, { state, agreed: asked(m) }, `${isMe(who) ? "You" : who} ${does}: ${short(m.title)}`);
+function answerRow(m, who) {
+  const at = who ? answerOf(m, who) : "", child = !!who && !isMe(who);
+  return make("div", "answer", make("div", "grow", make("strong", "", child ? who : "Can you play?"), who && isIn(m, who) && make("p", "sub good", child ? "In the team" : "You are in the team")),
+    ...(!who || canSay("answers", m, who) ? YES.map(([state, does]) => {
+      const el = named(button(state, "", () => (who ? answer(m, who, state, does) : asMe("answers", m, { state, agreed: asked(m) })), `${state} ${who}`), `${child ? who : "You"} ${does}`);
+      el.setAttribute("aria-pressed", String(at === state));
+      return el;
+    }) : []),
+    child && named(button("Not mine", "quiet", () => { const was = ours; ours = ours.filter((x) => !same(x, who)); save("ours", ours); redraw(); undoToast(`${who} is off your list. The answers stay`, () => { ours = was; save("ours", ours); redraw(); }); }, `mine ${who}`), `Take ${who} off your list`));
+}
+/** For a parent: the child's answer from here on, on this device. */
+const addChild = (m) => edit("answers", { given: { match: m.id, since: now(), agreed: asked(m) }, title: "Answer for your child", why: "The name stands here for every match from now on, on this device.", then: (r) => { if (!ours.some((x) => same(x, r.who))) save("ours", ours = [...ours, r.who]); redraw(); } });
+function drawTop(m) {
+  const self = me(), plays = !ours.length || rows("answers").some((a) => isMe(a.who)), who = [...(plays ? [self] : []), ...ours], again = who.filter((w) => w && answerOf(m, w) === "Again");
+  return make("section", `panel top${isOn(m) ? "" : " off"}`, make("span", "sub", line(m.team, m.place)), make("h2", "", m.title), make("p", "when", inWords(m)), !isOn(m) && make("p", "bad", "Called off. Nobody has to come."),
+    m.lead && make("p", "sub", `${isMe(m.lead) ? "You pick" : `${m.lead} picks`} the team.`), m.note && make("div", "note", mini.long(m.note)),
+    isOn(m) && (may("add", "answers") || who.some((w) => w && canSay("answers", m, w))) && make("div", "answers", again.length > 0 && make("p", "changed", `The time or the place has changed since ${again.some(isMe) ? "you" : list(again)} answered. Please say it again.`),
+      ...who.map((w) => answerRow(m, w)), make("div", "acts", adder("Answer for your child", "quiet", "answers", () => addChild(m), "child"))),
+    make("div", "acts foot", changer("Change", "quiet", "matches", m.id, () => edit("matches", { id: m.id }), `change ${m.id}`), changer(isOn(m) ? "Call it off" : "It is on again", "quiet", "matches", m.id, () => changeAll("matches", [[m.id, { state: isOn(m) ? "Called off" : "On" }]], isOn(m) ? `Called off: ${short(m.title)}` : `On again: ${short(m.title)}`), `off ${m.id}`),
+      button("Copy for a chat", "quiet", () => copyText("Copy for a chat", () => asText(m)), "tell"), ...talk("matches", m)));
+}
+
+// ---- Who plays ----
+function playerRow(m, who) {
+  const on = isIn(m, who), last = lately(m), box = named(make("input", "box"), `${who} is in the team`), r = saidIn("answers", m).get(key(who));
+  box.type = "checkbox";
+  box.checked = on;
+  box.disabled = !canSay("picks", m, who);
+  box.dataset.key = `pick ${key(who)}`;
+  box.addEventListener("change", () => say("picks", m, who, { state: on ? "Out" : "In" }, `${who} is ${on ? "not in the team" : "in the team"}`));
+  return make("li", "", box, face(who), make("div", "grow", r && may("edit", "answers", r.id) ? named(button(who, "press", () => edit("answers", { id: r.id, then: (n) => TABLES.answers.update(n.id, { since: now(), agreed: asked(m) }) }), `player ${key(who)}`), `Change the answer of ${who}`) : make("span", "", who), last.of > 1 && make("p", "sub", `played ${last.by(who)} of the last ${last.of}`)));
+}
+const GROUPS = [["Can play", "Can play"], ["Again", "To ask again, since it has changed"], ["Not sure", "Not sure"], ["", "No answer yet"], ["Can't play", "Can't play"]];
+const silent = (m) => squadOf(m).filter((w) => ["", "Again"].includes(answerOf(m, w)));
+function drawPlayers(m) {
+  const all = squadOf(m), can = all.filter((w) => answerOf(m, w) === "Can play"), some = inIt(m), gone = some.filter((w) => answerOf(m, w) === "Can't play"), need = m.players ? m.players - can.length : 0;
+  const groups = partsBy(all, (w) => answerOf(m, w)), quiet = silent(m);
+  return make("section", "panel", make("div", "head", make("div", "grow", make("h2", "", m.players ? `${can.length} of ${m.players} can play` : `${can.length} can play`),
+      make("p", need > 0 ? "sub need" : "sub", line(need > 0 && `${need} more needed`, some.length && (m.players ? `${some.length} of ${m.players} in the team` : `${some.length} in the team`), quiet.length && `${quiet.length} without an answer`))),
+      quiet.length > 0 && button("Copy a reminder", "quiet", () => copyText("Copy a reminder", `${list(quiet)}: can you play?\n\n${line(m.team, m.title)}\n${inWords(m)}\n\nPlease say so in Matches${m.lead ? `, or tell ${m.lead}` : ""}.`), "remind"), adder("Add a player", "", "answers", () => edit("answers", { given: { match: m.id, since: now(), agreed: asked(m) }, title: "Add a player", why: "Also somebody who does not use this app. Leave out why somebody can't play." }), "add player")),
+    gone.length > 0 && make("p", "changed", `${list(gone)} can't play and ${gone.length > 1 ? "are" : "is"} still in the team.`),
+    ...GROUPS.flatMap(([state, words]) => { const who = groups.get(state); return who ? [make("div", "group", make("h3", "", `${words} (${who.length})`), make("ul", "players", ...who.map((w) => playerRow(m, w))))] : []; }),
+    !all.length && make("p", "sub", "Nobody has answered yet. Whoever played in this team before stands here by themselves the next time."),
+    asks && !m.demo && !load("no members", false) && make("div", "acts foot", make("p", "sub grow", `Are your players in ${asks}? Whoever is in the group ${m.team ? `“${m.team}”` : "with the name of the team"} then stands here, also before they answer.`), button("Look there", "", () => members.choose(), "look"), button("No, thanks", "quiet", () => { save("no members", true); redraw(); }, "no members")));
+}
+
+// ---- Who drives ----
+const ride = (m, who, car, words) => say("rides", m, who, { car }, words);
+function drawLifts(m) {
+  const { cars, without } = liftsOf(m), who = me(), mineAt = saidIn("rides", m).get(key(who || "?"))?.car, free = cars.filter((x) => freeIn(x) > 0), spare = free.reduce((n, x) => n + freeIn(x), 0), driver = cars.some((x) => isMe(x.c.who));
+  const sub = (name, off) => make("li", "", face(name), make("span", "grow", name), off);
+  return make("section", "panel", make("div", "head", make("div", "grow", make("h2", "", "Lifts"), make("p", without.length > spare ? "sub need" : "sub", !cars.length && !without.length ? "Nobody has said who drives yet." : line(spare ? `${count(spare, "seat")} free` : "No seat free", without.length ? `${without.length} without a lift` : "everybody who asked has a seat"))),
+      !mineAt && !driver && adder("I need a lift", "quiet", "rides", () => (who ? ride(m, who, "any", "You need a lift") : asMe("rides", m, { car: "any" })), "need"), !driver && adder("I can drive", "", "cars", () => edit("cars", { given: { match: m.id, who, seats: 3, leaves: m.meet, agreed: asked(m) }, title: "Who can you take along?", why: "Everybody who uses this app can see it. A street corner is enough, no home address." }), "drive")),
+    make("ul", "list", ...cars.map((x) => make("li", "item", make("div", "grow car", nameOf("cars", x.c, `${x.c.who} drives`, (n) => TABLES.cars.update(n.id, { agreed: asked(m) })), make("p", "sub", line(x.c.from && `from ${x.c.from}`, x.c.leaves && `leaves at ${clock(`${m.at.slice(0, 11)}${x.c.leaves}`)}`, freeIn(x) ? `${count(freeIn(x), "seat")} free` : "full")), moved(m, x.c) && make("p", "sub need", isMe(x.c.who) ? "The match has moved since you said this. Look at your time again." : `The match has moved since ${x.c.who} said this.`),
+      x.in.length > 0 && make("ul", "players", ...x.in.map((w) => sub(w, canSay("rides", m, w) && named(button("Free the seat", "quiet", () => ride(m, w, "", `${isMe(w) ? "You are" : `${w} is`} out of the car of ${x.c.who}`), `out ${key(w)}`), `Take ${isMe(w) ? "yourself" : w} out of the car of ${x.c.who}`)))),
+      freeIn(x) > 0 && make("div", "acts", !isMe(x.c.who) && mineAt !== x.c.id && named(adder("Take a seat", "", "rides", () => (who ? ride(m, who, x.c.id, `You go with ${x.c.who}`) : asMe("rides", m, { car: x.c.id })), `seat ${x.c.id}`), `Take a seat with ${x.c.who}`), ...ours.filter((w) => saidIn("rides", m).get(key(w))?.car !== x.c.id && !without.includes(w)).map((w) => adder(`A seat for ${w}`, "quiet", "rides", () => ride(m, w, x.c.id, `${w} goes with ${x.c.who}`), `seat ${x.c.id} ${w}`))))))),
+    without.length > 0 && make("div", "group", make("h3", "", `Without a lift (${without.length})`), make("ul", "players", ...without.map((w) => sub(w, make("span", "acts", free[0] && canSay("rides", m, w) && named(button("Find a seat", "", () => ride(m, w, free[0].c.id, `${w} goes with ${free[0].c.who}`), `find ${key(w)}`), `Find a seat for ${w}`), canSay("rides", m, w) && named(button("No need", "quiet", () => ride(m, w, "", `${isMe(w) ? "You need" : `${w} needs`} no lift`), `out ${key(w)}`), `${w} needs no lift`)))))),
+    make("div", "acts foot", adder("Somebody else needs a lift", "quiet", "rides", () => edit("rides", { given: { match: m.id, car: "any", since: now() }, title: "Who needs a lift?" }), "add ride")));
+}
+
+// ---- The kit ----
+function drawJobs(m) {
+  const all = partsOf("jobs", "match", m.id), left = all.filter((j) => !j.who && !j.done).length;
+  return make("section", "panel", make("div", "head", make("div", "grow", make("h2", "", "Kit and other jobs"), all.length > 0 && make("p", left ? "sub need" : "sub", left ? `${left} without a name` : "Everything has a name")), adder("Add a job", "", "jobs", () => edit("jobs", { given: { match: m.id } }), "add job")),
+    make("ul", "list", ...all.map((j) => make("li", "item", ticker("jobs", j, j.what), make("div", "grow", nameOf("jobs", j, j.what)), taker("jobs", j.id, j.who, j.what, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(j.what)}`), "Take it", "Nobody yet"), ...talk("jobs", j)))),
+    !all.length && make("div", "acts", make("p", "sub grow", "Shirts, balls, water: who brings what?"), adder("Add the usual ones", "quiet", "jobs", () => { const made = KIT.map((what) => add("jobs", { match: m.id, what })); undoToast(`${count(made.length, "job")} added`, () => { for (const j of made) TABLES.jobs.remove(j.id); }); }, "usual")));
+}
+
+function asText(m) {
+  const some = inIt(m), can = squadOf(m).filter((w) => answerOf(m, w) === "Can play"), { cars, without } = liftsOf(m), jobs = partsOf("jobs", "match", m.id);
+  return [titled(m), inWords(m), !isOn(m) && "CALLED OFF", ...(isOn(m) ? [m.note && `\n${m.note}`, some.length ? `\nThe team: ${list(some)}` : can.length && `\nCan play: ${list(can)}`, m.players > can.length && `${m.players - can.length} more needed`,
+    cars.length && `\nLifts:\n${cars.map((x) => `- ${x.c.who}${x.c.from ? ` from ${x.c.from}` : ""}${x.c.leaves ? ` at ${clock(`${m.at.slice(0, 11)}${x.c.leaves}`)}` : ""}: ${x.in.length ? list(x.in) : "nobody yet"}${freeIn(x) ? `, ${count(freeIn(x), "seat")} free` : ""}`).join("\n")}`, without.length && `Without a lift: ${list(without)}`,
+    jobs.length && `\nKit and jobs:\n${jobs.map((j) => `- ${j.what}: ${j.who || "who can?"}`).join("\n")}`] : [])].filter(Boolean).join("\n");
+}
+
+// ---- The matches to come ----
+const pick = (m) => { open = m.id; save("open", open); if (team && !same(m.team, team)) save("team", team = ""); if (isOver(m)) show("played"); else show("next"); };
+function drawNext() {
+  const all = ahead(), m = all.find((x) => x.id === open) || all.find(isOn) || all[0];
+  $("split").hidden = !m;
+  $("none").hidden = !!m;
+  mini.viewing?.(m && view === "next" ? "matches" : undefined, m?.id);
+  if (!m) return;
+  $("list").replaceChildren(...upTo("ahead", all, (x) => {
+    const can = [...saidIn("answers", x).values()].filter((a) => answerOf(x, a.who) === "Can play").length, mineSay = me() && answerOf(x, me());
+    const el = button("", "press", () => pick(x), `match ${x.id}`);
+    el.append(make("strong", "", x.title), make("span", "sub", line(nearWords(dayIn(x)), clock(x.at), !team && x.team)), make("span", isOn(x) ? (x.players > can ? "sub need" : "sub") : "sub bad", isOn(x) ? line(x.players ? `${can} of ${x.players} can play` : `${can} can play`, mineSay && (mineSay === "Again" ? "asks you again" : `you: ${mineSay.toLowerCase()}`)) : "Called off"));
+    el.setAttribute("aria-current", String(x.id === m.id));
+    return el;
+  }));
+  $("one").replaceChildren(...[drawTop(m), isOn(m) && drawPlayers(m), isOn(m) && drawLifts(m), isOn(m) && drawJobs(m)].filter(Boolean));
+}
+
+// ---- What is played ----
+function drawPlayed() {
+  const over = rows("matches").filter((m) => isOver(m) && inTeam(m)).sort((a, b) => inTime(b, a)), year = over.filter((m) => isOn(m) && daysTo(dayIn(m)) > -366), known = year.filter((m) => m.us != null), won = known.filter((m) => m.us > m.them).length, even = known.filter((m) => m.us === m.them).length;
+  $("results-box").hidden = !over.length;
+  $("played-none").hidden = over.length > 0;
+  $("tally").textContent = known.length ? line(`${won} won`, even && `${even} even`, `${known.length - won - even} lost`) : "Played";
+  $("results").replaceChildren(...upTo("over", over, (m) => make("li", "item", make("div", "grow", nameOf("matches", m, m.title), make("p", "sub", line(dateWords(dayIn(m)), !team && m.team, m.place, !isOn(m) && "called off"))),
+    m.us != null ? make("span", `score ${m.us > m.them ? "good" : ""}`, `${m.us} : ${m.them}`) : isOn(m) && named(changer("Write the result", "", "matches", m.id, () => edit("matches", { id: m.id, title: "The result" }), `result ${m.id}`), `Write the result: ${m.title}`))));
+  const games = new Map();
+  for (const m of year) for (const who of new Map(played(m).map((w) => [key(w), w])).values()) { const g = games.get(key(who)) || { who, n: 0 }; g.n += 1; games.set(key(who), g); }
+  $("games-box").hidden = !games.size;
+  $("games").replaceChildren(...upTo("games", [...games.values()].sort((a, b) => a.who.localeCompare(b.who)), (g) => make("li", "", face(g.who), make("div", "grow", make("span", "", g.who), make("p", "sub", count(g.n, "match", "matches"))))));
+}
+function drawTeams() {
+  const all = [...new Map(rows("matches").filter((m) => m.team).map((m) => [key(m.team), m.team.trim()])).values()].sort((a, b) => a.localeCompare(b));
+  if (team && !all.some((t) => same(t, team))) team = "";
+  $("team").hidden = all.length < 2;
+  $("team").replaceChildren(new Option("Every team", ""), ...all.map((t) => new Option(t, t)));
+  $("team").value = all.find((t) => same(t, team)) || "";
+}
+$("team").addEventListener("change", (e) => { save("team", team = e.target.value); redraw(); });
+/** A new match starts from the last one of the team: the same time a week later, and its list of jobs with no names on it. */
+function newMatch() {
+  const own = rows("matches").filter((m) => !m.demo && inTeam(m)).sort(inTime), last = own.at(-1);
+  const day = last ? addDays(dayIn(last), 7) : inDays(7);
+  edit("matches", { given: { team: last?.team || team, at: `${day < today() ? inDays(7) : day}T${last ? last.at.slice(11) : "10:00"}`, meet: last?.meet, players: last?.players, lead: last?.lead || me(), place: last?.place === "At home" ? "Away" : "At home" },
+    why: "Name both sides, as in “Harbour v Riverside”. The score comes later.", then: (m) => {
+      const before = rows("matches").filter((x) => x.id !== m.id && !!x.demo === !!m.demo && same(x.team, m.team)).sort((a, b) => b.createdAt - a.createdAt)[0];
+      for (const what of new Set(before ? partsOf("jobs", "match", before.id).map((j) => j.what) : [])) add("jobs", { match: m.id, what });
+      pick(m);
+    } });
+  // Nobody has a score before the match.
+  for (const name of ["us", "them", "state"]) $("editor-fields").querySelector(`[name="${name}"]`).closest(".label").hidden = true;
+}
+$("new").addEventListener("click", newMatch);
+$("first").addEventListener("click", newMatch);
+
+// ---- Opening, the widget and the reminders ----
+function openRecord(table, r) { const m = table === "matches" ? r : TABLES.matches.get(r.match); if (m) pick(m); }
+const next = (own) => own("matches").filter((m) => !isOver(m) && isOn(m)).sort(inTime);
+const widget = (own) => {
+  const all = next(own);
+  return all.length ? { label: "Next matches", items: all.slice(0, 4).map((m) => { const said = me() && answerOf(m, me()); return { title: titled(m), subtitle: line(said === "Again" || (!said && m.players) ? "Can you play?" : said, m.where || m.place), time: +new Date(m.at), table: "matches", record: m.id }; }) } : { label: "Matches", value: "0", caption: "No match to come" };
+};
+/** The evening before for whoever plays, drives or has a job, three days before for whoever has not answered, and two days before for whoever picks the team. */
+const reminders = (own) => next(own).flatMap((m) => {
+  const at = (n, time) => +new Date(`${addDays(dayIn(m), n)}T${time}`), us = [me(), ...ours].filter(Boolean), playing = us.filter((w) => isIn(m, w) || (!inIt(m).length && answerOf(m, w) === "Can play")), unsaid = us.filter((w) => squadOf(m).some((x) => same(x, w)) && ["", "Again"].includes(answerOf(m, w)));
+  const does = partsOf("jobs", "match", m.id).filter((j) => isMe(j.who) && !j.done).map((j) => j.what), drives = liftsOf(m).cars.some((x) => isMe(x.c.who)), lacking = m.players ? m.players - squadOf(m).filter((w) => answerOf(m, w) === "Can play").length : 0;
+  return [(playing.length || does.length || drives) && { at: at(-1, "18:00"), text: `Tomorrow: ${line(titled(m), clock(m.at), atMeet(m), m.where, drives && "you drive", list(does))}` },
+    unsaid.length && { at: at(-3, "18:00"), text: `Can ${unsaid.some(isMe) ? "you" : list(unsaid)} play? ${line(titled(m), nearWords(dayIn(m)) && dateWords(dayIn(m)))}` },
+    isMe(m.lead) && lacking > 0 && { at: at(-2, "09:00"), text: `${titled(m)} in two days: ${lacking} more needed` }].filter(Boolean);
+});
+function draw() { drawTeams(); drawNext(); drawPlayed(); }
+// What is over goes to the other side by itself.
+let lastOver = rows("matches").filter(isOver).length;
+setInterval(() => { const n = rows("matches").filter(isOver).length; if (n !== lastOver && !document.querySelector("dialog[open]")) redraw(); lastOver = n; }, 60000);
+
+// ---- Examples ----
+{
+  const U12 = "Under 12s", soon = { id: "m1", title: "Harbour v Riverside", team: U12, at: `${inDays(4)}T10:00`, meet: "09:15", place: "Away", where: "Riverside Park, pitch 2", players: 9, lead: "Ana Costa", note: "Bring both shirts. There is a café by the car park." };
+  TABLES.matches.examples([soon,
+    { id: "m2", title: "Harbour v Hilltop", team: U12, at: `${inDays(11)}T10:00`, meet: "09:30", place: "At home", where: "Harbour Field", players: 9, lead: "Ana Costa" },
+    { id: "m3", title: "Harbour v Lakeside", team: "Women", at: `${inDays(5)}T19:30`, meet: "19:00", place: "At home", where: "Sports hall", players: 7, lead: "Mira Olsen" },
+    { id: "m4", title: "Harbour v Old Town", team: U12, at: `${inDays(-3)}T10:00`, place: "At home", where: "Harbour Field", players: 9, lead: "Ana Costa", us: 3, them: 2 },
+    { id: "m5", title: "Harbour v Westgate", team: U12, at: `${inDays(-10)}T10:00`, place: "Away", where: "Westgate School", players: 9, lead: "Ana Costa", us: 1, them: 1 },
+  ]);
+  const kids = ["Leo Berg", "Noor Haddad", "Sam Lee", "Mina Park", "Ivo Novak", "Ella Reed", "Omar Diaz", "Tess Moor", "Finn Olsen", "Zoe Hart", "Max Bauer"], agreed = [soon.at, soon.where, soon.place].join("|"), since = (n) => new Date(Date.now() - 90000000 + n * 60000).toISOString();
+  TABLES.answers.examples([...kids.slice(0, 7).map((who, i) => ({ match: "m1", who, state: "Can play", since: since(i), agreed })), { match: "m1", who: "Tess Moor", state: "Not sure", since: since(8), agreed }, { match: "m1", who: "Finn Olsen", state: "Can't play", since: since(9), agreed },
+    ...["Mira Olsen", "Priya Nair", "Asha Rao", "Lena Fox"].map((who, i) => ({ match: "m3", who, state: "Can play", since: since(i) }))]);
+  TABLES.picks.examples([...kids.slice(0, 5).map((who) => ["m1", who]), ...kids.slice(0, 9).map((who) => ["m4", who]), ...kids.slice(2, 11).map((who) => ["m5", who])].map(([match, who], i) => ({ match, who, state: "In", since: since(i) })));
+  TABLES.cars.examples([{ id: "c1", match: "m1", who: "Jonas Berg", seats: 3, from: "Harbour Field", leaves: "08:45" }, { id: "c2", match: "m1", who: "Ana Costa", seats: 4, from: "The station", leaves: "08:50" }]);
+  TABLES.rides.examples([["Leo Berg", "c1"], ["Sam Lee", "c1"], ["Noor Haddad", "c2"], ["Mina Park", "any"]].map(([who, car], i) => ({ match: "m1", who, car, since: since(i) })));
+  TABLES.jobs.examples([["Bring the shirts", "Tom Reed"], ["Wash the shirts after", ""], ["Balls and water", "Ana Costa"], ["First aid bag", ""]].map(([what, who]) => ({ match: "m1", what, who })));
+}
+redraw();
+</script>
+</body>
+</html>
