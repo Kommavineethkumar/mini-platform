@@ -1,6 +1,6 @@
 // In a team workspace or project Notes shows the team's notes. A note that is only this person's own, on this device (the
 // notes of a meeting, taken from Schedule), is not among them. Asked to open one, this view shows the person's own notes
-// instead, says so in one line, and has one button back to the team's.
+// instead, says so in one line, and has one button back to the team's. So does a new note asked for by somebody who may only look.
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
@@ -15,15 +15,19 @@ import type { NotesRoom } from "../collab";
 export interface OwnNotes {
   /** Show the notes `id` is among, the team's or the person's own, so that opening it finds it. */
   reach: (id: string) => Promise<void>;
+  /** Show the person's own notes, for one they want to write where the team's are view only. False when they have gone elsewhere since. */
+  mine: () => Promise<boolean>;
   bar: ComponentChildren;
 }
 
 export function useOwnNotes(
   { workspace, store }: Pick<NotesRefs, "workspace" | "store">,
   { roomRef, teamRoom, copyRef, connectGen }: CollabRefs,
-  { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce }: {
+  { own, setOwn, connecting, flush, load, connect, resetView, use, backToTeam, announce }: {
     /** Kept by App.tsx, since what the view may do follows from it. */
     own: boolean; setOwn: (on: boolean) => void;
+    /** The team's room is being opened. */
+    connecting: { current: boolean };
     flush: () => Promise<boolean>; load: () => Promise<void>; connect: () => Promise<void>; resetView: () => void;
     use: (r: NotesRoom | null) => void; backToTeam: () => Promise<void>; announce: Announce;
   },
@@ -52,15 +56,29 @@ export function useOwnNotes(
     if (!kept || kept === "trash" || !same()) return;
     if (copyRef.current) await live.current.backToTeam();
     if (!same() || copyRef.current || store.current === api || !await flush() || !same()) return;
-    try { room.setPresence({ selection: [], editing: null }); } catch { /* the room is closing */ }
+    await toMine(room);
+  };
+
+  const toMine = async (room: NotesRoom | null) => {
+    try { room?.setPresence({ selection: [], editing: null }); } catch { /* the room is closing */ }
     resetView(); use(null); setOwn(true);
     await load();
     announce("Your own notes. Only you see them.");
   };
 
+  const mine = async () => {
+    // Asked as Notes opens: the team's room comes first, or it would take the place of what is shown here.
+    for (let tries = 0; connecting.current && tries < 100; tries++) await new Promise((r) => setTimeout(r, 50));
+    const gen = connectGen.current, ws = workspace.current;
+    if (live.current.own) return true;
+    if (connecting.current || !await flush() || gen !== connectGen.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+    await toMine(teamRoom.current);
+    return gen === connectGen.current && ws === workspace.current;
+  };
+
   const press = async () => { if (busy) return; setBusy(true); try { if (await toTeam()) announce("The team's notes."); } finally { setBusy(false); } };
   return {
-    reach,
+    reach, mine,
     bar: own && (
       <header class="notes-head own-notes" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
         <span class="own-words"><Icon name="lock" size={13} />Your own notes, on this device. Only you see them.</span>

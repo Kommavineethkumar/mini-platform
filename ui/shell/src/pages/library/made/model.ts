@@ -79,8 +79,8 @@ export function madeDrafts(entries: readonly CoreEntry[], me: string | undefined
   return out.sort((a, b) => b.at - a.at);
 }
 
-/** Whether every word of `query` is in the app's name, what it is for or who made it. */
-export function matchesMade(a: Pick<MadeApp, "name" | "about" | "by">, query: string): boolean {
-  const text = `${a.name} ${a.about} ${a.by}`.toLowerCase();
+/** Whether every word of `query` is in the app's name, what it is for, who made it or the projects it is in. */
+export function matchesMade(a: Pick<MadeApp, "name" | "about" | "by">, query: string, projects: readonly string[] = []): boolean {
+  const text = [a.name, a.about, a.by, ...projects].join(" ").toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => text.includes(w));
 }

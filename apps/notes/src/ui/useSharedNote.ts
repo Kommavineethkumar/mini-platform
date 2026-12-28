@@ -8,6 +8,7 @@ import { mini, type MiniShared, type SharedItem } from "@mini/sdk";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import type { NotesRoom } from "../collab";
 import { titleOf } from "../core";
+import { followMoved } from "../move/away";
 import { partOf } from "../notices/notice";
 import type { CollabRefs } from "./useCollabSession";
 import { collabApi } from "./collabApi";
@@ -102,7 +103,12 @@ export function useSharedNote(
     }
     // Looked up in the team's room alone: a key a teammate sent never opens a note that is only this person's.
     const inside = team.get(k) ? null : partOf(k), id = inside?.note ?? k;
-    if (!team.get(id)) { setError(team.status === "offline" ? SHARED_NOTE_WORDS.offline : SHARED_NOTE_WORDS.gone); return; }
+    if (!team.get(id)) {
+      // Moved to another workspace of this person's: Mini opens it there and says so.
+      if (await followMoved({ key: id })) return;
+      setError(team.status === "offline" ? SHARED_NOTE_WORDS.offline : SHARED_NOTE_WORDS.gone);
+      return;
+    }
     if (copyRef.current) await backToTeam();
     else await reach(id);
     // Still elsewhere: what is typed there could not be saved, and Notes already says so.

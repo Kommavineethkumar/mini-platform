@@ -52,7 +52,7 @@ async function carryOne(place: CarryPlace, from: CarryPlace["context"], made: Ma
     const parcel = made.parcel ?? await parcelHere(from, made.item);
     if (!parcel) throw new Error("It is not in Builder any more.");
     const copy = (await copiesThere(place, from.workspace, parcel))[0];
-    const how = !copy ? "made" : copy.changed ? "kept" : !(copy.news ?? copy.version !== parcel.version) ? "same" : "raised";
+    const how = !copy ? "made" : copy.away ? "raised" : copy.changed ? "kept" : !(copy.news ?? copy.version !== parcel.version) ? "same" : "raised";
     const there = copy && how !== "raised" ? { project: copy.project, title: copy.name || parcel.name, number: copy.number } : await takeThere(place, from.workspace, parcel, copy);
     const { title } = there;
     if (!addToProjectOf(place.context.workspace, project, { appId: BUILDER_APP, id: `app:${there.project}`, kind: "item", title, addedAt: Date.now() })) return { title, how: "loose" };

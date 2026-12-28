@@ -67,7 +67,7 @@ it("draws each mark as a number that leads to its source and back, and opens the
   await press([...(source?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Spending"));
   expect(m.openView).toHaveBeenCalledWith({ app: "dev.mini.spending", view: "main" });
 });
-it("opens the very thing a figure is from, and only in the workspace the link is for", async () => {
+it("opens the very thing a figure is from, and in the workspace the link is for", async () => {
   const at = (link: string) => mount(`# T\n\nRent is €900[^r].\n\n[^r]: [Rent](mini://open?app=dev.mini.bills&item=${link}) in Bills, as shown there.`);
   const source = () => [...host.querySelectorAll<HTMLButtonElement>(".preview .md-foot li button")].find((b) => b.textContent === "Rent");
   await at("mine%3Ar");
@@ -81,8 +81,7 @@ it("opens the very thing a figure is from, and only in the workspace the link is
   await at("s%3A9&ws=ws_other");
   if (!source()) await preview();
   await press(source());
-  expect(m.openItem).not.toHaveBeenCalled();
-  expect(m.toastError).toHaveBeenCalledWith("That item is in another workspace. Switch to it, then open the link again.");
+  expect(m.openItem).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.bills", key: "s:9", context: { workspace: "ws_other" } });
 });
 it("says what was left and what could not be read", () => {
   expect(updatedWords({ changed: [], kept: [], notRead: [] })).toBe("Everything is up to date.");

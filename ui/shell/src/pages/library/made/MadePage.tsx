@@ -7,12 +7,15 @@ import { Button, Empty, Field, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { builderInstalled, makeAppInBuilder, openTeamAppInBuilder } from "../../../state/builderHook";
 import { openApp } from "../../../state/launcher";
+import { useProjectApps } from "../../../state/projectApps";
+import { projectsWith } from "../../../state/projectAppsModel";
 import { placeName } from "../../../state/teamShelf";
 import { AppIcon } from "../../common/ui";
 import type { PageActs } from "../collections/CollectionPage";
 import type { CollectionsHere } from "../collections/useHere";
 import { entryByline } from "../logic";
 import { RetiredApps } from "../RetiredApps";
+import { GroupButton, ReadyApps } from "./ByProject";
 import { madeHere, madeRetired, matchesMade, type MadeApp, type MadeDraft } from "./model";
 import { RetiredNote } from "./Keeper";
 import { cardLine, PARTS } from "./parts";
@@ -55,10 +58,10 @@ function MainButton({ app, primary, onGet, onUpdate }: { app: MadeApp; primary?:
 
 export function MadeAll({ from, ...p }: Common & { /** The app the person was just looking at. */ from?: string }) {
   const { scope, around } = p, place = placeName(scope);
-  const apps = madeHere(around, scope, around.tree), drafts = useDrafts(scope);
+  const apps = madeHere(around, scope, around.tree), drafts = useDrafts(scope), projects = useProjectApps(scope);
   const [query, setQuery] = useState("");
   const search = apps.length + drafts.list.length >= SEARCH_FROM, q = search ? query.trim() : "";
-  const ready = apps.filter((a) => matchesMade(a, q)), making = drafts.list.filter((d) => matchesMade(d, q));
+  const ready = apps.filter((a) => matchesMade(a, q, projectsWith(a.id, projects.places, projects.projects).map((x) => x.name))), making = drafts.list.filter((d) => matchesMade(d, q));
   const canMake = builderInstalled() && scope.capabilities.canWrite;
   const make = canMake && <Button icon="plus" onClick={() => { makeAppInBuilder(); }}>Make an app</Button>;
   const loading = (p.loading && !apps.length) || (drafts.status === "loading" && !drafts.list.length);
@@ -69,13 +72,14 @@ export function MadeAll({ from, ...p }: Common & { /** The app the person was ju
       <header class="made-top">
         <div class="made-top-t"><Title from={from}>Made in {place}</Title><p class="muted">Apps your team made. Look inside one, then add it.</p></div>
         {search && <Field width={220} icon="search" value={query} onInput={setQuery} placeholder="Search these apps" ariaLabel={`Search the apps made in ${place}`} />}
+        {apps.length > 0 && <GroupButton apps={apps} scope={scope} at={projects} />}
         {!none && make}
       </header>
       {drafts.status === "failed" && <p class="made-note" role="status">Mini can’t reach your team right now. Apps in the making may be missing.</p>}
       {none ? (loading ? <p class="muted" role="status">Loading…</p>
         : <Empty icon="grid" title="No apps from your team yet" sub={canMake ? "Make one, then share it here for everyone to add." : "When someone shares an app here, you can add it from this page."} action={make || undefined} />)
         : !ready.length && !making.length ? <p class="muted" role="status">No app here matches “{q}”.</p> : <>
-          {ready.length > 0 && <Group id="made-ready-h" title="Ready to use">{ready.map((a) => <Card key={a.id} app={a} {...p} />)}</Group>}
+          <ReadyApps apps={ready} scope={scope} at={projects} card={(a) => <Card key={a.id} app={a} {...p} />} />
           {making.length > 0 && <Group id="made-making-h" title="In the making">{making.map((d) => <DraftCard key={d.key} draft={d} canWrite={scope.capabilities.canWrite} />)}</Group>}
         </>}
       {!q && <RetiredApps tree={around.tree} has={(id) => around.apps.has(id)} onGet={p.onGet} />}

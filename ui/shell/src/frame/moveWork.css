@@ -1,0 +1,10 @@
+/* "Move or copy to another workspace" (MoveWork.tsx). The trays, the list and the lines are placeCopy.css. */
+/* The dialog already sets its parts apart. */
+.mvw-trays ~ :is(.plc-list, .plc-words, .plc-note, .mvw-error) { margin-top: 0; }
+.mvw-notes { display: flex; flex-direction: column; gap: var(--sp-1); }
+.mvw-notes > .plc-note { margin: 0; }
+.mvw-who { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.mvw-who > * { max-width: 100%; }
+.mvw-label { color: var(--muted); font-size: var(--fs-meta); }
+.mvw-no { margin: 0; font-size: var(--fs-sm); }
+.mvw-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }

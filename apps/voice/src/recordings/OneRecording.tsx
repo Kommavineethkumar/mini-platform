@@ -2,7 +2,7 @@
 // on a word plays from there; words that are selected can be highlighted, copied, or sent to Notes or Board with the way back to them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, Button, Dialog, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, reducedMotion, SearchField, Segmented, Select, Spinner, TextArea } from "@mini/kit";
+import { Banner, Button, Dialog, Icon, IconButton, LinkButton, mayWriteHere, MenuItem, MenuSep, Popover, reducedMotion, SearchField, Segmented, Select, Spinner, TextArea } from "@mini/kit";
 import { fromBase64 } from "../platform/wav";
 import { copyWords } from "../core/liveBits";
 import { sendTo } from "../ui/sendTo";
@@ -287,7 +287,7 @@ function PassageBar({ at, mark, onColor, onNote, onCopy, onSend, onRemove, onClo
         <Dots value={mark?.color ?? null} onPick={onColor} />
         <i class="rc-bar" aria-hidden="true" />
         <Button size="sm" kind="ghost" icon="note" label="Send to Notes" onClick={() => onSend("note")}>Notes</Button>
-        <Button size="sm" kind="ghost" icon="check" label="Put on the Board" onClick={() => onSend("task")}>Board</Button>
+        {mayWriteHere(mini) && <Button size="sm" kind="ghost" icon="check" label="Put on the Board" onClick={() => onSend("task")}>Board</Button>}
         <IconButton icon="copy" label="Copy" onClick={onCopy} />
         {mark && <IconButton icon="trash" label="Remove highlight" onClick={onRemove} />}
       </div>
@@ -315,7 +315,7 @@ function Highlights({ marks, onOpen, onRemove, onNote, onSend }: { marks: Mark[]
       {menu && <Popover x={menu.x} y={menu.y} width={200} label="Highlight" onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={act(() => setEditing({ id: menu.m.id, note: menu.m.note }))}>{menu.m.note ? "Change the note" : "Add a note"}</MenuItem>
         <MenuItem icon="note" onClick={act(() => onSend("note", menu.m))}>Send to Notes</MenuItem>
-        <MenuItem icon="check" onClick={act(() => onSend("task", menu.m))}>Put on the Board</MenuItem>
+        {mayWriteHere(mini) && <MenuItem icon="check" onClick={act(() => onSend("task", menu.m))}>Put on the Board</MenuItem>}
         <MenuSep />
         <MenuItem icon="trash" danger onClick={act(() => onRemove(menu.m))}>Remove highlight</MenuItem>
       </Popover>}

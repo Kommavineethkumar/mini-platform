@@ -152,7 +152,7 @@ describe("building one app together", () => {
     await press(asha.button("Stop building it together…", document));
     await press(asha.button("Stop for everyone", document));
     await until("Ben to hear", () => ben.bar().includes("This app isn't built together any more."));
-    expect(asha.root.querySelector(".bd-mates")).toBeNull();
+    await until("Asha's own bar to go", () => !asha.root.querySelector(".bd-mates"));
     expect([...team.rooms].find(([n]) => n.startsWith("team-build-"))?.[1].size).toBe(0);
     await press(ben.button("OK"));
     expect(ben.root.querySelector(".bd-mates")).toBeNull();

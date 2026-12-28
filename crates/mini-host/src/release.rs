@@ -19,7 +19,14 @@ pub const BUILTIN_SEALED: &[&str] = &["agent.memory.recall.v1", "terminal.output
 /// First-party actions that only the person may run, and only from Mini's own window: they carry things between two of the
 /// person's workspaces (docs/design/pages-across-workspaces.md). An app, an agent, a guest agent and the host itself are refused,
 /// and so is the command line, whose token acts as the person but can be read by any program the person runs.
-pub const MINI_WINDOW_ONLY: &[&str] = &["browser.tabs.receive.v1", "browser.tabs.receive.undo.v1"];
+pub const MINI_WINDOW_ONLY: &[&str] = &[
+    "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1",
+    // One thing of an app's to another workspace (docs/design/move-work.md; `moveAction` in sdk/types/moveWork.ts).
+    "builder.app.move.v1",
+    "canvas.move.give.v1", "canvas.move.take.v1", "canvas.move.leave.v1", "canvas.move.back.v1", "canvas.move.untake.v1",
+    "notes.move.give.v1", "notes.move.take.v1", "notes.move.leave.v1", "notes.move.back.v1", "notes.move.untake.v1",
+    "teamboard.move.give.v1", "teamboard.move.take.v1", "teamboard.move.leave.v1", "teamboard.move.back.v1", "teamboard.move.untake.v1",
+];
 
 /// Refuse a call of one of [`MINI_WINDOW_ONLY`] by anyone but the person in Mini's window (`via` is the channel its token named).
 /// Before any rule or mode: no rule, grant or answer on a card can let it through.

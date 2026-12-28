@@ -15,7 +15,8 @@ const KEY = /^[a-z0-9]{2,16}$/;
 /** Whether the window opened. An app's records are shared with the whole workspace, also when it is open in one of its projects. */
 export function openWhoCanDo(o: RolesSheet): boolean {
   if (!o.scope.account || !o.scope.orgId || o.scope.capabilities.isPersonal || !KEY.test(o.key)) return false;
-  const { projectId, ...rest } = o.scope, { project, ...label } = o.scope.label;
+  // The records are the workspace's, also where the project is another one's: its people are listed, and it is the one named.
+  const { projectId, sharedFrom: _shares, ...rest } = o.scope, { project, ...label } = o.scope.label;
   rolesSheet.value = { ...o, scope: { ...rest, label, kind: "workspace" }, ...(o.scope.kind === "project" && projectId && project ? { project: { id: projectId, name: project } } : {}) };
   return true;
 }
@@ -25,10 +26,10 @@ const enc = encodeURIComponent;
 const pathOf = ({ scope, appId, key }: RolesSheet): string => `orgs/${enc(bare(scope.orgId))}/collab/workspace/${enc(bare(scope.workspaceId))}/${enc(appId)}/${key}.sharing`;
 export const readApp = async (o: RolesSheet): Promise<AppRoles> => readAppRoles(await api.portal<unknown>(o.scope.account ?? "", "GET", pathOf(o)));
 
-/** Who is in the project the app is open in. Null outside one, and where this person may not read it. */
-export async function readProject({ scope, project }: RolesSheet): Promise<ReadonlySet<string> | null> {
+/** Who is in the project the app is open in, by id, with their name. Null outside one, and where this person may not read it. */
+export async function readProject({ scope, project }: RolesSheet): Promise<ReadonlyMap<string, string> | null> {
   if (!project) return null;
-  try { return new Set(membersOf(await api.portal<unknown>(scope.account ?? "", "GET", `projects/${enc(bare(project.id))}/members`)).map((m) => m.userId)); } catch { return null; }
+  try { return new Map(membersOf(await api.portal<unknown>(scope.account ?? "", "GET", `projects/${enc(bare(project.id))}/members`)).map((m) => [m.userId, m.name.trim()])); } catch { return null; }
 }
 
 /** The Portal takes this many changes at a time. */
