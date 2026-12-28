@@ -29,6 +29,7 @@ import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { seeSheet } from "../state/whoCanSeeStore";
 import { guestsSheet } from "../state/guestsStore";
+import { choosingApp } from "../state/inboxApps";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
@@ -144,6 +145,7 @@ const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
+const InboxAppDialog = lazyComponent(() => import("./InboxAppDialog").then((m) => m.InboxAppDialog));
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
@@ -238,6 +240,7 @@ export function Overlays() {
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
       {walkOpen.value && <InboxWalk />}
+      {choosingApp.value && <InboxAppDialog />}
       {pollsSheet.value && <PollsDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}

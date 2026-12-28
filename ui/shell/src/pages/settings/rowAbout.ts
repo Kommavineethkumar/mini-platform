@@ -47,6 +47,7 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "gestures": "What swipes, double-clicks and middle-clicks do.",
   "hyper-key": "One extra key that gives shortcuts room of their own.",
   "icon-pack": "The set of pictures used for your apps.",
+  "inbox-apps": "For each of your team's apps: only what is for you, everything, or nothing.",
   "inbox-waiting": "The bell counts only tasks, reviews and questions for you.",
   "install-file": "Install an app from a file on this computer.",
   "island": "Which live activity may show in the middle of the top bar.",

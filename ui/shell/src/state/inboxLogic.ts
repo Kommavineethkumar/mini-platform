@@ -23,8 +23,21 @@ export interface InboxItem {
   note: InboxNote;
 }
 
-/** What the Portal tells this person about: tasks and messages, apps people share, and announcements. */
-export type InboxNote = OrgNotification | AppNotification;
+/**
+ * On a row made on this computer: what a teammate did in a made app, for somebody who asked for everything it has (inboxAppsLogic.ts).
+ * The Portal does not know the row: it is marked read here, and there is nothing to answer.
+ */
+export interface MadeRow {
+  app: string;
+  what: "said" | "added";
+  /** The record, as one of the team's items. Left out for several said at once. */
+  key?: string;
+  /** What it is about, in words: "Acme in Leads", "12 leads in Leads". */
+  name: string;
+}
+/** What the Portal tells this person about: tasks and messages, apps people share, and announcements. `made` is never the Portal's. */
+export type InboxNote = (OrgNotification & { made?: MadeRow }) | AppNotification;
+export const madeOf = (n: InboxNote | OrgNotification): MadeRow | undefined => ("made" in n ? n.made : undefined);
 
 /**
  * One row of the inbox: the work (a task, or a conversation) that one or more notifications are about. `item` is the one
@@ -66,8 +79,10 @@ export const bare = (id: string | null | undefined): string => (id ? id.slice(id
 
 export const itemKey = (account: string, org: string, id: string): string => `${account}\u0000${org}\u0000${id}`;
 
+/** About the reader's own list, or a thanks to them: each is work of its own. */
+const own = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
 /** A row that is said as it is: what its words may ask or hand over was not said to the reader there. */
-const plain = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
+const plain = (n: InboxNote): boolean => own(n) || !!madeOf(n);
 
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
@@ -75,7 +90,7 @@ const plain = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "time_away" ? `away:${n.id}` : n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (own(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -94,6 +109,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 
 /** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
+  if (madeOf(n)) return false;
   if (isAppNotification(n)) return n.kind === "time_away" || (n.kind === "announcement" ? n.confirm : n.kind === "app_review" || n.kind === "app_offer" || n.kind === "app_alone");
   switch (n.kind) {
     case "message": case "task": return isOwnNotice(n) || (!isThanks(n) && (handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me)));
@@ -130,7 +146,8 @@ function daysText(from: string, until: string): string {
 
 /** What a row is about, as people say it. A channel Mini keeps for an item or a canvas is never shown by its own title. */
 export function noteTitle(it: InboxItem, words?: NoteWords): string {
-  const n = it.note;
+  const n = it.note, made = madeOf(n);
+  if (made) return made.name;
   const kept = n.kind === "message" ? words?.item(it)?.trim() || conversationPhrase(n.title, words?.app) : null;
   if (n.kind === "time_away") return daysText(n.from, n.until);
   return kept || n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? (n.why === "unsent" || n.why === "thanks" ? "a conversation" : "a message") : "a task");
@@ -225,12 +242,15 @@ export function placeFrom(at: PlaceIds | undefined, to: PlaceIds, words: string,
 /** An app nobody here can name is left out of the button's words. */
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
 const KEEPING_OPENS: Record<AppKeepingNotification["kind"], string> = { app_offer: "Answer", app_passed: "See the app", app_declined: "Choose someone else", app_given: "See the app", app_alone: "Choose someone", app_retired: "See what changes" };
-const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isKeepingNotification(n) ? KEEPING_OPENS[n.kind] : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const openLabelOf = (n: InboxNote, words?: NoteWords): string => (madeOf(n) ? openInApp(madeOf(n)?.app ?? "", words) : isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isKeepingNotification(n) ? KEEPING_OPENS[n.kind] : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back", and as a reminder "Ana is still waiting for your look at". */
 const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back", look: "is still waiting for your look at", answer: "is still waiting for your answer on", decision: "is still waiting for your decision on" };
+
+/** What a teammate did in an app the reader wants everything of: "Ana commented on Acme in Leads". */
+const MADE: Record<MadeRow["what"], string> = { said: "commented on", added: "added" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
@@ -244,10 +264,10 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
   const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && !plain(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
-  const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
+  const item = answered("open") ?? given ?? fresh.find((i) => !madeOf(i.note)) ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
   const me = words?.me?.(item.account);
-  const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const made = madeOf(n), { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : made ? { who: n.sender, action: MADE[made.what] } : notificationWords(n);
   const came = isAppNotification(n) || plain(n) ? undefined : outcomeOf(n, me)?.came;
   const asks = isAppNotification(n) || plain(n) ? undefined : askedOf(n, me)?.asks;
   const request = isAppNotification(n) || plain(n) ? null : requestIn(n);
