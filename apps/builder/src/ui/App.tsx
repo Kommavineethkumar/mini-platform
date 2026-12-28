@@ -58,6 +58,8 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { readRecordSets } from "../core/app/recordsPrompt";
+import type { ListedSharedSet } from "../core/app/sharedData";
 import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
 import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -344,6 +346,8 @@ export interface Host extends TeamHost {
   readApp?: RealRead;
   /** Website data the person saved in the Browser (core/app/webData.ts): the list, and one's own description. No rows. Absent outside Mini. */
   webApi?: { list(): Promise<unknown> };
+  /** What other apps share: which kinds of record they keep, so that an app made here can use them. Names, never a record. */
+  sharedSets?: { list(): Promise<unknown> };
   webData?: { list(): Promise<unknown>; describe(id: string): Promise<Record<string, unknown>> };
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
@@ -548,6 +552,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const siteCalls = useCallback(async (): Promise<SiteCall[]> => {
     const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
     return host.webApi ? readSiteCalls(await Promise.race([host.webApi.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  /** Which kinds of record the person's other apps keep, the same way. */
+  const recordSets = useCallback(async (but: string): Promise<ListedSharedSet[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.sharedSets ? readRecordSets(await Promise.race([host.sharedSets.list(), late]).catch(() => null), but) : [];
   }, [host]);
   const [webAtStart, setWebAtStart] = useState<WebSource[]>([]);
   const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
@@ -1116,7 +1125,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web, calls] = await Promise.all([loadEngine(), webSaved(), siteCalls()]);
+    const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
     const catalog = readCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1233,6 +1242,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
         ...(calls.length ? { calls } : {}),
+        ...(sharedSets.length ? { sharedSets } : {}),
         ...(host.webData ? { webRecipe: host.webData.describe } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
