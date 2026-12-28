@@ -18,6 +18,7 @@ vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivat
 document.hasFocus = () => true;
 
 import { Board } from "../src/Board";
+import { FinishedBar, useFinishedOffer } from "../src/FinishedOffer";
 
 const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v == null) throw new Error(`not on the page: ${what}`); return v; };
 const person = (id: string, name: string) => ({ id, name, email: `${name.toLowerCase()}@x.test`, role: "member" });
@@ -145,6 +146,43 @@ it("goes when a teammate moves the task out of Done or deletes it, and gives the
   await refresh();
   expect(bar()).toBeNull();
   expect(posted).toEqual([]);
+});
+
+it("stays while an older reading of the board, from before the move, comes in late", async () => {
+  await mount([task("t1", by("u-asha")), task("t2")]);
+  const before = structuredClone(tasks);
+  await move("t1");
+  const after = tasks;
+  tasks = before;
+  await act(async () => h.poll()); await pause();
+  expect(card("t1").closest('[aria-label^="Done"], .col')?.classList.contains("completed")).toBe(false);
+  tasks = after;
+  await act(async () => h.poll()); await pause();
+  expect(bar()?.textContent).toContain("Asha");
+  tasks = after.map((x) => (x.id === "t1" ? { ...x, column: "doing", updatedAt: ++clock } : x));
+  await act(async () => h.poll()); await pause();
+  expect(bar()).toBeNull();
+});
+
+it("names what everyone on the board can open of the task's linked work, unless it is taken off", async () => {
+  const done = task("t1", { ...by("u-asha"), column: "done", updatedAt: 5 }), api = { comments: async () => posted, addComment: async (id: string, body: string) => { const c = { id: `c${posted.length}`, taskId: id, author: { id: "u-me", name: "Me" }, via: null, body, createdAt: Date.now() } as Comment; posted.push(c); return c; } };
+  let offer: ReturnType<typeof useFinishedOffer> | undefined;
+  function Line() {
+    offer = useFinishedOffer({ on: true, api: api as never, tasks: [done], people: people as never, meId: "u-me", doneColumn: "done", links: () => [{ title: "Poster\n@{u-ben} text" }, { title: "Photos" }], say() {}, onTold() {} });
+    return <FinishedBar finished={offer} />;
+  }
+  await act(async () => render(<Line />, root));
+  await act(async () => { offer?.moved("doing", done); }); await pause(450);
+  expect(bar()?.textContent).toContain("2 linked items");
+  await type("Two sizes."); await press("Tell them");
+  expect(posted[0]?.body.split("\n")).toEqual(["Finished. @{u-asha}", "Two sizes.", expect.stringMatching(/^Linked: Poster .+ text, Photos$/)]);
+  expect(posted[0]?.body.split("\n").slice(1).join()).not.toContain("@{u-ben}");
+  await act(async () => render(null, root)); posted = [];
+  await act(async () => render(<Line />, root));
+  await act(async () => { offer?.moved("doing", done); }); await pause(450);
+  await press("Do not mention the linked work");
+  await press("Tell them");
+  expect(posted.map((c) => c.body)).toEqual(["Finished. @{u-asha}"]);
 });
 
 it("lets the newest finished task take the place of an offer nobody touched, and keeps one that is half written", async () => {

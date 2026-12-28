@@ -18,7 +18,7 @@ const LEAVE_MS = 90_000, TOLD_MS = 6000;
 const SWAP_MS = 400;
 
 type Kind = "finished" | "review";
-interface Offer { kind: Kind; /** Where the task was moved: the offer goes when it leaves. */ column: string; /** A review: the people it could be. */ choices: Teller[]; api: TellApi; taskId: string; title: string; tell: Teller[]; at: number; swapped: boolean; /** What is linked to it is left out of the message. */ alone?: boolean }
+interface Offer { kind: Kind; /** Where the task was moved: the offer goes when it leaves. */ column: string; /** A review: the people it could be. */ choices: Teller[]; api: TellApi; taskId: string; title: string; tell: Teller[]; at: number; swapped: boolean; /** What is linked to it is left out of the message. */ alone?: boolean; /** The task as it was moved: an older reading of the board that comes in late says nothing about it. */ rev: number }
 type Sending = { kind: "idle"; error?: string } | { kind: "sending" } | { kind: "unsure"; error: string; body: string; since: number } | { kind: "told"; names: string };
 const IDLE: Sending = { kind: "idle" };
 const draftKey = (o: Pick<Offer, "kind" | "taskId">) => `${o.kind}:${o.taskId}`;
@@ -69,7 +69,8 @@ export function useFinishedOffer(p: {
   const choices = offer?.choices.filter((x) => p.people.some((person) => person.id === x.id)) ?? [];
   const task = offer && p.tasks.find((t) => t.id === offer.taskId);
   const linkedOf = (o: Offer | null) => (o && !o.alone ? latest.current.links?.(o.taskId) ?? [] : []).map((l) => plain(l.title, 60)).filter(Boolean);
-  const gone = !!offer && (!p.on || offer.api !== p.api || task?.column !== offer.column || (tell.length === 0 && sending.kind !== "told" && !choices.length));
+  const left = !!offer && task?.column !== offer.column && !(task && task.updatedAt < offer.rev);
+  const gone = !!offer && (!p.on || offer.api !== p.api || left || (tell.length === 0 && sending.kind !== "told" && !choices.length));
   useEffect(() => {
     const o = now.current.offer;
     if (!gone || !o) return;
@@ -90,7 +91,7 @@ export function useFinishedOffer(p: {
       const ask = kind === "review" ? l.reviewer?.(moved) : undefined;
       const people = ask ? ask.tell : kind === "review" ? [] : whoToTell(moved, l.tasks, l.people, l.meId, l.doneColumn);
       if (!people.length && !ask?.choices.length) { if (was.offer) show(null); return ""; }
-      show({ kind, column: moved.column, choices: ask?.choices ?? [], api: l.api, taskId: moved.id, title: moved.title, tell: people, at: Date.now(), swapped: !!was.offer });
+      show({ kind, column: moved.column, choices: ask?.choices ?? [], api: l.api, taskId: moved.id, title: moved.title, tell: people, at: Date.now(), swapped: !!was.offer, rev: moved.updatedAt });
       return people.length ? `You can tell ${inWords(people.map((x) => x.name))} that it ${WORDS[kind].about}.` : "You can choose who should look at it.";
     },
     // A review goes to one person: without them, somebody else is chosen.

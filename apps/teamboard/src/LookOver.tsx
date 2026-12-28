@@ -65,7 +65,10 @@ export function useLookOver({ task, data, comments, meId, api, asker, row = fals
   };
   const input = (about: LookInput<Task>["seen"]): LookInput<Task> => ({ ports, meId, asker, seen: { holder: about.holder, note: about.note },
     onRead: (t) => { if (isOpen() && t.id === task.id && t.updatedAt !== task.updatedAt) onRead(t); }, onMoved: (t) => { if (isOpen()) onRead(t as Task); } });
+  /** What was answered in an earlier round goes a moment after the new question is drawn: a press in between is for the new one. */
+  const next = () => { const was = answerAt(key); if (was.phase === "done" && look?.is === "waiting" && was.doneAt < look.at) dropLook(key); };
   const run = async (work: (about: LookInput<Task>) => Promise<void>) => {
+    next();
     if (!seen || !canEdit || locked || !isOpen() || answerAt(key).phase === "sending") return;
     pressed.current = true;
     const { holder } = seen;
@@ -78,7 +81,7 @@ export function useLookOver({ task, data, comments, meId, api, asker, row = fals
   const good = () => void run((x) => sayLooksGood(key, x));
   const missing = () => void run((x) => sayNotYet(key, x));
   const check = () => void run(() => checkAnswer(key, ports, meId));
-  const box = (open: string) => { if (answerAt(key).phase !== "idle") return; pressed.current = true; setAnswer(key, { open, notice: "" }); };
+  const box = (open: string) => { next(); if (answerAt(key).phase !== "idle") return; pressed.current = true; setAnswer(key, { open, notice: "" }); };
   const drop = () => { pressed.current = true; dropLook(key); };
 
   // In a list the box may open below what shows.
