@@ -287,7 +287,7 @@ type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
 /** The most rows the board's menu shows before some of them go under a name. */
-const MORE_ROWS = 11;
+const MORE_ROWS = 10;
 const VIEW_ROW = ["view"];
 const NO_COLUMNS: { id: string; cards: string[] }[] = [];
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", calendar: "Calendar", week: "Week", insights: "Insights" };
@@ -2647,8 +2647,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const round = open && rounds.kept ? { words: `${openRule ? `${everyWords(openRule.every)}. ` : ""}On this device only`, onOpen: () => rounds.set(open.id) } : undefined;
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
-  // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data, data && planning.known, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  // A long menu keeps how the board is set up under one name, and what brings tasks in and out under another when it is still long.
+  const setUpRows = [data && planning.known, data && !personal, data, data && !personal, canConfigure].filter(Boolean).length;
+  const moreRows = [data, data && labs.plan, labs.walk && data && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, data && several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, data && tasks.length > 0, data && !personal && mayShareHere(mini), data && personal, data && !personal && can.restore, !personal].filter(Boolean).length + 2;
+  const setUpFolds = setUpRows > 1 && setUpRows + moreRows > MORE_ROWS, shareFolds = moreRows + (setUpFolds ? 1 : setUpRows) > MORE_ROWS;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2780,13 +2782,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
+          {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
+          {data && <MenuSep />}
+          <MenuGroup id="setup" label="Set up this board" icon="gear" groups={moreGroups} flat={!setUpFolds}>
           {data && planning.known && <MenuItem icon="clock" onClick={() => { closeMore(); setPeriodsOpen(true); }}>Work periods</MenuItem>}
           {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
           {data && <MenuItem icon="wand" onClick={() => { closeMore(); setStepsOpen(true); }}>Automatic steps</MenuItem>}
           {data && !personal && <MenuItem icon="zap" onClick={() => { closeMore(); openTeamRules(); }}>Team rules</MenuItem>}
-          {data && <MenuSep />}
-          {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
-          <MenuGroup id="share" label="Import and share" icon="share" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
+          {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
+          </MenuGroup>
+          <MenuGroup id="share" label="Import and share" icon="share" groups={moreGroups} flat={!shareFolds}>
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {forApp && <MenuItem icon="puzzle" onClick={() => { closeMore(); makeAppThis(forApp); }}>{MAKE_APP_LABEL}</MenuItem>}
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
@@ -2796,7 +2801,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
           {data && <MenuSep />}
-          {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
           <MenuItem icon="refresh" onClick={() => { closeMore(); void load(); }}>Refresh board</MenuItem>
