@@ -532,7 +532,8 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       {
         id: "summary",
         title: name,
-        description: `A glance at ${name}`,
+        // Beside the live view, it says how the two differ.
+        description: uses.tables?.length ? `What ${name} showed when it was last open` : `A glance at ${name}`,
         action: ids.widget,
         sizes: ["s", "m"],
         defaultSize: "s",

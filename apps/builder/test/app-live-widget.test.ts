@@ -24,7 +24,7 @@ const draft = (tables: Tables = TABLES, more = ""): Draft => ({ ...draftOf("live
 interface Item { id: string; title: string; subtitle?: string; badge?: string; tint?: string; time?: number; open: { app: string; view: string; params: object } }
 interface Data { kind: string; title: string; value?: number; items?: Item[]; empty?: { text: string }; footer?: { text: string }; chosen?: { text: string; gone?: string }; series?: { points: [string, number][] }[]; glance?: { text: string } }
 type Rows = Record<string, Record<string, object>>;
-interface World { mine?: Rows; team?: Rows; joined?: boolean; refuse?: string; copy?: Rows; tables?: Tables }
+interface World { mine?: Rows; team?: Rows; joined?: boolean; refuse?: string; copy?: Rows; tables?: Tables; stopped?: boolean }
 
 /** The widget as the host runs it: over the person's own storage and, when the app is in a team, the workspace's rooms. */
 function live(w: World) {
@@ -38,6 +38,7 @@ function live(w: World) {
     if (c === "collab.room") {
       if (w.refuse) throw Object.assign(new Error("no"), { code: w.refuse });
       if (!w.team) return { live: false, entries: [] };
+      if (a.room === `${TEAM}.sharing`) return { live: true, entries: [{ id: "p-u", value: { on: true } }, { id: "sharing", value: { on: !w.stopped, at: 1, by: { id: "u", name: "Asha" } } }] };
       return { live: true, entries: Object.entries(w.team[String(a.room).slice(`${TEAM}.t-`.length)] ?? {}).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
     }
     if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(String(a.prefix))).map(([key, value]) => ({ key, value })) };
@@ -148,6 +149,16 @@ describe("a team's records", () => {
     expect(JSON.stringify(d)).not.toContain("Acme");
     const never = await live({ refuse: "forbidden" }).read();
     expect(never.empty?.text).toBe("No leads yet. Open Crm to add one.");
+  });
+  it("records somebody stopped sharing are out of sight here too, with nobody opening the app", async () => {
+    const team: Rows = { leads: { t: { company: "Team lead", stage: "New", createdAt: 5 } } };
+    for (const joined of [true, false]) {
+      expect(lines(await live({ team, joined }).read())).toEqual([["Team lead", "", "New", ""]]);
+      expect((await live({ team, joined, stopped: true }).read()).empty?.text).toBe("No leads yet. Open Crm to add one.");
+    }
+    const mine = await live({ team, joined: true, stopped: true, mine: LEADS, copy: team }).read();
+    expect(mine.items?.map((x) => x.title)).not.toContain("Team lead");
+    expect(mine.value).toBe(3);
   });
   it("someone new to the app who is offline is not told that there is nothing: it cannot be known", async () => {
     expect((await live({ refuse: "offline" }).read()).empty?.text).toBe("Crm cannot reach your workspace right now.");

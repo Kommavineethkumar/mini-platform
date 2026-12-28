@@ -726,8 +726,9 @@ type CapHost = {
  * Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device.
  * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
  * `away()`: it did not answer at all, so what is there cannot be said.
+ * `on()` asks whether the workspace still shares them; yes while it does not answer, so a copy stays as it was.
  */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; closed(): boolean; away(): boolean };
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; closed(): boolean; away(): boolean; on(): Promise<boolean> };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -781,7 +782,13 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      return Object.assign(read, { live: () => copies === 0, closed: () => closed, away: () => away });
+      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight.
+      const on = async () => {
+        const said = (await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined;
+        if (said?.live !== true || !Array.isArray(said.entries)) return true;
+        return (said.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).some((e) => e?.id === "sharing" && e.value?.on === true);
+      };
+      return Object.assign(read, { live: () => copies === 0, closed: () => closed, away: () => away, on });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
