@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
-import type { AnnouncementNotification, AppKeepingNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
+import type { AnnouncementNotification, AppKeepingNotification, AppListingNotification, AwayNotification, ProjectShareNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
@@ -356,6 +356,16 @@ describe("announcements", () => {
     expect([g.id, g.items.length, g.items[0].count]).toEqual(["yours", 1, 2]);
     expect(g.items[0].label).toContain("Asha asks you to confirm you read Office closed on Friday.");
     expect(g.items[0].openLabel).toBe("Read and confirm");
+  });
+});
+
+describe("a project offered to a workspace", () => {
+  it("waits on the reader until it is answered, and opens where it is", () => {
+    const note: ProjectShareNotification = { id: "psh_1", kind: "project_share", title: "Handover", body: "Shall we?", sender: "Mia", workspaceId: null, projectId: null, createdAt: 1, readAt: null };
+    const [g] = group(tree, toItems("acc", "org_1", "Acme", [note]), 0), [v] = g.items;
+    expect(g.id).toBe("yours");
+    expect(`${v.who} ${v.what} ${v.title}: ${v.openLabel}`).toBe("Mia offers you a project Handover: Answer");
+    expect(targetOf(v.item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "projects" } });
   });
 });
 

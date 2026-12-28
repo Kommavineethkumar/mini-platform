@@ -1,7 +1,7 @@
 // Taking something of an app's own to another of the person's places (docs/CONTRACT.md § 5, `places.take`): who may ask, where it may
 // go, in which order the places are offered, and the words of the dialog. Pure; state/takeStore.ts does it and frame/TakeDialog.tsx
 // draws it. The app is never told which places there are, nor which one was chosen.
-import { capabilitiesFor, effectiveRole, type Context, type ContextsTree } from "@mini/types";
+import { capabilitiesFor, effectiveRole, rolesInPlace, type Context, type ContextsTree } from "@mini/types";
 import type { TakeAsk, TakeWhat } from "@mini/types/places";
 import { otherPlaces, type Place } from "./elsewhere";
 import { CREATIVE_APP } from "./labs";
@@ -18,7 +18,7 @@ export function canWriteIn(tree: ContextsTree, context: Context): boolean {
   const project = context.project ? ws?.projects.find((p) => p.id === context.project) : undefined;
   if (!org || !ws || (context.project && !project)) return false;
   const kind = context.project ? "project" : "workspace";
-  return capabilitiesFor(effectiveRole({ org: org.role, workspace: ws.role, project: project?.role }, kind), kind).canWrite;
+  return capabilitiesFor(effectiveRole(rolesInPlace(org.role, ws.role, project), kind), kind).canWrite;
 }
 
 /**

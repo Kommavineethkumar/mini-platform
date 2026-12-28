@@ -11,7 +11,7 @@ import { folders, undoMade } from "../pick/made";
 import { noteJob } from "../story/note";
 import { writeNew } from "./disk";
 import { besideAll, canBeReady, MOST_PICTURES } from "./plan";
-import { ReadySheet } from "./ReadySheet";
+import { ReadySheet } from "../later";
 import { runReady, type ReadyDisk } from "./run";
 import type { Chosen } from "./useWork";
 

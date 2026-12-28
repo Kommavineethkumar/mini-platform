@@ -87,7 +87,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   const [level, setLevel] = useState<"workspace" | "project">("workspace");
   const [project, setProject] = useState("");
   useEffect(() => { if (wsRes.data && !wsRes.data.some((w) => bare(w.id) === ws)) setWs(bare(wsRes.data[0]?.id)); }, [wsRes.data]);
-  const loaded = useResource(async () => ({ workspace: ws, rows: await api.projects(ws) }), [ws], !ws);
+  const loaded = useResource(async () => ({ workspace: ws, rows: (await api.projects(ws)).filter((p) => !p.sharedFrom) }), [ws], !ws);
   const projects = { ...loaded, data: loaded.data?.workspace === ws ? loaded.data : undefined };
   const rows = projects.data?.rows;
   const selected = rows?.find(p => bare(p.id) === project), at = wsRes.data?.find(w => bare(w.id) === ws);

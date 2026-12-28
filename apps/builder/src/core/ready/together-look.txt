@@ -1,7 +1,7 @@
 body { --good: #187545; --wait: #8a5c00; --faint: color-mix(in srgb, var(--text) 5%, transparent); --rest: color-mix(in srgb, var(--text) 12%, transparent); --soft: 0 1px 2px rgb(20 20 50 / .04), 0 10px 24px -14px rgb(20 20 50 / .16); }
 :root.dark body, :root[data-theme="dark"] body { --good: #5fcf92; --wait: #e3b341; }
 .panel, .area, .on { border-color: color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; box-shadow: var(--soft); }
-.button.primary { background-image: linear-gradient(transparent, color-mix(in srgb, var(--text) 9%, transparent)); box-shadow: var(--soft); }
+.button.primary { background: linear-gradient(transparent, color-mix(in srgb, var(--text) 9%, transparent)) var(--accent); box-shadow: var(--soft); }
 .view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 .view > * { min-width: 0; }
 .examples { padding: 10px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 13px; }

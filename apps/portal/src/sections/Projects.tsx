@@ -12,11 +12,12 @@ import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
 import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, targetAway, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, placeWords, rollupProjects, scopeCounts, sortRows, summaryMap, targetAway, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { ProjectOffers } from "./ProjectShares";
 import { StartProject } from "./StartLike";
 import { NewMark, useProjectNews } from "./SinceLooked";
 import { WorkspaceUnavailable } from "./WorkspaceUnavailable";
@@ -159,6 +160,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
         tasks: tasks.data ?? null, stale: !!tasks.error || s.offline, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
       }} />
+      <ProjectOffers all onChanged={reloadAll} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
       {/* The tasks can still name a board the tree leaves out. */}
       {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
@@ -284,7 +286,7 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
           <span class="portal-cardname" title={row.name}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
-            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} />, row.leadName && `Lead ${row.leadName}`]
+            {[row.kind === "workspace" ? "Workspace board" : placeWords(row), row.targetDate && <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} />, row.leadName && `Lead ${row.leadName}`]
               .filter(Boolean).map((part, i, all) => <span key={i}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
           </span>
         </button>

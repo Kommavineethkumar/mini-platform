@@ -6,7 +6,7 @@ import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import type { Jobs } from "../pick/useJobs";
 import { startUnpack, startZip, ZIP_KEY } from "./start";
-import { ZipView } from "./ZipView";
+import { ZipView } from "../later";
 
 export interface ZipNeeds {
   folder: string;

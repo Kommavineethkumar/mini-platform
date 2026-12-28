@@ -15,7 +15,7 @@
 //!   (names for the author and project managers, a count for everyone else who can view the project).
 
 use super::audit;
-use super::orgs::find_project;
+use super::orgs::{find_project, find_ws};
 use super::project_management::update_json;
 use crate::model::{MemberScope, MemberStatus, ProjectHealth, ProjectUpdate, User};
 use crate::perm::{self, Perm, Target};
@@ -24,6 +24,7 @@ use crate::store::check_digest::CheckPublication;
 use crate::store::Tx;
 use mini_contract::{new_id, MiniError, MiniResult};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 fn token(v: Option<&Value>, what: &str, max: usize) -> MiniResult<String> {
     let t = v.and_then(Value::as_str).unwrap_or("").trim();
@@ -103,11 +104,19 @@ pub fn audience(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Va
         .collect();
     ids.extend(tx.scope_members(MemberScope::Workspace, &project.workspace_id)?.into_iter().map(|m| m.user_id));
     ids.extend(tx.scope_members(MemberScope::Project, &project.id)?.into_iter().map(|m| m.user_id));
+    let named = super::project_shares::named_people(tx, user, &project)?;
+    let workspace = find_ws(tx, &project.workspace_id)?.name;
     let mut readers = Vec::new();
     for id in ids {
         let Some(person) = tx.user_by_id(&id)? else { continue };
         if perm::can(tx, &person, Perm::ViewProject, &target)? {
-            readers.push(json!({"userId": person.id, "name": person.name}));
+            // Counted, and the same one each time, so a check still notices when its audience grows; just not named.
+            readers.push(if named.as_ref().is_none_or(|n| n.contains(&person.id)) {
+                json!({"userId": person.id, "name": person.name})
+            } else {
+                let mark = hex::encode(Sha256::digest(format!("{}:{}", project.id, person.id)));
+                json!({"userId": format!("reader_{}", &mark[..16]), "name": format!("Someone in {workspace}")})
+            });
         }
     }
     Ok(json!({"readers": readers}))

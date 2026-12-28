@@ -16,7 +16,7 @@ import { milestoneDay, milestoneEvent, targetDay, targetEvent } from "../project
 import { projectDid, useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
-  isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
+  isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, placeWords, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { tellBody, type TellChannel } from "../checkinTell";
 import { placesToStart } from "../projectLike";
@@ -29,6 +29,7 @@ import { ExportProjectDialog } from "./ProjectMove";
 import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
+import { SharedWith } from "./ProjectShares";
 import { useLinkOnce } from "./linkOnce";
 import { Progress, TargetDate, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
@@ -82,7 +83,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
-    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? <>{row.workspaceName}{row.targetDate && <> · <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} /></>} · {row.roleLabel}</> : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
+    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? <>{placeWords(row)}{row.targetDate && <> · <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} /></>} · {row.roleLabel}</> : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
@@ -108,7 +109,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject && <Tabs<Tab> label="Workspace" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }]} />}
       <Panel shows={visibleTab}>
-      {visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+      {visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} onChanged={onChanged} />
         : !isProject ? <WorkspaceHome row={row} tasks={tasks} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} onTab={setTab} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
@@ -125,7 +126,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   );
 }
 
-function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+function Overview({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onChanged: () => Promise<void> }) {
   const s = useSession();
   const addToSchedule = useAddToSchedule();
   const target = targetDay(row, today);
@@ -183,9 +184,10 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId
-          ? <MembershipEditor kind="project" id={row.projectId} workspace={row.workspaceName ? { id: row.workspaceId, name: row.workspaceName } : undefined} editable={row.manages} leadUserId={row.leadUserId} />
+          ? <MembershipEditor kind="project" id={row.projectId} workspace={row.workspaceName && !row.sharedFrom ? { id: row.workspaceId, name: row.workspaceName } : undefined} editable={row.manages} leadUserId={row.leadUserId} />
           : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
       </Section>
+      {row.kind === "project" && row.projectId && <SharedWith row={row} onChanged={onChanged} />}
     </>
   );
 }

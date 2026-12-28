@@ -20,10 +20,10 @@ function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof page
     remove: async (id) => { calls.push({ op: "del", id }); if (refuse) throw new Error(refuse); shared.delete(id); },
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
-  const there: { table: string; id: string }[] = [];
-  const state = { using: "mine" as TeamState["using"], offline: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
-  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, records: () => there, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
+  const there: { table: string; id: string }[] = [], names: { id: string; name: string }[] = [];
+  const state = { using: "mine" as TeamState["using"], offline: false, readOnly: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
+  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, records: () => there, say, checked: Promise.resolve(), people: () => names, sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  return { names, state, level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
 }
 
 describe("the page's store", () => {
@@ -47,6 +47,16 @@ describe("the page's store", () => {
     await expect(s.page.follow!("leads", lead("u_r2", "Next"))).rejects.toThrow("changed this first");
     s.theirs("leads", "u_r2");
     await expect(s.page.follow!("leads", lead("u_r2", "Next"))).resolves.toBeUndefined();
+  });
+  it("tells the page who looks at it, also when they may only look and others cannot choose their name", () => {
+    const s = setup();
+    expect(s.page.people?.()).toEqual([]);
+    s.use("team");
+    expect(s.page.people?.()).toEqual([]);
+    s.state.readOnly = true;
+    expect(s.page.people?.()).toEqual([{ name: "Sam", me: true }]);
+    s.names.push({ id: "kim", name: "Kim" });
+    expect(s.page.people?.()).toEqual([{ name: "Kim", me: false }, { name: "Sam", me: true }]);
   });
   it("is the app's own until records are shared, and nothing goes to the team", async () => {
     const s = setup();
