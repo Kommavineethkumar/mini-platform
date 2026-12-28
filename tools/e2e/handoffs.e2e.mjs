@@ -12,7 +12,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 // started as a session again in Creative, and Builder's app sent back to both.
 const theme = process.argv.includes("--theme") ? process.argv[process.argv.indexOf("--theme") + 1] : "light";
 
-const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Trip planner</title></head><body><main><h1>Trip planner</h1><h2>Days</h2><label>Budget <input id="b" aria-label="Budget"></label><button id="add">Add a day</button><button>Share the plan</button><p id="n">0 days</p></main><script>let n = 0; document.getElementById("add").addEventListener("click", () => { n++; document.getElementById("n").textContent = n + " days"; });</script></body></html>`;
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Trip planner</title><script type="application/json" data-mini-tables>{"stops":{"one":"stop","many":"stops","title":"place","fields":{"place":"text!","cost":"number","arrive":"date"}}}</script></head><body><main><h1>Trip planner</h1><h2>Days</h2><label>Budget <input id="b" aria-label="Budget"></label><button id="add">Add a day</button><button>Share the plan</button><p id="n">0 days</p><h2>Stops</h2><label>Place <input id="place"></label><button id="stop">Add a stop</button><ul id="stops"></ul><p id="none">No stops yet</p></main><script>const stops = mini.table("stops"); const draw = () => { const all = stops.all(); document.getElementById("none").hidden = all.length > 0; document.getElementById("stops").replaceChildren(...all.map((s) => { const li = document.createElement("li"); li.textContent = s.place; return li; })); }; stops.onChange(draw); draw(); document.getElementById("stop").addEventListener("click", () => { const p = document.getElementById("place"); if (p.value.trim()) stops.add({ place: p.value.trim() }); p.value = ""; draw(); }); let n = 0; document.getElementById("add").addEventListener("click", () => { n++; document.getElementById("n").textContent = n + " days"; });</script></body></html>`;
 const REPLY = `@@SAY I made a trip planner.\n@@APP\n${JSON.stringify({ name: "Trip planner", description: "Plans a team trip.", icon: "check", permissions: [] })}\n@@END\n${PAGE}`;
 /** Builder's model calls answered here: one model in the list, and every completion streams REPLY in small pieces. */
 function stubModel(page) {
@@ -167,6 +167,8 @@ try {
     await builder.getByText("I made a trip planner.").waitFor({ timeout: 30000 });
     await builder.frameLocator('iframe[title="Your app"]').locator("h1").waitFor({ timeout: 15000 });
     const ideas = builder.getByRole("region", { name: "Ideas for this app" });
+    // The chat is under the app, closed until the person goes to its box.
+    await builder.getByRole("textbox", { name: "Ask for a change" }).click();
     const row = ideas.getByRole("listitem").first();
     await row.waitFor();
     const ask = (await row.locator(".bd-next-ask").textContent()).trim();
