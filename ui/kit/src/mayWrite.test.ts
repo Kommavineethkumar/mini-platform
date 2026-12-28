@@ -22,6 +22,9 @@ describe("mayShareHere", () => {
     expect(mayShareHere(as("guest"))).toBe(false);
     expect(["viewer", "member", "owner", undefined].map((r) => mayShareHere(as(r)))).toEqual([true, true, true, true]);
   });
+  it("is false for a guest who was given a role in a project of their own", () => {
+    expect(mayShareHere({ collab: { teamScope: () => ({ role: "viewer", guest: true, capabilities: { canWrite: false } }) } })).toBe(false);
+  });
   it("is true in a workspace of one's own, in an older Mini, and before the app is hosted", () => {
     expect(mayShareHere(host(null))).toBe(true);
     expect(mayShareHere({})).toBe(true);

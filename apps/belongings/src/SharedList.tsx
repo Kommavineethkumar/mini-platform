@@ -1,6 +1,7 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, SearchField, IconButton, KindTile, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { AskForAccess, Button, EmptyPanel, SearchField, IconButton, KindTile, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { dueText } from "./care";
@@ -32,7 +33,8 @@ export function TeamNote({ shared }: { shared: Equipment }) {
     : shared.state === "removed" ? `You no longer have access to what ${team} shares.`
     : shared.stale ? "You are offline. This is the list as it was last read here, so nothing can be changed just now."
     : shared.viewOnly ? `You can look at what ${team} shares. Taking a thing or adding one needs edit access to the workspace.` : "";
-  return <p class="hint bl-note" role="status">{words}</p>;
+  const ask = shared.state === "ready" && !shared.stale && shared.viewOnly;
+  return <p class="hint bl-note" role="status">{words}{ask && <>{" "}<AskForAccess collab={mini.collab} /></>}</p>;
 }
 
 /** How far everyone is with looking for the team's things. */

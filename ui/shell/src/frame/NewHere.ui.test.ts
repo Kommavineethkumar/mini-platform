@@ -18,11 +18,14 @@ import { lookWrap, resetWrapForTests } from "../state/wrapUpStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { resetActivityForTests } from "../state/teamActivity";
 import { activityId } from "../state/teamActivityLogic";
+import { resetOnNowForTests } from "../state/onNowStore";
+import { resetMadeForTests } from "../state/teamMade";
+import { teamSheet } from "../state/aboutStore";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, activity: {} as Record<string, unknown>, events: {} as Record<string, unknown>, started: null as unknown, down: false }));
+const portal = vi.hoisted(() => ({ calls: [] as string[], answers: {} as Record<string, unknown>, shelf: {} as Record<string, unknown>, activity: {} as Record<string, unknown>, events: {} as Record<string, unknown>, started: null as unknown, catalog: [] as object[], down: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (_method: string, path: string) => {
@@ -39,7 +42,7 @@ vi.mock("../api/client", async (orig) => {
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
     return portal.answers[path.split("?")[0]] ?? {};
   };
-  return { ...m, req, api: { ...m.api, portal: api } };
+  return { ...m, req, api: { ...m.api, portal: api, catalog: async () => { await Promise.resolve(); return portal.catalog; } } };
 });
 
 let root: HTMLElement;
@@ -61,8 +64,8 @@ const kept = { [discussionEntryId(NOTES, "n1")]: { value: shelfValue({ id: "", a
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetNewHereForTests(); resetShelfForTests();
-  resetActivityForTests();
-  Object.assign(portal, { calls: [], shelf: {}, activity: {}, events: {}, started: null, down: false });
+  resetActivityForTests(); resetOnNowForTests(); resetMadeForTests();
+  Object.assign(portal, { calls: [], shelf: {}, activity: {}, events: {}, started: null, catalog: [], down: false });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "", leadUserId: "u_asha" } },
     "workspaces/ws/members": { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_ben", name: "Ben", role: "admin" }, { userId: "u_asha", name: "Asha", role: "admin" }] },
@@ -120,7 +123,7 @@ describe("who sees it", () => {
     expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Introduce yourself", "Got it"]);
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
-    expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+    expect(portal.calls.filter((c) => c.startsWith("GET orgs/org/members")).length).toBe(1);
     // A finished project's own card, under this one, has that button.
     portal.answers["projects/p1/summary"] = { summary: { project: { status: "completed", createdAt: 1 } } };
     await act(async () => { await lookWrap(true); });
@@ -136,7 +139,7 @@ describe("who sees it", () => {
     await show();
     expect(texts(".look-only p")).toEqual(["You are a guest of Acme. You can open and read everything that is shared here, but not change it or write messages."]);
     expect(texts(".home-row-title")).toEqual(["Atlas brief"]);
-    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "See what you can do here", "Got it"]);
     await press("Ask for access");
     expect(seeSheet.value).toMatchObject({ ask: true, scope: { label: { workspace: "Design" } } });
     closeWhoSees();
@@ -245,5 +248,38 @@ describe("how it goes", () => {
     await press("See what your team can do");
     expect(canDoSheet.value?.label.workspace).toBe("Design");
     closeCanDo();
+  });
+});
+
+describe("what the team is really on", () => {
+  const task = (id: string, title: string, who: string, column = "doing") => ({ id, title, assignee: `user:${who}`, column, columnName: "Doing", done: false, updatedAt: Date.now() - 5000, scope: { workspace: { id: "ws", name: "Design" } } });
+  const shared = (packageId: string, name: string) => ({ packageId, name, source: "portal:acc", scopeKind: "workspace", scopeId: "ws", publisher: "Asha" });
+  it("stands beside each name, and a name says more about them", async () => {
+    joined(1);
+    portal.answers["orgs/org/tasks"] = { tasks: [task("t1", "Final copy", "u_asha")] };
+    await show(); await flush(30);
+    expect(texts(".new-here-who")).toEqual(["AshaWorking on “Final copy”", "BenLooks after it"]);
+    // There is somebody to read about, and that begins with introducing oneself.
+    expect(texts(".new-here-acts button")).toEqual(["Meet your team", "Got it"]);
+    await press("Asha");
+    expect(teamSheet.value).toMatchObject({ who: "u_asha" });
+  });
+  it("does not say again what a row says already", async () => {
+    joined(1);
+    portal.activity = { [activityId(NOTES, "n7", "u_asha")]: { value: { v: 1, app: NOTES, key: "n7", title: "Budget", by: "u_asha", byName: "Asha", did: ["added the costs"] }, seq: 3, by: "u_asha", at: Date.now() - 5000 } };
+    await show(); await flush(30);
+    expect(texts(".home-row-title")).toEqual(["Budget"]);
+    expect(texts(".new-here-who")).toEqual(["AshaLeads it", "BenLooks after it"]);
+  });
+  it("has the apps the team made that are not here yet, in one row, and goes to them", async () => {
+    joined(1);
+    portal.catalog = [shared("app.snacks", "Snack Orders"), { ...shared("app.secret", "Secret"), scopeId: "other" }];
+    await show(); await flush(30);
+    expect([texts(".home-row-title"), texts(".new-here-acts button")[0]]).toEqual([["Snack Orders"], "Add Snack Orders"]);
+    await press("Add Snack Orders");
+    expect(layout.value.items.at(-1)).toMatchObject({ appId: "core", viewId: "library", params: { made: "app.snacks" } });
+    // Once it is here there is nothing left to say about it.
+    await act(async () => { apps.value = [...apps.value, { id: "app.snacks", enabled: true, scope: { kind: "local" }, manifest: { id: "app.snacks", name: "Snack Orders", views: [] } }] as never; });
+    expect(texts(".home-row-title")).toEqual([]);
   });
 });

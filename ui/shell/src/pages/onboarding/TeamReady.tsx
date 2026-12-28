@@ -15,9 +15,9 @@ import { privateLine } from "./inviteWords";
 /** Whether a team's workspace is open now. */
 export const inTeam = (): boolean => findActive(contexts.value ?? undefined)?.local === false;
 
-export function TeamReady({ frame: Frame, busy, total, settled, progress, problems, keep }: {
+export function TeamReady({ frame: Frame, busy, total, settled, progress, problems, keep, onLeave }: {
   frame: FunctionComponent<{ title: string; sub?: string; left?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren }>;
-  busy: boolean; total: number; settled: number; progress: ComponentChildren; problems: ComponentChildren; keep: ComponentChildren;
+  busy: boolean; total: number; settled: number; progress: ComponentChildren; problems: ComponentChildren; keep: ComponentChildren; /** They go now: what has not begun yet begins without them. */ onLeave: () => void;
 }) {
   const at = findActive(contexts.value ?? undefined), active = contexts.value?.active;
   const org = at?.orgName ?? "your team", place = at?.wsName ?? "your team’s workspace", account = at?.account;
@@ -27,7 +27,7 @@ export function TeamReady({ frame: Frame, busy, total, settled, progress, proble
   return (
     <Frame title={`You’re in ${place}`} sub={`Next is the page your team at ${org} shares: who is here, and what to do first.`}
       left={busy ? <span class="onb-count">{total ? `Adding your apps, ${settled} of ${total}` : "Adding your apps"}</span> : undefined}
-      right={<Button kind="primary" onClick={leaveToTeam}>Open {place}<Icon name="right" size={13} /></Button>}>
+      right={<Button kind="primary" onClick={() => { onLeave(); leaveToTeam(); }}>Open {place}<Icon name="right" size={13} /></Button>}>
       {busy && <div class="onb-goals-progress">{progress}</div>}
       <p class="onb-note"><Icon name="lock" size={13} /><span>{privateLine(org)} Switch between the two at the top of the sidebar.</span></p>
       {set > 0 && <p class="onb-note"><Icon name="shield" size={13} /><span>{org} sets {set} {set === 1 ? "rule" : "rules"} for the Agent in {place}.</span></p>}

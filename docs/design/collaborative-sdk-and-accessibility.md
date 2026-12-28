@@ -78,6 +78,8 @@ export interface CollabScope {
   label: { workspace: string; project?: string; org?: string };
   role: CollabRole;
   capabilities: CollabCapabilities;
+  /** A guest of the organisation, whatever `role` says: the Portal gives a guest a project as its viewer, and refuses them messages and shares. */
+  guest?: boolean;
   /** Me, for presence. Absent in personal scope. */
   self?: { id: string; name: string };
 }
@@ -269,6 +271,8 @@ Sets `data-collab-readonly`, `aria-readonly="true"` on `[data-collab-editable]` 
 // ui/kit/src/collab.tsx
 export function useCollabRoom<T, A>(name: string, opts?): { room?: CollabRoom<T, A>; entries; arrangement; peers; readOnly: boolean; status };
 export function CollabStatusPill(p: { scope: CollabScope; peers?: CollabPeer[]; status?: string; compact?: boolean }): JSX.Element;
+/** Ends a line that says someone may only look. Opens Mini's own question for more access, or draws nothing where Mini cannot ask. */
+export function AskForAccess(p: { collab: { who? } | undefined; item?: string }): JSX.Element | null;
 export function PresenceStack(p: { peers: CollabPeer[]; max?: number }): JSX.Element;
 export function PeerSelection(p: { peer: CollabPeer; children }): JSX.Element;   // outline + name tag around a selected item
 export function PeerCursor(p: { peer: CollabPeer }): JSX.Element;
