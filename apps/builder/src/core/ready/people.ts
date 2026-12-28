@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
-// Ready-made apps about people and their time (spec.ts says what each part is): looking for a job, a rota, lessons and a guest list.
+// Ready-made apps about people and their time (spec.ts says what each part is): looking for a job, a rota, lessons, a guest list, and members with their fees.
 import { at, HUE, js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
 
 const jobsearch: ReadySpec = {
@@ -285,4 +285,97 @@ const seated = (table) => linked("guests", "table", table.id).filter((r) => r.re
   },
 };
 
-export const PEOPLE: readonly ReadySpec[] = [jobsearch, rota, lessons, guests];
+/** Members of a club, a school group or volunteers, and who has paid for which term. What is paid is kept with the member, by the id of the term, so a term can be renamed. */
+const members: ReadySpec = {
+  id: "members", name: "Members and fees", icon: "card", style: STYLES.members,
+  description: "Who belongs to your group, how to reach them, and who has paid for the term.",
+  tables: {
+    members: { one: "member", many: "members", title: "name", fields: { name: "text!", group: "text", state: "choice: Member | Trying it out | Left", phone: "text", email: "email", family: "text", joined: "date", ownFee: "number", notes: "long", paid: "list" }, labels: { family: "Parent or carer", ownFee: "Fee, if not the usual one" } },
+    terms: { one: "term", many: "terms", title: "name", fields: { name: "text!", starts: "date!", fee: "number", currency: "text" }, labels: { starts: "First day" } },
+  },
+  main: "members",
+  views: {
+    members: { kind: "list", label: "Members", about: "everybody with their group and how to reach them, with search and a filter by group", table: "members", search: js("(r) => [r.name, r.group, r.phone, r.email, r.family, r.notes]"),
+      filters: { Group: js('(r) => r.group || "No group"'), State: js("(r) => r.state") }, order: { State: ["Member", "Trying it out", "Left"] }, sort: js('(a, b) => (a.state === "Left") - (b.state === "Left") || byName("name")(a, b)'), empty: ["No members yet", "Add the first one, or bring in the list you have."] },
+    fees: { kind: "list", label: "Fees", top: js("termBar"), about: "for one term: who still has to pay, ticked off when they have", table: "members", keep: js("(r) => !!term() && (isPaid(r) || owes(r))"), search: js("(r) => [r.name, r.group, r.family]"),
+      filters: { Group: js('(r) => r.group || "No group"') }, group: js('(r) => (isPaid(r) ? "Paid" : "To pay")'), sort: js('(a, b) => isPaid(a) - isPaid(b) || byName("name")(a, b)'), empty: ["Nobody has to pay yet", "Add a term with its fee, and members. Who has to pay shows here, to tick off."] },
+    terms: { kind: "list", label: "Terms", cards: true, about: "each term with its fee and how many have paid", table: "terms", search: js("(r) => [r.name]"), sort: js('newestFirst("starts")'), empty: ["No terms yet", "Add a term, a season or a year, with its first day and its fee."] },
+  },
+  show: {
+    members: { lead: js("(r) => face(r.name)"), sub: js('(r) => (view === "fees" ? line(r.group, r.family) : line(r.group, r.phone || r.email))'), tag: js('(r) => (r.state === "Member" ? "" : r.state)'), side: js('(r) => (view === "fees" && term() && !isPaid(r) ? money(feeOf(r)) : "")'),
+      done: js("(r) => isPaid(r)"), tick: js("(r) => ({ paid: isPaid(r) ? r.paid.filter((x) => x !== term().id) : [...(r.paid || []), term().id] })"), tickWord: "Paid", tickOn: "fees" },
+    terms: { lead: js("(r) => ring(payers(r).length ? paidFor(r).length / payers(r).length : 0)"), sub: js('(r) => line(`from ${dateWords(r.starts)}`, r.fee !== null && money(r.fee))'), side: js("(r) => `${paidFor(r).length} of ${payers(r).length} paid`") },
+  },
+  pages: {
+    members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('rows("terms").filter((t) => isPaid(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')], ["Has to pay for", js('rows("terms").filter((t) => t.starts <= soon() && owes(r, t)).sort(byDate("starts")).map((t) => t.name).join(", ")')]], texts: ["notes"] },
+    terms: { figures: js('(r) => [["Paid", paidFor(r).length, `of ${payers(r).length}`], ["Came in", money(cameIn(r))], ["Still to come", money(total(payers(r).filter((m) => !isPaid(m, r)), (m) => feeOf(m, r)))]]'), facts: ["starts", "fee"], texts: [] },
+  },
+  hues: { "Trying it out": HUE.blue, Left: HUE.grey, Member: HUE.green },
+  headline: js(`() => {
+  const t = term(), left = t ? payers(t).filter((r) => !isPaid(r, t)).length : 0;
+  return line(count(rows("members").filter((r) => r.state === "Member").length, "member", "members"), t && (left ? \`\${left} to pay for \${t.name}\` : payers(t).length > 0 && \`Everybody has paid for \${t.name}\`));
+}`),
+  helpers: js(`/** The term picked above Fees. Until one is picked it is the one that goes on now, or that begins within a month. */
+let picked = null;
+const soon = () => inDays(30);
+const inOrder = () => rows("terms").sort(byDate("starts"));
+const term = () => TABLES.terms.get(picked) || inOrder().filter((t) => t.starts <= soon()).pop() || inOrder()[0];
+const isPaid = (r, t = term()) => !!t && (r.paid || []).includes(t.id);
+const feeOf = (r, t = term()) => r.ownFee ?? t.fee ?? 0;
+/** Whoever joined after a term was over does not pay for it, and nobody pays a fee of nothing. */
+const owes = (r, t = term()) => {
+  const next = inOrder().find((x) => x.starts > t.starts);
+  return r.state === "Member" && !isPaid(r, t) && r.ownFee !== 0 && !(next && (r.joined || "") >= next.starts);
+};
+const payers = (t) => rows("members").filter((r) => isPaid(r, t) || owes(r, t));
+const paidFor = (t) => rows("members").filter((r) => isPaid(r, t));
+const cameIn = (t) => total(paidFor(t), (r) => feeOf(r, t));
+
+/** Above Fees: which term it is about. */
+function termBar() {
+  const all = inOrder(), now = term();
+  if (!now) return null;
+  const step = (words, to) => {
+    const el = button(words, "", () => { picked = to.id; draw(); });
+    el.dataset.key = words;
+    el.disabled = !to;
+    return el;
+  };
+  const at = all.findIndex((t) => t.id === now.id);
+  return make("div", "toolbar bar", make("h2", "grow", now.name), ...(all[1] ? [step("Term before", all[at - 1]), step("Next term", all[at + 1])] : []));
+}`),
+  fresh: { members: js("() => ({ joined: today() })"), terms: js("() => ({ starts: today(), fee: term()?.fee ?? null })") },
+  check: { members: js('(v) => (v.ownFee < 0 ? "Give a fee of zero or more." : "")'), terms: js('(v) => (v.fee < 0 ? "Give a fee of zero or more." : "")') },
+  own: { members: ["paid"] },
+  widget: js(`(own) => {
+  const t = term();
+  if (!t) return { label: "Members", value: String(own("members").filter((r) => r.state === "Member").length), caption: "No term has been added" };
+  const all = own("members").filter((r) => isPaid(r, t) || owes(r, t)), paid = all.filter((r) => isPaid(r, t)).length;
+  return { label: \`Paid for \${t.name}\`, progress: { value: paid, max: Math.max(1, all.length) }, caption: all.length > paid ? \`\${all.length - paid} still to pay\` : "Everybody has paid" };
+}`),
+  reminders: js('(own) => own("terms").map((t) => ({ date: t.starts, set: t.updatedAt, text: `${t.name} begins today. Fees shows who still has to pay.` }))'),
+  examples: {
+    terms: [
+      { id: "e1", name: "Autumn term", starts: on(-110), fee: 40 },
+      { id: "e2", name: "Spring term", starts: on(-12), fee: 40 },
+    ],
+    members: [
+      { name: "Zoya Rahman", group: "Juniors", state: "Member", phone: "555 0126", email: "", family: "Imran Rahman", joined: on(-300), ownFee: null, notes: "Plays the violin. Picked up by a grandparent on Thursday.", paid: ["e1", "e2"] },
+      { name: "Oskar Lind", group: "Juniors", state: "Member", phone: "555 0139", email: "lind@mail.example", family: "Maja Lind", joined: on(-300), ownFee: null, notes: "", paid: ["e1"] },
+      { name: "Nia Lind", group: "Juniors", state: "Member", phone: "555 0139", email: "lind@mail.example", family: "Maja Lind", joined: on(-90), ownFee: 20, notes: "Half the fee, with a brother in the group.", paid: ["e1"] },
+      { name: "Beatriz Costa", group: "Seniors", state: "Member", phone: "", email: "beatriz@mail.example", family: "", joined: on(-420), ownFee: null, notes: "Keeps the sheet music.", paid: ["e1", "e2"] },
+      { name: "Henry Adeyemi", group: "Seniors", state: "Member", phone: "555 0162", email: "", family: "", joined: on(-8), ownFee: null, notes: "", paid: [] },
+      { name: "Anja Vogel", group: "Leaders", state: "Member", phone: "555 0190", email: "anja@mail.example", family: "", joined: on(-700), ownFee: 0, notes: "Has the key to the hall.", paid: [] },
+      { name: "Sam Whitlock", group: "Seniors", state: "Trying it out", phone: "555 0114", email: "", family: "", joined: on(-3), ownFee: null, notes: "Two free evenings, then decides.", paid: [] },
+      { name: "Leila Karimi", group: "Juniors", state: "Left", phone: "", email: "", family: "", joined: on(-500), ownFee: null, notes: "Moved to another town.", paid: ["e1"] },
+    ],
+  },
+  plan: {
+    who: "Someone who keeps the members of a club, a choir, a team, a school group or volunteers, alone or with other leaders.",
+    features: ["Add, edit and remove members and terms, with Undo", "Search members by name, group, phone or parent, and filter them by group", "Tick off who has paid for a term; go back to the term before or on to the next one", "Give a member a fee of their own: half for a brother or sister, 0 for a leader", "See how many paid for each term, what came in and what is still to come"],
+    rules: ["The term under Fees is the one that goes on now or begins within 30 days, until another is picked", "Only members pay: not somebody who is trying it out or has left, nor whose own fee is 0", "Whoever joined after a term was over does not pay for it", "What came in: the fee of each member who paid, their own one where they have it"],
+    widget: "how many have paid for the term", doneWhen: ["Ticking a member under Fees moves them to Paid and adds their fee to Came in", "Adding a term that begins this month asks every member for it, and who paid the term before stays there"],
+  },
+};
+
+export const PEOPLE: readonly ReadySpec[] = [jobsearch, rota, lessons, guests, members];
