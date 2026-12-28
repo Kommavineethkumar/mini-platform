@@ -20,7 +20,7 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 const line = (...parts) => parts.filter(Boolean).join(" \u00b7 ");
 const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}\u2026` : words);
 
-// Dates are kept as "2026-03-31" and times as "2026-03-31T09:00", so they sort and compare as text.
+// Dates are kept as "2026-03-31", times as "2026-03-31T09:00".
 const two = (n) => String(n).padStart(2, "0");
 const dayOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const timeOf = (d) => `${dayOf(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -37,7 +37,7 @@ function nearWords(date) {
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
   return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
 }
-/** The same inside a sentence: "today", "tomorrow", but "Friday" and "Fri, Dec 25". */
+/** The same inside a sentence: "today". */
 const nearly = (date) => nearWords(date).replace(/^(Yesterday|Today|Tomorrow)$/, (w) => w.toLowerCase());
 const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
 /** "45 min", "2 h 5 min", "3 days". */
@@ -243,7 +243,7 @@ function redraw() {
   draw();
   tellMini();
   if (!held || document.activeElement?.dataset?.key === held) return;
-  // What was taken has no button any more: the keyboard stays with its record.
+  // The keyboard stays with its record.
   const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
   if (at) at.focus({ preventScroll: true });
 }

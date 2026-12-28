@@ -41,7 +41,8 @@ export async function runApp(html: string, seed: Record<string, string>, look?: 
   win.dispatchEvent(new win.Event("load"));
   for (let i = 0; i < (everyday ? 1200 : 400); i++) {
     const got = sent.map((m) => (m as { payload?: unknown }).payload ?? m).map((m) => { try { return readSmokePass(typeof m === "string" ? JSON.parse(m) : m); } catch { return null; } }).find(Boolean);
-    if (got) { await win.happyDOM.abort(); return got; }
+    // Closed, not only stopped: a window that stays keeps some 400 MB, and a file of thirty apps ran out of memory.
+    if (got) { await win.happyDOM.close(); return got; }
     await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error("The smoke run did not report.");
