@@ -596,7 +596,13 @@ fn send_with_limit(
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         if let Some(role) = &role {
-            let refused = if !role.may(&user.id, ns, &key, previous.as_ref().filter(|row| !row.tomb), &value, tomb) { Some("not_yours") }
+            let was = previous.as_ref().filter(|row| !row.tomb);
+            let may = role.may(&user.id, ns, &key, was, &value, tomb)
+                || match was {
+                    Some(row) if ns == "e" && tomb && role.tidies() => collab_roles::left_over(tx, &room.key, p, row)?,
+                    _ => false,
+                };
+            let refused = if !may { Some("not_yours") }
                 else if ns == "e" && !tomb && !role.valid(&key, &value) { Some("invalid") } else { None };
             if let Some(code) = refused {
                 rejected.push(json!({"i": i, "code": code}));

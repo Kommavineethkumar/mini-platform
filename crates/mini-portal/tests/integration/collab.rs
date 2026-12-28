@@ -1587,6 +1587,16 @@ fn a_made_apps_levels_hold_for_every_writer() {
     assert_eq!(send(&talk, &vera, set("c-1", json!({"t": "leads", "r": "r1", "text": "Ours?"}))), took);
     assert_eq!(send(&control, &vera, set(&format!("role-{vera_id}"), json!({"can": "manage"}))), no);
 
+    // What somebody said stays in their words. Who changes every record clears away what was said about one that is gone.
+    assert_eq!(send(&control, &c.rahul, all("edit")), took);
+    let said = |record: &str, text: &str| json!({"t": "leads", "r": record, "text": text});
+    assert_eq!(send(&talk, &c.rahul, set("c-2", said("r1", "Yes"))), took);
+    assert_eq!(send(&talk, &c.rahul, set("c-3", said("r9", "Gone"))), took);
+    assert_eq!((send(&talk, &vera, set("c-2", said("r1", "No"))), send(&talk, &vera, del("c-2"))), (no.clone(), no.clone()));
+    assert_eq!((send(&talk, &vera, set("c-1", said("r1", "Ours, right?"))), send(&talk, &vera, del("c-3"))), (took.clone(), took.clone()));
+    assert_eq!((send(&talk, &c.rahul, set("c-1", said("r1", "Theirs"))), send(&talk, &c.priya, del("c-2"))), (no.clone(), took.clone()));
+    assert_eq!(p.ok(p.get(&talk, &c.rahul))["entries"]["c-1"]["value"]["text"], "Ours, right?");
+
     // Vera only looks, whatever everybody else may do, and then does not see them at all.
     let role = |level: &str| set(&format!("role-{vera_id}"), json!({"can": level, "name": "Vera"}));
     assert_eq!(send(&control, &c.rahul, role("view")), took);
