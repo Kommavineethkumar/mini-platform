@@ -14,6 +14,7 @@ import { NO_LINKS, linksOf, linksRoom, type RecordLinks } from "@mini/types/reco
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
+import { talkOf } from "./commentTalk";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
 import { joinedHomes } from "./joinedRecords";
@@ -96,8 +97,24 @@ export interface TeamState {
 export interface TeamWaiting { table: string; id: string; what: "added" | "changed" | "removed"; /** The record as it is to be; for a removed one, as it was. */ value: RecordValue; was?: RecordValue; at: number }
 
 /** What someone said about one shared record, for everyone who sees the records. */
-export interface TeamComment { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number; /** On this device only: the Portal has not answered yet. */ waiting?: true;
-  /** It was decided in this meeting (teamMeet.ts). */ meet?: string }
+export interface TeamComment {
+  key: string; table: string; id: string; by: string;
+  /** Whoever said it, by id; "" while it is on its way. */
+  who: string;
+  mine: boolean; text: string;
+  /** When it was said, also where its words were changed since. */
+  at: number;
+  /** On this device only: the Portal has not answered yet. */
+  waiting?: true;
+  /** It answers in the talk that the comment with this key began (commentTalk.ts). */
+  re?: string;
+  /** Its writer changed the words after it was said. */
+  changed?: true;
+  /** Somebody settled the talk it is in, and nothing was said there since. */
+  done?: { by: string; mine: boolean };
+  /** It was decided in this meeting (teamMeet.ts). */
+  meet?: string;
+}
 
 /** One shared record that someone else added, changed or removed. */
 export interface TeamChange {
@@ -116,7 +133,7 @@ export interface TeamChange {
   /** The record as it was before what is new, where this device had it. */
   was?: RecordValue;
   /** Not a change: someone said this about the record. */
-  said?: { key: string; text: string; /** Decided in a meeting. */ decided?: true };
+  said?: { key: string; text: string; /** Decided in a meeting. */ decided?: true; /** It answers this person. */ answer?: true; /** No words: they settled a talk this person began. */ settled?: true };
 }
 
 export interface TeamRecords {
@@ -165,8 +182,12 @@ export interface TeamRecords {
   comments(table?: string, id?: string): TeamComment[];
   /** The task on the Board that goes with a shared record, and whether it was approved. Mini's window keeps both up to date. */
   links(table: string, id: string): RecordLinks;
-  /** Say something about a shared record. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
-  comment(table: string, id: string, text: string): Promise<void>;
+  /** Say something about a shared record, or answer in a talk: `re` is a comment in it. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
+  comment(table: string, id: string, text: string, re?: string): Promise<void>;
+  /** Other words for something this person said. */
+  recomment(key: string, text: string): Promise<void>;
+  /** Settle the talk a comment is in, for everyone, or open it again. Anyone who may comment can. */
+  settle(key: string, done: boolean): Promise<void>;
   /** The same for what a team decided about it in a meeting: it stands with the comments, marked. */
   decide(table: string, id: string, text: string, meet: string): Promise<void>;
   /** Take back something this person said. */
@@ -337,12 +358,19 @@ export function workspaceScope(s: CollabScope, role: CollabRole, canWrite: boole
   };
 }
 
-/** One comment as its room keeps it. Who said it is the Portal's word (`by` of the entry), not part of it. */
-function readComment(x: unknown): { table: string; id: string; text: string; name: string; meet?: string } | null {
+const nameIn = (x: Record<string, unknown>): string => (typeof x.by === "string" ? x.by.trim().slice(0, 80) : "");
+/** One comment as its room keeps it. Who said it is the Portal's word (`by` of the entry), not part of it. `first`: when it was said, once it was changed. */
+function readComment(x: unknown): { table: string; id: string; text: string; name: string; re?: string; first?: number; meet?: string } | null {
   if (!isRecord(x) || typeof x.t !== "string" || typeof x.r !== "string" || typeof x.text !== "string") return null;
   const text = x.text.slice(0, COMMENT_CHARS).trim();
-  return text ? { table: x.t, id: x.r, text, name: typeof x.by === "string" ? x.by.trim().slice(0, 80) : "", ...(typeof x.meet === "string" && x.meet ? { meet: x.meet.slice(0, 60) } : {}) } : null;
+  return text ? { table: x.t, id: x.r, text, name: nameIn(x), ...(typeof x.re === "string" && x.re ? { re: x.re } : {}), ...(typeof x.said === "number" && x.said > 0 ? { first: x.said } : {}), ...(typeof x.meet === "string" && x.meet ? { meet: x.meet.slice(0, 60) } : {}) } : null;
 }
+/** Beside the comments: somebody settled a talk, or opened it again. Everyone writes marks of their own, and the last one counts. */
+const MARK = "d-";
+function readMark(x: unknown): { table: string; id: string; talk: string; open: boolean; name: string } | null {
+  return isRecord(x) && typeof x.t === "string" && typeof x.r === "string" && typeof x.done === "string" && x.done ? { table: x.t, id: x.r, talk: x.done, open: x.open === true, name: nameIn(x) } : null;
+}
+const inTalkRoom = (id: string, v: unknown) => (id.startsWith(MARK) ? readMark(v) : readComment(v));
 
 export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions): Promise<TeamRecords> {
   const { key, tables } = opts;
@@ -671,7 +699,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       });
       room.subscribe("access", () => { call(stateSubs); call(tableSubs.get(t) ?? []); });
     }
-    const said = await createCollabRoom<RecordValue>(teamHost, TALK, { scope: "team", presenceMs: 0, validate: (_id, v) => (readComment(v) ? null : "not a comment") }).catch(() => null);
+    const said = await createCollabRoom<RecordValue>(teamHost, TALK, { scope: "team", presenceMs: 0, validate: (id, v) => (inTalkRoom(id, v) ? null : "not a comment") }).catch(() => null);
     if (closed) { for (const r of opened.values()) r.close(); said?.close(); return opened; }
     // A page that says how many comments a record has draws again too.
     said?.subscribe("change", () => { call(stateSubs); look(); for (const subs of tableSubs.values()) call(subs); });
@@ -865,37 +893,33 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const self = team?.self?.id, out: TeamComment[] = [];
     if (using !== "team" || !rooms || !talk) return out;
     const home = joinedHomes(rooms);
+    const marks = lastMarks(), latest = new Map<string, number>();
     for (const e of talk.entries()) {
-      const c = readComment(e.value), now = c && home(c.table, c.id);
+      const c = e.id.startsWith(MARK) ? null : readComment(e.value), now = c && home(c.table, c.id);
       if (!c || !now || (table !== undefined && (c.table !== table || now !== id))) continue;
       c.id = now;
       // On its way it carries no name yet: it is this person's.
       const mine = e.pending === true || e.by === self;
       // Whoever wrote it may have left since: then the name they had, which only says what to call them.
-      const { name, ...what } = c;
-      out.push({ key: e.id, ...what, by: mine ? team?.self?.name ?? "" : nameOf(e.by) || name, mine, at: e.at, ...(e.pending ? { waiting: true as const } : {}) });
+      const { name, first, ...what } = c, at = first === undefined ? e.at : Math.min(first, e.at);
+      out.push({ key: e.id, ...what, by: mine ? team?.self?.name ?? "" : nameOf(e.by) || name, who: e.pending ? "" : e.by, mine, at, ...(first === undefined ? {} : { changed: true as const }), ...(e.pending ? { waiting: true as const } : {}) });
+      latest.set(talkOf({ key: e.id, ...what }), Math.max(latest.get(what.re ?? e.id) ?? 0, at));
+    }
+    for (const c of out) {
+      const m = marks.get(talkOf(c));
+      if (m && !m.open && (m.waiting || m.at >= (latest.get(talkOf(c)) ?? 0))) c.done = { by: m.mine ? team?.self?.name ?? "" : nameOf(m.who) || m.name, mine: m.mine };
     }
     return out.sort((a, b) => a.at - b.at);
   };
-  /** Something said about a shared record; `meet`: it was decided in that meeting. */
-  async function speak(t: string, id: string, said: string, meet?: string) {
-    const text = said.trim(), room = talk;
-    if (!text) throw new Error("Write your comment first.");
-    if (text.length > COMMENT_CHARS) throw new Error(`A comment takes ${COMMENT_CHARS.toLocaleString("en-US")} letters, and this one has ${text.length.toLocaleString("en-US")}. Make it shorter.`);
-    if (!room || using !== "team") throw new Error(using === "team" ? OPENING : "These records are not shared.");
-    if (room.readOnly) throw new Error(READ_ONLY);
-    // Said now or not at all: a question that arrives a day later answers nothing.
-    if (offline || !live(room)) throw new Error(OFFLINE);
-    if (!roomOf(t)?.get(id)) throw new Error("Someone removed this record.");
-    const all = room.entries();
-    if (all.length >= ROOM_ROWS - COMMENTS_SPARE && everyRoom().every(live)) {
-      const home = joinedHomes(rooms ?? new Map());
-      const idle = all.filter((e) => { const c = readComment(e.value); return !c || !home(c.table, c.id); }).sort((a, b) => a.at - b.at).slice(0, COMMENTS_SPARE);
-      if (idle.length) await room.batch(idle.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
-      else if (all.length >= ROOM_ROWS) throw new Error("There is no room for more comments here. Take back ones nobody needs.");
+  /** For each talk somebody settled or opened again: the last who did. */
+  const lastMarks = () => {
+    const self = team?.self?.id, out = new Map<string, { key: string; talk: string; open: boolean; name: string; who: string; mine: boolean; at: number; waiting: boolean }>();
+    for (const e of talk?.entries() ?? []) {
+      const m = e.id.startsWith(MARK) ? readMark(e.value) : null, had = m && out.get(m.talk);
+      if (m && (!had || (!had.waiting && (e.pending || e.at > had.at)))) out.set(m.talk, { key: e.id, talk: m.talk, open: m.open, name: m.name, who: e.by, mine: !!e.pending || e.by === self, at: e.at, waiting: !!e.pending });
     }
-    try { await room.update(`c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, { t, r: id, text, ...(meet ? { meet } : {}), ...(team?.self?.name ? { by: team.self.name.slice(0, 80) } : {}) }); } catch (e) { throw plain(e); }
-  }
+    return out;
+  };
   const news = (): TeamChange[] => {
     const v = visit, self = team?.self?.id;
     if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
@@ -908,7 +932,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const also = w?.back ? [] : [...new Set([...(w?.by ?? []), e.by])].filter((p) => p !== first && p !== self).map((p) => nameOf(p)).filter(Boolean);
       out.push({ table, id: e.id, by: nameOf(first, e.value), ...(also.length ? { also } : {}), at: e.at, ...toldOf(w), added, value: e.value });
     }
-    for (const c of comments()) if (!c.mine && c.at > v.since) out.push({ table: c.table, id: c.id, by: c.by, at: c.at, added: false, value: rooms.get(c.table)?.get(c.id)?.value ?? {}, said: { key: c.key, text: c.text, ...(c.meet ? { decided: true as const } : {}) } });
+    const all = comments(), recordOf = (c: TeamComment) => rooms?.get(c.table)?.get(c.id)?.value ?? {};
+    for (const c of all) if (!c.mine && c.at > v.since) {
+      const to = c.re !== undefined && all.some((x) => x.mine && talkOf(x) === c.re && x.at <= c.at);
+      out.push({ table: c.table, id: c.id, by: c.by, at: c.at, added: false, value: recordOf(c), said: { key: c.key, text: c.text, ...(to ? { answer: true as const } : {}), ...(c.meet ? { decided: true as const } : {}) } });
+    }
+    // Whoever asked hears that it is settled.
+    const marks = lastMarks();
+    for (const c of all) {
+      const m = c.mine && c.re === undefined && c.done && !c.done.mine ? marks.get(c.key) : undefined;
+      if (m && m.at > v.since) out.push({ table: c.table, id: c.id, by: c.done?.by ?? "", at: m.at, added: false, value: recordOf(c), said: { key: m.key, text: c.text, settled: true } });
+    }
     for (const [k, w] of was) {
       const cut = k.indexOf("/");
       if (w.gone && w.gone.by !== self && w.at > v.since) out.push({ table: k.slice(0, cut), id: k.slice(cut + 1), by: nameOf(w.gone.by, w.value), at: w.at, added: false, value: w.value, gone: true });
@@ -1283,6 +1317,44 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (no) throw new Error(no === "not_yours" ? "Only the people who manage this app can say who can do what." : no === "conflict" ? "Someone else changed this first. Try again." : "The change was not saved. Try again.");
   }
 
+  /** The words of a comment, where they can be sent. */
+  const words = (said: string): string => {
+    const text = said.trim();
+    if (!text) throw new Error("Write your comment first.");
+    if (text.length > COMMENT_CHARS) throw new Error(`A comment takes ${COMMENT_CHARS.toLocaleString("en-US")} letters, and this one has ${text.length.toLocaleString("en-US")}. Make it shorter.`);
+    return text;
+  };
+  /** The room of the comments, where something can be said now. */
+  const talkable = () => {
+    const room = talk;
+    if (!room || using !== "team") throw new Error(using === "team" ? OPENING : "These records are not shared.");
+    if (room.readOnly) throw new Error(READ_ONLY);
+    // Said now or not at all: a question that arrives a day later answers nothing.
+    if (offline || !live(room)) throw new Error(OFFLINE);
+    return room;
+  };
+  const newKey = (lead: string) => `${lead}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const signed = () => (team?.self?.name ? { by: team.self.name.slice(0, 80) } : {});
+  /** Close to full, what nobody sees any more makes place: what was said on records that are gone, and the marks of talks that are. */
+  async function spare(room: CollabRoom<RecordValue, unknown>) {
+    const all = room.entries();
+    if (all.length < ROOM_ROWS - COMMENTS_SPARE || !everyRoom().every(live)) return;
+    const talks = new Set(all.flatMap((e) => { const c = e.id.startsWith(MARK) ? null : readComment(e.value); return c ? [talkOf({ key: e.id, ...c })] : []; }));
+    const home = joinedHomes(rooms ?? new Map());
+    const idle = all.filter((e) => { const c = inTalkRoom(e.id, e.value); return !c || !home(c.table, c.id) || ("talk" in c && !talks.has(c.talk)); }).sort((a, b) => a.at - b.at).slice(0, COMMENTS_SPARE);
+    if (idle.length) await room.batch(idle.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
+    else if (all.length >= ROOM_ROWS) throw new Error("There is no room for more comments here. Take back ones nobody needs.");
+  }
+  /** Something said about a shared record: in a talk (`re`), or decided in a meeting (`meet`). */
+  async function speak(t: string, id: string, said: string, { re, meet }: { re?: string | undefined; meet?: string }) {
+    const text = words(said), room = talkable();
+    if (!roomOf(t)?.get(id)) throw new Error("Someone removed this record.");
+    await spare(room);
+    // An answer to an answer goes on in the same talk.
+    const to = re === undefined ? undefined : readComment(room.get(re)?.value)?.re ?? re;
+    try { await room.update(newKey("c-"), { t, r: id, text, ...(to ? { re: to } : {}), ...(meet ? { meet } : {}), ...signed() }); } catch (e) { throw plain(e); }
+  }
+
   return {
     state, me,
     may(what, t, id) {
@@ -1373,8 +1445,25 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }),
     comments,
     links: (table, id) => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }) : NO_LINKS; },
-    comment: (t, id, said) => speak(t, id, said),
-    decide: (t, id, said, meet) => speak(t, id, said, meet),
+    comment: (t, id, said, re) => speak(t, id, said, { re }),
+    decide: (t, id, said, meet) => speak(t, id, said, { meet }),
+    async recomment(k, said) {
+      const text = words(said), room = talkable(), e = room.get(k), was = readComment(e?.value);
+      if (!e || !was) throw new Error("This comment was taken back.");
+      if (!e.pending && e.by !== team?.self?.id) throw new Error("Only the person who said it can change it.");
+      if (was.text === text) return;
+      try { await room.update(k, { t: was.table, r: was.id, text, ...(was.re ? { re: was.re } : {}), ...(was.meet ? { meet: was.meet } : {}), said: was.first ?? e.at, ...signed() }); } catch (x) { throw plain(x); }
+    },
+    async settle(k, done) {
+      const room = talkable(), c = comments().find((x) => x.key === k);
+      if (!c) throw new Error("This comment was taken back.");
+      if (!!c.done === done) return;
+      await spare(room);
+      const id = talkOf(c), self = team?.self?.id;
+      // A mark is one's own, so that whoever may only add records can settle what they asked as well. One's older ones say nothing more.
+      const older = room.entries().filter((e) => e.id.startsWith(MARK) && e.by === self && readMark(e.value)?.talk === id);
+      try { await room.batch([{ op: "set", id: newKey(MARK), value: { t: c.table, r: c.id, done: id, ...(done ? {} : { open: true }), ...signed() } }, ...older.map((e) => ({ op: "del" as const, id: e.id }))]); } catch (e) { throw plain(e); }
+    },
     async uncomment(k) {
       const room = talk, e = room?.get(k);
       if (!room || !e) return;

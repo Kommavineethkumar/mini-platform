@@ -21,6 +21,9 @@ a list of one's own.
 - **Your other apps can use these**: a switch under the fields of a list, with what another app would get of it. It is in the declaration alone
   (`"shareData": false`), so it also works in an app whose script draws its fields itself ([made-app-records](made-app-records.md)).
 
+- **What happens by itself**: what a record gets when it reaches a stage ([builder-app-records](builder-app-records.md)), in words, each with
+  `Remove`. It is in the declaration alone too, so it works for any app. Another one is asked for in the chat.
+
 ## What happens to what people put in
 
 | Change | In the declaration (`data-mini-tables`) | Records |
