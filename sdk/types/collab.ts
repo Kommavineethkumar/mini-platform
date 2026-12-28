@@ -132,6 +132,7 @@ export function parseCollabScope(x: unknown): { ok: true; scope: CollabScope } |
       label: { workspace: label.workspace, ...(typeof label.project === "string" ? { project: label.project } : {}), ...(typeof label.org === "string" ? { org: label.org } : {}) },
       role,
       capabilities: { canRead: c.canRead, canWrite: c.canWrite, canArrange: c.canArrange, isPersonal: c.isPersonal },
+      ...(x.guest === true ? { guest: true } : {}),
       ...(self ? { self } : {}),
     },
   };

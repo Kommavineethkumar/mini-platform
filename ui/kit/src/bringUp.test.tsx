@@ -165,6 +165,13 @@ describe("for everyone in the meeting", () => {
     expect(m.ui.toast).toHaveBeenLastCalledWith("Taken off the list");
   });
 
+  it("offers somebody who may only look their own notes alone: the shared list is the team's", async () => {
+    m.collab = { teamScope: () => ({ capabilities: { canWrite: false } }) };
+    await show();
+    await press("Bring up in a meeting…");
+    expect(button("Everyone in the meeting")).toBeUndefined();
+  });
+
   it("a double click on the choice shares nothing, wherever its second press lands", async () => {
     await show();
     await press("Bring up in a meeting…"); await press("Everyone in the meeting");
