@@ -36,6 +36,8 @@ it("knows words somebody wrote from its own", () => {
 it("makes the card of a link to a record of this workspace, and of no other words", () => {
   const link = (o: object) => itemLink({ app: REC.app, key: REC.key, ...o }) ?? "";
   expect(pastedRecord(link({ workspace: "ws_1" }), "acc/ws_1")).toEqual(recordCard(FOUND));
+  const made = itemLink({ app: "com.acme.request-desk-0a1b2c", key: REC.key, workspace: "ws_1" }) ?? "";
+  expect(pastedRecord(made, "ws_1")?.text).toBe("A record in Request desk");
   for (const other of [link({ workspace: "ws_2" }), link({}), `See ${link({ workspace: "ws_1" })}`, itemLink({ app: REC.app, key: "task:1", workspace: "ws_1" }) ?? "", "Acme"]) expect(pastedRecord(other, "ws_1")).toBeNull();
   expect(pastedRecord(link({ workspace: "ws_1" }), undefined)).toBeNull();
 });

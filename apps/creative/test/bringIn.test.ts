@@ -118,15 +118,22 @@ describe("Browser", () => {
 });
 
 describe("no answer", () => {
+  // Records are asked of Mini itself, not of an app.
+  const APPS = SOURCES.filter((s) => s.app);
   it("tells a refusal, a call that waits for an approval too, from an app that failed or was too slow", async () => {
     const code = (c: string) => answering(async () => { throw Object.assign(new Error("No."), { code: c }); });
-    for (const host of [code("forbidden"), code("capability_not_granted"), answering(async () => ({ status: "pending" })), answering(async () => ({ status: "denied" }))]) for (const s of SOURCES) await expect(read(s.id, host)).rejects.toBeInstanceOf(Refused);
+    for (const host of [code("forbidden"), code("capability_not_granted"), answering(async () => ({ status: "pending" })), answering(async () => ({ status: "denied" }))]) for (const s of APPS) await expect(read(s.id, host)).rejects.toBeInstanceOf(Refused);
     await expect(read("tasks", code("worker_error"))).rejects.not.toBeInstanceOf(Refused);
-    for (const s of SOURCES) for (const output of [null, "x", {}, { tasks: 1, notes: {}, tabs: null, bookmarks: 2 }]) await expect(read(s.id, answering(async () => ({ status: "ok", output })))).rejects.toThrow(/could not read/);
+    for (const s of APPS) for (const output of [null, "x", {}, { tasks: 1, notes: {}, tabs: null, bookmarks: 2 }]) await expect(read(s.id, answering(async () => ({ status: "ok", output })))).rejects.toThrow(/could not read/);
     vi.useFakeTimers();
     const slow = expect(read("tasks", answering(() => new Promise(() => {})))).rejects.toThrow("No answer yet.");
     await vi.advanceTimersByTimeAsync(ANSWER_MS);
     await slow;
+  });
+  it("tells records that could not be read from there being none, and from some that could not", async () => {
+    const host = (got: { records: never[]; missed: boolean } | null) => ({ ...answering(async () => ({})), records: async () => got });
+    for (const got of [null, { records: [], missed: true }]) await expect(read("records", host(got))).rejects.toThrow("The records could not be read.");
+    expect(await read("records", host({ records: [], missed: false }))).toEqual({ found: [], whole: false });
   });
   it("leaves out rows it cannot use and never throws on one", () => {
     expect(readTasks({ board: { columns: [] }, tasks: [null, { id: "t1" }, { title: "x" }, { id: "t 2", title: "Two words" }] })?.found.map((f) => f.card.text)).toEqual(["Two words"]);

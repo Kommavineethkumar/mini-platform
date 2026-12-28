@@ -44,9 +44,11 @@ export const recordCard = (r: Pick<RecordCard, "app" | "key" | "appName">): { te
   return { text: recordWords(record), record };
 };
 
+/** Builder ends an app's id with six characters that tell two of one name apart (`PublishMenu.tsx` `appIdFor`). They are no part of its name. */
+const MADE_END = /-[0-9a-f]{6}$/;
 const bare = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 /** The card for words that are only a link to a record of this workspace, as Mini copies one; null for any other words. */
 export function pastedRecord(text: string, workspace: string | undefined): { text: string; record: CardRecord } | null {
   const l = workspace && text.trim().startsWith("mini://") ? parseItemLink(text.trim()) : null;
-  return l && workspace && recordOfKey(l.key) && l.workspace === bare(workspace) ? recordCard({ app: l.app, key: l.key, appName: appWords(l.app) }) : null;
+  return l && workspace && recordOfKey(l.key) && bare(l.workspace ?? "") === bare(workspace) ? recordCard({ app: l.app, key: l.key, appName: appWords(l.app.replace(MADE_END, "")) }) : null;
 }

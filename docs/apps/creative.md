@@ -344,7 +344,7 @@ In a workspace's session, `Records` in `Bring in from other apps…` lists the r
 whatever they keep. A search looks through all of them. The link to a record (`Copy link` in its app), pasted into an add field on its own, makes the
 same card.
 
-- **What the card shows.** The record's name, what kind it is with its dates and people, its status, and `Open in Sales` (O), as they are now: a
+- **What the card shows.** The record's name, what kind it is with its dates and people, its status, and `Open` (O), as they are now: a
   change in the app is on the card moments later. The same shows on screen, in Full view, in `Card details` and in `Present a board`.
 - **Who sees it.** Each person sees what the app shows them. For anyone else the card says `A record in Sales` and `Not shared with you now`, and
   nothing more. The session keeps no name, date or status of the record.

@@ -36,13 +36,17 @@ export function RecordBlock({ card, look }: { card: { text: string; record?: unk
         {title && <span class="card-record-title" dir="auto">{title}</span>}
         <span class="card-record-under">{why || (here ? `${recordLine(here, Date.now())} · ${app}` : app)}</span>
       </div>
-      {here && status && (status.choices.length && !look
-        ? <StatusMenu record={here} status={status} change={(to) => watch?.change(here, to)} />
-        : status.label && <Pill kind={status.done ? "ok" : "neutral"}>{status.label}</Pill>)}
-      {opens && (
-        <button type="button" class="card-record-open" aria-label={`Open ${named} in ${app}`} title={`Open in ${app}`} aria-keyshortcuts="O" onClick={() => open(record, app)}>
-          <span>Open in {app}</span><Icon name="popout" size={12} />
-        </button>
+      {(status || opens) && (
+        <div class="card-record-acts">
+          {here && status && (status.choices.length && !look
+            ? <StatusMenu record={here} status={status} change={(to) => watch?.change(here, to)} />
+            : status.label && <Pill kind={status.done ? "ok" : "neutral"}>{status.label}</Pill>)}
+          {opens && (
+            <button type="button" class="card-record-open" aria-label={`Open ${named} in ${app}`} title={`Open in ${app}`} aria-keyshortcuts="O" onClick={() => open(record, app)}>
+              Open<Icon name="popout" size={12} />
+            </button>
+          )}
+        </div>
       )}
       {!look && <span class={said ? `card-record-said${said.bad ? " bad" : ""}` : "sr-only"} role="status">{said?.text}</span>}
       {!look && said?.undo && <Button size="sm" kind="ghost" label={`Undo: ${said.text}`} onClick={said.undo}>Undo</Button>}
