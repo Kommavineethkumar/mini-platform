@@ -6,11 +6,14 @@ import { openApp } from "./smokeRun";
 
 const drawn = () => new Promise((r) => setTimeout(r, 20));
 
-async function club(run: (at: { text(): string; press(words: string): Promise<void>; list(): string[]; tick(name: string): Promise<void>; type(field: string, value: string): void; save(): Promise<void>; fields(): string[] }) => Promise<void>) {
+async function club(run: (at: { text(): string; press(words: string): Promise<void>; list(): string[]; tick(name: string): Promise<void>; type(field: string, value: string): void; save(): Promise<void>; fields(): string[]; copied(): string; }) => Promise<void>) {
   const { win, close } = await openApp((await makeReady("members")).html, {});
   const all = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLElement[];
+  let copied = "";
+  Object.defineProperty(win.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied = t; } } });
   try {
     await run({
+      copied: () => copied,
       text: () => win.document.querySelector("main")?.textContent ?? "",
       press: async (words) => { const el = all("button, [role=tab]").find((b) => b.textContent?.trim().startsWith(words) && !b.closest("[hidden]")); if (!el) throw new Error(`Nothing to press: ${words}`); el.click(); await drawn(); },
       list: () => all("main li").filter((l) => !l.closest("[hidden]")).map((l) => l.textContent ?? ""),
@@ -33,6 +36,16 @@ it("asks members for the fee of the term, not who is trying it out, has left or 
   // Taken back with the same press.
   await p.tick("Oskar Lind");
   expect(p.text()).toContain("3 to pay for Spring term");
+}));
+
+it("copies the addresses of whoever still has to pay, each one once", () => club(async (p) => {
+  await p.press("Fees");
+  await p.press("Copy emails of those to pay");
+  expect(p.copied()).toBe("lind@mail.example");
+  await p.tick("Oskar Lind");
+  await p.tick("Nia Lind");
+  // The one who is left has no address.
+  expect(p.text()).not.toContain("Copy emails of those to pay");
 }));
 
 it("keeps who paid the term before, and does not ask somebody who joined later for it", () => club(async (p) => {
