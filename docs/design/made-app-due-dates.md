@@ -15,6 +15,9 @@ each of them once: not once for each app, window or computer.
 "Reminders…" on a record gives a person their own choice: on the day, the day before, a week before, or not at all. It changes nobody else's. Someone the
 record does not name can ask to be reminded too, and so can someone who may only look.
 
+Whoever chose "Nothing" for the app ("What it sends you…", [made-app-links](made-app-links.md)) hears of no date without asking. A record they asked to be reminded of
+is still told.
+
 Nothing is told of a record whose work is finished (its status, a tick called done, or a date such as "returned on"), of an example, of one that is more than
 three days late, or of what the same person wrote after its time had passed. A date that moves is a new date and is told of again. Four or more of one app come as one notice.
 
