@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { guessCountry, guessCurrency } from "@mini/types/currencies";
 import { type Home, installHome } from "@mini/types/homeBoot";
 import { exampleAmount, homeCurrency, homeDates, homeNumbers, homeOf, homeWeek, parseRegion } from "@mini/types/region";
@@ -81,6 +81,35 @@ describe("a page that has a home", () => {
     installHome(win, homeOf({ country: "DE" }));
     installHome(win, homeOf({ country: "US" }));
     expect([new win.Intl.NumberFormat().format(1234.5), new win.Date(at).toLocaleDateString()]).toEqual(["1,234.5", "3/5/2026"]);
+  });
+  it("writes each value as the engine itself does, a kept formatter or not", () => {
+    const win = page(), days = [0, 86_400_000 * 200.6, at.getTime(), -5e12, Number.NaN];
+    installHome(win, homeOf({ country: "IN" }));
+    const zone = { timeZone: "America/New_York" };
+    const asked = [undefined, {}, zone, { month: "short", day: "numeric", ...zone }, { weekday: "long" }, { hour: "numeric", minute: "2-digit", hour12: true }, { month: "short", hour: "2-digit" }, { dayPeriod: "long" },
+      { fractionalSecondDigits: 2 }, { timeZoneName: "short" }, { era: "short" }, { dateStyle: "medium" }, { timeStyle: "short" }, { dateStyle: "short", timeStyle: "short" }, { month: undefined }, { month: "short", dateStyle: "short" }, null] as any[];
+    const says = (f: () => string) => { try { return f(); } catch (e) { return (e as Error).name; } };
+    for (const name of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"] as const) for (const o of asked) for (const l of ["en-IN", "de-DE", "ja-JP-u-ca-japanese", ["fr", "en"], new Intl.Locale("en-GB")] as any[]) for (const d of [...days, ...days])
+      expect(says(() => new win.Date(d)[name](l, o)), `${name} ${String(l)} ${JSON.stringify(o)} ${d}`).toBe(says(() => new Date(d)[name](l, o)));
+    const sums = [undefined, {}, { style: "currency", currency: "INR" }, { style: "percent" }, { maximumFractionDigits: 1 }, { notation: "compact" }, { style: "currency" }, null] as any[];
+    for (const o of sums) for (const l of ["en-IN", "de-DE", ["fr"]] as any[]) for (const n of [0, 1234567.891, -0, Number.NaN, Number.POSITIVE_INFINITY, 0])
+      expect(says(() => new win.Number(n).toLocaleString(l, o))).toBe(says(() => n.toLocaleString(l, o)));
+    expect([says(() => win.Date.prototype.toLocaleDateString.call({})), says(() => win.Number.prototype.toLocaleString.call("1"))]).toEqual(["TypeError", "TypeError"]);
+  });
+  it("makes one formatter for a list of the same dates or amounts, and a new one after a minute", () => {
+    const win = page(), made = { dates: 0, numbers: 0 };
+    win.Intl.DateTimeFormat = class extends Intl.DateTimeFormat { constructor(l?: any, o?: any) { super(l, o); made.dates++; } };
+    win.Intl.NumberFormat = class extends Intl.NumberFormat { constructor(l?: any, o?: any) { super(l, o); made.numbers++; } };
+    installHome(win, homeOf({ country: "DE" }));
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    try {
+      const list = () => { for (let i = 0; i < 50; i++) { new win.Date(i * 9e7).toLocaleDateString([], { month: "short", day: "numeric" }); new win.Number(i).toLocaleString(); } };
+      list();
+      expect(made).toEqual({ dates: 1, numbers: 1 });
+      vi.setSystemTime(at.getTime() + 61_000);
+      list();
+      expect(made).toEqual({ dates: 2, numbers: 2 });
+    } finally { vi.useRealTimers(); }
   });
   it("is set by the boot script from the frame's address, and left alone without one or with junk", () => {
     const boot = (h: unknown) => {
