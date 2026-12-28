@@ -52,8 +52,9 @@ afterEach(() => { act(() => render(null, root)); root.remove(); document.body.in
 
 describe("a newer version of an app one has", () => {
   it("is offered, and the version they have still opens", async () => {
-    catalog = catalog.map((e) => (e.packageId === "com.me.trips" ? { ...e, version: "1.1.0", installedVersion: "1.0.2", updateAvailable: true } as RichEntry : e));
+    catalog = catalog.map((e) => (e.packageId === "com.me.trips" ? { ...e, version: "1.1.0", installedVersion: "1.0.2", updateAvailable: true, whatsNew: "- Trips can have two drivers.\n- Faster search." } as RichEntry : e));
     await open({ made: "com.me.trips" });
+    expect(root.querySelector('[aria-labelledby="made-news-h"]')?.textContent).toBe("New in version 1.1.0Trips can have two drivers.Faster search.What you put in stays when you update.");
     expect(button("Update Trip log").classList.contains("primary")).toBe(true);
     expect(button("Open Trip log").classList.contains("primary")).toBe(false);
   });

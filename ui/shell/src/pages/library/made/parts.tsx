@@ -5,6 +5,7 @@ import type { CollabScope } from "@mini/types";
 import type { MadeApp } from "./model";
 import { About } from "./About";
 import { Keeper } from "./Keeper";
+import { News } from "./News";
 
 export interface PartProps {
   app: MadeApp;
@@ -20,6 +21,7 @@ export const PARTS: readonly MadePart[] = ([
   // sorted:begin
   { id: "about", at: 10, Part: About },
   { id: "keeper", at: 50, Part: Keeper },
+  { id: "news", at: 20, Part: News },
   // sorted:end
 ] satisfies MadePart[]).sort((a, b) => a.at - b.at);
 
