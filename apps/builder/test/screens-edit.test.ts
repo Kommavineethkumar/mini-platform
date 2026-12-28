@@ -72,7 +72,9 @@ describe("a new screen", () => {
     expect(screensOf({ html: no, turns: [], head: -1 }).at(-1)).toEqual({ name: "To do", about: "Tasks whose Done is no" });
   });
   it("gives an app of one screen its tabs, and takes them away with the last but one", () => {
-    const html = page("shopping");
+    // Every ready-made app has two screens or more, so this is the shopping list with its first one only.
+    const spec = SPECS.find((s) => s.id === "shopping") as (typeof SPECS)[number];
+    const html = composeApp({ ...spec, views: Object.fromEntries(Object.entries(spec.views).slice(0, 1)) }).html;
     expect(html).not.toContain('class="view-tabs"');
     const two = add(html, { kind: "list", table: "items" }, "Everything");
     expect(two).toContain('<nav class="view-tabs" role="tablist" aria-label="Views">');
