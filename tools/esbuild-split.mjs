@@ -6,7 +6,7 @@
 //
 // It moves only what does nothing when it is read (functions, classes, plain values), so nothing runs earlier, later or in
 // another order than before: every statement with an effect, and every import that has one, stays in the start. What the start
-// keeps never needs a rest. A file it is not sure of (`import * as x` of it, `import("./x")` of it, odd syntax) stays whole.
+// keeps never needs a rest. A file it is not sure of (`import * as x` of it, odd syntax) stays whole.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, resolve } from "node:path";
@@ -16,6 +16,8 @@ const ts = createRequire(import.meta.url)("typescript");
 
 /** The module that holds a file's rest is `mini-rest:` and the file's path. */
 export const REST = "mini-rest";
+/** What `import()` of a file with a rest loads: `mini-all:` and the file's path in the graph. */
+export const ALL = "mini-all";
 const FACADE = "mini-split";
 /** Fewer characters than this are not worth a module of their own. */
 const WORTH = 200;
@@ -113,7 +115,13 @@ export function readStatements(text, name = "a.tsx") {
       if (!c || names.length) out.push({ kind: "import", from: s.moduleSpecifier.text, names, bare: !c });
     } else if (ts.isExportDeclaration(s)) {
       if (s.isTypeOnly) continue;
-      if (s.exportClause && ts.isNamespaceExport(s.exportClause)) return null;
+      if (s.exportClause && ts.isNamespaceExport(s.exportClause)) {
+        // `export * as x from "./x"` is an import of all of it, and `x` in a list.
+        const all = s.exportClause.name.text;
+        if (all === "default") return null;
+        out.push({ kind: "import", from: s.moduleSpecifier.text, names: [["*", all]], bare: false }, { kind: "list", names: [[all, all]] });
+        continue;
+      }
       const names = (s.exportClause?.elements ?? []).filter((e) => !e.isTypeOnly).map((e) => [(e.propertyName ?? e.name).text, e.name.text]);
       if (!s.moduleSpecifier) out.push({ kind: "list", names });
       else if (names.length || !s.exportClause) out.push({ kind: "pass", from: s.moduleSpecifier.text, names, star: !s.exportClause, code });
@@ -183,8 +191,23 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
   const start = new Set(roots), queue = [...roots];
   while (queue.length) for (const i of imports[queue.pop()] ?? []) if (i.kind === "import-statement" && !i.external && !start.has(i.path)) { start.add(i.path); queue.push(i.path); }
 
+  /** Every name a file gives; null where that is not plain to see. */
+  const allOf = (file, seen = new Set()) => {
+    const s = isSource(file) ? sourceOf(at(file)) : null;
+    if (!s) return null;
+    const names = new Set(s.given.keys());
+    for (const from of seen.has(file) ? [] : s.stars) {
+      const more = allOf(target(file, from), new Set([...seen, file]));
+      if (!more) return null;
+      for (const n of more) if (n !== "default") names.add(n);
+    }
+    return names;
+  };
+  /** The files of the start, and every `index.ts`, that others load with `import()` too: those get all its names through a module in front of it. */
+  const alsoLater = new Set(entries.filter((file) => (start.has(file) || (at(file) && barrel.is(file))) && !roots.includes(file) && allOf(file)));
+
   // Files that stay as they are: loaded on their own, or asked for all they have.
-  const whole = new Set([...roots, ...entries]), barrels = new Set(Object.keys(inputs).filter((file) => at(file) && !whole.has(file) && barrel.is(file)));
+  const whole = new Set([...roots, ...entries.filter((file) => !alsoLater.has(file))]), barrels = new Set(Object.keys(inputs).filter((file) => at(file) && !whole.has(file) && barrel.is(file)));
   const passesAll = (file, from) => start.has(file) && !whole.has(file) && sourceOf(at(file))?.stars.includes(from);
   for (let more = true; more;) {
     more = false;
@@ -249,7 +272,8 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
       else if (x.kind === "list" && !cut) for (const [name] of x.names) need(importLands(file, s.imported.get(name)));
     }
   }
-  for (const file of start) if (at(file) && (whole.has(file) || runsAlone(at(file)))) readFile(file);
+  // A file that passes on all of another one is read too, needed or not: uncut it would ask for all of that one.
+  for (const file of start) if (at(file) && (whole.has(file) || runsAlone(at(file)) || source(file)?.stars.length)) readFile(file);
   do {
     while (todo.length) {
       const [file, x] = todo.pop(), s = sourceOf(at(file));
@@ -338,12 +362,18 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
   /** What to import in place of the file at `path` for `names` of it: `[module, name there, name asked for][]`, or `[module]` to only read it. Null where the file itself will do. */
   const facade = (path, names) => {
     const file = files.get(path);
-    if (!file || !source(file)) return null;
+    if (!file || !(source(file) || barrels.has(file))) return null;
     const found = [...names].sort().map((name) => [name, land(file, name)]).filter(([, to]) => to);
     if (!halves.has(path) && found.every(([, to]) => to.file === file)) return null;
     const places = found.map(([name, to]) => { const [half, where, there] = placeOf(to); return [half === REST ? `${REST}:${at(where)}` : at(where), there, name]; });
     // The file itself comes first, so what reading it does is done where it always was.
     return [...(runsAlone(path) ? [[path]] : []), ...places];
+  };
+  const linesOf = (places) => places.map(([from, there, name]) => (name ? `export { ${there} as ${name} } from ${quote(from)};` : `import ${quote(from)};`)).join("\n");
+  /** What `import()` of the file at `path` gives where that file is cut: all its names, from both halves. Null where the file itself will do. */
+  const front = (path) => {
+    const file = files.get(path), places = alsoLater.has(file) && !whole.has(file) ? facade(path, allOf(file)) : null;
+    return places && linesOf(places);
   };
   const exact = new Map();
   /** What a file of the start that is not cut asks of each module: only the names it uses as values. */
@@ -367,6 +397,7 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
 
   /** The page's graph (esbuild-parts.mjs) with the rests in it. */
   const graphWith = ({ sizes, ...graph }) => {
+    const fronts = new Map([...alsoLater].filter((file) => front(at(file))).map((file) => [file, `${ALL}:${file}`]));
     const out = {}, all = new Map(sizes), node = ([half, file]) => (half === REST ? `${REST}:${file}` : file);
     const reached = (to, names) => {
       if (!names || !(barrels.has(to) || source(to))) return [to];
@@ -374,7 +405,7 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
     };
     const edges = (file, half) => inputs[file].imports.flatMap((i) => {
       if (i.external) return [i];
-      if (i.kind !== "import-statement") return !half || half.later.has(i.original) ? [i] : [];
+      if (i.kind !== "import-statement") return !half || half.later.has(i.original) ? [fronts.has(i.path) ? { ...i, path: fronts.get(i.path) } : i] : [];
       if (half && !half.asks.has(i.original)) return [];
       const names = half ? half.asks.get(i.original) : at(file) ? (asks("file", at(file)) ?? asked(at(file))).get(i.original) : null;
       return [...new Set(reached(i.path, names))].map((path) => ({ path, kind: i.kind }));
@@ -388,14 +419,18 @@ export function planSplit({ inputs, imports, roots, entries, asked, barrel, runs
       all.set(id, Math.round(h.rest.length * 0.4));
       if (!all.has(file)) all.set(file, 0);
     }
-    return { ...graph, sizes: all, imports: out };
+    for (const [file, id] of fronts) {
+      out[id] = [...new Set([...(barrels.has(file) ? [] : [file]), ...reached(file, allOf(file))])].map((path) => ({ path, kind: "import-statement" }));
+      all.set(id, 0);
+    }
+    return { ...graph, entries: graph.entries.map((e) => fronts.get(e) ?? e).sort(), sizes: all, imports: out };
   };
-  return { halves, facade, asks, graphWith };
+  return { halves, facade, front, linesOf, asks, graphWith };
 }
 
 /** Gives a build the halves `planSplit` made. Put it after the barrel plugin. `asked` says what an importer asks of each module: `(namespace, path) => Map`. */
 export function splitPlugin(split, asked) {
-  const texts = new Map(), quote = JSON.stringify;
+  const texts = new Map();
   return {
     name: "mini-split",
     setup(build) {
@@ -409,7 +444,7 @@ export function splitPlugin(split, asked) {
         const path = realpathSync(to.path), places = split.facade(path, names);
         if (!places) return null;
         const id = `${path}?${[...names].sort().join(",")}`;
-        texts.set(id, places.map(([from, there, name]) => (name ? `export { ${there} as ${name} } from ${quote(from)};` : `import ${quote(from)};`)).join("\n"));
+        texts.set(id, split.linesOf(places));
         return { path: id, namespace: FACADE, sideEffects: to.sideEffects };
       });
       build.onLoad({ filter: /.*/, namespace: FACADE }, ({ path }) => ({ contents: texts.get(path), resolveDir: dirname(path.split("?")[0]), loader: "ts" }));
