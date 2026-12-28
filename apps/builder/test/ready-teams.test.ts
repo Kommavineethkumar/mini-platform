@@ -317,10 +317,10 @@ describe("the ready-made apps for a team", () => {
       for (const [who, since] of [["Tom Reed", day(-30)], ["Mina Park", day(-20)], ["Jonas Berg", day(-9)], ["Ana Costa", day(1)]] as const) { await by.press("Add what somebody has"); await by.fill({ who, since, system: system() }); }
       await by.press("Review");
       expect(by.text("#round-left")).toBe("3 of 3 still to look at");
-      expect(by.all("#lines button")).not.toContain("Keep: Payroll, Tom Reed");
+      expect(by.all("#lines button")).not.toContain("Keep: Payroll for Tom Reed");
       expect(by.text("#lines")).toContain("Somebody else says it for you");
-      await by.press("Keep: Payroll, Mina Park");
-      await by.press("Take away: Payroll, Jonas Berg");
+      await by.press("Keep: Payroll for Mina Park");
+      await by.press("Take away: Payroll for Jonas Berg");
       expect(by.text("#round-left")).toBe("1 of 3 still to look at");
       expect(by.win.document.querySelector<never>("#round-acts button")).toHaveProperty("disabled", true);
       await by.press("Copy as text");
@@ -329,7 +329,7 @@ describe("the ready-made apps for a team", () => {
       await by.press("Close");
       await by.press("Requests");
       expect(by.text("#todo")).toContain("Take Payroll away from Jonas Berg");
-      await by.press("It is taken away: Payroll, Jonas Berg");
+      await by.press("It is taken away: Payroll for Jonas Berg");
       expect(by.text("#todo")).toBe("");
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
@@ -359,6 +359,27 @@ describe("the ready-made apps for a team", () => {
       answer("Approved"); await drawn(); await again();
       expect(by.text("#todo")).toMatch(/Give Mina Park Payroll.*Tom Reed said yes/);
     }, { "app:me": JSON.stringify("Mina Park") });
+  });
+  it("says for whom and to what in the name of what somebody has, and keeps the day of a request off the calendar", { timeout: 60_000 }, async () => {
+    const { html } = composePage(access);
+    // Schedule, the inbox and the search show a record by its title, and every field that is a date.
+    const { asks } = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>;
+    expect(asks?.fields.until).toBe("text");
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const names = () => (by.win as unknown as { kept: { access: { all(): { title: string; until: string }[] } } }).kept.access.all().map((a) => [a.title, a.until]);
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      await by.press("Ask for it");
+      const day = new Date(Date.now() + 20 * 86_400_000).toLocaleDateString("sv");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters", until: day });
+      await by.press("Approve: Payroll for Mina Park");
+      await by.press("It is set up: Payroll for Mina Park");
+      expect(names()).toEqual([["Payroll for Mina Park", day]]);
+      await by.press("Who has what");
+      await by.press("Change Mina Park");
+      await by.fill({ who: "Mina Park-Lee" });
+      expect(names()).toEqual([["Payroll for Mina Park-Lee", day]]);
+    }, { "app:me": JSON.stringify("Tom Reed") });
   });
   it("does not let the column of a task answer a request", () => {
     // The Board pairs a task with the choice that has an option for finished, else with a yes or no called done.
