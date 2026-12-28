@@ -500,7 +500,7 @@ describe("the ready-made apps for a team", () => {
       await found([candidate("Sam Lee", "Hired"), candidate("Kim Vu", "Not now"), candidate("Ola Berg", "Hired")]);
       expect(by.text("#hired")).toMatch(/Sam Lee is hiredShop assistant · Interviews.*Ola Berg is hired/);
       expect(by.text("#hired")).not.toContain("Kim Vu");
-      await by.press("Leave Ola Berg out");
+      await by.press("Leave out Ola Berg");
       await by.press("Plan their first weeks");
       await by.fill({});
       expect([by.text("#one-name"), by.text("#one-role")]).toEqual(["Sam Lee", expect.stringContaining("Shop assistant")]);

@@ -202,8 +202,8 @@ function drawHired() {
   const leave = (ref, words, name) => named(button(words, "quiet", () => { save("out", [...out, ref]); drawHired(); }, `out ${ref}`), name);
   const row = (title, sub, ...ends) => make("div", "item", make("div", "grow", make("strong", "", title), make("p", "sub", sub)), ...ends);
   $("hired").replaceChildren(...(from && may("add", "starters") && !out.includes("apps")
-    ? [row(`Do you hire with ${from}?`, "Whoever is hired there can then start here with one press.", button("Look there", "", () => candidates.choose(), "look"), leave("apps", "No, thanks", "Do not look there"))]
-    : all.map((x) => row(`${x.name} is hired`, line(x.values.job, x.appName), button("Plan their first weeks", "primary", () => newStarter({ name: x.name, role: x.values.job || "" }), `plan ${x.ref}`), leave(x.ref, "Not here", `Leave ${x.name} out`)))));
+    ? [row(`Do you hire with ${from}?`, "Whoever is hired there can then start here with one press.", button("Look there", "", () => candidates.choose(), "look"), leave("apps", "No, thanks", "No, thanks"))]
+    : all.map((x) => row(`${x.name} is hired`, line(x.values.job, x.appName), button("Plan their first weeks", "primary", () => newStarter({ name: x.name, role: x.values.job || "" }), `plan ${x.ref}`), leave(x.ref, "Leave out", `Leave out ${x.name}`)))));
   $("hired").hidden = !$("hired").firstChild;
 }
 
