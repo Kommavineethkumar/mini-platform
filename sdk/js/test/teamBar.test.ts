@@ -110,6 +110,30 @@ describe("what the line says", () => {
     expect(says({ ...on, unsent: 0 })?.buttons).toEqual(["Got it"]);
     expect(says({ ...on, notice: undefined })).toMatchObject({ text: "Shared with Design", more: "2 changes are waiting on this device.", buttons: ["Send again", "Let them go", "Manage"] });
   });
+  it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
+    const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
+    Object.assign(team, { records: () => [{ table: "leads", id: "a", value: { name: "Acme" }, at: 1 }], comments: () => [] });
+    const view = (panel: "none" | "talk" | "talks", s: Partial<TeamState> = {}) => barView({ ...base, shared: true, using: "team", talk: true, notice, ...s }, panel, 0, team, { words: { leads: { one: "lead", many: "leads", title: "name" } } }, 0, 8, { on });
+    expect(view("none")?.text).toBe(notice);
+    expect(view("talk")).toMatchObject({ text: "Comments on Acme", more: notice, box: { kind: "say" } });
+    expect(view("talks")).toMatchObject({ text: "Comments", more: notice });
+    // Changes that wait for an answer come first everywhere.
+    expect(view("talk", { unsent: 1 })?.choices.map((c) => c.label)).toEqual(["Send again", "Let them go", "Later"]);
+  });
+  it("tells somebody who may only look that they can only look, before they open the records", () => {
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false })?.more).toBe("You can look at them but not change them.");
+  });
+  it("counts again when the person adds a record while the question is open", async () => {
+    const { team } = fakeTeam();
+    let many = 1, mine = () => {};
+    team.countMine = async () => many;
+    off = mountTeamBar(team, document, undefined, { onMine: (cb) => { mine = cb; } }); await tick();
+    await press("Share");
+    expect(bar()?.textContent).toContain("Share with my 1 record");
+    many = 2; mine(); await tick();
+    expect(bar()?.textContent).toContain("Share with my 2 records");
+  });
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
