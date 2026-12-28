@@ -2568,7 +2568,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           }
         }),
       });
-      const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
+      const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word, (table, name, id) => { const f = byName(table)?.fields.find((x) => x.name === name); return f?.type === "link" && f.table ? nowId(f.table, id) : id; });
       const views = underNames("view"), templates = underNames("template");
       return {
         table: (name: unknown) => {

@@ -51,6 +51,10 @@ saved, while what one of them had for long is no reason to refuse.
 What the app cannot change (a link from another app, a comment, a link someone kept) still holds the old id, so the record that stays
 notes the ids it took in under `~:joined` (`core/app/joined.ts`, at most 60). Opening an old id, the talk about it and a link from
 another app go by that note. Rows other apps read carry it as `_was`. Undo takes the note back, so each record has its own again.
+So do a saved view that shows one linked record, a meeting that goes through both (it is gone through once, with what was decided about
+either), what a person chose to be reminded of, and comments that are open as it happens: what somebody was writing goes along. None of
+these is written over, so Undo reaches them too. What Mini keeps beside the fields of the ones that go, such as labels, is taken over;
+what says where one record stands (its place, its number, that it was put away) goes with that record.
 
 Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
 

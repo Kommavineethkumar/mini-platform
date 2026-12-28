@@ -18,6 +18,7 @@ for oneself or for everyone who shares the records.
 - When a teammate changes a team's view, it changes for everyone who has it open and has not picked something else since. Who has
   keeps what is on screen, and **Show the new version** stands where Save for everyone did, so that nobody writes over a change they
   have not seen. **Save as new view** keeps their own beside it.
+- A view of one linked record that was joined into another shows the one that stayed.
 - A view that asks for something that is gone (a client who was removed) finds nothing and says "not here any more". Showing every
   record under the view's name would be wrong without a word.
 - A view keeps working when the app's next version calls a field or a choice something else, and for a teammate who still has the

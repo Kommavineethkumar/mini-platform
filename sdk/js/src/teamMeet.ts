@@ -86,6 +86,22 @@ export function readMeeting(k: KeptThing, tables: readonly string[]): Meeting | 
 /** As it is kept: what `readMeeting` reads again. */
 export const meetingValue = ({ id: _id, rev: _rev, ...m }: Meeting): object => ({ v: 1, ...m });
 
+/**
+ * The meeting as its records are now: one that was joined into another is that one, so what was decided about both stands together
+ * and it is gone through once. What is saved keeps the ids it began with (`meetingValue` of what was read), so when the joining is
+ * taken back each has its own place again.
+ */
+export function asJoined(m: Meeting, home: (id: string) => string | undefined): Meeting {
+  const ids = m.ids.map((id) => home(id) ?? id);
+  return ids.every((id, i) => id === m.ids[i]) ? m : { ...m, ids };
+}
+/** Every place of the record that stands at this one: more than one after a joining. */
+const placesOf = (m: Meeting, i: number): number[] => m.ids.flatMap((id, k) => (id === m.ids[i] ? [k] : []));
+/** One of these places is among them, as with what was talked about or put off. */
+export const isAt = (m: Meeting, i: number, among: readonly number[]): boolean => among.includes(i) || placesOf(m, i).some((k) => among.includes(k));
+/** The record at this place has none before it. */
+export const isFirst = (m: Meeting, i: number): boolean => m.ids.indexOf(m.ids[i] ?? "") === i;
+
 export const isRunning = (m: Meeting, now: number): boolean => !m.ended && now - m.moved < OVER_MS;
 
 /** A meeting that starts now, at its first record. */
@@ -98,25 +114,25 @@ export function newMeeting(o: { name: string; table: string; ids: readonly strin
 const withPlace = (all: readonly number[], i: number) => [...new Set([...all, i])].sort((a, b) => a - b);
 export const movedTo = (m: Meeting, at: number, now: number): Meeting => ({ ...m, at, seen: withPlace(m.seen, at), moved: now });
 export const markedLater = (m: Meeting, at: number, on: boolean, now: number): Meeting => ({ ...m, later: on ? withPlace(m.later, at) : m.later.filter((i) => i !== at), moved: now });
-/** The next record that is still there, on this side of the place. None: this is the last one. */
+/** The next record that is still there, on this side of the place. None: this is the last one. One with two places is stepped to at its first. */
 export function stepFrom(m: Meeting, at: number, by: 1 | -1, there: (id: string) => boolean): number | null {
-  for (let i = at + by; i >= 0 && i < m.ids.length; i += by) if (there(m.ids[i] ?? "")) return i;
+  for (let i = at + by; i >= 0 && i < m.ids.length; i += by) if (there(m.ids[i] ?? "") && isFirst(m, i) && m.ids[i] !== m.ids[at]) return i;
   return null;
 }
 /** What the next meeting starts with: what was put off, and what nobody got to. */
-export const leftOf = (m: Meeting): string[] => m.ids.filter((_id, i) => m.later.includes(i) || !m.seen.includes(i));
+export const leftOf = (m: Meeting): string[] => m.ids.filter((_id, i) => isFirst(m, i) && (isAt(m, i, m.later) || !isAt(m, i, m.seen)));
 
 /** What came of a meeting, record by record. */
 export interface MeetSum { decided: { id: string; said: { text: string; by: string }[] }[]; later: string[]; none: string[]; /** Nobody got to these. */ missed: string[] }
 export function sumOf(m: Meeting, decisions: readonly { id: string; text: string; by: string }[], there: (id: string) => boolean): MeetSum {
   const sum: MeetSum = { decided: [], later: [], none: [], missed: [] };
   m.ids.forEach((id, i) => {
-    if (!there(id)) return;
+    if (!there(id) || !isFirst(m, i)) return;
     const said = decisions.filter((d) => d.id === id).map(({ text: what, by }) => ({ text: what, by }));
     if (said.length) sum.decided.push({ id, said });
     // Something can be decided and still be on for next time.
-    if (m.later.includes(i)) sum.later.push(id);
-    else if (!m.seen.includes(i) && !said.length) sum.missed.push(id);
+    if (isAt(m, i, m.later)) sum.later.push(id);
+    else if (!isAt(m, i, m.seen) && !said.length) sum.missed.push(id);
     else if (!said.length) sum.none.push(id);
   });
   return sum;

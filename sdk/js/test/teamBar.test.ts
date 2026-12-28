@@ -1105,6 +1105,18 @@ describe("comments on a record", () => {
     expect(history).toHaveBeenLastCalledWith({ table: "deals", id: "a" });
   });
 
+  it("goes along when the record is joined into another while its comments are open, with what was being written", async () => {
+    const { team, records, comment } = talkTeam({}, [ben("Nice")]);
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    await press("1 comment"); await press("Acme"); await type("Call them first");
+    records.splice(0, 1, { ...records[0], id: "z", value: { name: "Acme Ltd", "~:joined": ["a"] } } as never);
+    await press("Open Acme");
+    expect(bar()?.textContent).toContain("Comments on Acme Ltd");
+    expect(box().value).toBe("Call them first");
+    await press("Comment");
+    expect(comment).toHaveBeenLastCalledWith("deals", "z", "Call them first");
+  });
+
   it("offers a meeting as soon as there is one to start or join, and says which words were decided in one", async () => {
     const { team } = talkTeam({}, [ben("Buy it", { meet: "m-1" }), ben("Nice")]), run = vi.fn();
     let now: { label: string; run(): void } | null = null, tell = () => {};

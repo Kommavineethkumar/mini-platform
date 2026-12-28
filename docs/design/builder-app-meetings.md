@@ -62,5 +62,7 @@ over. Without a connection the bar says so and waits: a move that arrives an hou
 - 200 records in a meeting and 120 meetings kept. The oldest go first. Their decisions stay on the records.
 - One table at a time.
 - A record that is removed during a meeting is passed over.
+- Two records that are made one during a meeting are one there too: gone through once, with what was decided about either. The meeting keeps
+  the list it began with, so when the joining is taken back both are there again.
 - Shared records only. Nobody else is in an app that keeps its records on one Mini.
 - A decision is not in Mini's own Decisions list yet, and a meeting has no link from Schedule.

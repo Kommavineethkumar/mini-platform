@@ -11,6 +11,7 @@ import { answeredBy, lastTalks, talkOf, talksOf } from "./commentTalk";
 import { type BarDevices, devicesAsked, devicesAtRest, devicesClashes, devicesNews, devicesPanel } from "./ownDevicesView";
 import { isRecord, sameData } from "./protocol";
 import { numberIn, type NumberWords } from "./teamNumbers";
+import { homeIn } from "./joinedRecords";
 import { type DueTable, duesOf } from "./recordDue";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
@@ -867,6 +868,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   function draw() {
     if (gone) return;
     const s = team.state();
+    // Joined into another while its comments are open: they are that one's now, and what is being written goes along.
+    const here = panel === "talk" && s.using === "team" ? at.on : undefined, home = here && homeIn(team.records().filter((r) => r.table === here.table), here.id)?.id;
+    if (here && home && home !== here.id) {
+      const was = `say ${here.table}/${here.id}`, now = `say ${here.table}/${home}`, text = drafts.get(was) ?? "";
+      drafts.delete(was);
+      if (text.trim()) drafts.set(now, [drafts.get(now)?.trim() ?? "", text].filter(Boolean).join("\n").slice(0, COMMENT_CHARS));
+      at = { ...at, on: { ...here, id: home } };
+      if (box && doc.activeElement === box) focusNext = true;
+    }
     // The comment whose words this person was changing was taken back somewhere else: what they wrote stands in the box for a new one.
     if (panel === "talk" && at.mode?.kind === "change" && !busy && s.talk) {
       const { mode, ...rest } = at;

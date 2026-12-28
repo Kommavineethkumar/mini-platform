@@ -38,8 +38,10 @@ function workspace() {
 const local = (m = new Map<string, string>()) => ({ m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) });
 /** What is known of the fields' earlier names (records.ts). */
 let keptOf: ViewField[] = [];
+/** Clients that were joined into another (records.ts `nowId`). */
+let goneInto: Record<string, string> = {};
 const quiet = { addEventListener: () => {} };
-const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null), () => keptOf);
+const keeper = (o: { store?: ReturnType<typeof local>; team?: () => TeamViews | null } = {}) => viewKeeper(quiet, o.store ?? local(), VIEW_LIMITS, o.team ?? (() => null), () => (o.team?.() ? "Sales" : null), () => keptOf, (_t, f, id) => (f === "client" ? (goneInto[id] ?? id) : id));
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const names = (v: Views) => v.list().map((x) => `${x.team ? "team" : "own"}:${x.name}`);
 
@@ -136,7 +138,7 @@ let mine = { who: "" };
 /** The page is opened: the finder is made anew over what was kept. */
 function open(team: TeamViews | null = null, options: Record<string, unknown> = {}) {
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><div id="find"></div>`;
-  const mini = { table: (n: string) => { const all = rows[Object.keys(rows).find((k) => k.toLowerCase() === n.toLowerCase()) ?? n] ?? []; return { all: () => all.map((r) => ({ ...r })), get: (id: string) => all.find((r) => r.id === id) ?? null }; }, views: keeper({ store, team: () => team }) };
+  const mini = { table: (n: string) => { const all = rows[Object.keys(rows).find((k) => k.toLowerCase() === n.toLowerCase()) ?? n] ?? []; return { all: () => all.map((r) => ({ ...r })), get: (id: string) => all.find((r) => r.id === goneInto[id] || r.id === id) ?? null }; }, views: keeper({ store, team: () => team }) };
   const { finder } = new Function("mini", "localStorage", `${blocksFor("finder();")}\nreturn { finder };`)(mini, store) as { finder(el: Element, table: string, o: object): { apply(all: Row[]): Row[] } };
   const draw = () => { shown = found.apply((rows.Leads ?? []).filter((r) => !mine.who || r.owner === mine.who)).map((r) => String(r.company)); };
   const found = finder($("#find"), "leads", { by: ["stage", "client"], onChange: draw, ...options });
@@ -151,6 +153,7 @@ describe("saved views on the finder", () => {
     store = local();
     mine = { who: "" };
     keptOf = [];
+    goneInto = {};
     rows.clients = [{ id: "c1", name: "Alder" }, { id: "c2", name: "Birch" }];
     rows.Leads = [
       { id: "l1", company: "Atlas", stage: "New", value: 90, client: "c1", owner: "Ana", createdAt: 1 },
@@ -324,6 +327,29 @@ describe("saved views on the finder", () => {
     expect([select("Client").selectedOptions[0]?.textContent, shown, button("Save changes")]).toEqual(["Client: not here any more", [], undefined]);
     button("Show all")?.click();
     expect([mine.who, shown.length, select("View").value]).toEqual(["", 3, ""]);
+  });
+
+  it("a view of one client goes along when that client is joined into another, open or not, and says nothing changed", async () => {
+    const draw = open();
+    set(select("Client"), "c1", "change");
+    button("Save view")?.click();
+    await submit();
+    expect(shown).toEqual(["Atlas"]);
+    // Alder is joined into Birch while the view is on screen.
+    rows.clients = [{ id: "c2", name: "Birch" }];
+    for (const r of rows.Leads ?? []) if (r.client === "c1") r.client = "c2";
+    goneInto = { c1: "c2" };
+    draw(); await vi.advanceTimersByTimeAsync(1); draw();
+    const now = () => [select("Client").selectedOptions[0]?.textContent, shown, button("Save changes"), button("Edit view") !== undefined];
+    expect(now()).toEqual(["Birch", ["Comet", "Birch", "Atlas"], undefined, true]);
+    open(); await vi.advanceTimersByTimeAsync(1);
+    expect(now()).toEqual(["Birch", ["Comet", "Birch", "Atlas"], undefined, true]);
+    // Taken back: what is kept was never written over.
+    rows.clients = [{ id: "c1", name: "Alder" }, { id: "c2", name: "Birch" }];
+    for (const r of rows.Leads ?? []) if (r.id === "l1") r.client = "c1";
+    goneInto = {};
+    open();
+    expect(now()).toEqual(["Alder", ["Atlas"], undefined, true]);
   });
 
   it("a view goes on working in the versions of the app before and after a field got another name", async () => {

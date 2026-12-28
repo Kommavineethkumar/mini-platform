@@ -6,6 +6,7 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { recordKeyOf, recordsRoom } from "@mini/types/recordLinks";
 import { REMIND_ACTION } from "@mini/types/remindMe";
+import { joinedFrom } from "@mini/sdk/joinedRecords";
 import { type Due, dueTitle, duesOf, dueWords, isLead, type Lead, LEADS, markOf, type Person, tellTimes, usualLead, whoHears } from "@mini/sdk/recordDue";
 import { api } from "../api/client";
 import { membersIn } from "./firstDayStore";
@@ -106,6 +107,13 @@ async function openIn(scope: CollabScope, t: SharedTable): Promise<Open[]> {
 }
 const peopleIn = async (scope: CollabScope): Promise<Person[]> => (await membersIn(scope, placePath(scope))).map((m) => ({ id: m.userId, name: m.name }));
 const markOfRecord = (t: SharedTable, id: string): string => markOf(t.appId, t.table, id);
+/** The ids a record is known by: its own, then those of the ones that were joined into it. */
+const idsOf = (r: { id: string; value: unknown }): string[] => [r.id, ...joinedFrom(r.value)];
+/** What a person chose for a record, or for one that was joined into it. The one that stayed goes first, then the one that wants to hear. */
+function choiceOf(had: Told, t: SharedTable, r: { id: string; value: unknown }): Lead | undefined {
+  const [own, ...others] = idsOf(r).map((id) => had.leads[markOfRecord(t, id)]);
+  return own ?? others.find((x) => x !== undefined && x >= 0) ?? others.find((x) => x !== undefined);
+}
 
 /** One date of a record, by the first name its field had: an app that calls the field something else later does not say it again. */
 const markOfDue = (t: SharedTable, id: string, due: Due, lead: Lead): string => markOf(t.appId, t.table, id, t.moved?.[due.field]?.at(-1) ?? due.field, due.value, lead);
@@ -142,14 +150,14 @@ async function inPlace(scope: CollabScope, tables: readonly SharedTable[]): Prom
     if (!open.length) continue;
     const mine = await toldOf(scope);
     for (const r of open) {
-      const chose = mine.leads[markOfRecord(t, r.id)];
+      const chose = choiceOf(mine, t, r);
       for (const due of r.dues) {
         const lead = chose ?? usualLead(due), when = tellTimes(due, lead);
         if (!when || now >= when.until) continue;
         if (now < when.from) { if (next === null || when.from < next) next = when.from; continue; }
         const mark = markOfDue(t, r.id, due, lead);
         // Whoever wrote it a moment ago, with the day it is due in front of them, knows.
-        if (mark in mine.told || (r.by === me && r.at >= when.from)) continue;
+        if (idsOf(r).some((id) => markOfDue(t, id, due, lead) in mine.told) || (r.by === me && r.at >= when.from)) continue;
         people ??= await peopleIn(scope);
         // Their own choice for a record goes before what they chose of the whole app ("Nothing").
         if (chose === undefined && !(appReaches(scope, t.appId) && whoHears(t, r.value, people).some((p) => p.id === me))) continue;
@@ -212,7 +220,7 @@ export async function remindersOf(from: CollabScope, app: string, key: string): 
   const dues = duesOf(at.table, e.value);
   if (!dues.length) return null;
   const sure = dues.some((d) => d.sure), hears = sure ? whoHears(at.table, e.value, await peopleIn(scope)) : [], mine = appReaches(scope, app) && hears.some((p) => p.id === scope.self?.id);
-  const chose = (await toldOf(scope, true)).leads[markOfRecord(at.table, at.on.id)], now = new Date();
+  const chose = choiceOf(await toldOf(scope, true), at.table, e), now = new Date();
   return {
     title: dueTitle(at.table, e.value), app: at.table.app, dues: dues.map((d) => dueWords(d, now)), hears, mine, lead: chose ?? (mine ? 0 : -1), here: local(scope),
     over: LEADS.filter((lead) => lead >= 0 && dues.every((d) => (tellTimes(d, lead)?.from ?? 0) <= now.getTime())),
@@ -222,8 +230,8 @@ export async function remindersOf(from: CollabScope, app: string, key: string): 
 export async function setLead(from: CollabScope, app: string, key: string, lead: Lead): Promise<void> {
   const scope = recordScope(from), at = scope && (await recordAt(app, key)), e = at && (await readRecord(scope, at.table, at.on.id));
   if (!scope || !at || !e) throw new Error("This record is not there any more.");
-  const { table: t, on } = at, mark = markOfRecord(t, on.id), now = Date.now();
-  const known = duesOf(t, e.value).flatMap((d) => { const w = tellTimes(d, lead); return w && now >= w.from ? [[markOfDue(t, on.id, d, lead), dayNo(w.until) + 1]] : []; });
+  const { table: t } = at, mark = markOfRecord(t, e.id), now = Date.now();
+  const known = duesOf(t, e.value).flatMap((d) => { const w = tellTimes(d, lead); return w && now >= w.from ? [[markOfDue(t, e.id, d, lead), dayNo(w.until) + 1]] : []; });
   await changeTold(scope, (had) => { const { [mark]: _, ...rest } = had.leads; return { next: { told: { ...had.told, ...Object.fromEntries(known) }, leads: { ...rest, [mark]: lead } }, out: true }; });
 }
 /** For tests: what was read is forgotten. */
