@@ -1,13 +1,13 @@
 // ---- Small parts ----
 const $ = (id) => document.getElementById(id);
-/** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
+/** make("p", "sub", "Nothing yet") */
 function make(tag, name, ...inside) {
   const el = document.createElement(tag);
   if (name) el.className = name;
   el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
   return el;
 }
-/** `key` gives the keyboard back to the button after the screen was drawn again. */
+/** `key` keeps the keyboard on it when the screen is drawn again. */
 function button(words, name, press, key) {
   const el = make("button", name === "press" ? name : `button ${name}`, words);
   el.type = "button";
@@ -30,7 +30,7 @@ const today = () => dayOf(new Date());
 const inDays = (n) => addDays(today(), n);
 const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
 const dateWords = (date) => (date ? asDate(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
-/** "Today", "Tomorrow", "Friday", or the date when it is further away. */
+/** "Today", "Friday", or a date further away. */
 function nearWords(date) {
   if (!date) return "";
   const n = daysTo(date);
@@ -78,7 +78,7 @@ function changeAll(table, changes, said) {
   undoToast(said, () => takeBack(done));
   told = { changes, done, line: document.querySelector("[data-mini-toast]") };
 }
-/** The line with Undo, while what it says is so. When somebody else was first, Mini says that, and the line goes. */
+/** The line with Undo, gone when somebody else was first. */
 let told = null;
 function untell() {
   if (told?.changes.some(([, values], i) => { const [table, , now] = told.done[i], r = now && TABLES[table].get(now.id); return now && Object.keys(values).some((k) => String(r?.[k] ?? "") !== String(now[k] ?? "")); })) { told.line?.remove(); told = null; }
@@ -131,7 +131,7 @@ function taker(table, id, name, what, take, words = "Take it", none, key = id) {
   el.append(face(""), make("span", "", words));
   return el;
 }
-/** Everyone's or only one's own. Before the app is shared, a name is typed once. */
+/** Everyone's or one's own. Before the app is shared, a name is typed once. */
 let mine = load("mine", false) === true;
 const forMe = (name) => !mine || isMe(name);
 function drawWhose(el) {
@@ -161,7 +161,7 @@ function talk(table, r) {
 
 // ---- Adding and editing ----
 let editing = null, form = null;
-/** Opens the form: on a record with `id`, else on a new one from `given`. `then` gets what was saved. */
+/** Opens the form on record `id`, or a new one from `given`. `then` gets what was saved. */
 function edit(table, { id, given = {}, title, why = "", then } = {}) {
   const opened = id ? TABLES[table].get(id) : null;
   editing = { table, id, opened, given, then };
@@ -174,7 +174,7 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   board.onclick = () => { $("editor").close(); at.board(); };
   form = fields($("editor-fields"), table, opened || given);
   const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
-  // What the app sets itself is not asked for, and a name is suggested from the people who are here.
+  // What the app sets itself is not asked for.
   for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
   if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
   for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
@@ -215,7 +215,7 @@ function copyText(name, text) {
 }
 $("copy-go").addEventListener("click", async () => {
   let ok = false;
-  try { if (navigator.clipboard) { await navigator.clipboard.writeText($("copy-text").value); ok = true; } } catch { /* Not allowed here: the marked text is copied instead. */ }
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText($("copy-text").value); ok = true; } } catch { /* The marked text is copied. */ }
   if (!ok) {
     $("copy-text").focus();
     $("copy-text").select();
@@ -239,7 +239,7 @@ TABS.forEach((tab, i) => {
     next.focus();
   });
 });
-/** Everything on screen, from the records, after every change by anybody. */
+/** Everything on screen, after every change by anybody. */
 function redraw() {
   const held = document.activeElement?.dataset?.key;
   for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
@@ -254,7 +254,7 @@ function redraw() {
   const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
   if (at) at.focus({ preventScroll: true });
 }
-/** The widget and the reminders, from the person's own records, never the examples. */
+/** The widget and the reminders, never of examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
@@ -262,7 +262,7 @@ function tellMini() {
   const now = Date.now();
   save("reminders", reminders(own).filter((x) => x.at > now).sort((a, b) => a.at - b.at).slice(0, 100));
 }
-/** Pressed in Mini's search, the widget or a teammate's link. With a form open here, Mini shows the record. */
+/** Pressed in Mini's search, the widget or a link. */
 mini.onOpen((r, table) => {
   if (document.querySelector("dialog[open]")) return false;
   openRecord(table, r);
