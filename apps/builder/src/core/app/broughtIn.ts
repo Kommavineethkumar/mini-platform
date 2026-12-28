@@ -60,6 +60,19 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
   /** Only what is filled in: a field that a later version of the app adds is empty and changes nothing. */
   const whole = (t: TableSpec, r: AppRecord) => sum(own(t).filter((f) => !tools.blank(r[f.name])).map((f) => [f.name, r[f.name]]));
   const alike = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  type Field = TableSpec["fields"][number];
+  /** What the record said under a name that this field had before, while that is still what it says: a later version may use other words. */
+  const before = (t: TableSpec, f: Field, r: AppRecord, name: string | undefined): unknown => {
+    const old = name === undefined || name === f.name ? undefined : (r as Record<string, unknown>)[name];
+    if (old !== undefined && alike(tools.read(t, { id: r.id, [String(name)]: old })?.[f.name], r[f.name])) return old;
+    const words = Object.entries(f.was ?? {}).filter(([, now]) => now === r[f.name]);
+    return words.length === 1 ? words[0]?.[0] : r[f.name];
+  };
+  /** The same as `whole`, by the first name and word of each field, so that a version that gives them others finds the record as it came. */
+  const first = (t: TableSpec, r: AppRecord) => sum(own(t).filter((f) => !tools.blank(r[f.name])).map((f): [string, unknown] => {
+    const name = f.moved?.[f.moved.length - 1]?.name;
+    return [name ?? f.name, before(t, f, r, name)];
+  }).sort(([a], [b]) => (a < b ? -1 : 1)));
   const takes = (t: TableSpec) => !t.fields.some((f) => f.name === field);
   const said = (r: AppRecord): BroughtIn | null => {
     const v = (r as Record<string, unknown>)[field] as BroughtIn | null | undefined;
@@ -81,7 +94,7 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
       const w = from && Object.fromEntries(own(t).filter((f) => !alike(from[f.name], to[f.name])).map((f) => [f.name, [from[f.name] ?? null, sum(to[f.name])] as [unknown, string]]));
       // Long texts twice would not fit in one record: then only Undo right after it brings them back.
       const { p: _before, ...last } = had ?? ({} as BroughtIn);
-      const out = { ...without(to), [field]: { ...at, ...(w ? { w } : { s: whole(t, to) }), ...(had ? { p: last } : {}) } } as AppRecord;
+      const out = { ...without(to), [field]: { ...at, ...(w ? { w } : { s: first(t, to) }), ...(had ? { p: last } : {}) } } as AppRecord;
       return JSON.stringify(out).length > 60_000 ? m : { ...m, to: out };
     });
   };
@@ -151,7 +164,7 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
           continue;
         }
         if (!b.w) {
-          if (all || b.s === whole(t, r)) moves.push({ table: t.name, from: r, to: null });
+          if (all || b.s === first(t, r) || b.s === whole(t, r)) moves.push({ table: t.name, from: r, to: null });
           else later.push({ t, r });
           continue;
         }
@@ -159,25 +172,30 @@ export function importBook(tools: ReturnType<typeof recordTools>, tables: readon
         // A field may have another name by now (records.ts, "A field that changed").
         const at = (n: string) => own(t).find((f) => f.name === n) ?? own(t).find((f) => f.moved?.some((o) => o.name === n));
         const names = Object.keys(was).filter(at);
-        const holds = (n: string) => r[at(n)?.name ?? n];
-        const same = names.filter((n) => sum(holds(n)) === was[n]?.[1]);
+        const same = names.filter((n) => { const f = at(n) as Field; return [r[f.name], before(t, f, r, n)].some((v) => sum(v) === was[n]?.[1]); });
         if (same.length < names.length) later.push({ t, r });
         if (same.length === 0) continue;
         const rest = without(r) as Record<string, unknown>;
-        const before = b === top ? top.p : undefined;
+        const last = b === top ? top.p : undefined;
         const put: Record<string, unknown> = {};
         for (const n of same) {
-          const f = at(n) as TableSpec["fields"][number];
-          put[f.name] = was[n]?.[0] ?? tools.empty(f);
+          const f = at(n) as Field;
+          const v = was[n]?.[0];
+          put[f.name] = tools.blank(v) ? tools.empty(f) : (tools.read(t, { id: r.id, [n]: v })?.[f.name] ?? tools.empty(f));
         }
         Object.assign(rest, tools.along(t, put, r));
         // What it said before this import is what it says again.
-        if (before) rest[field] = before;
+        if (last) rest[field] = last;
         else if (b !== top) {
           const { p: _gone, ...still } = top;
           rest[field] = still;
         }
-        moves.push({ table: t.name, from: r, to: { ...rest, updatedAt: now } as AppRecord });
+        const to = { ...rest, updatedAt: now } as AppRecord;
+        // The import finished one that comes back: the next one, which nobody has touched, goes with it.
+        const got = t.repeats ? tools.roll(t, r, to, (k) => rowsOf(t.name).find((o) => o.id === k)) : { to };
+        const next = got.drop && may("remove", t.name, got.drop) && !tools.linked([...tables], t, got.drop, (n) => tools.over(new Map(rowsOf(n).map((o) => [o.id, o])))) ? rowsOf(t.name).find((o) => o.id === got.drop) : undefined;
+        moves.push({ table: t.name, from: r, to: !got.drop ? to : next ? got.to : (got.stays ?? to) });
+        if (next) moves.push({ table: t.name, from: next, to: null });
       }
     const kept = keepNeeded(moves, rowsOf);
     return { ...kept, removed: kept.moves.filter((m) => !m.to).length, restored: kept.moves.filter((m) => m.to).length, later, theirs };

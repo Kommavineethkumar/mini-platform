@@ -155,7 +155,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
         el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
         ...fields.map((f) => {
-          const text = bulk.show(f, r[f.name]).slice(0, 200);
+          const text = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
           return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
         }));
     };
@@ -575,7 +575,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem || group.some((r) => !io.may("edit", t.name, r.id)) });
     const draw = () => {
       const plan = bulk.join(t, kept.id, group.map((r) => r.id));
-      const lines = t.fields.filter((f) => group.some((r) => bulk.show(f, r[f.name]) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));
+      const lines = t.fields.filter((f) => group.some((r) => bulk.show(f, bulk.value(t, r, f)) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));
       body.replaceChildren(el("table", { style: `--n:${group.length}` },
         el("thead", {}, el("tr", {}, el("th", { scope: "row" }), ...group.map((r) => el("th", { scope: "col", class: r === kept ? "on" : "" }, el("label", { class: "c" }, el("input", { type: "radio", name: "keep", checked: r === kept, onchange: () => {
           kept = r;
@@ -584,10 +584,10 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         } }), "Keep this one"), el("div", { class: "sub" }, added(r)))))),
         el("tbody", {}, ...lines.map((f) => {
           const got = Object.hasOwn(plan.filled, f.name);
-          const value = bulk.show(f, got ? plan.filled[f.name] : kept[f.name]);
+          const value = bulk.show(f, got ? plan.filled[f.name] : bulk.value(t, f.works ? { ...kept, ...plan.filled } : kept, f));
           return el("tr", {}, el("th", { scope: "row" }, label(f)), ...group.map((r) => {
             if (r === kept) return el("td", { class: "on" }, value.slice(0, 400), got && el("div", { class: "sub" }, `From the other${group.length > 2 ? "s" : ""}`));
-            const words = bulk.show(f, r[f.name]).slice(0, 400);
+            const words = bulk.show(f, bulk.value(t, r, f)).slice(0, 400);
             // What will be gone is crossed out; what the kept one has too is not.
             return el("td", {}, words && bulk.fold(words) !== bulk.fold(value) ? el("del", {}, words) : words);
           }));
