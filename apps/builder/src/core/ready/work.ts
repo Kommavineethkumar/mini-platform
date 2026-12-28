@@ -13,6 +13,7 @@ const tracker: ReadySpec = {
     tasks: { one: "task", many: "tasks", title: "task", fields: { task: "text!", project: "link!: projects", who: "text", due: "date", repeats: "repeat: due", done: "yesno" } },
   },
   main: "projects",
+  hands: { projects: "owner", tasks: "who" },
   views: {
     board: { kind: "board", label: "Board", about: "every project by its status; drag one to move it", table: "projects", by: "status", sort: js('byDate("due")'),
       sub: js("(r) => line(r.owner, r.due && nearWords(r.due))"), empty: ["No projects yet", "Add your first project, then give it tasks."] },
@@ -89,6 +90,7 @@ const desk: ReadySpec = {
     notes: NOTES("request"),
   },
   main: "requests",
+  hands: { requests: "takenBy" },
   views: {
     open: { kind: "list", label: "Open", about: "every request that is not finished, the most urgent first", table: "requests", keep: js("isOpen"),
       search: js("(r) => [r.request, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy"), Status: js("(r) => r.status") }, order: { Status: ["New", "In progress", "Waiting"] },
@@ -239,6 +241,7 @@ const follow: ReadySpec = {
     followups: { one: "follow-up", many: "follow-ups", title: "what", fields: { what: "text!", who: "text", due: "date", meeting: "link: meetings", repeats: "repeat: due", done: "yesno" } },
   },
   main: "followups",
+  hands: { followups: "who" },
   views: {
     open: { kind: "list", label: "Open", about: "everything still to do from all meetings, late ones first", table: "followups", keep: js("(r) => !r.done"),
       search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"),
@@ -547,6 +550,7 @@ const content: ReadySpec = {
     posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", link: "url", repeats: "repeat: goesOut | link | text", text: "long", pictures: "files" } },
   },
   main: "posts",
+  hands: { posts: "owner" },
   views: {
     calendar: { kind: "month", label: "Month", about: "every post on the day it goes out; press a day to add one", table: "posts", date: "goesOut", tint: js("(r) => r.channel"), day: js("(date) => ({ goesOut: date })") },
     board: { kind: "board", label: "Board", about: "posts from idea to published; drag one to move it", table: "posts", by: "status", sort: js('byDate("goesOut")'), sub: js("(r) => line(r.channel, r.goesOut && nearWords(r.goesOut))"),

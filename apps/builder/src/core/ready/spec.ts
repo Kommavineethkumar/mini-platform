@@ -126,6 +126,25 @@ export interface ReadyPage {
   /** The next steps as buttons, the likely one first: [words, what it changes, whether it goes on to the comments to say why]. */
   acts?: Js;
   lists?: readonly ReadyLinked[];
+  /** What another app keeps about a record of this table, found by the names it goes by and only read. */
+  others?: ReadyOthers;
+}
+export interface ReadyOthers {
+  /** What it looks for in the person's other apps (core/app/recordKinds.ts): "request". */
+  kind: string;
+  /** What they are called over the list: "requests". */
+  many: string;
+  /** Asked once, before it looks: "Do your customers ask for help in Support?", with what is then there. The app's name is put in for {app}. */
+  ask: readonly [string, string];
+  /** A name of a person at this record, beside its own: whoever is called there. */
+  person: Js;
+  /** The fields of the other app that say who a record is from, the likely one first. */
+  by: readonly string[];
+  /** The words of its status that mean it is over. */
+  over: readonly string[];
+  sub: Js;
+  sort: Js;
+  empty: string;
 }
 
 export interface ReadySpec {
@@ -158,6 +177,8 @@ export interface ReadySpec {
   check?: Readonly<Record<string, Js>>;
   /** What else changes with a change, by table. */
   after?: Readonly<Record<string, Js>>;
+  /** The field that says whose a record is, by table: it follows when the record is handed over in Mini, whoever had it before. */
+  hands?: Readonly<Record<string, string>>;
   /** Fields the form leaves out, by table, since the app fills them in itself (`after`). */
   own?: Readonly<Record<string, readonly string[]>>;
   widget: Js;
