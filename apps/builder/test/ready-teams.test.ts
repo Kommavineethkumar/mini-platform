@@ -800,7 +800,7 @@ describe("the ready-made apps for a team", () => {
       await by.press(by.all("#running button").find((x) => /^Look back tomorrow.*The phones are silent$/.test(x)) ?? "Look back");
       await by.press("Write it down");
       await by.fill({ cause: "A cable", better: "A second line" });
-      expect(by.all("#back-said p")).toEqual(["Why it happened\nA cable", "What to do better\nA second line"]);
+      expect(by.all("#back-said .said")).toEqual(["Why it happenedA cable", "What to do betterA second line"]);
       await by.press("Back to now");
       expect(by.all("#running button")).toEqual([]);
     }, { "app:me": JSON.stringify("Tom Reed") });
