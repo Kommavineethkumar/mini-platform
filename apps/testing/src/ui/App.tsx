@@ -9,16 +9,10 @@ import type { Answer, Req } from "../core/types";
 import { namesOfAll } from "../core/values";
 import { explain } from "../host";
 import { DRAFT, type Tests } from "../model";
-import { AnswerView } from "./Answer";
+import { AnswerView, CompareView, OpenDialog, PagePicker, SaveDialog, ValuesSheet, NoAnswer, PageView, PretendView, RunView } from "../later";
 import { Checks } from "./Checks";
-import { CompareView } from "./Compare";
-import { OpenDialog, PagePicker, SaveDialog, ValuesSheet } from "./Dialogs";
-import { NoAnswer } from "./NoAnswer";
-import { PageView } from "./PageView";
-import { PretendView } from "./Pretend";
 import { type Panel, RequestBar } from "./RequestBar";
 import { RowBar } from "./Rows";
-import { RunView } from "./RunView";
 import { Side } from "./Side";
 import { More, useCame, useWidth } from "./parts";
 
