@@ -22,7 +22,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { teamRoomPath } from "../state/coreRooms";
 import { resetAwayDaysForTests, wireAwayDays } from "../state/awayDays";
-import { lookCover, resetCoverForTests, wireCover } from "../state/coverStore";
+import { canGoAway, lookCover, resetCoverForTests, wireCover } from "../state/coverStore";
 import { openDiscussion, resetDiscussionsForTests } from "../state/itemDiscussions";
 import { readAnew } from "../state/sameRead";
 import { apps, connection, contexts, layout, toasts } from "../state/store";
@@ -36,11 +36,11 @@ const SCHEDULE = "dev.mini.schedule", DASHBOARD = "dev.mini.dashboard", BOARD = 
 const app = (id: string, name: string, views: string[]) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, views: views.map((v) => ({ id: v, title: v, slots: ["pane"] })) } });
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one absence, from the days in Schedule to what came of it", async () => {
-  const t = await team({ people: [{ name: "Lead", role: "admin" }, "Asha", "Ben", "Chen", { name: "Vic", role: "viewer" }], apps: [], project: "Launch" });
+  const t = await team({ people: [{ name: "Lead", role: "admin" }, "Asha", "Ben", "Chen", { name: "Vic", role: "viewer" }, { name: "Gus", role: "guest" }], apps: [], project: "Launch" });
   const root = document.body.appendChild(document.createElement("div"));
   let stop = (): void => {};
   try {
-    const lead = t.of("Lead"), asha = t.of("Asha"), ben = t.of("Ben"), chen = t.of("Chen"), vic = t.of("Vic"), who = (p: typeof asha) => ({ id: p.id, name: p.name });
+    const lead = t.of("Lead"), asha = t.of("Asha"), ben = t.of("Ben"), chen = t.of("Chen"), vic = t.of("Vic"), gus = t.of("Gus"), who = (p: typeof asha) => ({ id: p.id, name: p.name });
     const flush = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
     const words = () => document.body.textContent ?? "";
     const button = (name: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name || (b.role === "menuitem" && b.textContent?.startsWith(name)));
@@ -114,6 +114,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one absence, from the days in Schedule 
     expect(button("Ask Ben, who covers for Asha")).toBeUndefined();
     await press("Ask");
     await see("Waiting for Ben");
+
+    // Vic and Gus are told why they cannot read along, and are offered no answer and no ask: either would be refused.
+    for (const p of [vic, gus]) {
+      const place = await be(p);
+      expect(canGoAway.value).toBe(false);
+      await act(async () => { openDiscussion({ appId: "dev.mini.canvas", key: "poster", title: "Poster", scope: place }); });
+      await see("You are not in this discussion yet");
+      for (const name of ["Looks good", "Needs changes…", "Ask again…", "Ask for a look…", "Choose Ben instead"]) expect(button(name)).toBeUndefined();
+    }
 
     // Ben finishes one, takes one on, and writes it down.
     await be(ben);

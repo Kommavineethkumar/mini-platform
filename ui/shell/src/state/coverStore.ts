@@ -9,8 +9,7 @@ import { roomClosed, startersIn, writeCoreRoom, type CoreEntry } from "./coreRoo
 import { BACK_MAX, backId, backValue, cameOfTasks, LEFT_MAX, cleanLines, dueBefore, leftId, leftValue, parseBack, parseLeft, parseYes, standsOf, yesId, yesValue, type Back, type Cover, type DueTask, type Left, type Stands, type Yes } from "./cover";
 import type { Came } from "./awayHandedLogic";
 import { inOrder, openExtra, placesOf, readExtra, type Extra, type Thing } from "./coverThings";
-import { mayTake } from "./firstDay";
-import { peopleOf } from "./firstDayStore";
+import { peopleOf, whoCanTake } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { eventIn } from "./itemDiscussions";
@@ -40,7 +39,7 @@ export const readMyDue = (scope: CollabScope, back: string): Promise<DueTask[]> 
 /** Who can cover: people here who may change things. */
 export async function readCoverers(scope: CollabScope): Promise<{ id: string; name: string }[]> {
   const me = scope.self?.id ?? "";
-  return (await peopleOf(scope, me)).filter((m) => m.userId !== me && mayTake(m) && !!m.name.trim()).map((m) => ({ id: m.userId, name: m.name.trim() })).sort((a, b) => a.name.localeCompare(b.name));
+  return whoCanTake(scope, me, await peopleOf(scope, me));
 }
 /** Say it to the workspace. Null when it went through, else why not. */
 export async function goAway(scope: CollabScope, words: string, end: End, cover: Cover | null): Promise<string | null> {
