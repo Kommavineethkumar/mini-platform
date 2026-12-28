@@ -145,6 +145,7 @@ describe("whose app it is", () => {
     const p = forAnotherApp({ listTools: async () => [], invoke: async () => ({ status: "ok", output: 1, invocation: "i" }) });
     expect(await p.invoke("platform.team.message.send.v1", {}, "run_1")).toMatchObject({ status: "denied", error: { code: "forbidden" } });
     expect(await p.invoke("terminal.output.v1", {}, "run_1")).toMatchObject({ status: "denied" });
+    expect(await p.invoke("browser.widget.recent.v1", {}, "run_1")).toMatchObject({ status: "denied" });
     expect(await p.invoke("notes.list.v1", {}, "run_1")).toMatchObject({ status: "ok" });
   });
 });

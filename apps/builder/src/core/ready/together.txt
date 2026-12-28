@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 function make(tag, name, ...inside) {
   const el = document.createElement(tag);
   if (name) el.className = name;
-  el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+  el.append(...inside.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
   return el;
 }
 /** `key` keeps the keyboard on it when the screen is drawn again. */
@@ -196,7 +196,7 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
   for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
   $("editor").showModal();
-  [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();
+  [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden],.mk-start"))?.focus();
 }
 $("editor-form").addEventListener("submit", (e) => {
   e.preventDefault();

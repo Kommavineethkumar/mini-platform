@@ -35,10 +35,10 @@
     ]
   },
   "summary": {
-    "components": 457,
+    "components": 458,
     "byEcosystem": {
       "rust": 391,
-      "js": 60,
+      "js": 61,
       "native": 6
     },
     "byLicenceRelied": {
@@ -55,7 +55,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 404,
+      "MIT": 405,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -85,7 +85,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 151,
+      "MIT": 152,
       "MIT AND BSD-3-Clause": 1,
       "MIT OR Apache-2.0": 170,
       "MIT OR Apache-2.0 OR Zlib": 3,
@@ -9961,6 +9961,32 @@
       "homepage": "https://code.haverbeke.berlin/marijn/crelt",
       "copyright": [
         "Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "fflate",
+      "version": "0.8.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/builder"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/101arrowz/fflate",
+      "homepage": "https://101arrowz.github.io/fflate",
+      "copyright": [
+        "Copyright (c) 2026 Arjun Barrett"
       ],
       "texts": [
         "56959050891f"

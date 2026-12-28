@@ -105,6 +105,17 @@ describe("invoke", () => {
     expect(bodies[2]).not.toHaveProperty("stain");
   });
 
+  it("says that a call only reads on every invoke of invokeOrWait, and only when asked to", async () => {
+    let invokes = 0;
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/actions/invoke")) return ++invokes === 1 ? { status: 202, json: { status: "pending", request: "req_r", expiresAt: 9, invocation: "i" } } : { json: { status: "ok", output: {}, invocation: "j" } };
+      return { json: { status: "allowed" } };
+    });
+    await mini.invokeOrWait("notes.list.v1", {}, { onlyReads: true });
+    await mini.invoke("notes.list.v1", {}, { onlyReads: false });
+    expect(calls.filter((c) => c.url.endsWith("/actions/invoke")).map((c) => (c.body as Record<string, unknown>).onlyReads)).toEqual([true, true, undefined]);
+  });
+
   it("throws for real failures (unknown action)", async () => {
     const { mini } = await readyMini(() => ({ status: 404, json: { error: { code: "not_found", message: "no such action" } } }));
     await expect(mini.invoke("nope.v1")).rejects.toMatchObject({ code: "not_found" });

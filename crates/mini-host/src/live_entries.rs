@@ -14,7 +14,7 @@
 
 use crate::auth::Caller;
 use crate::error::ApiResult;
-use crate::state::S;
+use crate::state::{HostState, S};
 use axum::extract::State;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
@@ -27,7 +27,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{watch, Notify};
 
-/// What ended lately was cleared. Only the person's own windows hear it (ws.rs: it names no app).
+/// What ended lately was cleared, or the whole list with a removed account: read it again. Only the person's own windows hear it (ws.rs: it names no app).
 const ENDED_EVENT: &str = "island.ended";
 const NS: &str = "core:live";
 const KEY: &str = "entries";
@@ -89,7 +89,7 @@ impl Hub {
         true
     }
 
-    fn save(&self, state: &S) {
+    fn save(&self, state: &HostState) {
         if !self.resumed.load(Ordering::Acquire) {
             return;
         }
@@ -97,6 +97,16 @@ impl Hub {
         if let Err(e) = state.store.kv_set(NS, KEY, &now) {
             tracing::warn!(error = %e.message, "the live entries could not be kept");
         }
+    }
+
+    /// An account was removed: the list starts empty, here and in the store. No entry says which account it is about, so all go. An
+    /// app that is still at it hears that its entry is not up (`is_up`) and starts it again.
+    pub fn forget_all(&self, state: &HostState) {
+        self.resumed.store(true, Ordering::Release);
+        *self.lock() = LiveEntries::default();
+        self.save(state);
+        self.changed.notify_one();
+        state.emit(Event::new(ENDED_EVENT, json!({})));
     }
 
     pub fn is_up(&self, app: &str, id: &str) -> bool {

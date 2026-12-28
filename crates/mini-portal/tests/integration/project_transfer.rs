@@ -703,11 +703,59 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
         "no duplicate artifacts"
     );
 
+    // the record says who brought it in, and the audit log who stands for whom
+    let comments = dst.ok(dst.get(&format!("/tasks/{dec_id}/comments"), &d.owner));
+    let said: Vec<(&str, &str)> = comments["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["author"]["id"].as_str().unwrap(), c["body"].as_str().unwrap()))
+        .collect();
+    assert_eq!(said, vec![(d.owner_id.as_str(), "Imported from a project file by Bea. Who owned, wrote, decided and reviewed it is as the file says.")], "{comments}");
+    let log = dst.ok(dst.get(&format!("/orgs/{}/audit?action=project.import", d.org), &d.owner));
+    assert_eq!(log["audit"][0]["detail"]["decisionPeople"], json!({c.rahul_id.as_str(): d.dee_id}), "{log}");
+    let checkins = dst.ok(dst.get(&format!("/projects/{project}/updates"), &d.owner));
+    let body = checkins["updates"][0]["body"].as_str().unwrap();
+    let day = mini_portal::tasks::date_after(payload["projectUpdates"][0]["createdAt"].as_i64().unwrap(), 0);
+    assert!(body.starts_with("Imported by Bea from a project file. The file says ") && body.contains(&format!(" posted it on {day}.\n\n")), "{body}");
+
+    // ---- a name in the file is one line of 80 characters at most
+    let mut named = bundle.clone();
+    for i in named["manifest"]["identities"].as_array_mut().unwrap() {
+        i["name"] = json!(format!("Ann\n\n{}", "x".repeat(200)));
+    }
+    named["manifest"]["exportId"] = json!("exp_named");
+    let copy = dst.ok(dst.post(&imports, &d.owner, json!({"bundle": named, "identityMap": map, "name": "Named"})));
+    let checkins = dst.ok(dst.get(&format!("/projects/{}/updates", copy["project"]["id"].as_str().unwrap()), &d.owner));
+    let body = checkins["updates"][0]["body"].as_str().unwrap();
+    assert!(body.contains(&format!("says Ann {} posted it on", "x".repeat(76))), "{body}");
+
+    // ---- a decision is not recorded in the name of someone who cannot open the workspace, or has left
+    let archives = format!("/workspaces/{}/project-imports", d.ws2);
+    let decider_refused = |to: &str| {
+        let mut other = map.clone();
+        other.insert(c.rahul_id.clone(), json!(to));
+        let r = dst.post(&archives, &d.owner, json!({"bundle": bundle, "identityMap": other}));
+        assert_eq!((r.0, detail_code(&r)), (400, "identity_map".to_owned()), "{}", r.1);
+        assert_eq!(r.1["error"]["detail"]["decisionPeople"], json!([c.rahul_id]));
+    };
+    decider_refused(&d.dee_id);
+    let (_, lou_id) = dst.join(&d.owner, &d.org, "lou@beta.test", "member", &[&d.ws2]);
+    dst.ok(dst.delete(&format!("/orgs/{}/members/{lou_id}", d.org), &d.owner));
+    decider_refused(&lou_id);
+    assert_eq!(projects_in(&dst, &d.owner, &d.ws2), 0);
+
     // ---- into a workspace dee cannot see, the lead is reported and not applied
+    let mut plain: Payload = serde_json::from_value(payload.clone()).unwrap();
+    plain.decisions.clear();
+    let mut without = bundle.clone();
+    without["manifest"]["payloadSha256"] = json!(payload_sha256(&plain).unwrap());
+    without["manifest"]["counts"]["decisions"] = json!(0);
+    without["payload"] = serde_json::to_value(&plain).unwrap();
     let archive = dst.ok(dst.post(
-        &format!("/workspaces/{}/project-imports", d.ws2),
+        &archives,
         &d.owner,
-        json!({"bundle": bundle, "identityMap": map}),
+        json!({"bundle": without, "identityMap": map}),
     ));
     assert_eq!(archive["lead"]["applied"], false);
     assert!(archive["project"]["leadUserId"].is_null());

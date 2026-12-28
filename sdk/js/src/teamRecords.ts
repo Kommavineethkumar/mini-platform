@@ -10,7 +10,7 @@
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
-import { NO_LINKS, RECORD, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
+import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, readRecordApproval, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
@@ -182,6 +182,8 @@ export interface TeamRecords {
   comments(table?: string, id?: string): TeamComment[];
   /** The task on the Board that goes with a shared record, and whether it was approved. Mini's window keeps both up to date. */
   links(table: string, id: string): RecordLinks;
+  /** Every shared record that somebody was asked to approve, the last one asked or answered first. */
+  approvals(): { table: string; id: string; value: RecordValue; approval: RecordApproval; at: number }[];
   /** Say something about a shared record, or answer in a talk: `re` is a comment in it. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
   comment(table: string, id: string, text: string, re?: string): Promise<void>;
   /** Other words for something this person said. */
@@ -215,6 +217,8 @@ export interface TeamRecords {
   letGo(): Promise<void>;
   /** The saved views of the shared records. */
   readonly views: TeamKept;
+  /** What a new record can start from: the templates of the shared records. */
+  readonly starts: TeamKept;
   /** The meetings a team holds over these records (teamMeet.ts). */
   readonly meets: TeamMeets;
   /** The files that the shared records name, for an app that keeps some. */
@@ -401,7 +405,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   // Apart from what the person chose: this is written while they only look, and must never put an older choice back.
   const visitKey = (s: CollabScope) => `${memoryKey(s)}/visit`;
   const roomName = (table: string) => `${key}.t-${table}`;
-  const CONTROL = `${key}.sharing`, TALK = `${key}.comments`, LINKS = linksRoom(key), REPORTS = `${key}.reports`, VIEWS = `${key}.views`, MEETS = `${key}.meets`;
+  const CONTROL = `${key}.sharing`, TALK = `${key}.comments`, LINKS = linksRoom(key), REPORTS = `${key}.reports`, VIEWS = `${key}.views`, STARTS = `${key}.starts`, MEETS = `${key}.meets`;
   const path = (s: CollabScope, room: string, action = "") => {
     const q = new URLSearchParams();
     if (s.account) q.set("account", s.account);
@@ -588,6 +592,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     words: { offline: OFFLINE, closed: OPENING },
   });
   const views = keptIn(VIEWS, { one: "view", many: "views", rows: 60, bytes: 8 * 1024 });
+  const starts = keptIn(STARTS, { one: "template", many: "templates", rows: 60, bytes: 8 * 1024 });
   // Who is in a meeting is said where the app says who has it open.
   const meets = teamMeets(keptIn(MEETS, { one: "meeting", many: "meetings", rows: MEET_LIMITS.kept, bytes: MEET_LIMITS.bytes }), () => (using === "team" && tables[0] !== undefined ? rooms?.get(tables[0]) : undefined), () => team?.self?.id ?? "");
   const reports = teamReports({
@@ -999,13 +1004,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     files?.reset();
     for (const r of open) r.close();
     views.reset();
+    starts.reset();
     meets.reset();
     reports.reset();
   }
   /** Take the shared records off this device. Changes that never reached the Portal stay, for the SDK to settle. */
   async function forget(s: CollabScope) {
     const ws = workspace();
-    for (const room of [...tables.map(roomName), TALK, LINKS, REPORTS, VIEWS, MEETS]) {
+    for (const room of [...tables.map(roomName), TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS]) {
       const prefix = `collab/v1/t/${s.key}/${room}`;
       try {
         const rows = [...await readKvPrefix(host.kv, `${prefix}/e/`, ws), ...await readKvPrefix(host.kv, `${prefix}/a/`, ws)];
@@ -1295,7 +1301,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   async function erase(s: CollabScope) {
     const left = "Sharing is off, but the shared records could not be deleted. Press Share to find Delete the ones shared before.";
-    try { await files?.erase(); for (const room of [TALK, LINKS, REPORTS, VIEWS, MEETS, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
+    try { await files?.erase(); for (const room of [TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
     if (known.sharing && !(await write(s, { ...known.sharing, on: false, gone: true }).catch(() => false))) throw new Error(left);
     // Who could do what goes with the records: whoever shares next starts anew.
     if (known.roles) {
@@ -1450,6 +1456,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }),
     comments,
     links: (table, id) => { const room = links; return using === "team" && room ? linksOf((k) => room.get(k)?.value, { table, id }) : NO_LINKS; },
+    approvals: () => (using === "team" && links ? links.entries().flatMap((e) => {
+      const on = linkEntryOf(e.id), approval = on?.what === "approval" ? readRecordApproval(e.value) : null, r = on && approval && roomOf(on.table)?.get(on.id);
+      return on && approval && r ? [{ table: on.table, id: on.id, value: r.value, approval, at: e.at }] : [];
+    }).sort((a, b) => b.at - a.at) : []),
     comment: (t, id, said, re) => speak(t, id, said, { re }),
     decide: (t, id, said, meet) => speak(t, id, said, { meet }),
     async recomment(k, said) {
@@ -1581,7 +1591,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!known.sharing?.on) {
         if (copy) await fits();
         // An app from before comments deleted the records alone: what was said about them must not come back with the same ones.
-        if (known.sharing?.gone) for (const room of [TALK, LINKS, REPORTS, VIEWS, MEETS]) await request("DELETE", path(s, room)).catch(() => {});
+        if (known.sharing?.gone) for (const room of [TALK, LINKS, REPORTS, VIEWS, STARTS, MEETS]) await request("DELETE", path(s, room)).catch(() => {});
         const at = Math.max(Date.now(), (known.sharing?.at ?? 0) + 1);
         // The switch first, straight to the Portal: until everyone may see them, no record of this person leaves the device,
         // and none waits in a queue where a later share could send it.
@@ -1630,6 +1640,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       letGoOfNames();
     }),
     views,
+    starts,
     meets,
     reports,
     opened: opened.then(() => {}), checked: checked.then(() => {}),

@@ -12,7 +12,7 @@ VIEWS:
 STYLE: ${STYLES.research}
 FEATURES:
 - Add a question with who looks after it, how many people to talk to, a date and what to ask everybody
-- Plan each interview with who asks, when and where
+- Plan each interview with who talks to them, when and where
 - Write down one thing at a time while they talk; two people can write at once
 - Put each thing under a finding, or make a new finding from it
 - See how many of the people said each finding, with their own words

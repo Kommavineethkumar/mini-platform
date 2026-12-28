@@ -89,6 +89,29 @@ fn active_member(tx: &mut Tx<'_>, org: &str, user: &str) -> MiniResult<bool> {
     Ok(tx.org_member(org, user)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest))
 }
 
+/// Whether whoever offered the project could still offer it now.
+fn offer_stands(tx: &mut Tx<'_>, s: &ProjectShare) -> MiniResult<bool> {
+    let Some(by) = tx.user_by_id(&s.offered_by)? else { return Ok(false) };
+    Ok((by.is_operator || active_member(tx, &s.org_id, &by.id)?) && perm::can(tx, &by, Perm::ManageProject, &Target::Project(s.project_id.clone()))?)
+}
+
+/// The offers waiting for `user`, from people who could still make them.
+fn offers_to(tx: &mut Tx<'_>, org: &str, user: &str) -> MiniResult<Vec<ProjectShare>> {
+    let mut out = Vec::new();
+    for s in tx.project_share_offers_to(org, user)? {
+        if offer_stands(tx, &s)? {
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+fn withdraw(tx: &mut Tx<'_>, by: Option<&User>, mut s: ProjectShare) -> MiniResult<()> {
+    (s.status, s.ended_by, s.ended_at) = ("withdrawn".into(), by.map(|u| u.id.clone()), Some(now_ms()));
+    tx.project_share_update(&s)?;
+    note(tx, by, &s, "project.share_withdraw", json!({}))
+}
+
 /// What the caller is to a share: they manage the project, or look after the workspace that takes part, or both.
 struct Seen {
     share: ProjectShare,
@@ -162,10 +185,10 @@ fn answer(tx: &mut Tx<'_>, user: &User, share: ProjectShare) -> MiniResult<Value
     Ok(json!({"share": share_json(tx, &s)?}))
 }
 
-fn note(tx: &mut Tx<'_>, user: &User, s: &ProjectShare, action: &str, mut detail: Value) -> MiniResult<()> {
+fn note<'u>(tx: &mut Tx<'_>, user: impl Into<Option<&'u User>>, s: &ProjectShare, action: &str, mut detail: Value) -> MiniResult<()> {
     detail["shareId"] = json!(s.id);
     detail["projectId"] = json!(s.project_id);
-    audit(tx, Some(&s.org_id), Some(user), action, "project", &s.project_id, detail)
+    audit(tx, Some(&s.org_id), user.into(), action, "project", &s.project_id, detail)
 }
 
 /// `GET /projects/{p}/shares`: the workspaces taking part, for everyone in the project; open and recently declined
@@ -205,7 +228,13 @@ pub fn offer(tx: &mut Tx<'_>, user: &User, project: &str, input: OfferIn) -> Min
     if !active_member(tx, &p.org_id, &input.user_id)? {
         return Err(MiniError::invalid("Choose someone in your organisation who is not a guest.").with_detail(json!({"field": "userId"})));
     }
-    let open = tx.project_shares_open(&p.id)?;
+    let mut open = tx.project_shares_open(&p.id)?;
+    // One from somebody who can no longer offer it makes place.
+    if let Some(i) = open.iter().position(|s| s.status == "offered" && s.offered_to == input.user_id) {
+        if !offer_stands(tx, &open[i])? {
+            withdraw(tx, Some(user), open.remove(i))?;
+        }
+    }
     if open.iter().any(|s| s.status == "offered" && s.offered_to == input.user_id) {
         return Err(conflict("They already have an offer for this project."));
     }
@@ -237,7 +266,7 @@ pub fn offer(tx: &mut Tx<'_>, user: &User, project: &str, input: OfferIn) -> Min
 pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    let waiting = tx.project_share_offers_to(&org.id, &user.id)?;
+    let waiting = offers_to(tx, &org.id, &user.id)?;
     let mut mine = Vec::new();
     if !waiting.is_empty() {
         for w in tx.workspaces_for_org(&org.id)? {
@@ -275,7 +304,7 @@ pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
 /// The inbox rows of the projects offered to the caller, for `GET /orgs/{org}/notifications?shares=1`: each is there until it is answered.
 pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>> {
     let mut out = Vec::new();
-    for s in tx.project_share_offers_to(org, &user.id)? {
+    for s in offers_to(tx, org, &user.id)? {
         let (Some(p), Some(by)) = (tx.project_by_id(&s.project_id)?, tx.user_by_id(&s.offered_by)?) else { continue };
         out.push(json!({"id": s.id, "kind": "project_share", "title": p.name, "body": s.note, "sender": by.name,
             "workspaceId": null, "projectId": null, "createdAt": s.created_at, "readAt": null}));
@@ -310,6 +339,9 @@ fn my_offer(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<ProjectShare> 
             "withdrawn" => "This offer was taken back.",
             _ => "This offer was already answered.",
         }));
+    }
+    if !offer_stands(tx, &s)? {
+        return Err(conflict("This offer was taken back."));
     }
     Ok(s)
 }
@@ -429,12 +461,7 @@ pub fn end(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
         return Err(not_found());
     }
     match s.share.status.as_str() {
-        "offered" => {
-            let mut share = s.share;
-            (share.status, share.ended_by, share.ended_at) = ("withdrawn".into(), Some(user.id.clone()), Some(now_ms()));
-            tx.project_share_update(&share)?;
-            note(tx, user, &share, "project.share_withdraw", json!({}))?;
-        }
+        "offered" => withdraw(tx, Some(user), s.share)?,
         "active" => finish(tx, user, s.share, &s.project)?,
         _ => {}
     }
@@ -537,6 +564,16 @@ pub fn person_left(tx: &mut Tx<'_>, by: Option<&User>, ws: &str, person: &str) -
         }
     }
     Ok(())
+}
+
+/// Someone left the organisation: what they had offered and nobody has answered is taken back.
+pub fn offerer_left(tx: &mut Tx<'_>, by: Option<&User>, org: &str, person: &str) -> MiniResult<usize> {
+    let open = tx.project_share_offers_by(org, person)?;
+    let n = open.len();
+    for s in open {
+        withdraw(tx, by, s)?;
+    }
+    Ok(n)
 }
 
 /// Workspace `ws` is about to be deleted: it stops taking part everywhere.

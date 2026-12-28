@@ -16,23 +16,22 @@ export const hasLong = (tables: readonly TableSpec[]): boolean => tables.some((t
 export const LONG_WORDS = ["Heading", "List", "Numbered list", "Link", "Name a teammate", "Paste a web address", "Add", "Text style"] as const;
 
 /** For the app's page, and for Mini's window over it, which has a root of its own (openRecord.ts). The colors are the app's. */
-// style-ok: the made app's styles, in the kit's own sizes (kit.ts)
 export const LONG_CSS = [
-  ".mini-long{display:grid;gap:8px;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;text-align:start}",
+  ".mini-long{display:grid;gap:8px;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;text-align:start}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   ".mini-long :is(h3,h4,p,ul,ol,li){margin:0;color:inherit;font:inherit;letter-spacing:normal;text-transform:none}",
-  ".mini-long :is(h3,h4){font-weight:600;text-wrap:balance}.mini-long h3{font-size:1.125em;line-height:1.35}.mini-long :is(h3,h4):not(:first-child){margin-top:6px}",
+  ".mini-long :is(h3,h4){font-weight:600;text-wrap:balance}.mini-long h3{font-size:1.125em;line-height:1.35}.mini-long :is(h3,h4):not(:first-child){margin-top:6px}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   ".mini-long :is(p,li){white-space:pre-wrap}",
-  ".mini-long :is(ul,ol){display:grid;gap:4px;padding:0;padding-inline-start:1.5em}.mini-long ul{list-style:disc}.mini-long ol{list-style:decimal}.mini-long li{display:list-item}.mini-long li>:is(ul,ol){margin-top:4px}.mini-long li::marker{color:var(--muted,currentColor);font-variant-numeric:tabular-nums}",
-  ".mini-long a{color:var(--accent,LinkText);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;border-radius:3px;cursor:pointer}.mini-long a:hover{text-decoration-thickness:2px}.mini-long a:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
-  ".mini-long .mini-at{padding:1px 6px;border-radius:999px;background:var(--accent-soft,transparent);color:var(--accent,inherit);font-weight:500;white-space:nowrap}",
-  ".mini-long [role=status]:not(:empty){margin-inline-start:6px;color:var(--muted,inherit)}",
+  ".mini-long :is(ul,ol){display:grid;gap:4px;padding:0;padding-inline-start:1.5em}.mini-long ul{list-style:disc}.mini-long ol{list-style:decimal}.mini-long li{display:list-item}.mini-long li>:is(ul,ol){margin-top:4px}.mini-long li::marker{color:var(--muted,currentColor);font-variant-numeric:tabular-nums}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-long a{color:var(--accent,LinkText);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;border-radius:3px;cursor:pointer}.mini-long a:hover{text-decoration-thickness:2px}.mini-long a:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-long .mini-at{padding:1px 6px;border-radius:999px;background:var(--accent-soft,transparent);color:var(--accent,inherit);font-weight:500;white-space:nowrap}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-long [role=status]:not(:empty){margin-inline-start:6px;color:var(--muted,inherit)}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   "@media print{.mini-long a{color:inherit}.mini-long a[data-at]::after{content:' (' attr(data-at) ')'}.mini-long [role=status]{display:none}.mini-long :is(h3,h4){break-after:avoid}}",
-  ".mini-write{display:flex;align-items:center;justify-content:space-between;gap:2px 8px;min-width:0}.mini-write>label{flex:none;max-width:60%}",
-  ".mini-bar{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:1;min-width:0;height:28px}",
-  ".mini-bar button{flex:none;display:grid;place-items:center;box-sizing:border-box;width:28px;min-width:0;height:28px;min-height:0;margin:0;padding:0;border:0;border-radius:8px;background:none;color:var(--muted,inherit);font:inherit;font-weight:500;cursor:pointer;transition:background-color 150ms,color 150ms}",
+  ".mini-write{display:flex;align-items:center;justify-content:space-between;gap:2px 8px;min-width:0}.mini-write>label{flex:none;max-width:60%}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-bar{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:1;min-width:0;height:28px}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-bar button{flex:none;display:grid;place-items:center;box-sizing:border-box;width:28px;min-width:0;height:28px;min-height:0;margin:0;padding:0;border:0;border-radius:8px;background:none;color:var(--muted,inherit);font:inherit;font-weight:500;cursor:pointer;transition:background-color 150ms,color 150ms}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   ".mini-bar button:hover,.mini-bar button[aria-selected=true]{background:var(--accent-soft,transparent);color:var(--accent,inherit)}.mini-bar button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:-2px}",
-  ".mini-bar [role=listbox]{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}.mini-bar :is([role=option],.mini-add){width:auto;padding:0 10px}",
-  ".mini-write .mini-bar input{box-sizing:border-box;flex:1;width:auto;max-width:280px;min-width:0;height:28px;min-height:0;margin:0;padding:0 10px;border:1px solid var(--border,currentColor);border-radius:8px;background:var(--card,transparent);color:inherit;font:inherit}.mini-write .mini-bar input:focus{outline:2px solid var(--accent,Highlight);outline-offset:-1px}.mini-write .mini-bar input[aria-invalid=true]{border-color:var(--danger,currentColor);outline-color:var(--danger,currentColor)}",
+  ".mini-bar [role=listbox]{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}.mini-bar :is([role=option],.mini-add){width:auto;padding:0 10px}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mini-write .mini-bar input{box-sizing:border-box;flex:1;width:auto;max-width:280px;min-width:0;height:28px;min-height:0;margin:0;padding:0 10px;border:1px solid var(--border,currentColor);border-radius:8px;background:var(--card,transparent);color:inherit;font:inherit}.mini-write .mini-bar input:focus{outline:2px solid var(--accent,Highlight);outline-offset:-1px}.mini-write .mini-bar input[aria-invalid=true]{border-color:var(--danger,currentColor);outline-color:var(--danger,currentColor)}", // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   ".mini-bar .mini-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}",
   "@media (pointer:coarse){.mini-bar,.mini-bar button,.mini-write .mini-bar input{height:44px}.mini-bar button{width:44px}}",
   "@media (prefers-reduced-motion:reduce){.mini-bar button{transition:none}}",

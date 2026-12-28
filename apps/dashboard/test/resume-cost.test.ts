@@ -103,6 +103,20 @@ it("20 quick show/hide cycles with nothing changed: no forced widget reads, the 
   expect(count(/^orgConfig$/)).toBe(20);
 });
 
+it("a widget that Mini read again is asked for by itself, from the host's cache, also when that was while the Dashboard was hidden", async () => {
+  emit("widget.changed", { app: "dev.mini.notes", widget: "w2" }); await settle();
+  expect(h.calls).toEqual(["read:w2:cached"]);
+  // Another app's widget of the same name, one that is not here, and a word that is not one.
+  for (const e of [{ app: "local.desk", widget: "w2" }, { app: "dev.mini.notes", widget: "w99" }, {}]) emit("widget.changed", e);
+  await settle();
+  expect(reads()).toBe(1);
+  emit("visibility", false); await settle();
+  emit("widget.changed", { app: "dev.mini.notes", widget: "w3" }); await settle();
+  expect(reads()).toBe(1);
+  emit("visibility", true); await settle(); await settle();
+  expect(h.calls.filter((c) => c.startsWith("read:"))).toEqual(["read:w2:cached", "read:w3:cached"]);
+});
+
 it("a long park still refreshes the widgets that went stale, from the host's cache", async () => {
   await cycle(200_000);
   console.info(`[resume-cost] long park: ${reads()} reads (${forced()} forced)`);

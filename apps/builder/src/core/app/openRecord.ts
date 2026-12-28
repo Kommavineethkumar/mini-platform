@@ -14,6 +14,7 @@ import { pageLanguage, wordsFor } from "./language";
 import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { stepsView } from "./steps";
+import { type Beside, bootBeside } from "./wideRoom";
 import { type WindowWords, windowWords } from "./windowWords";
 
 /** `mini.onOpen` as a call or a test, never `somemini.onOpen`. */
@@ -60,7 +61,7 @@ export function openRecordBootSource(tables: readonly TableSpec[], html: string)
   const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
   const json = (of: unknown) => JSON.stringify(of).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // The window stands over the app's page, so it speaks the app's language and writes a day the way that page does (language.ts).
-  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,${tables.some((t) => stepPlanOf(t.fields, t.steps)) ? `(${stepsView.toString()})` : "null"}))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
+  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,${tables.some((t) => stepPlanOf(t.fields, t.steps)) ? `(${stepsView.toString()})` : "null"},(${bootBeside.toString()})(window)))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
 }
 
 /** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
@@ -129,11 +130,11 @@ interface TableApi {
   onChange(fn: () => void): () => void;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
-function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, makeSteps: typeof stepsView | null) {
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, makeSteps: typeof stepsView | null, beside: Beside) {
   const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   mb.plug((host, _local, fail, mini) => {
@@ -181,6 +182,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       },
       // For `update` (records.ts), when only the steps of a record are in the way of finishing it.
       ...(steps ? { stepsFirst: steps.first } : {}),
+      // Stands a dialog that shows one record beside the page (wideRoom.ts): the sheet below and the block `editor`.
+      beside,
       // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
       showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
     };
@@ -283,7 +286,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The way here: a press on a linked record goes one further, Back one less. */
   let trail: Array<{ t: TableSpec; id: string }> = [];
   let editing = false;
-  /** It was opened during a meeting, so it is no modal window. */
+  /** It was opened during a meeting or stands beside the page, so it is no modal window. */
   let beside = false;
   const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
   let stop: Array<() => void> = [];
@@ -317,7 +320,13 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     dialog.replaceChildren(...parts);
     if (!holder.isConnected) doc.body.append(holder);
     // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach and the keyboard where it is.
-    if (!dialog.open) { beside = meeting(); if (beside) dialog.open = true; else dialog.showModal(); }
+    // In a wide window it stands beside the page, so the list it was opened from can be used (wideRoom.ts).
+    if (!dialog.open) {
+      const still = meeting();
+      beside = mini().beside?.(dialog as HTMLDialogElement, trail[trail.length - 1]?.id, still) || still;
+      if (!beside) dialog.showModal();
+      else if (still) dialog.open = true;
+    }
     holder.toggleAttribute("data-editing", editing);
   };
   const go = (t: TableSpec, id: string) => {
@@ -407,7 +416,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (due?.line) s.append(el("span", due.line, "more"));
       if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
       const by = a?.by || say("Someone");
-      if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
+      // Everybody who was asked and what they said: in Mini's words, and in the app's language where that is another. An older Mini knows only the last word.
+      const each = !own ? a?.lines : a?.people && [
+        ...(a.state === "asked" ? [`${say("Waiting for approval")}${a.note ? `: ${a.note}` : ""}`] : []),
+        ...a.people.filter((p) => p.said || a.state === "asked").map((p) => `${p.said ? (p.said === "approved" ? say("{0} approved it", p.name) : say("{0} asked for changes", p.name)) : say("{0} has not answered yet", p.name)}${p.note ? `: ${p.note}` : ""}`),
+        ...(a.changed ? [say("It was changed since it was approved.")] : []),
+      ];
+      if (each?.length) for (const line of each) s.append(el("span", line, "more"));
+      else if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
       body.append(s);
     }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
@@ -417,6 +433,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (said) foot.append(button(said.count === 1 ? say("1 comment") : said.count ? say("{0} comments", said.count) : say("Comment"), () => { close(); said.open(); }));
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
     // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
+    if (where?.answer) foot.append(button(say("Answer…"), () => { close(); where.answer?.(); }));
     if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
     if (due?.remind) foot.append(button(say("Reminders…"), () => due.remind?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));

@@ -49,13 +49,14 @@ export interface SharedInfo {
    * the team's people. Left out for nobody, while the view is out of sight, and by an older Mini.
    */
   here?: number;
-  /** What else can be asked of Mini for this item (`SharedAsk`): "board", "approve" and "remind" for a shared record of a made app. An older Mini names none. */
+  /** What else can be asked of Mini for this item (`SharedAsk`): "board", "approve", "answer", "remind" and "follow" for a shared record of a made app. An older Mini names none. */
   asks?: SharedAsk[];
 }
 
 /**
  * What an app may ask Mini to open for its item. `approve`: the hand-over with "Ask for a look" open. `board`: the item's task on the
- * Board, or adding one; `remind`: when the person hears that it is due. Both only for a shared record of an app made in Builder
+ * Board, or adding one; `remind`: when the person hears that it is due; `follow`: what is new on that record comes to the person's
+ * own inbox from now on, and Mini says so there, with the way to stop. All three only for a shared record of an app made in Builder
  * (`recordLinks.ts`).
  */
 /** Fields of a record of a made app, by name. Null empties one. */
@@ -74,8 +75,8 @@ export function parseRecordSet(raw: unknown): RecordSet | null {
   return r.ok === false && typeof r.why === "string" ? { ok: false, why: r.why.slice(0, 300), ...(r.moved === true ? { moved: true as const } : {}) } : null;
 }
 
-export type SharedAsk = "discuss" | "handOver" | "approve" | "board" | "remind";
-export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver", "approve", "board", "remind"];
+export type SharedAsk = "discuss" | "handOver" | "approve" | "board" | "answer" | "remind" | "follow";
+export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver", "approve", "board", "answer", "remind", "follow"];
 /**
  * Whom an app would hand its item to, for an app that keeps who does what itself: that teammate is chosen already when the hand-over
  * opens. Only somebody Mini finds in the team under this name with this id is, and nothing is sent before the person presses.

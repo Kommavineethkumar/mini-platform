@@ -93,6 +93,7 @@ Mini's window reads the records for Canvas and Notes, as the person who looks (`
 `shared.look` for the ones on show, `shared.find` for a search by words, and `shared.onRecords` when one changed. No app was given a new
 permission for it, and a teammate who may not read a record is told only that.
 
+- **What it is called.** The record's name, and what it is about where it has one such field: "Ben, ThinkPad" for a loan, "Team plan, Alder Books" for a renewal. Either word finds it. Schedule says it the same way.
 - **What is kept.** The link, and the name the person chose it by. Dates, status and people are never written on the board or in the note. On
   a project's board, or in a project's note, the picker writes "A record in Sales": not everyone in a project is in the workspace.
 - **When it can't be read.** Out of reach keeps what this window last knew and says so ("Was New. Can't be read now"). No longer shared
@@ -148,9 +149,23 @@ everyone in the workspace can open those. Whoever a comment names or answers get
 message stays between the two. Taking the comment back, or changing its words, does the same to the message while the window it was sent from is open.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
-all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
-it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and never from looking. Whoever asked hears
-of the answer in the discussion, and so in their inbox. Someone who may only look can answer: the Mini of whoever asked writes that down.
+all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. With "One yes is enough",
+which the form offers once two are picked, the first yes approves it, also after somebody wanted changes, and the Mini of whoever asked closes the
+question. The words they wrote with it stand beside "Needs changes". "Needs changes…" in an inbox row asks what should change at once, which can be left empty. A table with an option for it (`approvalValue`) gets that too, from the press and
+never from looking; asked again it goes back to its option for waiting, or to its first one when it still said the old answer. Whoever asked hears of the
+answer in the discussion, and so in their inbox. An answer of someone who may only look counts: the Mini of whoever asked writes that down.
+
+- **Person by person.** The entry has everyone who was asked (`people`), with what each said, when, and for changes in which words; `from` and `ask` say
+  whose question it is. The app shows one row for each above the comments of the record (`sdk/js/src/approvalView.ts`, `teamBar.ts`), Mini's window of a
+  record the same lines, and `mini.links` gives them to the app as `people`, `lines`, `yours` and `changed`. An entry an older Mini wrote has only the last
+  word, and reads as it did. An older Mini reads a newer entry as the kind it knows.
+- **What waits.** "2 to approve" in the line above the app lists what waits for the person using it, then what they asked for and is still open. With
+  nothing to answer the button says "1 approval open", and it is gone when there is nothing.
+- **Answering is never done in the app.** The line and the app's own code share one page, so "Answer…" (`shared.ask` with `act: "answer"`) opens the
+  record's discussion in Mini's own window at the question, as the inbox does. Whoever asked gets "Remind who was asked…" there.
+- **Changed since.** With each yes stands a mark of what the record said then (`markOf`), without the fields for its status and its approval. When the
+  record says something else now, "It was changed since." is under that yes. It takes nothing back: whoever asked can ask again. A record that was
+  changed before anybody's Mini wrote the yes down counts as changed.
 
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
 or still has the name of whoever handed it over. Somebody else's name stays.
@@ -164,10 +179,28 @@ are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…"
   "read" is kept on the computer. They need no answer, so they never count as waiting.
 - *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
 
+**One record somebody wants to hear about.** "Tell me what is new" on a shared record of an app made in Builder also brings what teammates do to it to the
+person's inbox (`ui/shell/src/state/recordFollows.ts`; the rules are in `recordFollowLogic.ts`). The button is in the record's discussion and under the faces in the
+pane's header; the same words are in the pane's menu, the command bar (also found by "follow" and "watch") and the app's own line of comments (`shared.ask` with
+`follow`). It ends the same ways, from a row's "…" in the inbox, and in Settings > Notifications, which lists the records.
+
+- **What comes.** Which fields a teammate changed and what they hold now ("Status: Won; Due date: 5 Jan 2027"), what is said of the record, that it was removed
+  and that it was put back, from the moment of the choice and for two weeks each. A long text, a file or a link is only named. One's own changes never come.
+  Somebody who types on makes one row; another field makes it new again. The rows need no answer, so they never count as waiting.
+- **Where it is read.** From what the Portal keeps of the record's changes (`…/past?id=`) and the shared comments, as the person: nothing they could not open in the
+  app. A Portal that keeps no changes still says who changed it last, without the fields. A record is read again only when something was written to it.
+- **Who can ask for it.** Everybody who can read the record: guests and viewers, who cannot comment, find it in the pane's menu and the command bar.
+- **It ends by itself** when the Portal closes the record's room to the person, the app stops being shared, or they are no longer in the workspace: the choice
+  and its rows go in every window, and it does not begin again when they are let back in. Being offline or signed out ends nothing. A removed record is let go of after two weeks.
+- **Beside the app's choice.** With *Everything* a comment is told once. With *Nothing* the rows wait under Muted, and the person reads that when they press.
+- **Where it is kept.** The core setting `inbox.follows`, on this computer, at most 50 records: the record's name, its app and what its table holds, so that it
+  works from another workspace too, and the record's number at the Portal then, because a change that began before the choice can go on
+  after it. No value of a record is kept, and nothing of the choice goes to the Portal or to teammates.
+
 A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
 
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught
-up when the record is next on show. Asking again does not set the record's own field back.
+up when the record is next on show.
 
 ## What the app answers
 

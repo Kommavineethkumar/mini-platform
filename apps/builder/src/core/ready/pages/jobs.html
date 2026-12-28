@@ -140,10 +140,12 @@ const SAY = {
   Note: ["Note or photos", "Everybody who opens the job sees it.", "text", "photos"],
 };
 function say(j, what, given = {}) {
-  const [title, why, ...asked] = SAY[what];
-  edit("logs", { given: { line: `${what}: ${j.what}`, job: j.id, what, who: me(), on: now(), ...given }, title, why: line(short(j.what), why), then: () => {
+  const [title, why, ...asked] = SAY[what], opened = now();
+  edit("logs", { given: { line: `${what}: ${j.what}`, job: j.id, what, who: me(), on: opened, ...given }, title, why: line(short(j.what), why), then: (l) => {
     if (what === "Note") return;
-    if (may("edit", "jobs", j.id) && j.done !== (what === "Done")) TABLES.jobs.update(j.id, { done: what === "Done" });
+    // Somebody may have said something while this was being written: what is said last stands last.
+    if (l.on === opened && logsOf(j).some((x) => x.id !== l.id && x.on > l.on)) TABLES.logs.update(l.id, { on: now() });
+    if (may("edit", "jobs", j.id) && TABLES.jobs.get(j.id)?.done !== (what === "Done")) TABLES.jobs.update(j.id, { done: what === "Done" });
     undoToast(what === "Done" ? `Done: ${short(j.what)}` : `Handed over: ${short(j.what)}`);
   } });
   only(...asked, "on", me() ? "" : "who");

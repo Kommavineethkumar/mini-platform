@@ -1,9 +1,9 @@
 //! Organisation-shared Builder starters: team members publish reusable app starters (page, header,
-//! plan, summary) to their organisation's starter feed, and everyone in the organisation can start
+//! summary) to their organisation's starter feed, and everyone in the organisation can start
 //! new apps from them in Builder's gallery and Workshop.
 //!
-//! No user data, chat history, or credentials belong in a starter: metadata and plan text are scanned
-//! for secret/path markers, fields are strictly bounded, and updates/removals require either starter
+//! No user data, chat history, or credentials belong in a starter: its page, header and words are scanned
+//! for secret/path markers, the plan the app was built from stays with its maker, fields are strictly bounded, and updates/removals require either starter
 //! ownership or organisation admin permissions.
 
 use super::{audit, find_org, user_brief};
@@ -12,13 +12,13 @@ use crate::perm::{self, Perm, Target};
 use crate::store::builder_starters::BuilderStarterRow;
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
+use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub const MAX_STARTERS_PER_ORG: usize = 100;
 pub const MAX_HTML_BYTES: usize = 160 * 1024;
 pub const MAX_HEADER_BYTES: usize = 32 * 1024;
-pub const MAX_PLAN_CHARS: usize = 8_000;
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_ABOUT_CHARS: usize = 120;
 pub const MAX_ICON_CHARS: usize = 40;
@@ -72,6 +72,16 @@ fn check_clean_text(text: &str, what: &str) -> MiniResult<()> {
     Ok(())
 }
 
+/// [`check_clean_text`] for every text in `v`, the names of its fields included.
+fn check_clean_value(v: &Value, what: &str) -> MiniResult<()> {
+    match v {
+        Value::String(s) => check_clean_text(s, what),
+        Value::Array(a) => a.iter().try_for_each(|x| check_clean_value(x, what)),
+        Value::Object(o) => o.iter().try_for_each(|(k, x)| check_clean_text(k, what).and_then(|()| check_clean_value(x, what))),
+        _ => Ok(()),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishStarterIn {
@@ -86,8 +96,9 @@ pub struct PublishStarterIn {
     pub has: Vec<String>,
     pub header: Value,
     pub html: String,
-    #[serde(default)]
-    pub plan: String,
+    /// Sent by some versions of Builder, and not kept.
+    #[serde(default, rename = "plan")]
+    pub _plan: IgnoredAny,
     #[serde(default)]
     pub app_id: Option<String>,
 }
@@ -139,7 +150,6 @@ fn view(tx: &mut Tx<'_>, user: &User, can_manage: bool, s: &BuilderStarterRow, w
     if with_body {
         out["header"] = serde_json::from_str(&s.header_json).unwrap_or(Value::Null);
         out["html"] = json!(s.html);
-        out["plan"] = json!(s.plan);
     }
     Ok(out)
 }
@@ -195,17 +205,14 @@ pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, input: PublishStarte
     if input.html.len() > MAX_HTML_BYTES || input.html.contains('\0') {
         return Err(bad(format!("A starter page is limited to {} KiB.", MAX_HTML_BYTES / 1024)));
     }
-    if input.plan.chars().count() > MAX_PLAN_CHARS || input.plan.contains('\0') {
-        return Err(bad(format!("A starter plan is limited to {MAX_PLAN_CHARS} characters.")));
-    }
     check_clean_text(&name, "Starter name")?;
     check_clean_text(&about, "Starter description")?;
-    check_clean_text(&input.plan, "Starter plan")?;
     check_clean_text(&input.html, "Starter page")?;
     for h in &has {
         check_clean_text(h, "Starter summary")?;
     }
     let header_json = validate_header(&input.header)?;
+    check_clean_value(&input.header, "Starter header")?;
     let app_id = match input.app_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(aid) => {
             if !valid_app_id(aid) {
@@ -241,7 +248,6 @@ pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, input: PublishStarte
                 && prev.has_json == has_json
                 && prev.header_json == header_json
                 && prev.html == input.html
-                && prev.plan == input.plan
                 && prev.app_id == app_id
             {
                 return Ok(json!({ "starter": view(tx, user, can_manage, prev, true)? }));
@@ -271,7 +277,6 @@ pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, input: PublishStarte
         has_json,
         header_json,
         html: input.html,
-        plan: input.plan,
         app_id,
         version,
         created_by,
@@ -366,7 +371,7 @@ mod tests {
             has: vec!["Keeps requests".into()],
             header: json!({ "name": name, "description": "Track team requests", "icon": "inbox", "permissions": ["storage.kv"] }),
             html: "<!doctype html><html><body><h1>Requests</h1></body></html>".into(),
-            plan: "APP: Request desk".into(),
+            _plan: IgnoredAny,
             app_id: Some("com.acme.requests".into()),
         }
     }

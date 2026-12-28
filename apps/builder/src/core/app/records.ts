@@ -439,7 +439,7 @@ In the script (not async; Mini saves):
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date that moves on, then what the next starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}. Mini adds the next once one is finished: show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo. leads.why(id) -> { text, undo() } or null, for its page.
 ${STEPS_BUILD_TEXT}
-- leads.onChange(render): after every change, by anyone: never call render() yourself. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw.
+- leads.onChange(render): after every change, by anyone: never call it yourself. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw.
 - Show a long text with el.append(mini.long(lead.notes)): headings, lists, links, names.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own: demo: true, never saved. Give 4 to 8 that differ, linked tables first, with ids; log lines too, never with add().
 ${FILES_BUILD_TEXT}
@@ -449,8 +449,8 @@ ${RECORD_LINK_TEXT}
 - Never store a total. Worked out in a record: "total": "worked: price times amount" (or plus, minus, divided by, joined with; "today days until due"; "terms days after sent" is a date). Of a list: leads.total("value", list) -> { sum, average, text: "1,240 (2 have no value)" }. leads.reason(lead, "total") -> why it is empty: show that. No settings in a table, no records in localStorage. On a "storage" event load() the settings and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays; to rename one, change "fields" and add beside it "moved": {"mobile": "phone: text"} (new name: old name and type): its values stay. Another type keeps what fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
-- mini.people() -> [{ name, me }], who uses the shared records, or []. Suggest these (<datalist>) for who does something, as text.
-- A record's page has the buttons of mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?() }: "Add to the Board", "Ask for approval", beside task.column and approval.state ("asked", "approved", "changes"); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+- mini.people() -> [{ name, me }], who uses the shared records, or []. Suggest these (<datalist>) for who does it, as text.
+- A record's page has buttons for mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?(), answer?() }: "Add to the Board", "Ask for approval", "Answer", beside task.column, approval.state ("asked", "approved", "changes") and approval.lines (who answered); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 ${MADE_LINKS_BUILD_TEXT}`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -1280,18 +1280,21 @@ export interface RecordStore {
   may?(what: May, table?: string, id?: string): boolean;
   /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
   views?(): TeamViews | null;
+  /** What a new record of the team's can start from (starts.ts), kept like the views. */
+  starts?(): TeamViews | null;
   /** The reports the workspace shares on what this store holds. Null while it is the person's own. */
   reports?(): ReportStore | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
-/** What `mini.links` gives (sdk/js/src/teamRecordsPage.ts `PageLinks`): `board` opens the task or adds one, `approve` asks a teammate; missing where this person cannot. */
+/** What `mini.links` gives (sdk/js/src/teamRecordsPage.ts `PageLinks`): `board` opens the task or adds one, `approve` asks a teammate, `answer` opens Mini's own window where they say what they were asked; missing where this person cannot. */
 export interface RecordLinksHere {
   task: { title: string; column: string; done: boolean; who?: string } | null;
-  approval: { state: "asked" | "approved" | "changes"; by: string; to?: string[]; note?: string } | null;
+  approval: { state: "asked" | "approved" | "changes"; by: string; to?: string[]; note?: string; people?: { name: string; said?: "approved" | "changes"; note?: string }[]; lines?: string[]; yours?: true; changed?: true } | null;
   board?(): void;
   approve?(): void;
+  answer?(): void;
 }
 /** What a person may do with shared records: `manage` is to say who can do what (docs/design/builder-team-data.md). */
 export type May = "add" | "edit" | "remove" | "manage";
@@ -1378,9 +1381,14 @@ type CapHost = {
   share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>): Promise<RecordStore>;
 } | null;
 
-/** Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device. */
-/** `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing. */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null> };
+/**
+ * Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device.
+ * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
+ * `away()`: it did not answer at all, so what is there cannot be said.
+ * `can()`: how far this person goes with them, as the workspace said last ("none", "view", "add", "edit", "manage"); null where it said nothing.
+ * `on()` asks whether the workspace still shares them; yes while it does not answer, so a copy stays as it was.
+ */
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; can(): Promise<string | null>; closed(): boolean; away(): boolean; on(): Promise<boolean> };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -1415,7 +1423,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
-      let copies = 0;
+      let copies = 0, closed = false, away = false;
       let said: string | null = null;
       const can = async (): Promise<string | null> => {
         if (said !== null) return said;
@@ -1426,7 +1434,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       };
       const read = async (table: string): Promise<unknown[]> => {
         // The copy stands in only while the workspace cannot be asked.
-        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => (e?.code === "forbidden" || e?.code === "not_found" ? { live: true, entries: [], made: { can: "none" } } : null))) as { live?: unknown; entries?: unknown; role?: unknown; made?: { can?: unknown } | null } | null | undefined) : null;
+        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => {
+          if (e?.code === "forbidden") closed = true;
+          else if (e?.code !== "not_found") { away = true; return null; }
+          return { live: true, entries: [], made: { can: "none" } };
+        })) as { live?: unknown; entries?: unknown; role?: unknown; made?: { can?: unknown } | null } | null | undefined) : null;
         if (room?.live === true) said = typeof room.made?.can === "string" ? room.made.can : room.role === "viewer" ? "view" : said;
         if (room?.live === true && Array.isArray(room.entries)) {
           return (room.entries as Array<{ id?: unknown; value?: unknown; at?: unknown } | null>).flatMap((e) =>
@@ -1440,7 +1452,13 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      return Object.assign(read, { live: () => copies === 0, can });
+      // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight.
+      const on = async () => {
+        const room = (await host?.cap("collab.room", "read", { room: `${team}.sharing`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined;
+        if (room?.live !== true || !Array.isArray(room.entries)) return true;
+        return (room.entries as Array<{ id?: unknown; value?: { on?: unknown } | null } | null>).some((e) => e?.id === "sharing" && e.value?.on === true);
+      };
+      return Object.assign(read, { live: () => copies === 0, can, closed: () => closed, away: () => away, on });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -1684,6 +1702,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const other = f.type === "record" ? (out[f.name] as { ref?: string; name?: string } | null) : null;
           const now = other?.ref ? others(f)?.nameOf?.(other.ref) : "";
           if (other && now) other.name = now;
+          // Written with no connection while a teammate joined the one it is for into another: it belongs to the one that stays.
+          if (f.type === "link" && f.table && out[f.name]) out[f.name] = nowId(f.table, out[f.name]);
         }
         return out as AppRecord;
       };
@@ -2255,7 +2275,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         });
       }
 
-      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? []);
+      const underNames = (word: "view" | "template") => makeViews(win, local, cfg.views, () => (word === "view" ? store?.views?.() : store?.starts?.()) ?? null, () => store?.sharing?.()?.workspace ?? null, (table) => byName(table)?.fields ?? [], word);
+      const views = underNames("view"), templates = underNames("template");
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -2307,6 +2328,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return views(t.name);
+        },
+        // What a new record of a table can start from (starts.ts): the form draws it.
+        starts: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return templates(t.name);
         },
         can: (what: unknown, name?: unknown, record?: unknown) => {
           const t = name === undefined || name === null ? undefined : byName(String(name));
@@ -2762,6 +2789,8 @@ export interface RecordWorkerConfig {
   page: number;
   pageMax: number;
   preview: number;
+  /** Where a record says which ones it was joined from (joined.ts). */
+  joined: string;
   importRows: number;
   /** kv prefix of the lists that came in with "once". Outside `prefix`: it is no record. */
   once: string;
@@ -2785,6 +2814,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     page: RECORD_LIMITS.page,
     pageMax: RECORD_LIMITS.pageMax,
     preview: RECORD_LIMITS.preview,
+    joined: JOINED_FROM,
     importRows: IMPORT_ROWS,
     once: "tb-once:",
     others: OTHERS_PREFIX,
@@ -2865,9 +2895,13 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         const fields = t.fields.filter((f) => f.name === t.title || f.unique || (f.type === "link" && f.required)).map((f) => f.name);
         const slim = (await load(name, (saved) => {
           const r = tools.read(t, saved);
-          return r && Object.fromEntries([["id", r.id], ...fields.map((f) => [f, r[f]])]);
+          return r && Object.fromEntries([["id", r.id], [cfg.joined, r[cfg.joined]], ...fields.map((f) => [f, r[f]])]);
         })) as Array<AppRecord | null>;
-        map.set(name, new Map(slim.filter((r): r is AppRecord => r !== null).map((r) => [r.id, r] as const)));
+        const all = new Map(slim.filter((r): r is AppRecord => r !== null).map((r) => [r.id, r] as const)), was = new Map<string, AppRecord>();
+        for (const r of all.values()) for (const id of (r[cfg.joined] as string[] | undefined) ?? []) was.set(id, r);
+        // A link to one that was joined into another finds the one that stays, as in the page.
+        if (was.size > 0) all.get = (id) => Map.prototype.get.call(all, id) ?? was.get(id);
+        map.set(name, all);
       }
       return map;
     };

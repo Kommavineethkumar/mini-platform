@@ -3132,7 +3132,15 @@ async fn collab_past_forget(
     Path(p): Path<collab::RoomPath>,
     Q(q): Q<collab::collab_past::PastQuery>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| collab::collab_past::forget(tx, u, &p, q))
+    let user = c.user;
+    let answer = s.store.write_after_commit(
+        move |tx| collab::collab_past::forget(tx, &user, &p, q),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
 }
 
 async fn collab_notes_brief_initialize(

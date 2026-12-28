@@ -790,6 +790,9 @@ async fn collab_forward(
             (Some(raw.as_str()), None)
         };
         crate::shareddata::collab_changed(s, &app_id, &acct.id, &org, ws_id, proj_id);
+        if crate::widgetrt::holds_records(&room) {
+            s.widgets.touched(&app_id);
+        }
         let head = r.json()["head"].as_u64().unwrap_or(0);
         crate::collab_cap::on_collab_ops(s, &app_id, &acct.id, &org, &kind, &raw, &room, head);
     }
@@ -2339,7 +2342,7 @@ async fn put_agent_use(State(s): State<S>, c: Caller, Path(app): Path<String>, J
 }
 
 async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = dispatch::call_mode(&body);
+    let terms = dispatch::CallTerms::of(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
     req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
@@ -2365,9 +2368,9 @@ async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
-            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
-            Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
-            None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, terms, app).await,
+            Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, terms, app).await,
+            None => dispatch::invoke_on_terms(&s, c.actor.clone(), req, terms, via).await,
         }
     };
     let resp = match claim {

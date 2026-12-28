@@ -12,6 +12,7 @@ import { applyPlan, planFromPrompt } from "../src/core/scaffold";
 import { lookOf, movedTo, named } from "../src/core/naming";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
+import { unzipStored } from "../src/core/zip";
 import type { Draft } from "../src/core/types";
 
 const EMPTY = '<div class="empty"><svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg><h2>No plants yet</h2></div>';
@@ -51,7 +52,7 @@ const turn = (r: Partial<TurnRequest> & Pick<TurnRequest, "model">) => {
   const lines: string[] = [];
   return runTurn({ draft: start(), ask: "an app for my plants", signal: new AbortController().signal, emit: (l) => lines.push(l), draw: true, drawIcon: true, ...r }).then((result) => ({ ...result, lines }));
 };
-const unzip = async (draft: Draft) => new TextDecoder().decode(await installPackage(draft));
+const unzip = (draft: Draft) => Object.entries(unzipStored(installPackage(draft))).flat().join("\n");
 const made = async () => (await turn(studio({ write: [APP], icon: [icon(150)], picture: [scene("accent")] }))).draft;
 
 describe("a new app is drawn while it is written", () => {
@@ -69,7 +70,7 @@ describe("a new app is drawn while it is written", () => {
     const draft = await made(), manifest = draftToManifest(draft) as { icon: string; iconLayers: string[] };
     expect(manifest.icon).toBe("icon.svg");
     expect(manifest.iconLayers).toEqual(["icon/1-back.svg", "icon/2-body.svg", "icon/3-detail.svg"]);
-    const zip = await unzip(draft);
+    const zip = unzip(draft);
     for (const path of ["icon.svg", ...manifest.iconLayers]) expect(zip).toContain(path);
     expect(zip).toContain('<symbol id="art-empty"');
   });
@@ -83,7 +84,7 @@ describe("a new app is drawn while it is written", () => {
     // The icon in the package is the coloured tile with the app's symbol.
     const tile = faceSvg({ ...faceOf(draft), glyph: "check" });
     expect(tile).toContain('<rect x="5" y="5" width="54" height="54" rx="15" fill="url(#t)"/>');
-    expect([faceOf(draft).glyph, (await unzip(draft)).includes(tile)]).toEqual(["check", true]);
+    expect([faceOf(draft).glyph, (unzip(draft)).includes(tile)]).toEqual(["check", true]);
   });
   it("leaves the tile when each drawing is no good, and on an app made from a template with no model", async () => {
     const poor = Array.from({ length: 5 }, () => "I cannot draw that.");
