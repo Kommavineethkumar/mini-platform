@@ -1,5 +1,5 @@
 // How an app is used (ui/useUsedRows.ts): the records the ideas under a change are counted from.
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { RECORD_PREFIX } from "../src/core/app/records";
 import { trialStore } from "../src/core/keptTrial";
 import { readUsed } from "../src/ui/useUsedRows";
@@ -10,6 +10,9 @@ const store = () => { const m = new Map<string, unknown>(); return { get: async 
 const kv = (n: number, over: object = {}) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${RECORD_PREFIX}orders:r${i}`, rec(i, over)]));
 
 describe("readUsed", () => {
+  // The two parts that load when they are needed: loading them is not what these tests time.
+  beforeAll(async () => { await import("../src/core/savedData"); await import("../src/core/savedMini"); }, 60_000);
+
   it("reads what was put in while trying the app", async () => {
     const rows = { kv: store(), call: vi.fn() };
     trialStore(rows.kv).keep("p1", "empty", kv(3));

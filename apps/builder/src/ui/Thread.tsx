@@ -645,7 +645,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ ask: splitPointed(turn.ask).said, why: "" })}
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
-        {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ id: "follow-up", ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
+        {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
         {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
       ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
         ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />
