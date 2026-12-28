@@ -28,7 +28,8 @@
 
 import * as MINI from "@mini/types/appIds";
 import type { Context, ContextsTree } from "@mini/types";
-import { ITEM_LINK_PARAM, ITEM_LINK_PLACE, LINK_APP_ID as APP_ID, LINK_MAX_LENGTH, LINK_UNSEEN as UNSEEN, LINK_VIEW_ID as VIEW_ID, parseLinkKey } from "@mini/types/itemLink";
+import { ITEM_LINK_PARAM, ITEM_LINK_PLACE, LINK_APP_ID as APP_ID, LINK_MAX_LENGTH, LINK_UNSEEN as UNSEEN, LINK_VIEW_ID as VIEW_ID, parseItemLink, parseLinkKey } from "@mini/types/itemLink";
+import { formOfKey } from "@mini/types/requestForm";
 import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 import { resolveContext } from "./contextSwitch";
 
@@ -140,6 +141,12 @@ const no = (code: LinkRefusal, reason: string): OpenLink => ({ ok: false, code, 
 
 /** Text that claims to be a Mini link (so the shell answers it itself rather than searching for it). */
 export const looksLikeMiniLink = (text: string): boolean => LOOKS_LIKE.test(text.trim());
+
+/** The request form of an app made in Builder that a link names, or null. Mini fills one in itself, so the app need not be here. */
+export function madeFormLink(text: string): { app: string; form: string; workspace: string } | null {
+  const l = looksLikeMiniLink(text) ? parseItemLink(text) : null;
+  return l?.workspace && formOfKey(l.key) && l.app !== "core" && !l.app.startsWith("dev.mini.") ? { app: l.app, form: l.key, workspace: l.workspace } : null;
+}
 
 /** Read `text` as a deep link against the installed apps. Never throws. */
 export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, LinkApp>, from: LinkOrigin = "inside"): OpenLink {

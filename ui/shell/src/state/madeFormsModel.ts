@@ -65,6 +65,8 @@ export function noFormFor(t: SharedTable, tables: readonly SharedTable[]): strin
   const left = (t.required ?? []).map((n) => t.fields.find((f) => f.name === n)).find((f) => f && !can.has(f.name));
   return left ? `Every ${t.one} needs “${left.words}”, which only the app can add.` : null;
 }
+/** "a loan", "an item". */
+export const aOne = (one: string): string => `${/^(?:[aeio]|u(?!ni|s[ae])|hour)/i.test(one) ? "an" : "a"} ${one}`;
 export const needed = (t: MadeTable, field: string): boolean => field === t.title || !!t.required?.includes(field);
 
 // ------------------------------------------------------------------ what the room holds

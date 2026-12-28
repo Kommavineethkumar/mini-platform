@@ -14,7 +14,7 @@ import { announce } from "../state/announce";
 import { eventIn } from "../state/itemDiscussions";
 import { dayOf } from "../state/inboxLogic";
 import { dropForm, formsIn, picksFrom, requestSeen, saveForm, sayOnRequest, sendAnswers, shutForm, type AppForms, type Changed, type FormsHere, type MyRequest, type RequestSeen } from "../state/madeForms";
-import { answerMost, askable, blankMadeForm, draftNow, draftProblems, fieldOf, linkFrom, madeAnswerProblems, needed, newAskFor, noFormFor, outOfDate, requestId, shown, statusOf, type AskDraft, type FormDraft, type MadeAsk, type MadeForm } from "../state/madeFormsModel";
+import { aOne, answerMost, askable, askerFieldOf, blankMadeForm, draftNow, draftProblems, fieldOf, linkFrom, madeAnswerProblems, needed, newAskFor, noFormFor, outOfDate, requestId, shown, statusOf, type AskDraft, type FormDraft, type MadeAsk, type MadeForm } from "../state/madeFormsModel";
 import { closeForms, formsSheet, type FormsAt } from "../state/madeFormsOpen";
 import type { SharedTable } from "../state/madeRecords";
 import { newRecordId } from "../state/madeRecords";
@@ -226,7 +226,7 @@ function Fill({ scope, may, form: now, onBack, onSent, onStale }: { scope: Colla
         {!may && <LookOnly scope={scope} />}
         {may && !open && <Banner tone="warn" icon="pause">{state === "gone" ? "Somebody removed this form while it was open. What you wrote is still here to copy." : "This form takes no requests for now."}</Banner>}
         {may && open && state === "changed" && <Banner role="note">This form was changed while it was open. Check your answers, then send them.</Banner>}
-        <p class="mf-seen" data-tells><Icon name="users" size={14} /><span>It becomes a {t.one} in {t.app}. Everyone who can see the {t.many} there sees your answers and your name.</span></p>
+        <p class="mf-seen" data-tells><Icon name="users" size={14} /><span>It becomes {aOne(t.one)} in {t.app}. Everyone who can see the {t.many} there sees your answers and your name.</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><Ask scope={scope} form={form} ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} disabled={busy || !may} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         <ErrorNote error={error} />
       </div>
@@ -240,7 +240,7 @@ function Sent({ r, loose, here, onAgain, onSee }: { r: MyRequest; loose: boolean
       footer={<><Button onClick={onAgain}>Ask for something else</Button><span class="grow" />{here ? <Button onClick={() => openRecord(r)}>Open it</Button> : !loose && <Button onClick={onSee}>See it</Button>}<Button kind="primary" onClick={closeForms}>Done</Button></>}>
       <div class="mf">
         <p class="mf-title"><Icon name="check" size={16} /><strong>{r.request.title}</strong></p>
-        <p>{loose ? `It is there, but it could not be added to your requests. Mini still tells you here when it moves in ${inApp(r)}.` : "Mini tells you when it moves, when somebody takes it and when somebody writes on it. It stays under Your requests, in Request forms."}</p>
+        <p>{loose ? `It is there, but it could not be added to your requests. Mini still tells you here when it moves in ${inApp(r)}.` : "Mini tells you when it changes or somebody writes on it. You find it again in Request forms."}</p>
       </div>
     </Dialog>
   );
@@ -256,8 +256,8 @@ function Asked({ scope, may, r, got, here, form, onBack }: { scope: CollabScope;
       <p>Its app does not share its records with you any more.</p>
     </Dialog>
   );
-  const s = seen?.now ?? r.now, t = r.table, status = t && statusOf(t)?.name, asked = new Map(form?.asks.map((a) => [a.id, a.label])), value = seen?.value;
-  const facts = t && value ? t.fields.filter((f) => f.name !== t.title && f.name !== status).flatMap((f): [MadeField, string][] => { const v = f.type === "yesno" && !asked.has(f.name) ? "" : shown(f, value[f.name], (id) => (value[f.name] === id ? seen?.names.get(f.name) : undefined), day); return v ? [[f, v]] : []; }) : [];
+  const s = seen?.now ?? r.now, t = r.table, status = t && statusOf(t)?.name, asker = t && askerFieldOf(t)?.name, asked = new Map(form?.asks.map((a) => [a.id, a.label])), value = seen?.value;
+  const facts = t && value ? t.fields.filter((f) => f.name !== t.title && f.name !== status && f.name !== asker).flatMap((f): [MadeField, string][] => { const v = f.type === "yesno" && !asked.has(f.name) ? "" : shown(f, value[f.name], (id) => (value[f.name] === id ? seen?.names.get(f.name) : undefined), day); return v ? [[f, v]] : []; }) : [];
   const say = async () => {
     const words = text.trim();
     if (busy || !words) return;
@@ -303,7 +303,7 @@ function Edit({ scope, apps, app, was: opened, onBack, onSaved }: { scope: Colla
       <p>{at?.no ?? all[0]?.no ?? "The app does not keep this any more, or it is not on this computer."}</p>
     </Dialog>
   );
-  const { a, t } = at, wrong = draftProblems(d, a.forms, was?.id), set = (patch: Partial<FormDraft>) => { setD({ ...d, ...patch }); setError(""); }, more = askable(t, a.tables).filter((f) => !d.asks.some((x) => x.id === f.name));
+  const { a, t } = at, wrong = draftProblems(d, a.forms, was?.id), set = (patch: Partial<FormDraft>) => { setD({ ...d, ...patch }); setError(""); }, more = askable(t, a.tables).filter((f) => f.name !== askerFieldOf(t)?.name && !d.asks.some((x) => x.id === f.name));
   const edit = (id: string, patch: Partial<AskDraft>) => set({ asks: d.asks.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   const move = (id: string, by: -1 | 1) => { const i = d.asks.findIndex((x) => x.id === id), to = i + by, asks = [...d.asks], [x] = asks.splice(i, 1); if (!x || i < 1 || to < 1 || to > asks.length) return; asks.splice(to, 0, x); set({ asks }); setPlaced(`“${x.label}” is ${to + 1} of ${d.asks.length} now.`); };
   const drop = (id: string) => { const i = d.asks.findIndex((x) => x.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((x) => x.id !== id) }); };
@@ -323,15 +323,15 @@ function Edit({ scope, apps, app, was: opened, onBack, onSaved }: { scope: Colla
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" /><Button kind="primary" busy={busy} onClick={() => void save()}>{was ? "Save changes" : "Save form"}</Button></>}>
       <div ref={box} class="mf">
         {was && outOfDate(was, a.tables) && <Banner role="note">{a.name} changed since this form was saved. Save it again to bring it up to date.</Banner>}
-        <div data-wrong={tried && wrong.name ? "" : undefined}><Field label="Name" value={d.name} placeholder={`Ask for a ${t.one}`} error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} /></div>
+        <div data-wrong={tried && wrong.name ? "" : undefined}><Field label="Name" value={d.name} placeholder={`Ask for ${aOne(t.one)}`} error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} /></div>
         <TextArea label="What it is for (optional)" value={d.about} rows={2} maxLength={ABOUT_MAX} onInput={(v) => set({ about: v })} />
         {!was && ready.length > 1 ? <Select label="Each answer adds" value={into} options={ready.map((x) => ({ value: x.id, label: becomes(x.t) }))} onChange={(v) => { const x = ready.find((y) => y.id === v); if (x) { setInto(v); setD({ ...blankMadeForm(x.t, x.a.tables), name: d.name, about: d.about }); } }} />
-          : <p class="mf-note">Each answer adds a {t.one} in {a.name}.</p>}
+          : <p class="mf-note">Each answer adds {aOne(t.one)} in {a.name}.</p>}
         <h3 class="cap">Questions</h3>
         <span class="sr-only" role="status">{placed}</span>
         <ol class="mf-asks">{d.asks.map((x, i) => { const f = t.fields.find((y) => y.name === x.id); return f && (
           <li key={x.id} data-ask={x.id} data-wrong={tried && wrong[x.id] ? "" : undefined}>
-            <Field label={`Question ${i + 1}`} value={x.label} hint={`${kindWords(f, linkFrom(f, t, a.tables)?.one)} Fills in “${f.words}”.`} error={tried ? wrong[x.id] : undefined} onInput={(v) => edit(x.id, { label: v.slice(0, LABEL_MAX) })} />
+            <Field label={`Question ${i + 1}`} value={x.label} hint={`${kindWords(f, linkFrom(f, t, a.tables)?.one)}${x.label.trim().toLowerCase() === f.words.trim().toLowerCase() ? "" : ` Fills in “${f.words}”.`}`} error={tried ? wrong[x.id] : undefined} onInput={(v) => edit(x.id, { label: v.slice(0, LABEL_MAX) })} />
             {i > 0 && <div class="mf-row">
               {f.type !== "yesno" && <Checkbox size="sm" checked={x.need} disabled={needed(t, x.id)} label={<>{needed(t, x.id) ? "Always needs an answer" : "Needs an answer"}<span class="sr-only">, question {i + 1}</span></>} onChange={(need) => edit(x.id, { need })} />}
               <span class="grow" />
@@ -349,4 +349,4 @@ function Edit({ scope, apps, app, was: opened, onBack, onSaved }: { scope: Colla
   );
 }
 const KIND_WORDS: Partial<Record<MadeField["type"], string>> = { text: "A short answer.", long: "A longer answer.", email: "An email address.", url: "A web address.", number: "A number.", date: "A day.", datetime: "A day and a time.", yesno: "A box to tick.", choice: "One of the choices in the app." };
-const kindWords = (f: MadeField, from?: string): ComponentChildren => (f.type === "link" ? `Picks a ${from ?? "record"}.` : KIND_WORDS[f.type]) ?? "";
+const kindWords = (f: MadeField, from?: string): ComponentChildren => (f.type === "link" ? `Picks ${aOne(from ?? "record")}.` : KIND_WORDS[f.type]) ?? "";

@@ -5,12 +5,10 @@ import type { Context } from "@mini/types";
 import { activeContext, appById, contexts, firstRun, launchable, openCore, openView, refreshContexts, switchContext, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
-import { LINK_NOT_YOURS, itemLinkContext, linkContext, looksLikeMiniLink, parseOpenLink, placeParams, type LinkOrigin, type LinkPlace } from "./openLink";
+import { LINK_NOT_YOURS, itemLinkContext, linkContext, looksLikeMiniLink, madeFormLink, parseOpenLink, placeParams, type LinkOrigin, type LinkPlace } from "./openLink";
 import { arrivedInvite, looksLikeJoinLink, parseJoinLink } from "./joinLink";
 import { openForms } from "./madeFormsOpen";
 import { openShared } from "./sharedItems";
-import { parseItemLink } from "@mini/types/itemLink";
-import { formOfKey } from "@mini/types/requestForm";
 
 /** An invite goes where it can be used: to setup while that is still open (it takes `arrivedInvite` itself), else to the form in Settings. */
 function openInvite(invite: string): void {
@@ -34,11 +32,11 @@ export function openLink(text: string, from: LinkOrigin = "inside"): boolean {
     return invite !== null;
   }
   // A request form of an app made in Builder is filled in by itself, also by somebody who does not have the app.
-  const form = from === "inside" ? parseItemLink(text) : null;
-  if (form?.workspace && formOfKey(form.key) && form.app !== "core" && !form.app.startsWith("dev.mini.")) {
-    const at = activeContext.peek();
-    if (at?.workspace?.endsWith(`/${form.workspace}`) && openForms({ app: form.app, form: form.key })) return true;
-    void openAt({ workspace: form.workspace }, itemLinkContext, (context) => { void switchContext(context).then(() => { openForms({ app: form.app, form: form.key }); }); });
+  const form = from === "inside" ? madeFormLink(text) : null;
+  if (form) {
+    const { app, form: id, workspace } = form;
+    if (activeContext.peek()?.workspace?.endsWith(`/${workspace}`) && openForms({ app, form: id })) return true;
+    void openAt({ workspace }, itemLinkContext, (context) => { void switchContext(context).then(() => { openForms({ app, form: id }); }); });
     return true;
   }
   const link = parseOpenLink(text, appById.value, from);

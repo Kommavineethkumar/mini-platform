@@ -29,7 +29,7 @@ export function followed(): Followed[] {
 function keep(list: readonly Followed[]): void { try { localStorage.setItem(FOLLOWED, JSON.stringify(list.slice(0, KEPT))); } catch { /* not followed on this computer */ } }
 export function follow(scope: CollabScope, r: { app: string; key: string; request: MadeRequest; table?: SharedTable; now?: Standing }): void {
   if (!scope.account || !scope.orgId || !scope.workspaceId || !scope.self || !r.table || !r.now) return;
-  const f: Followed = { account: scope.account, org: bareId(scope.orgId), workspace: bareId(scope.workspaceId), me: scope.self.id, app: r.app, key: r.key, into: r.table, record: r.request.record, title: r.request.title, now: r.now, said: Date.now() };
+  const f: Followed = { account: scope.account, org: bareId(scope.orgId), workspace: bareId(scope.workspaceId), me: scope.self.id, app: r.app, key: r.key, into: r.table, record: r.request.record, title: r.request.title, now: r.now, said: 0 };
   keep([f, ...followed().filter((x) => !same(x, f))]);
 }
 
