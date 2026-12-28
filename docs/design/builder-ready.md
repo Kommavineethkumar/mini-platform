@@ -106,6 +106,12 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
   link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
+  "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
+  `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+- **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
+  with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
+  and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
 
 ## Tools and games
 

@@ -109,6 +109,8 @@ export interface ReadyLinked {
   every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */
   notes?: boolean;
+  /** They are there without the record too: removing it leaves them. */
+  stays?: boolean;
 }
 export interface ReadyPage {
   sub?: Js;
@@ -119,6 +121,8 @@ export interface ReadyPage {
   facts: readonly (string | readonly [string, Js])[];
   /** Fields with longer words. */
   texts: ReadyPage["facts"];
+  /** The next steps as buttons, the likely one first: [words, what it changes, whether it goes on to the comments to say why]. */
+  acts?: Js;
   lists?: readonly ReadyLinked[];
 }
 
@@ -152,6 +156,8 @@ export interface ReadySpec {
   check?: Readonly<Record<string, Js>>;
   /** What else changes with a change, by table. */
   after?: Readonly<Record<string, Js>>;
+  /** Fields the form leaves out, by table, since the app fills them in itself (`after`). */
+  own?: Readonly<Record<string, readonly string[]>>;
   widget: Js;
   /** Each reminder: { date, set, text }. */
   reminders?: Js;

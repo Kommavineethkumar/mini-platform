@@ -19,7 +19,7 @@ import { unzipStored } from "../src/core/zip";
 
 type Block = (el: Element, options: Record<string, unknown>) => void;
 interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
-interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+interface Blocks { fields(el: Element, table: string, values?: unknown, skip?: string[]): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
 
 const HOSTILE = '<img src=x onerror="window.hit=1">';
 const TABLES = {
@@ -128,6 +128,23 @@ describe("fields", () => {
     form.error("");
     expect($("[role=alert]").hidden).toBe(true);
     expect($$("[aria-invalid]")).toEqual([]);
+  });
+
+  it("leaves out what the app fills in itself, but never the title a person has to give", () => {
+    const names = () => $$("#form [name]").map((el) => el.getAttribute("name"));
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).toContain("company");
+    expect(names()).not.toContain("value");
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.company = "text";
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).not.toContain("company");
+    // Hidden in the table alone, the title stays.
+    spec.Leads.hidden = ["company"];
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {});
+    expect(names()).toContain("company");
   });
 
   it("keeps several files in one field, one after another, takes each away, and stops at twelve", async () => {
