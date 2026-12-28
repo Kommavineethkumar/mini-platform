@@ -252,8 +252,10 @@ function bootEase(win: Window & typeof globalThis) {
       for (let x: Element | null = el, up = 0; !part && x && x !== doc.body && up < 4; x = x.parentElement, up++) if (win.getComputedStyle(x).position === "fixed") part = x;
       if (!part || part.matches("nav,header,.menu-list") || part.querySelector(`${LIVE},input,select,textarea`) || !seen(part)) continue;
       // An answer is said to the person who pressed for it. A bar that is always there, a clock say, is no message.
-      if (sum ? !keyed() : !came.some((x) => part?.contains(x))) continue;
       const text = tidy(part.textContent), kind = sum ? text : text.replace(/\d+/g, "");
+      // A note that is still there may get new words.
+      const again = told.has(part) && told.get(part)?.kind !== kind;
+      if (sum ? !keyed() : !again && !came.some((x) => part?.contains(x))) continue;
       if (text.length < 2 || text.length > 200 || (told.get(part)?.kind === kind && Date.now() - (told.get(part)?.at || 0) < 1500)) continue;
       told.set(part, { kind, at: Date.now() });
       say(text);

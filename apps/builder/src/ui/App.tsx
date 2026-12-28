@@ -1198,6 +1198,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           if (tgRun && step && step !== tgRun.step) { tgRun.step = step; pushTogether(); }
         },
         smoke: async (html, signal) => {
+          // The app as it was before the change, looked at again to tell what is new (engine.ts `makeEasy`): not what is on show next.
+          if (html === watchSource) return smokeRun(html, signal);
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
           if (live()) setRunning((r) => r && { ...r, step: "checking" });
           // Build together: the stage's sketch follows each version Builder tries.
@@ -1205,7 +1207,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const r = await smokeRun(html, signal);
           smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
-          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}) };
+          return { problems: r.problems, ...(r.seen ? { seen: r.seen } : {}), ...(r.ease ? { ease: r.ease } : {}) };
         },
         // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
         approve: (added, asks) => new Promise<boolean>((resolve) => {

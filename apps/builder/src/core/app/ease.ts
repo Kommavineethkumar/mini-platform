@@ -35,8 +35,15 @@ export interface EaseFinding {
   /** A selector for the part and those drawn like it, and how many of them there are. */
   sel?: string;
   reach?: number;
-  /** Colour variables that would read well there, in every theme it was too faint in. */
+  /**
+   * Colours that would read well there, in every theme it was too faint in: a colour variable, or how much of its own colour to
+   * keep in a mix with the text colour ("--danger 80"), so what is red stays red, or a
+   * fixed colour for a fixed ground. "solid": its own colour, not see-through.
+   */
   ok?: string[];
+  /** How many of the parts `sel` finds were too faint, and whether it is the words of an empty field or of a drawing. */
+  hits?: number;
+  part?: "placeholder" | "fill";
   /** Words beside a field with no name, and the sign on a button with none. */
   near?: string;
   glyph?: string;
@@ -67,6 +74,11 @@ export interface EaseConfig {
 export const EASE_LIMITS = { screens: 8, presses: 14, most: 80, budgetMs: 8000 } as const;
 /** Colours that follow light and dark, in the order they are tried for words that are too faint. */
 const TEXT_VARS = ["--muted", "--text", "--on-accent"] as const;
+/** Colours that say something: words in one of them keep some of it. */
+const TONE_VARS = ["--danger", "--accent"] as const;
+/** On a ground that is the same in light and in dark, words have one colour too. */
+const PLAIN_INKS = ["#1b1b1f", "#ffffff"] as const; // style-ok: words on a ground the app painted in one fixed colour
+const OK = /^(?:solid|--[a-z][a-z-]{0,30}|#[0-9a-f]{6}|(?:--[a-z][a-z-]{0,30}|#[0-9a-f]{6}) (?:85|70|55|40))$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A selector the frame may hand out: classes or an id, with a tag, and one part in it. It goes into a style rule. */
@@ -81,11 +93,12 @@ export function readEase(data: unknown): EaseReport | undefined {
     const kind = EASE_KINDS.find((k) => k === f.kind);
     if (!kind) return [];
     const sel = text(f.sel, 200), themes = (Array.isArray(f.themes) ? f.themes : []).filter((t): t is EaseTheme => t === "light" || t === "dark").slice(0, 2);
-    const ok = TEXT_VARS.filter((v) => Array.isArray(f.ok) && f.ok.includes(v));
+    const ok = (Array.isArray(f.ok) ? f.ok : []).filter((v): v is string => typeof v === "string" && OK.test(v)).slice(0, 8);
     return [{
       kind, what: text(f.what, 60) || "part", where: text(f.where, 60), tag: text(f.tag, 240),
       ...(text(f.note, 120) ? { note: text(f.note, 120) } : {}),
-      ...(kind === "contrast" ? { ratio: num(f.ratio, 21), need: f.need === 3 ? 3 : 4.5, themes } : {}),
+      ...(kind === "contrast" ? { ratio: num(f.ratio, 21), need: f.need === 3 ? 3 : 4.5, themes, hits: num(f.hits) } : {}),
+      ...(f.part === "placeholder" || f.part === "fill" ? { part: f.part } : {}),
       ...(SEL.test(sel) ? { sel, reach: num(f.reach) } : {}),
       ...(ok.length ? { ok } : {}),
       ...(text(f.near, 40) ? { near: text(f.near, 40) } : {}), ...(text(f.glyph, 4) ? { glyph: text(f.glyph, 4) } : {}), ...(f.inForm === true ? { inForm: true } : {}),
@@ -135,7 +148,7 @@ export function easeLine(r: EaseReport): string {
 }
 
 /** The script of the frame, called with the window and the app's store. `tabsOf` is screens.ts `screenTabs`, as source. */
-export const easeScript = (cfg: EaseConfig, tabsOf: string): string => `function(w,s){(${easeInFrame.toString()})(w,s,${JSON.stringify({ ...cfg, vars: TEXT_VARS })},(${tabsOf}))}`;
+export const easeScript = (cfg: EaseConfig, tabsOf: string): string => `function(w,s){(${easeInFrame.toString()})(w,s,${JSON.stringify({ ...cfg, vars: TEXT_VARS, tones: TONE_VARS, inks: PLAIN_INKS })},(${tabsOf}))}`;
 
 /**
  * Serialised into the frame: runs in the app's realm, after the runtime and before the app's script. It uses nothing from this
@@ -144,7 +157,7 @@ export const easeScript = (cfg: EaseConfig, tabsOf: string): string => `function
 function easeInFrame(
   win: Window & typeof globalThis,
   _store: unknown,
-  cfg: EaseConfig & { vars: readonly string[] },
+  cfg: EaseConfig & { vars: readonly string[]; tones: readonly string[]; inks: readonly string[] },
   tabsOf: (doc: Document, max: number) => HTMLElement[],
 ) {
   const doc = win.document;
@@ -292,7 +305,7 @@ function easeInFrame(
   };
   const tagOf = (el: Element) => { const c = el.cloneNode(false) as Element; c.removeAttribute(AT); return c.outerHTML.replace(/<\/[^>]*>$/, "").slice(0, 240); };
 
-  type Found = Record<string, unknown> & { kind: string; key: string; themes?: string[]; ok?: string[]; ratio?: number };
+  type Found = Record<string, unknown> & { kind: string; key: string; themes?: string[]; ok?: string[]; ratio?: number; hits?: number };
   const found = new Map<string, Found>();
   const add = (kind: string, el: Element, where: string, more: Record<string, unknown> = {}, by = selOf(el) || `${el.tagName}|${words(el)}`) => {
     const key = `${kind}|${by}`, had = found.get(key);
@@ -361,27 +374,50 @@ function easeInFrame(
     for (const layer of layers.reverse()) base = layer.flatMap((c) => base.map((b) => over(c, b))).slice(0, 24);
     return base;
   };
+  /** The colour a piece of css stands for where the page is now. */
+  const painted = (v: string): Rgba | null => {
+    const dot = doc.createElement("i");
+    dot.style.cssText = `position:absolute;visibility:hidden;color:${v}`;
+    doc.body.append(dot);
+    const c = colour(css(dot).color);
+    dot.remove();
+    return c;
+  };
+  const paintOf = (ok: string) => { const [c = "", part] = ok.split(" "); const own = c.startsWith("#") ? c : `var(${c})`; return part ? `color-mix(in srgb, ${own} ${part}%, var(--text))` : own; };
+  const hits = new Map<object, Set<Element>>();
+  /** Only the colours that read well on every part the rule would reach, in this theme: also those that had nothing wrong. */
+  const settle = () => {
+    for (const one of found.values()) {
+      if (one.kind !== "contrast" || !one.ok?.length || typeof one.sel !== "string") continue;
+      const parts = Array.from(doc.querySelectorAll(one.sel)).filter((el) => shown(el) && !el.closest(":disabled, [aria-disabled=true]")).slice(0, 24);
+      const grounds = parts.flatMap((el) => { const back = el.closest("svg") ? null : behind(up(el)); return back ? [{ back, fade: up(el).reduce((n, x) => n * Number.parseFloat(css(x).opacity || "1"), 1) }] : []; });
+      one.ok = one.ok.filter((v) => {
+        const c = v === "solid" ? null : painted(paintOf(v));
+        return c === null || grounds.every(({ back, fade }) => back.every((b) => ratioOf(over([c[0], c[1], c[2], c[3] * fade], b), b) >= Number(one.need)));
+      });
+    }
+  };
   const CUT = "script, style, template, noscript, [data-mini-jobs], dialog:not([open])";
   let texts = 0;
   /** Words of a part with their colour: page text, the words of a chart, what a field holds, and what it says while it is empty. */
   const inks = (root: Element) => {
-    const out: { el: Element; text: string; ink: string; size: number; weight: number; need?: number }[] = [];
+    const out: { el: Element; text: string; ink: string; size: number; weight: number; need?: number; part?: string }[] = [];
     for (const el of Array.from(root.querySelectorAll("*"))) {
       if (out.length >= 600) break;
       if (el.closest(CUT)) continue;
       const s = css(el);
-      const push = (text: string, ink = s.color, need?: number) => out.push({ el, text, ink, size: Number.parseFloat(s.fontSize), weight: Number(s.fontWeight), ...(need ? { need } : {}) });
+      const push = (text: string, ink = s.color, need?: number, part?: string) => out.push({ el, text, ink, size: Number.parseFloat(s.fontSize), weight: Number(s.fontWeight), ...(need ? { need } : {}), ...(part ? { part } : {}) });
       if (el.matches("input, textarea, select")) {
         const f = el as HTMLInputElement;
         if (/^(?:checkbox|radio|range|color|hidden|file|image)$/.test(f.type) || !shown(el)) continue;
         const value = el.matches("select") ? tidy((el as HTMLSelectElement).selectedOptions[0]?.text) : tidy(f.value);
-        if (value) push(value); else if (tidy(f.placeholder)) push(tidy(f.placeholder), css(el, "::placeholder").color);
+        if (value) push(value); else if (tidy(f.placeholder)) push(tidy(f.placeholder), css(el, "::placeholder").color, undefined, "placeholder");
         continue;
       }
       if (el.closest("select, svg, option")) {
         if (!/^(?:text|tspan)$/i.test(el.tagName) || (el.tagName.toLowerCase() === "text" && el.querySelector("tspan"))) continue;
         const r = el.getBoundingClientRect();
-        if (tidy(el.textContent) && shown(el) && r.width > 2) push(tidy(el.textContent), s.fill);
+        if (tidy(el.textContent) && shown(el) && r.width > 2) push(tidy(el.textContent), s.fill, undefined, "fill");
         continue;
       }
       const text = tidy(Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
@@ -395,10 +431,9 @@ function easeInFrame(
     return out;
   };
   const measure = (root: Element, where: string, theme: string) => {
-    const vars = css(doc.body ?? doc.documentElement);
     const all = inks(root);
     if (theme === "light") texts += all.length;
-    for (const { el, text, ink: said, size, weight, need: asked } of all) {
+    for (const { el, text, ink: said, size, weight, need: asked, part } of all) {
       if (el.closest(":disabled, [aria-disabled=true], [inert], [aria-hidden=true]") || (!asked && !/[\p{L}\p{N}]/u.test(text))) continue;
       const s = css(el);
       // Crossed out is meant to stand back; words filled with a picture have no one colour; a stroke round the words holds them.
@@ -409,7 +444,7 @@ function easeInFrame(
       if (!ink) continue;
       const fade = up(el).reduce((n, x) => n * Number.parseFloat(css(x).opacity || "1"), 1);
       const need = asked ?? (size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5);
-      const read = (c: Rgba, back: readonly Rgba[]) => Math.min(...back.map((b) => ratioOf(over([c[0], c[1], c[2], c[3] * fade], b), b)));
+      const read = (c: Rgba, back: readonly Rgba[], by = fade) => Math.min(...back.map((b) => ratioOf(over([c[0], c[1], c[2], c[3] * by], b), b)));
       const first = behind(up(el));
       if (!first || (read(ink, first) >= need && !el.closest("svg"))) continue;
       // Looked at where it stands: what is behind it may be a part that does not hold it (a bar under its number).
@@ -431,10 +466,24 @@ function easeInFrame(
       const back = fill ? base.map((b) => over([fill[0], fill[1], fill[2], strong], b)) : base;
       const ratio = read(ink, back);
       if (ratio >= need - 0.05) continue;
-      const ok = cfg.vars.filter((v) => { const c = colour(vars.getPropertyValue(v).trim()); return c !== null && c[3] > 0.9 && read(c, back) >= need; });
-      const key = `${selOf(el) || text}`;
-      const one = add("contrast", el, where, { what: text.slice(0, 60), ratio: Math.floor(ratio * 10) / 10, need, themes: [theme], ok }, key);
+      const same = (c: Rgba | null) => c !== null && [0, 1, 2].every((n) => Math.abs((c[n as 0] ?? 0) - ink[n as 0]) <= 1);
+      const strongest = Math.max(ink[0], ink[1], ink[2]), weakest = Math.min(ink[0], ink[1], ink[2]);
+      const hex = `#${[ink[0], ink[1], ink[2]].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
+      // A colour that says something keeps as much of itself as can be read. Grey words take the page's own quiet colour.
+      const tone = ink[3] < 0.98 || strongest - weakest < 40 ? "" : cfg.tones.find((v) => same(painted(`var(${v})`))) ?? hex;
+      const reads = (v: string) => { const c = painted(paintOf(v)); return c !== null && c[3] > 0.9 && read(c, back) >= need; };
+      const own = Number.parseFloat(s.opacity || "1");
+      const ok = [
+        ...(own < 1 && own > 0 && read(ink, back, fade / own) >= need ? ["solid"] : []),
+        ...(tone ? [85, 70, 55, 40].map((n) => `${tone} ${n}`) : []).filter(reads), ...cfg.vars.filter(reads), ...cfg.inks.filter(reads),
+      ];
+      const key = `${selOf(el) || text}${part ? `|${part}` : ""}`;
+      const one = add("contrast", el, where, { what: text.slice(0, 60), ratio: Math.floor(ratio * 10) / 10, need, themes: [theme], ok, ...(part ? { part } : {}) }, key);
       if (!one) continue;
+      const those = hits.get(one) ?? new Set<Element>();
+      those.add(el);
+      hits.set(one, those);
+      one.hits = those.size;
       if (!one.themes?.includes(theme)) one.themes?.push(theme);
       one.ok = (one.ok ?? []).filter((v) => ok.includes(v));
       one.ratio = Math.min(one.ratio ?? 21, Math.floor(ratio * 10) / 10);
@@ -518,6 +567,7 @@ function easeInFrame(
     rules();
     survey(root, where);
     for (const theme of ["light", "dark"]) { themed(theme); await wait(15); measure(root, where, theme); }
+    if ([...found.values()].some((f) => f.kind === "contrast")) for (const theme of ["dark", "light"]) { themed(theme); await wait(15); settle(); }
     themed("light");
   };
 
@@ -613,8 +663,7 @@ function easeInFrame(
       }
       const fresh = notes().filter((el) => { const t = tidy(el.textContent); return !notesBefore.has(t) && t.length >= 4 && t.length <= 200; });
       // The page's own help says it a moment later.
-      if (fresh.length) await wait(cfg.stepMs);
-      said.add(tidy(doc.querySelector("[data-mini-voice]")?.textContent));
+      for (let n = 0; n < 6 && fresh.some((el) => !said.has(tidy(el.textContent))); n++) { await wait(cfg.stepMs); said.add(tidy(doc.querySelector("[data-mini-voice]")?.textContent)); }
       for (const el of fresh) {
         const text = tidy(el.textContent);
         if (said.has(text)) continue;
