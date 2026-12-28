@@ -154,7 +154,7 @@ describe("the ready-made apps for a team", () => {
       expect(stage()).toMatch(/^With them/);
       await by.press("They want changes");
       await by.fill({ said: "Tuesdays only" });
-      expect(next()).toMatch(/Bluebird Roasters wants changes[^]*Tuesdays only/);
+      expect(next()).toMatch(/Bluebird Roasters wants changes[\s\S]*Tuesdays only/);
       // Another draft needs its own yes, also when the other company wrote it.
       await by.press("They sent one");
       await by.fill({ page: "https://example.com/coffee-2" });
@@ -172,13 +172,13 @@ describe("the ready-made apps for a team", () => {
       await by.fill({ ends: day(100), notice: "60", signedBy: "Lena Moss" });
       expect(by.text("#list-name")).toBe("1 signed contract");
       expect(stage()).toBe("Keep or cancel");
-      expect(next()).toMatch(/Without a word it goes on [^]*Signed .* by Lena Moss/);
+      expect(next()).toMatch(/Without a word it goes on [\s\S]*Signed .* by Lena Moss/);
       await by.press("Cancel it");
       await by.press("Copy the notice");
       expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toMatch(/We cancel the contract "Coffee for the office", signed on .*\d{4}/);
       await by.press("Close");
       await by.press("They were told");
-      expect(next()).toMatch(/^Ends [^]*We told them/);
+      expect(next()).toMatch(/^Ends [\s\S]*We told them/);
       await by.press("Add a promise");
       await by.fill({ duty: "Give back the machine", due: day(12) });
       await by.press("To do");
@@ -205,7 +205,7 @@ describe("the ready-made apps for a team", () => {
       await drawn();
       await by.press("Signed");
       const groups: Record<string, string[]> = {}; let at = "";
-      for (const li of win.document.querySelectorAll("#everything li")) if (li.classList.contains("part")) groups[(at = li.textContent)] = []; else groups[at]?.push(li.querySelector("strong")?.textContent ?? "");
+      for (const li of win.document.querySelectorAll("#everything li")) if (li.classList.contains("part")) { at = li.textContent ?? ""; groups[at] = []; } else groups[at]?.push(li.querySelector("strong")?.textContent ?? "");
       expect(groups).toEqual({ "Tell them we cancel": ["Printer"], "Keep or cancel": ["Alarm"], "It went on": ["Rent"], Running: ["Cleaning", "Secrets"], Over: ["Van"] });
       (win.document.querySelector(`[data-key="open ${rent}"]`) as unknown as HTMLElement).click();
       await drawn();
