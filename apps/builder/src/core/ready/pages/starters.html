@@ -165,7 +165,7 @@ function drawPeople() {
   const role = (part) => (s[part] || !me() || !may("edit", "starters", s.id) ? make("span", "person", face(s[part]), make("span", "", s[part] || "Nobody yet", make("span", "", `, ${part}`)))
     : taker("starters", s.id, "", s.name, () => changeAll("starters", [[s.id, { [part]: me() }]], `You are the ${part} of ${short(s.name)}`), part === "buddy" ? "Be the buddy" : "Be the lead", "", `${part} ${s.id}`));
   $("one-pair").replaceChildren(role("buddy"), role("lead"));
-  $("one-note").textContent = s.note;
+  $("one-note").replaceChildren(s.note ? mini.long(s.note) : "");
   $("one-note").hidden = !s.note;
   $("one-acts").replaceChildren(
     adder("Add a step", "", "steps", () => edit("steps", { given: { starter: s.id, due: daysTo(s.start) > 0 ? s.start : today(), by: "Somebody else" }, title: `A step for ${s.name}` }), "add"),

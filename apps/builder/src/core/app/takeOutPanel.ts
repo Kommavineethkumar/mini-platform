@@ -3,6 +3,7 @@
 // `mini.print`'s own (print.ts); recordsPanel.ts has the window itself and hands it over as `ui`.
 //
 // One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
+import { longPaper } from "./longText";
 import type { recordBulk } from "./bulk";
 import type { PanelUi } from "./bulkPanel";
 import type { printer } from "./print";
@@ -58,6 +59,7 @@ export const PAPER_CSS = [
   `${P} dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}`,
   `${P} .shots{display:flex;flex-wrap:wrap;gap:8px}${P} .shots img{max-width:210px;max-height:210px}`, // style-ok: on paper
   `${P} img{display:block;max-width:100%;max-height:300px;margin-top:4px;border-radius:4px;break-inside:avoid}`, // style-ok: on paper
+  longPaper(P),
 ].join("");
 
 /** Some records to choose from, in the order they are shown: the ticked ones, the ones that match, all of them. */
@@ -111,6 +113,9 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
   const filled = (f: TableField, v: unknown) => !tools.blank(v) && !(f.type === "yesno" && v !== true);
   const kind = (f: TableField) => (f.type === "number" ? "n" : f.type === "date" || f.type === "datetime" ? "d" : f.type === "url" || f.type === "email" ? "u" : f.type === "long" ? "l" : "");
 
+  /** Its headings, lists and names, and each link with its address behind it. */
+  const long = (f: TableField, v: unknown) => (f.type === "long" && typeof v === "string" && v ? io.long?.(v) : undefined);
+
   /** Puts the picture there, in place of its name. */
   const load = async (img: HTMLImageElement, file: unknown) => {
     try {
@@ -146,7 +151,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
         const sums = new Map(p.records.length > 1 && rows.length === p.records.length ? fields.flatMap((f) => { const got = tools.adding(p.t, f) === "sum" ? tools.total(f.name, rows) : null; return got?.count && got.sum !== null ? [[f, got.sum] as const] : []; }) : []);
         return el("div", { class: "part" }, ...title, el("table", {},
           el("thead", {}, el("tr", {}, ...fields.map((f) => el("th", { scope: "col", ...names(f) }, label(f))))),
-          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), says(f, r[f.name])))))),
+          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), long(f, r[f.name]) ?? says(f, r[f.name])))))),
             sums.size > 0 && el("tr", { class: "sum" }, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row" }, "Total") : el("td", names(f), sums.has(f) ? says(f, sums.get(f)) : "")))))));
       }
       return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, single ? null : el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
@@ -162,7 +167,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
         const picture = shots.length > 0 ? el("img", { alt: "" }) : null;
         if (picture) pictures?.(picture, shots[0]);
         const words = bulk.show(f, v);
-        return el("div", { class: picture || f.type === "long" || words.length > 90 ? `whole${f.type === "long" ? " l" : ""}` : "" }, el("dt", {}, label(f)), el("dd", {}, ...(picture ? [picture, el("span", {}, words)] : [words])));
+        return el("div", { class: picture || f.type === "long" || words.length > 90 ? `whole${f.type === "long" ? " l" : ""}` : "" }, el("dt", {}, label(f)), el("dd", {}, ...(picture ? [picture, el("span", {}, words)] : [long(f, v) ?? words])));
       })))));
     });
     // style-ok: the numbers of the pages, in ink on paper
