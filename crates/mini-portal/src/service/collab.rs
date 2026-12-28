@@ -725,8 +725,9 @@ fn send_with_limit(
     }
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
     let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
-    // Scope-wide notifications also reach uninvited members and replay readers.
-    if walkthrough || shown || role.as_ref().is_some_and(collab_roles::Made::quiet) || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
+    // Scope-wide notifications also reach uninvited members and replay readers. Made app rooms
+    // can acquire narrower levels later; even old unprotected events must not carry the records.
+    if walkthrough || shown || collab_roles::may_have_levels(p) || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     let mut draft = room.draft(user, data);

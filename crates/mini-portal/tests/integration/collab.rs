@@ -1484,7 +1484,7 @@ fn a_made_apps_levels_hold_for_every_writer() {
     assert_eq!((can(&vera), can(&c.rahul)), ("manage".into(), "view".into()));
 }
 
-/// The notice of a change goes to the whole workspace, so once an app has levels it says that something changed and not what.
+/// A notice goes to the workspace and can be replayed after access changes. It never carries made-app records.
 #[test]
 fn a_made_apps_changes_are_not_told_to_who_may_not_see_them() {
     let p = start();
@@ -1501,6 +1501,54 @@ fn a_made_apps_changes_are_not_told_to_who_may_not_see_them() {
         let e = stream.next_event(WAIT).expect("a notice of every change");
         if e.event == "collab.ops" { told.push(e.data); }
     }
-    assert!(told[1].contains("open to all"), "{}", told[1]);
+    for notice in &told {
+        let event: Value = serde_json::from_str(notice).unwrap();
+        assert!(event["data"].get("ops").is_none(), "{notice}");
+    }
+    assert!(told[1].contains("ab12cd.t-leads") && !told[1].contains("open to all"), "{}", told[1]);
     assert!(told[3].contains("ab12cd.t-leads") && !told[3].contains("for a few"), "{}", told[3]);
+}
+
+#[test]
+fn made_app_replay_does_not_reveal_records_after_levels_change() {
+    let p = start();
+    let c = crew(&p);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let base = p.ok(p.get(&events, &c.lena))["cursor"].as_u64().unwrap();
+    let at = |name: &str| format!("/orgs/{}/collab/workspace/{}/local.crm/ab12cd.{name}", c.w.org, c.w.eng);
+    let (control, leads) = (at("sharing"), at("t-leads"));
+    let set = |room: &str, id: &str, value: Value| {
+        let r = p.ok(ops(&p, room, &c.rahul, json!([{"op":"set","id":id,"value":value}])));
+        assert_eq!(r["applied"].as_array().unwrap().len(), 1, "{r}");
+    };
+    // Even before a sharing row or levels exist, the record might need protection later.
+    set(&leads, "r1", json!({"name":"before levels"}));
+    set(&control, "sharing", json!({"on":true,"by":{"id":c.rahul_id},"at":1}));
+    set(&control, "roles", json!({"all":"none","owner":{"id":c.rahul_id}}));
+    set(&leads, "r2", json!({"name":"after levels"}));
+    // A protected control write and removal of levels in a single request must also be compact.
+    let r = p.ok(ops(&p, &control, &c.rahul, json!([
+        {"op":"set","id":"role-fake","value":{"can":"view","name":"fictional role detail"}},
+        {"op":"del","id":"roles"}
+    ])));
+    assert_eq!(r["applied"].as_array().unwrap().len(), 2, "{r}");
+    set(&control, "roles", json!({"all":"none","owner":{"id":c.rahul_id}}));
+    assert_eq!(p.get(&leads, &c.lena).0, 403);
+    let poll = p.ok(p.get(&format!("{events}?since={base}&limit=100"), &c.lena));
+    let heard: Vec<&Value> = poll["events"].as_array().unwrap().iter().filter(|e| e["type"] == "collab.ops").collect();
+    assert_eq!(heard.len(), 6, "{poll}");
+    for notice in heard {
+        assert!(notice["data"].get("ops").is_none(), "{notice}");
+        let wire = notice.to_string();
+        assert!(!wire.contains("before levels") && !wire.contains("after levels") && !wire.contains("fictional role detail"), "{wire}");
+    }
+    // The authorised read still retrieves the exact records, and an ordinary app keeps inline events.
+    let read = p.ok(p.get(&leads, &c.rahul));
+    assert_eq!(read["entries"]["r1"]["value"]["name"], "before levels");
+    assert_eq!(read["entries"]["r2"]["value"]["name"], "after levels");
+    let ordinary = room(&c, "ordinary-inline");
+    let r = p.ok(ops(&p, &ordinary, &c.rahul, json!([{"op":"set","id":"r1","value":{"name":"ordinary value"}}])));
+    assert_eq!(r["applied"].as_array().unwrap().len(), 1, "{r}");
+    let poll = p.ok(p.get(&format!("{events}?since={base}&limit=100"), &c.lena));
+    assert!(poll["events"].as_array().unwrap().iter().any(|e| e["type"] == "collab.ops" && e["data"].get("ops").is_some() && e.to_string().contains("ordinary value")), "{poll}");
 }
