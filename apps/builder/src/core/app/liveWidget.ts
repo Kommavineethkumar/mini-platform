@@ -106,7 +106,7 @@ export function liveManifest(ns: string, name: string, tables: readonly TableSpe
       action: cfg.action, sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60, placements: ["dashboard", "sidebar"], detail: { view: "main" },
       options: [{ id: "show", label: "What it shows", kind: "choice", title: true, choices: [{ value: NOW, label: "What matters now" }, ...cfg.views.map((v) => ({ value: v.id, label: v.label }))] }],
       // Made-up rows in the app's own words, so the gallery shows what it will look like and nobody's records.
-      preview: { kind: "list", title, value: 3, items: [1, 2, 3].map((n) => ({ title: `${one} ${n}`.slice(0, 60), ...(first.dates.length ? { subtitle: ["Today", "Tomorrow", "Next week"][n - 1] } : {}), ...(open.length ? { badge: (open[(n - 1) % open.length] ?? "").slice(0, 24) } : {}) })) },
+      preview: { kind: "list", title, value: 3, subtitle: first.status ? "open" : first.dates.length ? "coming up" : "in all", items: [1, 2, 3].map((n) => ({ title: `${one} ${n}`.slice(0, 60), ...(first.dates.length ? { subtitle: ["Today", "Tomorrow", "Next week"][n - 1] } : {}), ...(open.length ? { badge: (open[(n - 1) % open.length] ?? "").slice(0, 24) } : {}) })) },
     },
   };
 }
@@ -215,7 +215,7 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
         const list = upcoming();
         if (!list.length) return nothing(`No ${spec.many} coming up.`, "calendar");
         const names = t.dates.length > 1;
-        return { kind: "list", ...head, value: list.length, items: list.slice(0, cfg.rows).map(({ r, w }) => row(r, [said(w, names), names ? "" : fact(r)].filter(Boolean).join(", "), w.on ? { tint: "accent" } : {})), glance: { text: `${list.length} coming up`, icon: "calendar" }, ...old };
+        return { kind: "list", ...head, value: list.length, subtitle: "coming up", items: list.slice(0, cfg.rows).map(({ r, w }) => row(r, [said(w, names), names ? "" : fact(r)].filter(Boolean).join(", "), w.on ? { tint: "accent" } : {})), glance: { text: `${list.length} coming up`, icon: "calendar" }, ...old };
       }
       if (kind === "open") {
         const list = rows.filter((r) => !finished(r)).map((r) => ({ r, w: when(r) }));
@@ -223,10 +223,10 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
         // Late ones first, then by date, then the newest.
         list.sort((a, b) => Number(b.w?.late ?? false) - Number(a.w?.late ?? false) || (a.w && b.w ? (a.w.at < b.w.at ? -1 : a.w.at > b.w.at ? 1 : 0) : Number(!!b.w) - Number(!!a.w)) || b.r.createdAt - a.r.createdAt);
         const late = list.filter((x) => x.w?.late).length;
-        return { kind: "list", ...head, value: list.length, items: list.slice(0, cfg.rows).map(({ r, w }) => row(r, w ? said(w, true) : fact(r), w?.late ? { tint: "warn" } : {})), glance: { text: late ? `${late} late` : `${list.length} open`, icon: "list", ...(late ? { tint: "warn" } : {}) }, ...old };
+        return { kind: "list", ...head, value: list.length, subtitle: late ? `open, ${late} late` : "open", items: list.slice(0, cfg.rows).map(({ r, w }) => row(r, w ? said(w, true) : fact(r), w?.late ? { tint: "warn" } : {})), glance: { text: late ? `${late} late` : `${list.length} open`, icon: "list", ...(late ? { tint: "warn" } : {}) }, ...old };
       }
       const list = [...rows].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
-      return { kind: "list", ...head, value: list.length, items: list.slice(0, cfg.rows).map((r) => row(r, shared && typeof r.addedBy === "string" && r.addedBy ? tools.text(r.addedBy, 60, false) : fact(r), r.createdAt > 0 ? { time: r.createdAt } : {})), glance: { text: `${list.length} in all`, icon: "list" }, ...old };
+      return { kind: "list", ...head, value: list.length, subtitle: "in all", items: list.slice(0, cfg.rows).map((r) => row(r, shared && typeof r.addedBy === "string" && r.addedBy ? tools.text(r.addedBy, 60, false) : fact(r), r.createdAt > 0 ? { time: r.createdAt } : {})), glance: { text: `${list.length} in all`, icon: "list" }, ...old };
     },
   };
 }

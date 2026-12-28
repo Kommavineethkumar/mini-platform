@@ -1995,6 +1995,7 @@
           "kind": "list",
           "title": "Customers",
           "value": 3,
+          "subtitle": "coming up",
           "items": [
             {
               "title": "Customer 1",
