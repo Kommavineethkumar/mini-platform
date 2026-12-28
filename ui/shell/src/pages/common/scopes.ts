@@ -15,7 +15,7 @@ export const scopeParam = scopeKey;
 
 const ADMIN = new Set(["owner", "admin"]);
 
-interface Found { account?: AccountNode; orgRole?: string; orgName?: string; wsName?: string; wsRole?: string; local: boolean; projectName?: string; projectRole?: string }
+interface Found { account?: AccountNode; orgRole?: string; orgName?: string; wsName?: string; wsRole?: string; local: boolean; projectName?: string; projectRole?: string; /** The open project is another workspace's, shared with this one. */ shared?: boolean }
 
 /** Locate the active workspace (and project) in the tree. */
 export function findActive(tree: ContextsTree | undefined): Found | undefined {
@@ -29,7 +29,7 @@ export function findActive(tree: ContextsTree | undefined): Found | undefined {
       for (const ws of org.workspaces) {
         if (ws.id === a.workspace) {
           const p = a.project ? ws.projects.find((x) => x.id === a.project) : undefined;
-          return { local: false, account: acct, orgRole: org.role, orgName: org.name, wsName: ws.name, wsRole: ws.role, projectName: p?.name, projectRole: p?.role };
+          return { local: false, account: acct, orgRole: org.role, orgName: org.name, wsName: ws.name, wsRole: ws.role, projectName: p?.name, projectRole: p?.role, shared: !!p?.sharedFrom };
         }
       }
     }
@@ -51,7 +51,7 @@ export function installScopes(tree: ContextsTree | undefined): ScopeOption[] {
     disabled: wsAdmin ? undefined : "Needs a workspace admin.",
   });
   if (a.project) {
-    const pm = wsAdmin || f.projectRole === "manager";
+    const pm = (f.shared ? orgAdmin : wsAdmin) || f.projectRole === "manager";
     out.push({
       value: `project:${a.project}`, scope: { kind: "project", id: a.project },
       label: "This project", hint: f.projectName ? `Everyone on ${f.projectName}.` : "Everyone on this project.",
@@ -146,7 +146,7 @@ export function canSelfApprove(account: AccountNode | undefined, ps: PublishScop
     for (const ws of org.workspaces) {
       if (ps.scope.kind === "workspace" && ws.id === ps.scope.id) return admin || ws.role === "admin";
       for (const p of ws.projects) {
-        if (ps.scope.kind === "project" && p.id === ps.scope.id) return admin || ws.role === "admin" || p.role === "manager";
+        if (ps.scope.kind === "project" && p.id === ps.scope.id) return admin || (ws.role === "admin" && !p.sharedFrom) || p.role === "manager";
       }
     }
   }

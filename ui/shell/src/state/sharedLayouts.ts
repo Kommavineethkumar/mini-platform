@@ -98,7 +98,7 @@ export function teamTargets(tree: ContextsTree | null): TeamTarget[] {
   const wsAdmin = orgAdmin || ws.role === "admin";
   const out: TeamTarget[] = [{ level: "workspace", id: ws.id, name: ws.name, account: acct.id, org: org.id, canManage: wsAdmin }];
   const pj = act.project ? ws.projects.find((p) => p.id === act.project) : undefined;
-  if (pj) out.push({ level: "project", id: pj.id, name: pj.name, account: acct.id, org: org.id, canManage: wsAdmin || pj.role === "manager" });
+  if (pj) out.push({ level: "project", id: pj.id, name: pj.name, account: acct.id, org: org.id, canManage: (pj.sharedFrom ? orgAdmin : wsAdmin) || pj.role === "manager" });
   return out;
 }
 
