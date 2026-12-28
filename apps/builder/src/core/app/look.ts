@@ -1,5 +1,5 @@
 // The style of one generated app (docs/design/builder-app-kit.md). The model's whole style choice is a few words on the
-// plan's STYLE line: a layout, an accent, a density, a display face, a ground and a shape. Each is checked against a table below (the accent
+// plan's STYLE line: a layout, an accent, a density and a display face, and `soft` for the look new apps have. Each is checked against a table below (the accent
 // may instead be the person's own colour, as one checked #rrggbb), and code writes every value from them: the accent and the text on it in light and dark, the spacing and control sizes, the
 // heading face and the page width. The kit (kit.ts) is the base every new app gets in full; this module's CSS comes
 // after it and only sets the variables the kit reads and the heading face.
@@ -18,29 +18,22 @@
 export const LAYOUTS = ["focus", "list-detail", "board", "dashboard", "canvas"] as const;
 export const ACCENTS = ["blue", "teal", "rust", "red"] as const;
 export const DENSITIES = ["regular", "compact"] as const;
-export const DISPLAYS = ["sans", "book", "rounded", "mono", "strong"] as const;
-/** The faces an app style of a place may set (core/vibe/styles.ts): the server takes only these (service/vibe.rs `DISPLAYS`). */
-export const HOUSE_DISPLAYS = ["sans", "book", "rounded"] as const;
-/** What the app sits on: Mini's own surfaces, those tinted with its colour, warm paper, or a band of its colour behind the header. */
-export const GROUNDS = ["plain", "tint", "paper", "band"] as const;
-/** How round its corners are. */
-export const SHAPES = ["soft", "crisp", "round"] as const;
+/** Also the faces an app style of a place may set (core/vibe/styles.ts): the server takes only these (service/vibe.rs `DISPLAYS`). */
+export const DISPLAYS = ["sans", "book", "rounded"] as const;
+/** Marks the soft look. The other words are what a few days of apps had in its place, each with a page of another kind: they are drawn soft too. */
+const SOFT_WORDS: readonly string[] = ["soft", "plain", "tint", "paper", "band", "crisp", "round"];
 
 export type Layout = (typeof LAYOUTS)[number];
 export type Accent = (typeof ACCENTS)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Display = (typeof DISPLAYS)[number];
-export type HouseDisplay = (typeof HOUSE_DISPLAYS)[number];
-export type Ground = (typeof GROUNDS)[number];
-export type Shape = (typeof SHAPES)[number];
 /** A colour the person named, as `#rrggbb` (lower case). */
 export type Hex = `#${string}`;
 /**
- * `ground` and `shape` go together: an app with both is drawn with the kit's newer look (kitLook.ts), and one made before them has
- * neither and stays as it was. `of` is the id of the app style it was made in (core/vibe/styles.ts), so whoever checks the app
- * later knows which.
+ * `soft`: drawn with the kit's soft look (kitLook.ts), as every new app is. One made before it has no such word and stays as it was.
+ * `of` is the id of the app style it was made in (core/vibe/styles.ts), so whoever checks the app later knows which.
  */
-export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display; ground?: Ground; shape?: Shape; of?: string };
+export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display; soft?: true; of?: string };
 
 export const DEFAULT_STYLE: Style = { layout: "focus", accent: "blue", density: "regular", display: "sans" };
 
@@ -92,30 +85,68 @@ const mixHex = (a: string, b: string, t: number): Hex =>
  * far as it takes for the same bars the four named accents meet: 4.5:1 as text on every surface and on its own soft fill,
  * and 4.5:1 for the text on it.
  */
-export function fitAccent(hex: Hex, theme: "light" | "dark", surfaces: readonly string[] = ACCENT_SURFACES[theme]): readonly [accent: Hex, on: string] {
+export function fitAccent(hex: Hex, theme: "light" | "dark"): readonly [accent: Hex, on: string] {
   const toward = theme === "light" ? "#000000" : "#ffffff"; // style-ok: a colour for the generated app, not Mini
   for (let step = 0; step <= 20; step += 1) {
     const fill = step === 0 ? hex : mixHex(toward, hex, step / 20);
     const on = onAccent(fill);
-    const reads = contrast(on, fill) >= 4.5 && surfaces.every((s) => contrast(fill, s) >= 4.5 && contrast(fill, mixHex(fill, s, 0.12)) >= 4.5);
+    const reads = contrast(on, fill) >= 4.5 && ACCENT_SURFACES[theme].every((s) => contrast(fill, s) >= 4.5 && contrast(fill, mixHex(fill, s, 0.12)) >= 4.5);
     if (reads) return [fill, on];
   }
   return [toward as Hex, onAccent(toward)];
 }
 
-/** The page, the cards, the lines and the small text of a ground, for one theme. Null keeps Mini's own. */
-export interface Surfaces { page: Hex; card: Hex; border: Hex; muted?: Hex }
+// ---- the soft look's colours ----------------------------------------------------------------------
+
+/** Lightness, chroma and hue as the eye sees them (OKLCH), so the same numbers look equally soft in every hue. */
+function lchOf(hex: string): [l: number, c: number, h: number] {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const x = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), y = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), z = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const u = 1.9779984951 * x - 2.428592205 * y + 0.4505937099 * z, v = 0.0259040371 * x + 0.7827717662 * y - 0.808675766 * z;
+  return [0.2104542553 * x + 0.793617785 * y - 0.0040720468 * z, Math.hypot(u, v), Math.atan2(v, u)];
+}
+/** The colour of those three; one a screen cannot show loses chroma until it can. */
+function lch(l: number, c: number, h: number): Hex {
+  const u = c * Math.cos(h), v = c * Math.sin(h);
+  const x = (l + 0.3963377774 * u + 0.2158037573 * v) ** 3, y = (l - 0.1055613458 * u - 0.0638541728 * v) ** 3, z = (l - 0.0894841775 * u - 1.291485548 * v) ** 3;
+  const rgb = [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z];
+  if (c > 0.002 && rgb.some((n) => n < -0.0005 || n > 1.0005)) return lch(l, c * 0.95, h);
+  return `#${rgb.map((n) => Math.min(1, Math.max(0, n))).map((n) => Math.round(255 * (n <= 0.0031308 ? n * 12.92 : 1.055 * n ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * One colour in the tones that Mini's app icons are drawn in (static/skills/draw-app-icon, "Tones"): `light` for the soft fills,
+ * `mid` and `strong` for shapes and bars, `deep` for what is drawn or written on `light`. `strong` can be told from a card (3:1) and
+ * `deep` can be read on `light` (4.5:1). At night they keep their order and `light` is the darkest. A greyish colour stays greyish.
+ */
+export interface Tones { light: Hex; mid: Hex; strong: Hex; deep: Hex }
+export interface SoftColours extends Tones { page: Hex; card: Hex; border: Hex; pale: Hex; accent: Hex; on: string; lit: Hex }
 /* style-ok: colours for the generated app, not Mini */
-export function surfacesFor(ground: Ground | undefined, accent: Hex, theme: "light" | "dark"): Surfaces | null {
-  if (ground === "tint")
-    return theme === "light"
-      ? { page: mixHex(accent, "#ffffff", 0.07), card: "#ffffff", border: mixHex(accent, "#ffffff", 0.18) } // style-ok
-      : { page: mixHex(accent, "#0c0c0f", 0.08), card: mixHex(accent, "#18181c", 0.1), border: mixHex(accent, "#2a2a31", 0.18) }; // style-ok
-  if (ground === "paper")
-    return theme === "light"
-      ? { page: "#f6f1e7", card: "#fffdf8", border: "#e4dccb", muted: "#5f5747" } // style-ok
-      : { page: "#15120e", card: "#1f1b15", border: "#373026", muted: "#b9ae9b" }; // style-ok
-  return null;
+export function softColours(hex: Hex, theme: "light" | "dark"): SoftColours {
+  const [l, c, h] = lchOf(hex), k = Math.min(1, c / 0.1), day = theme === "light";
+  /** From lightness `from`, darker by day and lighter at night only as far as `reads` asks. */
+  const until = (from: number, chroma: number, reads: (x: Hex) => boolean): Hex => {
+    for (let step = 0; step < 60; step += 1) {
+      const at = from + (day ? -0.01 : 0.01) * step;
+      if (at <= 0 || at >= 1) break;
+      const x = lch(at, chroma, h);
+      if (reads(x)) return x;
+    }
+    return day ? "#000000" : "#ffffff"; // style-ok
+  };
+  const card = day ? ("#ffffff" as Hex) : lch(0.225, 0.009 * k, h); // style-ok
+  const page = day ? lch(0.982, 0.006 * k, h) : lch(0.172, 0.006 * k, h);
+  const light = day ? lch(0.91, 0.06 * k, h) : lch(0.37, 0.07 * k, h);
+  const mid = day ? lch(0.79, 0.125 * k, h) : lch(0.56, 0.12 * k, h);
+  const strong = until(day ? 0.67 : 0.7, 0.17 * k, (x) => contrast(x, card) >= 3);
+  const deep = until(day ? 0.42 : 0.88, (day ? 0.12 : 0.06) * k, (x) => contrast(x, light) >= 4.5);
+  const border = day ? lch(0.93, 0.012 * k, h) : lch(0.31, 0.016 * k, h);
+  const pale = mixHex(light, card, 0.55);
+  const reads = (x: Hex) => contrast(onAccent(x), x) >= 4.5 && [page, card, pale].every((on) => contrast(x, on) >= 4.5);
+  const accent = until(day ? Math.min(l, 0.64) : Math.max(l, 0.74), Math.min(c, day ? 0.19 : 0.13), reads), on = onAccent(accent);
+  // The main button's lighter edge: as much light as its words allow.
+  const [al, ac] = lchOf(accent), lit = [0.06, 0.045, 0.03, 0.015].map((n) => lch(Math.min(0.98, al + n), ac, h)).find((x) => contrast(x, on) >= 4.5) ?? accent;
+  return { light, mid, strong, deep, page, card, border, pale, accent, on, lit };
 }
 
 /** Spacing and control sizes the kit reads (each with today's value as its fallback, so `regular` changes nothing). */
@@ -128,22 +159,16 @@ export const DENSITY_VARS: Readonly<Record<Density, string>> = {
 export const DISPLAY_FACES: Readonly<Record<Display, string | null>> = {
   sans: null,
   book: '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif',
-  mono: 'ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace',
-  strong: null,
   rounded: 'ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Hiragino Maru Gothic ProN",system-ui,sans-serif',
 };
 
-/** The corners the kit reads (each with the `soft` value as its fallback). */
-export const SHAPE_VARS: Readonly<Record<Shape, string>> = {
-  soft: "--r-panel:14px;--r-control:10px;--r-field:10px;--r-tag:999px",
-  crisp: "--r-panel:4px;--r-control:4px;--r-field:4px;--r-tag:4px",
-  round: "--r-panel:22px;--r-control:999px;--r-field:14px;--r-tag:999px",
-};
+/** The corners of the soft look, round as an icon's (the kit reads each with the older, smaller value as its fallback). */
+const SOFT_CORNERS = "--r-panel:22px;--r-control:12px;--r-field:12px;--r-tag:999px";
 
 /** The page column: 760px for one task, 1040px where two things sit side by side. */
 export const LAYOUT_WIDTH: Readonly<Record<Layout, number>> = { focus: 760, "list-detail": 1040, board: 1040, dashboard: 1040, canvas: 1040 };
-/** The same with the newer look, where the wide layouts use more of a desktop window. */
-export const LOOK_WIDTH: Readonly<Record<Layout, number>> = { focus: 760, "list-detail": 1120, board: 1240, dashboard: 1160, canvas: 1240 };
+/** The same in the soft look, where a board and a canvas use more of a desktop window. */
+export const SOFT_WIDTH: Readonly<Record<Layout, number>> = { ...LAYOUT_WIDTH, board: 1200, canvas: 1200 };
 
 const STYLE_OF = /^@[a-z0-9-]{1,40}$/;
 const pick = <T extends string>(words: readonly string[], table: readonly T[], fallback: T): T =>
@@ -162,85 +187,60 @@ export function parseStyle(line: string | undefined, base: Style = DEFAULT_STYLE
     .split(/[\s,|;:]+/)
     .filter(Boolean);
   const of = words.find((w) => STYLE_OF.test(w))?.slice(1) ?? base.of;
-  const looks = words.some((w) => (GROUNDS as readonly string[]).includes(w) || (SHAPES as readonly string[]).includes(w)) || base.ground !== undefined;
+  const soft = base.soft || words.some((w) => SOFT_WORDS.includes(w));
   return {
     layout: pick(words, LAYOUTS, base.layout),
     accent: (words.find((w) => isHex(w)) as Hex | undefined) ?? pick<Accent | Hex>(words, ACCENTS, base.accent),
     density: pick(words, DENSITIES, base.density),
     display: pick(words, DISPLAYS, base.display),
-    ...(looks ? { ground: pick(words, GROUNDS, base.ground ?? "plain"), shape: pick(words, SHAPES, base.shape ?? "soft") } : {}),
+    ...(soft ? { soft: true as const } : {}),
     ...(of ? { of } : {}),
   };
 }
 
-/** `"focus blue regular sans plain soft"`: the STYLE line's value, and the marker's. The last two only where the style has them. */
+/** `"focus blue regular sans soft"`: the STYLE line's value, and the marker's. */
 export function styleLine(style: Style): string {
-  return `${style.layout} ${style.accent} ${style.density} ${style.display}${style.ground ? ` ${style.ground} ${style.shape ?? "soft"}` : ""}${style.of ? ` @${style.of}` : ""}`;
+  return `${style.layout} ${style.accent} ${style.density} ${style.display}${style.soft ? " soft" : ""}${style.of ? ` @${style.of}` : ""}`;
 }
 
 const accentVars = ([accent, on]: readonly [string, string]) =>
   `--accent:${accent};--on-accent:${on};--accent-soft:color-mix(in srgb,${accent} 12%,transparent)`;
 
+function softVars(accent: Accent | Hex, theme: "light" | "dark"): string {
+  // One hue in both themes: a named accent's dark colour is its light one again.
+  const c = softColours(isHex(accent) ? accent : (ACCENT_COLOURS[accent].light[0] as Hex), theme);
+  return [
+    `--accent:${c.accent};--on-accent:${c.on};--accent-soft:${c.pale};--accent-lit:${c.lit}`,
+    `--accent-light:${c.light};--accent-mid:${c.mid};--accent-strong:${c.strong};--accent-deep:${c.deep}`,
+    `--page:${c.page};--card:${c.card};--border:${c.border}`,
+    // Shadows are the colour itself by day and plain dark at night; what is raised in a trough is a card by day and lighter at night.
+    theme === "light" ? `--soft-shade:${c.deep};--soft-raised:${c.card}` : `--soft-shade:#000000;--soft-raised:${c.light}`, // style-ok
+  ].join(";");
+}
+
 /** The CSS for one style, written from the tables above only. It comes after the kit and sets what the kit reads. */
 export function styleCss(input: Style): string {
   const style = parseStyle(styleLine(input)); // a value outside the tables (from untyped code) falls back, never reaches CSS
-  const { ground, shape } = style;
-  const theme = (name: "light" | "dark"): string => {
-    // A person's own colour is fitted to each theme (`fitAccent`); the four named accents have a tested pair for each, kept
-    // wherever it reads on the app's ground too.
-    const pair = isHex(style.accent) ? null : ACCENT_COLOURS[style.accent as Accent];
-    const on = surfacesFor(ground, isHex(style.accent) ? style.accent : (ACCENT_COLOURS[style.accent as Accent].light[0] as Hex), name);
-    const fitted = fitAccent((pair ? pair[name][0] : style.accent) as Hex, name, on ? [on.page, on.card] : undefined);
-    const chosen = pair && (!on || fitted[0] === pair[name][0]) ? pair[name] : fitted;
-    const accent = accentVars(chosen) + (ground ? `;${leadVars(chosen, name)}` : "");
-    return on ? `${accent};--page:${on.page};--card:${on.card};--border:${on.border}${on.muted ? `;--muted:${on.muted}` : ""}` : accent;
-  };
-  const face = DISPLAY_FACES[style.display], width = (ground ? LOOK_WIDTH : LAYOUT_WIDTH)[style.layout];
-  // With the newer look the heading face is also the face of its large numbers.
-  const faced = ground ? "h1,h2,.result>strong,.stat-row strong" : "h1,h2";
+  const { accent, soft } = style;
+  // A person's own colour is fitted to each theme (`fitAccent`); the four named accents have a tested pair for each.
+  const theme = (name: "light" | "dark"): string => (soft ? softVars(accent, name) : accentVars(isHex(accent) ? fitAccent(accent, name) : ACCENT_COLOURS[accent][name]));
+  const face = DISPLAY_FACES[style.display], width = (soft ? SOFT_WIDTH : LAYOUT_WIDTH)[style.layout];
+  // In the soft look the heading face is also the face of its large numbers.
+  const faced = soft ? "h1,h2,.result>strong,.stat-row strong" : "h1,h2";
   return [
-    `body{${theme("light")};--page-max:${width}px;${DENSITY_VARS[style.density]}${ground ? `;${SHAPE_VARS[shape ?? "soft"]}` : ""}}`,
+    `body{${theme("light")};--page-max:${width}px;${DENSITY_VARS[style.density]}${soft ? `;${SOFT_CORNERS}` : ""}}`,
     `:root.dark body,:root[data-theme="dark"] body{${theme("dark")}}`,
     `@media (prefers-color-scheme:dark){:root:not(.light):not([data-theme="light"]) body{${theme("dark")}}}`,
     ...(face ? [`${faced}{font-family:${face}}`] : []),
-    ...(style.display === "strong" ? [`${faced}{font-weight:800;letter-spacing:-.035em}`] : []),
-    ...(ground === "band" ? BAND_CSS : []),
   ].join("\n");
 }
 
 /**
- * The one large fill of an app: the header's band and the `.lead-panel` (kitLook.ts). In light it is the accent; in dark the accent is
- * a light colour, too bright for a whole band, so the fill is a deep shade of it and the button on it keeps the accent.
- */
-function leadVars([accent, on]: readonly [string, string], theme: "light" | "dark"): string {
-  if (theme === "light") return `--lead:${accent};--on-lead:${on};--lead-cta:${on};--on-lead-cta:${accent}`;
-  return `--lead:${mixHex(accent, "#0e0e12", 0.3)};--on-lead:#f8f8fa;--lead-cta:${accent};--on-lead-cta:${on}`; // style-ok: the generated app's
-}
-
-/**
- * A band of the app's colour across the window behind the page's header. The header carries the colour itself, so whoever measures
- * the contrast of its words finds it, and `::before` takes it to both edges of the window.
- */
-const BAND_CSS = [
-  "html{overflow-x:clip}",
-  ".page>header:first-child{position:relative;margin-top:calc(var(--pad)*-1);padding-block:calc(var(--pad)*.8);background:var(--lead);color:var(--on-lead)}",
-  '.page>header:first-child::before{content:"";position:absolute;z-index:-1;inset:0 auto 0 calc(50% - 50vw);width:100vw;background:var(--lead)}',
-  ".page>header:first-child :is(h1,.sub){color:inherit}",
-  ".page>header:first-child>.button,.page>header:first-child>.menu-anchor>.button{border-color:color-mix(in srgb,var(--on-lead) 45%,transparent);background:transparent;color:inherit}",
-  ".page>header:first-child>.button:hover{border-color:var(--on-lead);background:transparent}",
-  ".page>header:first-child>.button.primary{border-color:var(--lead-cta);background:var(--lead-cta);color:var(--on-lead-cta)}",
-  ".page>header:first-child>:focus-visible{outline-color:var(--on-lead)}",
-  "@media (max-width:480px){.page>header:first-child{margin-top:-16px;padding-block:20px}}",
-];
-
-/**
  * The page structure for one layout: a short body the build prompt shows as the example to follow, with every slot
  * filled, and the helpers the app may call (kit.ts `APP_HELPERS` and blocks.ts `BLOCKS`, which code adds for the app).
- * On a band the header is the one large fill, so the lead thing under it is a plain card.
  */
 export function frameFor(style: Style): { markup: string; helpers: string } {
-  const { layout, ground } = parseStyle(styleLine(style)), markup = FRAMES[layout];
-  return { markup: ground === "band" ? markup.replaceAll("panel lead-panel", "panel") : markup, helpers: HELPER_SIGNATURES };
+  return { markup: FRAMES[parseStyle(style.layout).layout], helpers: HELPER_SIGNATURES };
 }
 
 /** The signatures of kit.ts `HELPER_NAMES`, as the model reads them. app-look.test.ts checks that they are the same names. */
@@ -268,13 +268,13 @@ const FRAMES: Readonly<Record<Layout, string>> = {
   focus: [
     '<main class="page">',
     `  <header class="toolbar"><div class="grow"><h1>Title</h1><p class="sub">One line on what this does</p></div>${MORE}</header>`,
-    '  <section class="panel lead-panel center">',
-    "    <!-- the signature element, or the result as one large number -->",
+    '  <section class="panel center">',
+    "    <!-- the picture of the app's own data, or the result as one large number -->",
     '    <p class="result big"><span class="sub">Result label</span><strong class="digits" id="result">0</strong></p>',
     '    <div class="toolbar"><button class="button primary" id="go">Main action</button><button class="button" id="second">Other action</button></div>',
     "  </section>",
     '  <div class="stat-row"><div><span class="sub">This week</span><strong id="week">12</strong></div><div><span class="sub">Best day</span><strong id="best">Tue</strong></div></div>',
-    `  <section><h2>History</h2><ul class="list" id="items">${ROW}</ul>`,
+    `  <section class="panel"><h2>History</h2><ul class="list" id="items">${ROW}</ul>`,
     `  ${EMPTY}</section>`,
     "</main>",
   ].join("\n"),
@@ -282,12 +282,12 @@ const FRAMES: Readonly<Record<Layout, string>> = {
     '<main class="page">',
     HEADER("New item"),
     '  <div class="panes" id="panes"><!-- set data-view="detail" to show the item on a narrow screen -->',
-    '    <section class="pane-index" aria-label="All items">',
+    '    <section class="panel pane-index" aria-label="All items">',
     '      <input class="field" type="search" id="find" placeholder="Search" aria-label="Search">',
     '      <ul class="list" id="items"><li class="item" aria-current="true"><button class="button quiet grow" data-id="a1"><span class="mark-tile" data-tone="amber" aria-hidden="true">Na</span><span class="two-line"><strong>Item name</strong><span class="sub">What tells it apart</span></span></button><span class="sub">value</span></li></ul>',
     `      ${EMPTY}`,
     "    </section>",
-    '    <section class="panel pane-detail" aria-label="Selected item"><!-- the signature element belongs here -->',
+    '    <section class="panel pane-detail" aria-label="Selected item">',
     '      <button class="button quiet back" id="back">Back</button>',
     '      <div class="toolbar"><h2 class="grow" id="name">Item name</h2><button class="button" id="edit">Edit</button></div>',
     '      <div class="stat-row"><div><span class="sub">Field label</span><strong id="value">Value</strong></div><div><span class="sub">Field label</span><strong>Value</strong></div></div>',
@@ -318,7 +318,7 @@ const FRAMES: Readonly<Record<Layout, string>> = {
     '    <section class="panel"><h2>Last 14 days</h2><div id="per-day"></div></section><!-- chart(perDay, { rows: days(...), ... }) -->',
     "  </div>",
     '  <div class="stat-row"><div><span class="sub">Largest</span><strong>$84.00</strong><span class="sub">Groceries</span></div><div><span class="sub">Each day</span><strong>$21.10</strong></div><div><span class="sub">Left</span><strong>$140.00</strong></div></div>',
-    `  <section><h2>History</h2><ul class="list" id="items">${ROW}</ul>`,
+    `  <section class="panel"><h2>History</h2><ul class="list" id="items">${ROW}</ul>`,
     `  ${EMPTY}</section>`,
     "</main>",
   ].join("\n"),

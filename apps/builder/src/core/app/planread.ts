@@ -136,7 +136,7 @@ export function rulesOf(plan: string, max = 600): string {
   return clip(part(plan, "RULES"), max);
 }
 
-/** What the brief says is seen first, the signature element and what moves, for the design review. */
+/** What the brief says is seen first, the picture of its data and what moves, for the design review. */
 export function lookOf(plan: string, max = 600): string {
   return clip(part(plan, "LOOK"), max);
 }
