@@ -33,6 +33,10 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // What an app keeps, for Notes alone (`isNotesActor`): anyone else gets an empty list. The other apps' kept actions answer everybody.
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
+  // One thing to another workspace, by the person's hand in Mini's window (sdk/types/moveWork.ts).
+  "canvas.move.back.v1", "canvas.move.give.v1", "canvas.move.leave.v1", "canvas.move.take.v1", "canvas.move.untake.v1",
+  "notes.move.back.v1", "notes.move.give.v1", "notes.move.leave.v1", "notes.move.take.v1", "notes.move.untake.v1",
+  "teamboard.move.back.v1", "teamboard.move.give.v1", "teamboard.move.leave.v1", "teamboard.move.take.v1", "teamboard.move.untake.v1",
   // One app asking another.
   "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",

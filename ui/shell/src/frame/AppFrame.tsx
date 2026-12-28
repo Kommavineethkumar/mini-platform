@@ -65,6 +65,7 @@ import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { LINK_NOT_YOURS, linkContext } from "../state/openLink";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
@@ -779,7 +780,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (hid) break;
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
           // app's first view, and says why not in words. The key is all the item's app is given.
-          const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
+          // One read from a link has the Portal's own ids in it and no account (`linkContext`): when that is nowhere of theirs, nothing opens.
+          const named = msg.context && (linkContext(contexts.peek(), activeContext.peek(), msg.context) ?? (msg.context.account ? msg.context : null));
+          if (msg.context && !named) { failToast(new Error(LINK_NOT_YOURS)); break; }
+          const context = named ?? otherPaneOf(layout.peek(), it.id)?.other.context;
           void asApp((token) => api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) })).catch((e) => failToast(e));
           break;
         }

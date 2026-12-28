@@ -27,6 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { WorkAsk } from "./moveWork";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
@@ -1101,6 +1102,9 @@ export type BridgeMessage =
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
+  // `work.move` (`mini.places.canMove`, `move` and `follow`): one thing of the app's to another workspace, in the shell's own window.
+  | ({ mini: 1; type: "work.move"; id: string } & WorkAsk)
+  | { mini: 1; type: "work.move.result"; re: string; ok: boolean }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

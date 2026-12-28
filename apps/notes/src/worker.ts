@@ -6,6 +6,7 @@ import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { liveRoomHere } from "@mini/sdk/teamCopy";
 import { NOTES_ROOM, validNote } from "./collab";
 import { searchTerms, unquoted } from "./accents";
+import { type MoveActions, moveActions } from "./move/steps";
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
@@ -743,7 +744,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 /** Said when a note is made while a team's place is open. */
 export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
 
-const worker: WorkerActions<NotesActions & OffersData> = withWholeText(defineWorker<NotesActions & OffersData>({
+const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWholeText(defineWorker<NotesActions & MoveActions & OffersData>({
   async "notes.create.v1"(input, ctx) { return (await createNote(input, ctx)) as CreatedNote; },
 
   async "notes.list.v1"(input, ctx) {
@@ -1389,6 +1390,13 @@ const worker: WorkerActions<NotesActions & OffersData> = withWholeText(defineWor
     }
     return found.answer();
   },
+
+  // "Move or copy to another workspace" (move/steps.ts): asked by Mini's window alone, in either workspace.
+  ...moveActions({
+    note: (ctx, id) => kv.get(ctx, id), revs: (ctx, id) => revs.get(ctx, id),
+    each: async (ctx, see) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => { for (const n of liveIn(rows)) see(n); }),
+    after: async (ctx, goneId) => { if (goneId) await forgetSpot(ctx, goneId); await publishSidebar(ctx); },
+  }),
 
   ...offerData({
     async "team-notes"(ctx) {
