@@ -152,7 +152,7 @@ describe("what the line says", () => {
     expect(view({ using: "mine", barred: true, can: "none" }, "none", "none")).toBe("Only you can see these records Sam shares records here with other people in Design. Ask them if you need to see those. []");
     // Asked to open the shared ones: what this person can do there.
     expect(view({ using: "mine", undecided: true, there: "add" }, "none", "none")).toContain("everyone who sees these records can see too");
-    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You can look at them but not change them.");
+    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You don't see them yet. You can look at them but not change them.");
   });
   it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
     const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
@@ -166,7 +166,7 @@ describe("what the line says", () => {
   });
   it("tells somebody who may only look that they can only look, before they open the records", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You can look at them but not change them.");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You don't see them yet. You can look at them but not change them.");
   });
   it("counts again when the person adds a record while the question is open", async () => {
     const { team } = fakeTeam();
