@@ -605,7 +605,7 @@ function edit(table, id, given = {}, then = null) {
   $("editor-remove").hidden = !opened || !mine;
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
-  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
+  form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }, /*#own*/OWN[table] || /*#end*/null, given);
 //#money
   for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
 //#end
