@@ -2,7 +2,10 @@
 import { describe, expect, it } from "vitest";
 import type { BoardData, Comment, Task } from "../src/core";
 import { fitting, folded, offlineBoard, onlyHere, overlay, type OfflineBoard, type OfflineOptions } from "../src/offlineBoard";
+import { askHowBody, handoverBody, takeBody } from "@mini/briefs/handover";
+import { askOnce } from "../src/howGoing";
 import { fittingTalks } from "../src/keptTalk";
+import { handOver } from "../src/room";
 import type { BoardApi, NewTask, TaskPatch } from "../src/portal";
 
 const ME = { id: "u1", name: "Asha" };
@@ -62,6 +65,7 @@ function storage() {
 type P = ReturnType<typeof portal>;
 const open = (p: P, store = storage(), o: Partial<OfflineOptions> = {}) => offlineBoard(p.api, { store, key: "k", me: async () => ME, clock: () => ++p.clock, slowMs: 30, ...o });
 const titles = (d: BoardData) => d.tasks.map((t) => `${t.title}@${t.column}`);
+const must = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("missing"); return v; };
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 async function cutOff(o: Partial<OfflineOptions> = {}): Promise<{ p: P; store: ReturnType<typeof storage>; b: OfflineBoard }> {
@@ -191,7 +195,7 @@ describe("without a connection", () => {
     expect(b.now().waiting.size).toBe(0);
     const made = await b.api.createTask({ title: "Never mind" });
     expect(await b.api.comments(made.id)).toEqual([]);
-    await expect(b.api.addComment(made.id, "hello")).rejects.toThrow("not sent yet");
+    expect(onlyHere((await b.api.addComment(made.id, "hello")).id)).toBe(true); // it waits with its task, and goes with it
     await b.api.deleteTask(made.id);
     expect(b.now().waiting.size).toBe(0);
   });
@@ -398,5 +402,68 @@ describe("comments without a connection", () => {
     const row = { rows: [{ body: "x".repeat(100) }] as Comment[] };
     const kept = fittingTalks({ v: 1, tasks: { old: { at: 1, ...row }, mid: { at: 2, ...row }, fresh: { at: 3, ...row } } }, 300);
     expect(Object.keys(kept.tasks)).toEqual(["fresh", "mid"]);
+  });
+});
+
+describe("questions and hand-overs without a connection", () => {
+  const TO = handoverBody("u2", { stands: "Copy is done", next: "Pick two pictures" });
+  const give = async (b: OfflineBoard) => { const t = await handOver(b.api, must((await b.last())?.data.tasks.find((x) => x.id === "a")), "user:u2"); return { t, c: await b.api.addComment("a", TO) }; };
+
+  it("keeps a hand-over with its note, through a restart, and sends the task first and the note once", async () => {
+    const { p, store, b } = await cutOff();
+    const { t, c } = await give(b);
+    expect(t).toMatchObject({ assignee: "user:u2", assignedBy: "user:u1" });
+    expect(c).toMatchObject({ taskId: "a", author: ME, body: TO });
+    expect(onlyHere(c.id)).toBe(true);
+    expect(b.now().says[0]?.words.text).toBe("Handed over to @Ben.\nWhere it stands: Copy is done\nWhat is next: Pick two pictures"); // what "Copy yours" copies
+    expect(p.asked).toEqual([]);
+    b.close();
+    const again = open(p, store);
+    p.up = true; p.lose = 2; // both arrive, and neither answer comes back
+    for (let i = 0; i < 4; i++) await again.read().catch(() => {});
+    expect(p.tasks[0]).toMatchObject({ assignee: "user:u2" });
+    expect(p.said.map((x) => x.body)).toEqual([TO]);
+    expect(p.asked[0]).toBe("change a");
+    expect(again.now()).toMatchObject({ count: 0, refused: [] });
+  });
+
+  it("does not send the note when a teammate gave the task to somebody else first, and keeps its words", async () => {
+    const { p, b } = await cutOff();
+    await give(b);
+    Object.assign(must(p.tasks[0]), { assignee: "user:u3", assigneeLabel: "Cy" });
+    p.up = true;
+    await b.read();
+    expect(p.said).toEqual([]);
+    expect(b.now().refused).toMatchObject([{ field: "assignee" }, { why: "Somebody else has this task now.", say: { body: TO } }]);
+  });
+
+  it("asks how it is going once, however often it is pressed, and not when the task has moved on", async () => {
+    const p = portal(), b = open(p);
+    p.clock = Date.now(); // a question is open for a day
+    Object.assign(must(p.tasks[0]), { assignee: "user:u2" }); Object.assign(must(p.tasks[1]), { assignee: "user:u2" });
+    await b.api.board(); b.remember(ME);
+    await b.comments("a"); await b.comments("b"); await settle();
+    p.up = false;
+    await expect(b.read()).rejects.toBeTruthy();
+    const ask = (taskId: string) => askOnce(b.api, { taskId, to: "u2", meId: "u1" });
+    expect(await ask("a")).toMatchObject({ ok: true, sent: true });
+    expect(await ask("a")).toMatchObject({ ok: true, sent: false });
+    expect(await ask("b")).toMatchObject({ ok: true, sent: true });
+    Object.assign(must(p.tasks[1]), { assignee: "user:u3" });
+    p.up = true;
+    await b.read(); await b.read();
+    expect(p.said.map((x) => [x.taskId, x.body])).toEqual([["a", askHowBody("u2")]]);
+    expect(b.now().refused).toMatchObject([{ task: "b", why: "Somebody else has this task now." }]);
+    expect(await ask("a")).toMatchObject({ ok: true, sent: false });
+  });
+
+  it("keeps \"I have this\", and leaves a bot's comment to fail", async () => {
+    const { p, b } = await cutOff();
+    Object.assign(must(p.tasks[0]), { assignee: "user:u1" });
+    expect(onlyHere((await b.api.addComment("a", takeBody("u2"))).id)).toBe(true);
+    await expect(b.api.addComment("a", "Built it", "agent")).rejects.toMatchObject({ code: "upstream_error" });
+    p.up = true;
+    await b.read();
+    expect(p.said.map((x) => x.body)).toEqual([takeBody("u2")]);
   });
 });

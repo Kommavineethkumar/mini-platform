@@ -2024,6 +2024,10 @@
             "type": "string",
             "description": "What became of the trip's days on the person's Schedule, when they stood there"
           },
+          "missed": {
+            "type": "boolean",
+            "description": "Schedule did not take the change of those days, so they are not as the trip has them"
+          },
           "undo": {
             "type": "object",
             "description": "How to take this back: run this action with this input",
@@ -2280,6 +2284,10 @@
             "type": "string",
             "description": "What became of the trip's days on the person's Schedule, when they stood there"
           },
+          "missed": {
+            "type": "boolean",
+            "description": "Schedule did not take the change of those days, so they are not as the trip has them"
+          },
           "undo": {
             "type": "object",
             "description": "How to take this back: run this action with this input",
@@ -2452,6 +2460,10 @@
           "schedule": {
             "type": "string",
             "description": "What became of the trip's days on the person's Schedule, when they stood there"
+          },
+          "missed": {
+            "type": "boolean",
+            "description": "Schedule did not take the change of those days, so they are not as the trip has them"
           },
           "undo": {
             "type": "object",
