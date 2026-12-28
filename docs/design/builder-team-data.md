@@ -143,6 +143,22 @@ window, and the window before the page. "Hand to a teammate" shows the record, w
 form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
 only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
 
+## Files
+
+A record holds a short note of its file (`builder-app-records.md`, "Files"). The file goes to the workspace after its record
+(`sdk/js/src/teamFiles.ts`):
+
+- **Where.** Each file has a room of its own, `<key>.f-<id>`, in pieces of 60,000 characters, and `<key>.files` lists what was sent,
+  so everything can be found when it has to go. The rooms keep the same levels as the records.
+- **When.** Saving a record never waits for its file. The file goes in the background, again after a lost connection, and when the app
+  is opened next. A teammate who opens it before it has arrived waits up to a minute, and is then told why it is not there.
+- **What was there before.** A file added to a shared record by an earlier Mini stayed on its owner's computer. It is not sent by
+  itself: the line above the app says "Share 3 files", and its owner chooses.
+- **Offline.** A device keeps the 60 files that were opened last, up to about 32 MB.
+- **When it ends.** Stopping with a copy brings the files along, and does not go on when one of them cannot be fetched. Deleting the
+  shared records deletes the files. A file that no record names is marked, and goes after a week, so putting a record back finds it.
+- **An older Mini** shows the name of a teammate's file, as before.
+
 ## Who can do what
 
 Sharing gives everyone who may write in the workspace the same say. Whoever shared can change that: a level for everybody, and

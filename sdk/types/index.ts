@@ -1238,6 +1238,8 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.roles"; key: string }
   | { mini: 1; type: "shared.rolesOpen"; key: string }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
+  | { mini: 1; type: "typing"; on: boolean }
   | { mini: 1; type: "shared.gone"; key: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
