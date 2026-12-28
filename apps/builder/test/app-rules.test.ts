@@ -224,6 +224,16 @@ describe("in a team", () => {
     for (const p of all) await wait(() => expect(p.list()).toBe("Roof:Won::"));
     await wait(() => expect(line(ben)).toBeUndefined());
   });
+  it("a teammate changes one of the fields it set: the line says what is left, and its Undo stays", async () => {
+    const { ben, chen, all, id } = await team();
+    api(ben).deals.update(id, { stage: "Won" });
+    for (const p of all) await wait(() => expect(p.list()).toBe("Roof:Won:Ben:2030-01-10"));
+    api(chen).deals.update(id, { followUp: "2030-02-01" });
+    await wait(() => expect(words(ben)).toBe("Stage became Won, so Owner is Ben and Note is “Send the contract”."));
+    press(ben, "Undo");
+    for (const p of all) await wait(() => expect(p.list()).toBe("Roof:Won::2030-02-01"));
+    expect(line(ben)).toBeUndefined();
+  });
   it("the Agent moves many of theirs at once: each does it for whoever asked, and the old values put all of it back", async () => {
     const { ben, all, id } = await team();
     const ask = async (records: unknown) => {

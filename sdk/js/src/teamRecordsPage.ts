@@ -141,6 +141,8 @@ export interface PageStore {
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   /** The saved views the workspace shares on these records. Null while they are private or still opening. */
   views?(): TeamKept | null;
+  /** What a new record can start from, on the same terms. */
+  starts?(): TeamKept | null;
   sharing?(): { workspace: string; /** Who sees them, where that is not everyone in it. */ readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
@@ -272,6 +274,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       return { workspace: s.workspace, ...(everyoneSees(team.roles()) ? {} : { readers: "Everyone who can see these records" }), rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
     views: () => (shared() && !team.state().opening ? team.views : null),
+    starts: () => (shared() && !team.state().opening ? team.starts : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
     /** Whoever may only look is not among the names others can choose. The page still knows who they are, to say what is theirs. */

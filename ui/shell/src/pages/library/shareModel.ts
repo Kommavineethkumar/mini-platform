@@ -5,7 +5,7 @@ import { effectiveRole, isTeamWorkspace, rolesInPlace, type ContextsTree } from 
 import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
 
-/** One place an app can be shared in: a team workspace, or the project that is open. */
+/** One place an app can be shared in: a team workspace, the project that is open, or the person's own account (`ownPlaces`). */
 export interface SharePlace {
   key: string;
   account: string;
@@ -13,8 +13,8 @@ export interface SharePlace {
   /** The Portal's own id of the organisation, and its name. */
   org: string;
   orgName: string;
-  kind: "workspace" | "project";
-  /** The Portal's own id of the workspace or project. */
+  kind: "workspace" | "project" | "user";
+  /** The Portal's own id of the workspace or project, or of the person. */
   id: string;
   /** The workspace as the contexts tree names it, and its name: shared records are always the whole workspace's. */
   workspace: string;
@@ -34,7 +34,7 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
     if (!isTeamWorkspace({ account: a.id, org: o.id, workspace: w.id })) continue;
     const at = { account: a.id, me: a.user.id, org: bare(o.id), orgName: o.name, workspace: w.id, workspaceName: w.name };
-    const add = (kind: SharePlace["kind"], id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
+    const add = (kind: "workspace" | "project", id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
       const role = effectiveRole(rolesInPlace(o.role, w.role, project), kind);
       if (!READS_ONLY.has(role)) out.push({ ...at, key: `${a.id}/${kind}/${bare(id)}`, kind, id: bare(id), name, decides: role === "owner" || role === "admin" || role === "manager" });
     };
@@ -44,6 +44,13 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   }
   const rank = (p: SharePlace) => (p.workspace !== active?.workspace ? 2 : p.kind === "project" ? 0 : 1);
   return out.sort((x, y) => rank(x) - rank(y));
+}
+
+/** The person's own account on each Portal, the open one first: an app kept there is theirs alone, and reaches the other computers they sign in on. */
+export function ownPlaces(tree: ContextsTree | null | undefined): SharePlace[] {
+  const all = (tree?.accounts ?? []).filter((a) => a.user?.id).map((a): SharePlace => ({ key: `${a.id}/user`, account: a.id, me: a.user.id, org: "", orgName: "", kind: "user", id: a.user.id, workspace: "", workspaceName: "", name: a.user.email || a.user.name, decides: true }));
+  const open = tree?.active?.account;
+  return all.sort((x, y) => Number(y.account === open) - Number(x.account === open));
 }
 
 export interface Member { id: string; name: string; email: string }
@@ -148,6 +155,11 @@ export async function shareApp(pkg: SharedPackage, place: SharePlace, people: st
 }
 
 export const takeBack = (place: SharePlace, listing: string) => api.portal(place.account, "POST", `listings/${encodeURIComponent(listing)}/withdraw`, {});
+
+/** Takes every version of an app kept for oneself back from one's other computers. Copies there stay. */
+export async function stopKeeping(place: SharePlace, now: ShareState): Promise<void> {
+  for (const id of now.open) await takeBack(place, id);
+}
 
 /** Stops sharing every version in this place. Answers the names of others who share the same app there, if any. */
 export async function stopSharing(appId: string, place: SharePlace, now: ShareState): Promise<string[]> {

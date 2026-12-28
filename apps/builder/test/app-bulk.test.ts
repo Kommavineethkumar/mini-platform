@@ -597,6 +597,31 @@ describe("while a workspace shares the records", () => {
   });
 });
 
+describe("while somebody has no connection", () => {
+  it("what they write for the one that went belongs to the one that stays, for everybody", async () => {
+    const o = office(draft), sam = o.person("Sam"), kim = o.person("Kim"), s = hand(sam), k = hand(kim);
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    const ann = s.api().people.add({ name: "Ann Lee" }), other = s.api().people.add({ name: "Ann Lee", email: "ann@x.com" });
+    await wait(() => expect(k.api().people.all()).toHaveLength(2));
+    kim.portal = "down";
+    const work = k.api().deals.add({ name: "Roof", who: other.id });
+    await s.open();
+    await s.press("Find the same person twice");
+    (s.dialog().querySelectorAll("input[name=keep]")[0] as HTMLInputElement).click();
+    await s.press("Join into one");
+    await s.says('"Ann Lee" is one person now, joined from 2.');
+    expect(k.api().deals.get(work.id)?.who).toBe(other.id);
+    kim.portal = "up";
+    kim.win.dispatchEvent(new kim.win.Event("online"));
+    for (const p of [s, k]) await vi.waitFor(() => expect(p.api().deals.all().map((d) => d.who)).toEqual([ann.id]), { timeout: 12_000, interval: 50 });
+    // Apart again, it is with the one it was written for.
+    await s.press("Undo");
+    for (const p of [s, k]) await wait(() => expect(p.api().deals.get(work.id)?.who).toBe(other.id));
+  }, 20_000);
+});
+
 describe("from the app's own list", () => {
   const start = async (kv: [string, unknown][]) => {
     const p = office(draft).person("Me", "member", { team: false, kv });
