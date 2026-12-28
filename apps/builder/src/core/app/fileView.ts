@@ -1,7 +1,8 @@
 // A file of a record, opened: `mini.viewFile(kept, all)` in the page of a made app (docs/design/builder-app-records.md, "Files").
 // Pictures are shown large, text and spreadsheets saved as text can be read, and everything else has its name and Save. A PDF, a Word,
 // an Excel or a PowerPoint file is shown by a script that Mini serves to every app (ui/filetext/src/show), fetched when the first one
-// is opened: where there is none (Builder's preview, a page saved as a file, an older Mini) it has its name and Save. With `all`, the
+// is opened: where there is none (a page saved as a file, an older Mini) it has its name and Save. Builder's preview, which has no
+// network, is handed that script by Builder (`miniDocumentsFrom`, core/preview.ts). With `all`, the
 // files that stand beside it, one goes to the next. Mini draws it over the app, in a shadow root, in the app's own colours.
 //
 // A file's content comes from people: it is only ever a picture's address or text, never markup.
@@ -128,7 +129,8 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
   let shown: { end(): void } | null = null;
   interface Documents { show(o: { name: string; bytes: Uint8Array; into: HTMLElement; fail(words: string): void }): { end(): void } }
   let documents: Promise<Documents> | null = null;
-  const reader = () => documents ??= new Promise<Documents>((ready, no) => {
+  const from = (doc.defaultView as unknown as { miniDocumentsFrom?: () => Promise<Documents> } | null)?.miniDocumentsFrom;
+  const reader = () => documents ??= from ? from().catch((err) => { documents = null; throw err; }) : new Promise<Documents>((ready, no) => {
     const script = doc.createElement("script");
     script.type = "module";
     // The page has no origin of its own.
