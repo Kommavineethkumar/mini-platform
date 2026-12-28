@@ -611,7 +611,7 @@ function drawRecord() {
       ticked(l.table, left.map((r) => [TABLES[l.table].get(r.id), change(l.table, r.id, l.every.makes(r))]), count(left.length, words.one, words.many));
     }));
 //#end
-    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)/*#start*/, l.start?.(r)/*#end*/]));
   }));
 //#others
   $("record-lists").append(...othersOf(table, r));
