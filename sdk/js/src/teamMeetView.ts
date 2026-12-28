@@ -81,7 +81,7 @@ const CSS = [
   "dialog>footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}",
   "h2{margin:0;font-size:var(--fs-lg,calc(17px*var(--text-scale,1)));font-weight:600;line-height:1.35;overflow-wrap:anywhere}",
   "h3{margin:0 0 4px;font-size:var(--fs-sm,calc(12.5px*var(--text-scale,1)));font-weight:500;color:var(--muted,GrayText)}",
-  ".body{flex:1;min-height:0;overflow:auto;display:grid;gap:16px;padding:10px 16px}",
+  ".body{flex:1 1 auto;min-height:0;overflow:auto;display:grid;gap:16px;padding:10px 16px}",
   ".body p{margin:0;overflow-wrap:anywhere}",
   ".body ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}",
   ".body li{overflow-wrap:anywhere;white-space:pre-line}",
