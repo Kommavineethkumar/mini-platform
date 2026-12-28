@@ -8,7 +8,11 @@ import { findShared, sharedNotesView } from "./sharedNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 
 /** What the team's Schedules know of shared notes that were begun (begun.ts). */
-export interface BegunMarks { has: (key: string) => boolean; leave: (key: string) => void }
+export interface BegunMarks {
+  has: (key: string) => boolean; leave: (key: string) => void;
+  /** Whether this person can write here. Who can only look is offered the shared notes once there are some, never to start them. */
+  mayStart: boolean;
+}
 
 /**
  * `use`: the meeting, or null where nobody else sees the event. `points`: the open ones under What to talk about, read at the press.
@@ -44,5 +48,5 @@ export function useSharedNotes(use: MeetingNotesUse | null, me: Person | undefin
     try { mini.ui.openView(sharedNotesView(f, me, points(), { workspace: mini.context?.workspace, project: mini.context?.project }, Date.now())); }
     catch { setFailure("Notes could not be opened. Try again in a moment."); }
   };
-  return { found: found && { started }, asked: !use || state !== null, failure, press };
+  return { found: found && (started || marks?.mayStart !== false) ? { started } : null, asked: !use || state !== null, failure, press };
 }

@@ -3283,7 +3283,7 @@ export function App() {
   };
   /** The shared notes that were begun, for every Schedule of the team (begun.ts). */
   const begun: BegunMarks = {
-    has: (key) => isBegun(talk.kept.entries, key),
+    has: (key) => isBegun(talk.kept.entries, key), mayStart: !rs.readOnly,
     leave: (key) => {
       if (talk.readOnly) return;
       // Refused, a teammate's mark is there already, or the notes are opened all the same.
