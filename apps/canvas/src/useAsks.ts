@@ -10,7 +10,7 @@ import { CollabConflictError, isCollabPermissionError } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { askable, askedIn, askState, forMe, mayAskAgain, noticeOf, readMembers, type Askable, type AskPerson } from "./asks";
 import { botLabel, type BoardBot } from "./boardBots";
-import { channelScope } from "./chat";
+import { bareId, channelScope } from "./chat";
 import { EARLIER_MAX, type Ask, type Author, type ReplyId, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import type { ShapeId } from "./model";
 import type { CanvasChat, FeedbackRoom } from "./panelHooks";
@@ -92,7 +92,10 @@ export function useAsks(o: {
     if (!where || !o.request || (list?.key === key && list.people !== "failed")) return;
     setList({ key, people: "loading" });
     const put = (people: AskPerson[] | "failed") => { if (here.current === key) setList({ key, people }); };
-    Promise.race([o.request<unknown>("GET", `/${where.kind}s/${encodeURIComponent(where.id)}/members`), wait(PEOPLE_MS)]).then((r) => put(readMembers(r, me.id) ?? "failed"), () => put("failed"));
+    const { request } = o, org = scope?.orgId ? encodeURIComponent(bareId(scope.orgId)) : "";
+    // Without the list of guests nobody is left out of it: the Portal still decides what they may write.
+    const guests = org ? request<unknown>("GET", `/orgs/${org}/members?role=guest`).catch(() => null) : null;
+    Promise.race([Promise.all([request<unknown>("GET", `/${where.kind}s/${encodeURIComponent(where.id)}/members`), guests]), wait(PEOPLE_MS)]).then(([r, only]) => put(readMembers(r, me.id, only) ?? "failed"), () => put("failed"));
   };
   const got = list?.key === key ? list.people : null;
   const bots = o.bots.map(botLabel), botKey = bots.join("\n");

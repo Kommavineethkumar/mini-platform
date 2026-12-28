@@ -21,14 +21,16 @@ const NAME_MAX = 120;
 
 /**
  * The people of the board's workspace or project who can answer here, from the Portal's own list: not me, and not those who may
- * only look, who could not reply. Null when it is no list of people.
+ * only look, who could not reply. A workspace lists a guest of the organisation as one of its members, so `guests`, the Portal's list of
+ * those, says who they are. Null when it is no list of people.
  */
-export function readMembers(answer: unknown, me: string): AskPerson[] | null {
-  const list = (answer as { members?: unknown } | null)?.members;
+export function readMembers(answer: unknown, me: string, guests?: unknown): AskPerson[] | null {
+  const of = (x: unknown): unknown => (x as { members?: unknown } | null | undefined)?.members, list = of(answer), only = of(guests);
   if (!Array.isArray(list)) return null;
+  const looks = new Set((Array.isArray(only) ? only as ({ userId?: unknown; role?: unknown } | null)[] : []).flatMap((g) => (g?.role === "guest" ? [g.userId] : [])));
   const out = new Map<string, AskPerson>();
   for (const m of list as ({ userId?: unknown; name?: unknown; email?: unknown; role?: unknown } | null)[]) {
-    if (!m || typeof m.userId !== "string" || !m.userId || m.userId.length > NAME_MAX || m.userId === me || m.role === "viewer" || m.role === "guest") continue;
+    if (!m || typeof m.userId !== "string" || !m.userId || m.userId.length > NAME_MAX || m.userId === me || m.role === "viewer" || m.role === "guest" || looks.has(m.userId)) continue;
     const email = typeof m.email === "string" ? oneLine(m.email) : "", name = (typeof m.name === "string" ? oneLine(m.name) : "") || email;
     if (name) out.set(m.userId, { id: m.userId, name: name.slice(0, NAME_MAX), ...(email ? { email } : {}) });
   }
