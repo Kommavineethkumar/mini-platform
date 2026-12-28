@@ -58,6 +58,18 @@ describe("the story so far", () => {
     expect([s.done, s.open, s.moreNext]).toEqual([0, 4, 0]);
   });
 
+  it("says what is under way before what is next: begun, open, what was touched last first", () => {
+    const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+    const t = (id: string, column: string, more = {}) => ({ id, title: id, column, updatedAt: at(-1), ...more });
+    const s = storyOf(src({ board: { board: { columns }, tasks: [t("old", "doing", { updatedAt: at(-3) }), t("new", "doing", { due: key(-1), assignee: "user:a", assigneeLabel: "Asha" }), t("waits", "todo", { due: key(1) }), t("over", "done")] } }), NOW);
+    expect(s.under.map((n) => [n.title, n.late, n.day])).toEqual([["new", true, key(-1)], ["old", false, ""]]);
+    expect(s.under.map((n) => n.sub)).toEqual([expect.stringContaining("Doing"), "Nobody has this, Doing"]);
+    // One place for each: what is under way is not said again under what is next.
+    expect([s.next.map((n) => n.title), s.moreUnder]).toEqual([["waits"], 0]);
+    const many = storyOf(src({ board: { board: { columns }, tasks: Array.from({ length: 20 }, (_, i) => t(`t${i}`, "doing")) } }), NOW);
+    expect(many.under.length + many.moreUnder).toBe(20);
+  });
+
   it("keeps the milestones when there is more next than fits", () => {
     const s = storyOf(src({ board: board(...Array.from({ length: 9 }, (_, i) => ({ due: key(i) }))), milestones: { milestones: [{ id: "m", title: "Go live", status: "open", dueDate: key(90) }] } }), NOW);
     expect([s.next.length, s.next.at(-1)?.title, s.moreNext]).toEqual([6, "Go live", 4]);
@@ -78,7 +90,7 @@ describe("the story so far", () => {
 
   it("leaves out what does not read right, what is older than a year and what has not happened", () => {
     const bad = storyOf(src({ board: "no", milestones: [1], updates: { updates: [null, { createdAt: "x" }] }, notes: [entry("n", 4), entry("m", { text: "Old", createdAt: at(-400) }), entry("o", { text: "Soon", createdAt: NOW + DAY })], events: [entry("e", { title: 3 })] }), NOW);
-    expect(bad).toEqual({ stands: null, done: 0, open: 0, next: [], moreNext: 0, weeks: [] });
+    expect(bad).toEqual({ stands: null, done: 0, open: 0, under: [], moreUnder: 0, next: [], moreNext: 0, weeks: [] });
     expect(hasPast(bad)).toBe(false);
     expect(hasPast(storyOf(src({ started: { name: "Launch", by: "Asha", at: at(-1) } }), NOW))).toBe(false);
   });
