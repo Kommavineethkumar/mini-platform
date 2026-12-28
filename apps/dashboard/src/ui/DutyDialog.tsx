@@ -117,7 +117,7 @@ export function DutyDialog({ id }: { /** The duty to change (its key). */ id?: s
   return (
     <Dialog title={title} width={440} onClose={stay}
       sub={`${who}Everyone in ${team.place()} sees whose turn it is, and members can change it.`}
-      footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
+      footer={<><Button onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
       <div class="nd" ref={box}>
         <Field label="Name" name="duty-title" value={form.title} placeholder="Support" error={err("title")} onInput={(t) => set({ title: t })} onEnter={() => void save()} />
         <fieldset class="nd-list" aria-describedby={err("people") ? "du-why" : undefined}>

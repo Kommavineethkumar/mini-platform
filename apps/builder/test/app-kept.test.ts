@@ -43,7 +43,7 @@ describe("what a change lost", () => {
       }
     }
     expect(quiet).toEqual([]);
-  });
+  }, 30_000); // every ready-made app is made and read
 
   it("leaves out what the ask takes out, and only that", async () => {
     const { html } = await ready("split");

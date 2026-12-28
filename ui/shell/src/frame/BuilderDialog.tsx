@@ -18,7 +18,7 @@ function AppToBuild({ sentence, retry }: { sentence: string; retry: () => void }
   };
   return (
     <Dialog title="Build a small app" sub="Start in the Builder from this sentence." width={520} onClose={closeBuilder}
-      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button>{agentInstalled() && <Button onClick={() => { if (openAgentToBuild()) closeBuilder(); }}>Build with the Agent</Button>}<Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      footer={<><Button onClick={closeBuilder}>Close</Button>{agentInstalled() && <Button onClick={() => { if (openAgentToBuild()) closeBuilder(); }}>Build with the Agent</Button>}<Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-sentence">
         <p style={{ margin: 0, userSelect: "all" }}>{sentence}</p>
         <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It names actions and their apps, nothing of yours. Paste it where the Builder asks you to describe the app.</p>
@@ -31,7 +31,7 @@ export function BuilderDialog() {
   if (builderLaunch.value) {
     return (
       <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
-        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
+        footer={<><Button onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
         <p data-testid="builder-launch" style={{ margin: 0 }}>Launch the Builder in a new pane.</p>
       </Dialog>
     );
@@ -55,7 +55,7 @@ export function BuilderDialog() {
   };
   return (
     <Dialog title="Build a widget" sub="Create a visual widget with your app and action already connected." width={520} onClose={closeBuilder}
-      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy scaffold command</Button><Button kind="primary" onClick={() => {if(builderInstalled())openBuilder(r);else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      footer={<><Button onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy scaffold command</Button><Button kind="primary" onClick={() => {if(builderInstalled())openBuilder(r);else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-prefill">
         <KV keyWidth={96} rows={[["App", r.appName], ["Action", r.action ? (r.actionTitle ? `${r.actionTitle} (${r.action})` : r.action) : "Choose one in the Builder"]]} />
         <p class="muted" style={{ margin: "var(--sp-3) 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>

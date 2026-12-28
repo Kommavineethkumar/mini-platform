@@ -118,6 +118,9 @@ async function planned() {
   return made.draft;
 }
 
+/** The look of a new app whose plan names none (vibe/styles.ts `styleFor`). */
+const NEW_STYLE = { ...DEFAULT_STYLE, ground: "plain", shape: "soft" } as const;
+
 describe("the brief is kept with the app", () => {
   it("stores the plan on the first turn and sends it with every later change", async () => {
     const draft = await planned();
@@ -276,7 +279,7 @@ describe("one question, when it truly matters", () => {
     expect(result.question).toBeUndefined();
     expect(answered.calls[0].messages[1].content).toContain("You may not ask another question");
     expect(answered.calls[1].options).toMatchObject({ thinking: "off", maxTokens: 4000 });
-    expect(answered.calls[2].messages[1].content).toBe(`${ask}\n\n${pageText(DEFAULT_STYLE)}`);
+    expect(answered.calls[2].messages[1].content).toBe(`${ask}\n\n${pageText(NEW_STYLE)}`);
     expect(result.draft.app?.turns[0].ask).toBe(ask);
 
     const off = fakeModel([ASK, ASK, APP]);
@@ -587,9 +590,9 @@ describe("the page structure", () => {
     const made = await runTurn(turn(model).req);
     expect(made.status).toBe("done");
     const user = calls[1].messages[1].content;
-    expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail"))}`)).toBe(true);
+    expect(user.endsWith(`\n\n${pageText(parseStyle("list-detail rust compact rounded plain soft"))}`)).toBe(true);
     expect(user).not.toContain("STYLE");
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail @mini"));
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual(parseStyle("list-detail rust compact rounded plain soft @mini"));
   });
 
   it("keeps the brief inside the budget with the page counted first", () => {
@@ -603,18 +606,18 @@ describe("the page structure", () => {
     const small = fakeModel([APP]);
     const made = await runTurn(turn(small.model, { ask: "A habit tracker", contextWindow: 8192 }).req);
     expect(small.calls).toHaveLength(1);
-    expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(DEFAULT_STYLE)}`);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(small.calls[0].messages[1].content).toBe(`A habit tracker\n\n${pageText(NEW_STYLE)}`);
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
 
     const off = fakeModel([APP]);
     const plain = await runTurn(turn(off.model, { plan: false }).req);
-    expect(readStyle(plain.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(readStyle(plain.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
   });
 
   it("sends no page on an edit, and keeps the app's style whatever the reply does to its element", async () => {
     const made = await runTurn(turn(fakeModel([`${BRIEF}\nSTYLE: board teal`, APP]).model).req);
     const style = readStyle(made.draft.app?.html ?? "");
-    expect(style).toEqual(parseStyle("board @mini"));
+    expect(style).toEqual(parseStyle("board teal regular sans plain soft @mini"));
     // A whole-file reply that writes its own style element: the words and the CSS are code's again.
     const forged = APP.replace("<head>", '<head><style data-mini-style="canvas red">body{--accent:#ff00ff}</style>');
     const edit = fakeModel([forged]);
@@ -628,12 +631,12 @@ describe("the page structure", () => {
 
   it("moves an app to another layout only when a large change's plan picks one, and then sends the new page", async () => {
     const made = await runTurn(turn(fakeModel([BRIEF, APP]).model).req);
-    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
+    expect(readStyle(made.draft.app?.html ?? "")).toEqual({ ...NEW_STYLE, of: "mini" });
     const edit = fakeModel([`${CHANGE_PLAN}\nSTYLE: board`, EDIT]);
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE }).req);
     expect(changed.status).toBe("done");
     const user = edit.calls[1].messages.at(-1)?.content ?? "";
-    expect(user).toContain(pageText(parseStyle("board")));
+    expect(user).toContain(pageText({ ...NEW_STYLE, layout: "board" }));
     expect(user).not.toContain("STYLE:");
     expect(readStyle(changed.draft.app?.html ?? "")?.layout).toBe("board");
   });

@@ -5,6 +5,7 @@
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
 import type { ContextsTree, MiniEvent } from "@mini/types";
+import { missingIn } from "@mini/types/teamRules";
 import { pollKey, pollPickId, pollPickValue, pollsOf, pollValue } from "@mini/types/teamPolls";
 import { team, until } from "../../../../tools/e2e/two-people";
 
@@ -27,16 +28,17 @@ import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
 import { lookForEnds, resetEndsForTests } from "./teamRulesEnds";
 import { lookForJoined } from "./teamRulesJoined";
+import { lookForRows, resetRowsForTests } from "./teamRulesRows";
 import { keepGoal, markReached, readGoals } from "./goalsStore";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
-import { ruleMayStart } from "./teamRulesOpen";
+import { mayRow, ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
 import { keepForTeam, resetShelfForTests } from "./teamShelf";
 
 type Board = { board: { columns: { id: string }[] }; tasks: { id: string; title: string; column: string; assignee: string | null }[] };
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it off as them, and somebody who may only look sees it", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule"] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule", "dev.mini.tables"] });
   const sockets: WebSocket[] = [];
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vera = t.of("Vera"), gus = t.of("Gus");
@@ -185,6 +187,35 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     await lookForJoined(); await lookForJoined();
     expect(await first1()).toEqual([["Read how we work: Vera", `user:${vera.id}`]]);
     await letVera("viewer");
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Asha writes two orders in a table the team shares, and one is paid: Ben's Mini gets a task for that one, once, with what the row says.
+    const orders = "orders1", write = async (room: string, id: string, value: object | null, by = asha) => { const r = (await by.call("POST", `${(teamRoomPath(scope, "dev.mini.tables", room, "/ops") ?? "").replace("/api/v1", "").replaceAll(ben.account, by.account)}`, { ops: [value ? { op: "set", id, value } : { op: "del", id }] })) as { rejected: unknown[] }; expect(r.rejected).toEqual([]); };
+    await write("tables", `t:${orders}`, { name: "Orders", columns: [{ id: "c1", name: "Customer" }, { id: "c2", name: "Status" }], by: { id: asha.id, name: "Asha" }, at: Date.now(), rows: 3 });
+    await write(`table-${orders}`, "r:aaaa", { o: "a0", c1: "Ada", c2: "Paid" });
+    const spot0 = (await readRules(scope)).place;
+    expect(spot0.tables).toEqual([{ id: orders, name: "Orders", columns: [{ id: "c1", name: "Customer" }, { id: "c2", name: "Status" }] }]);
+    await keepRule(scope, { when: { on: "row", table: { id: orders, name: "Orders" }, where: { id: "c2", name: "Status", is: "Paid" } }, does: [{ do: "task", title: "Pack it", to: "who" }] }, null);
+    const pack = async () => (await board(asha)).tasks.filter((x) => x.title.startsWith("Pack it")).map((x) => [x.title, x.assignee]);
+    await lookForRows();
+    await write(`table-${orders}`, "r:bbbb", { o: "a1", c1: "Lin", c2: "paid" }); await write(`table-${orders}`, "r:cccc", { o: "a2", c1: "Cy", c2: "Open" });
+    await until("word of the row", () => events.some((e) => mayRow(e) && JSON.stringify(e.target).includes(`table-${orders}`)));
+    await lookForRows();
+    expect(await pack()).toEqual([]);
+    const later = async () => { vi.useFakeTimers({ now: Date.now() + 121_000, toFake: ["Date"] }); try { await lookForRows(); await lookForRows(); } finally { vi.useRealTimers(); resetRowsForTests(); } };
+    await later();
+    const packed = [["Pack it: Lin, paid", `user:${asha.id}`]];
+    expect(await pack()).toEqual(packed);
+    // What Vera wrote sets nothing off once she may only look: no rule does for her what she may no longer do.
+    await letVera("member"); await until("Vera's row", () => write(`table-${orders}`, "r:dddd", { o: "a3", c1: "Dee", c2: "Paid" }, vera).then(() => true)); await letVera("viewer");
+    await later();
+    expect(await pack()).toEqual(packed);
+    // Asha takes the table off for the team: the rule does nothing, and says what is gone.
+    await write(`table-${orders}`, "r:eeee", { o: "a4", c1: "Eli", c2: "Paid" }); await write("tables", `t:${orders}`, null);
+    await later();
+    expect(await pack()).toEqual(packed);
+    const gone = await readRules(scope), forRows = gone.rules.find((r) => r.when.on === "row");
+    expect(forRows && missingIn(forRows, gone.place)).toBe("The table Orders is no longer shared here.");
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.

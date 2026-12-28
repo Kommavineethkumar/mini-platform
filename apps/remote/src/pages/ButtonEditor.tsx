@@ -104,7 +104,7 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
     <Dialog title={button ? "Change button" : "New button"} width={680} onClose={onClose} typed={typed} class="pg-dialog" first=".pg-name input"
       footer={<>
         {button && <span class="pg-foot-start"><Button kind="ghost" icon="trash" onClick={() => { onClose(); onDelete(button); }}>Delete</Button></span>}
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" disabled={saving} onClick={() => void save()}>{button ? "Save" : "Add button"}</Button>
       </>}>
       <div class="pg-edit" ref={form}>

@@ -5,7 +5,7 @@ import { mustPassFirst, readListingVibe, toChange, yesSays } from "@mini/types/v
 import type { RefObject, VNode } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, agoInline, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
@@ -111,7 +111,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   usePageKeys(panel, { a: !busy && ready && !held ? () => void decide("approve", true) : undefined, d: busy ? undefined : decline.start });
   return (
     <div ref={panel} class="pt-queue-detail">
-      <ListRow class="adm-queue-title" wrap lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+      <ListRow class="adm-queue-title" wrap lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${agoInline(listing.requestedAt)}`} />
       <VibeCard listing={listing} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />

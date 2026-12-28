@@ -14,7 +14,7 @@
 import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, presentFlat, splitMixed, startOfDay, timeOf,
+  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, presentFlat, spineLabel, splitMixed, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -205,7 +205,7 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
   let earliest = Infinity;
   for (const { pile, time } of timed) {
     const b: Bead = {
-      id: pile.id, pile, time, label: hourLabel(time), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
+      id: pile.id, pile, time, label: spineLabel(time, now), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
     };
     beads.push(b);
     // A stack holding a row that needs the person stays on the spine however old it is. A run alone does not hold it (as it

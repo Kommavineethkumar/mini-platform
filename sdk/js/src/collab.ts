@@ -72,11 +72,12 @@ export interface CollabEvents<T, A> {
    * Changes made while offline that the portal has now refused: someone changed the entry since, or access was taken away. The
    * promise of such a write resolved long ago (`pending: true`), so nobody else says it. Not for a write whose promise is still
    * awaited (that one rejects), nor for one in `unsent`. They are not kept: `value` is the only copy of what was written, so give
-   * the words back where there are any. `message` can be shown as it is, and holds the words of a single short one. What was refused
+   * the words back where there are any. `message` can be shown as it is, and holds the words of a single short one; put a button beside
+   * it that copies `words`. What was refused
    * before anyone listened comes with the first `subscribe("refused")`. An app that listens to neither this nor `conflict` has
    * Mini show `message` for it, with a button that copies the words.
    */
-  refused: { writes: CollabRefusedWrite[]; message: string };
+  refused: { writes: CollabRefusedWrite[]; message: string; /** All that this person wrote in them, in full: `message` cuts a long text. Empty when there are no words. */ words: string };
 }
 
 const REFUSED_WAIT_MS = 1500;
@@ -1866,7 +1867,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now."
       : full === n ? ": there is no room left here for more." : every(/too_large/) && !full ? `: ${one ? "it is" : "they are"} too large.` : ".";
     const said = one ? wordsOf(writes[0]?.value) : "";
-    const event = { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}${said && ` It said “${said}”.`}` };
+    const event = { writes, words: words.join("\n\n"), message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}${said && ` It said “${said}”.`}` };
     if (listened) emit("refused", event);
     else host.post?.("toast", { text: event.message, tone: "error", ...copyOf(words) });
   }

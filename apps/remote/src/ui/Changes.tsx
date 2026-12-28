@@ -1,7 +1,7 @@
 // "What your team did" on the paired phone: what is new since the person looked, over every app, and one press to have a thing open on
 // the computer. One row until it is pressed, and none while teammates changed nothing. The pure part is ../changes.ts.
 import { useRef, useState } from "preact/hooks";
-import { ago } from "@mini/kit";
+import { agoInline } from "@mini/kit";
 import { newSays, type Change, type ChangesDigest, type ChangesWire } from "../changes";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
@@ -72,7 +72,7 @@ function Said({ i }: { i: Change }) {
   return (
     <span>
       <strong>{i.app ? `${i.title} · ${i.app}` : i.title}</strong>
-      <span class="mt-line">{i.who.map((w, n) => <span key={n}><b>{w.name}</b>{` ${w.did}, `}</span>)}{more}{ago(i.at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}{i.off ? `. ${i.off}` : ""}</span>
+      <span class="mt-line">{i.who.map((w, n) => <span key={n}><b>{w.name}</b>{` ${w.did}, `}</span>)}{more}{agoInline(i.at)}{i.off ? `. ${i.off}` : ""}</span>
     </span>
   );
 }

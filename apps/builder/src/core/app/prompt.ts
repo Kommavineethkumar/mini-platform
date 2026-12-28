@@ -5,6 +5,7 @@
 // Pure: no DOM, no Preact.
 import { HAND_TEXT, hasHand } from "../hand";
 import { PRINT_BUILD_TEXT } from "./print";
+import { BUILD_DESIGN_TEXT, lookText, PLAN_DESIGN_TEXT, PLAN_LOOK_FORMAT, PLAN_STYLE_FORMAT } from "./design";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
@@ -149,10 +150,12 @@ THE PAGE
 - A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
 - Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
-- Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent) and var(--danger), never a fixed colour.
+- Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent), var(--danger) and the tones under DESIGN, never a fixed colour.
 - Keep settings and single values under app: keys with load() and save().
 - Render every view from the same saved records. Check the worked example before returning the file.
-- Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
+- Plain human words in labels and messages. No ids, keys or technical terms on screen.
+
+${BUILD_DESIGN_TEXT}`;
 
 /**
  * The capability section: what the app declares before it can call it, from the shared guide (core/capabilityBrief.ts). The
@@ -244,14 +247,17 @@ Guessing a sensible default is almost always right: the person sees the app at o
 Never ask about details, looks, names, or anything that has a reasonable default. Never ask more than one question. When the message below says you may not ask, decide yourself and write the brief.
 
 LENGTH AND STYLE
-Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. Style is only the STYLE line: pick the layout for the job. The colour, size and typeface come from the app's house style, so leave them out unless the person named one: then write the closest value, and a colour as one #rrggbb in place of the accent word. Do not describe colours, fonts or spacing anywhere else.
+Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. STYLE and LOOK are the only places for the look.
 
-OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
+${PLAN_DESIGN_TEXT}
+
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, LOOK, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
 DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
 VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
-STYLE: <focus|list-detail|board|dashboard|canvas>, then only what the person named: <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
+${PLAN_STYLE_FORMAT}
+${PLAN_LOOK_FORMAT}
 SCREEN: <main object, labelled result, primary action, selected item if any>
 FEATURES: <action → state change → visible result, including invalid input and recovery>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
@@ -283,7 +289,7 @@ export function briefSystemPrompt(): string {
  * The first turn: the person's request, their notes for the app when they keep some (App notes, Labs), the brief planned
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
- * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * STYLE line never reaches the builder: code writes the style, and the builder sees the structure and the look it resolves to.
  * `background` is what the project it is for is about (core/forProject.ts), below the person's own words.
  * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
@@ -309,7 +315,8 @@ export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
-  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
+  const look = lookText(style);
+  return `${PAGE_INTRO}\n${look ? `${look}\n` : ""}${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */

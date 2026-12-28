@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Icon, MenuItem, MenuSep, Pill, Popover, Section, Segmented, ago } from "@mini/kit";
+import { Button, Card, Field, Icon, MenuItem, MenuSep, Pill, Popover, Section, Segmented, agoInline } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, copyText, run, say, toast, useDebounced, useNow, useResource, type Resource } from "../kitx";
@@ -162,7 +162,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
               </nav>
               {note && <Note icon="clock">{note}</Note>}
               {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
-              {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
+              {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {agoInline(t.stamp.syncedAt)}</div>}
               {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty" sub="Files added to it in the knowledge repository show up here after the next refresh." /> : (
                 <>
                   {t.folders.length > 0 && (
@@ -217,7 +217,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
             <span style={{ flex: 1, minWidth: 0 }}>
               <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{e.title}</span>
               <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-                {e.snippet === undefined ? `${e.kind}${e.author ? ` · ${e.author}` : ""} · updated ${ago(e.updatedAt)}` : entryFolderLabel(e.path, labels)}
+                {e.snippet === undefined ? `${e.kind}${e.author ? ` · ${e.author}` : ""} · updated ${agoInline(e.updatedAt)}` : entryFolderLabel(e.path, labels)}
               </span>
               {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
             </span>
@@ -319,7 +319,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                   <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
                     <Pill kind="neutral">{entry.kind}</Pill>
                     {entry.author && <span>{entry.author}</span>}
-                    <span>Updated {ago(entry.updatedAt)}</span>
+                    <span>Updated {agoInline(entry.updatedAt)}</span>
                     {entryTags(entry).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, ago, agoInline } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, Who, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -38,7 +38,7 @@ export function AccessReviews({ org }: { org: string }) {
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{r.title || reviewScopeLabel(r, s.org)}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-                        {reviewScopeLabel(r, s.org)} · started {ago(r.createdAt)}{r.createdBy?.name ? ` by ${r.createdBy.name}` : ""}{r.dueAt && r.status !== "closed" ? ` · due ${fmtDate(r.dueAt)}` : ""}
+                        {reviewScopeLabel(r, s.org)} · started {agoInline(r.createdAt)}{r.createdBy?.name ? ` by ${r.createdBy.name}` : ""}{r.dueAt && r.status !== "closed" ? ` · due ${fmtDate(r.dueAt)}` : ""}
                       </span>
                     </span>
                     {p.total > 0 && <span class="num muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{p.decided} of {p.total}</span>}
@@ -149,7 +149,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
   };
 
   return (
-    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${ago(r.createdAt)}` : undefined} width={560} onClose={dismiss}
+    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${agoInline(r.createdAt)}` : undefined} width={560} onClose={dismiss}
       footer={r ? <>
         <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{p.left ? `${p.left} left to decide` : open ? "Everyone is decided" : `Closed ${r.closedAt ? ago(r.closedAt) : ""}`}</span>
         <span style={{ flex: 1 }} />
