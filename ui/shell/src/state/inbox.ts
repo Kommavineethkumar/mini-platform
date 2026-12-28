@@ -4,13 +4,14 @@
 
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { isKeepingNotification, type AppListingNotification, type Context, type MiniEvent } from "@mini/types";
+import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { keepRequest } from "./keepApp";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { besidePortal, choiceKey, holdApps, keptWords } from "./inboxAppsLogic";
+import { besidePortal, holdApps, keptWords } from "./inboxAppsLogic";
 import { appChoices, keepMadeRead, wireInboxApps } from "./inboxApps";
 import { madeRows, wireMade } from "./inboxAppsAll";
-import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, contextOf, hush, leadsTo, madeOf, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
@@ -214,9 +215,9 @@ export function openItem(it: InboxItem, { conversation = false, from, seen }: { 
   // What a teammate did in an app: the record it was done to, or the app for several at once.
   const made = madeOf(it.note);
   if (made) {
-    const at = targetOf(it).context, there = at ? resolveContext(contexts.peek(), at) : null, switching = there !== null && !sameContext(there, contexts.peek()?.active);
-    const id = !there ? null : made.key ? openShared(made.app, made.key, undefined, there) : openView({ appId: made.app, context: there });
-    if (id === null && !switching) return;
+    const there = resolveContext(contexts.peek(), contextOf(it)), switching = there !== null && !sameContext(there, contexts.peek()?.active);
+    // Asked for by its id, not looked up first: the app may be in the workspace that is opened and not in this one.
+    if (!there || (openView({ appId: made.app, ...(made.key ? { params: { [SHARED_PARAM]: made.key } } : {}), context: there }) === null && !switching)) return;
     inboxOpen.value = false;
     read((n) => !!madeOf(n));
     return;

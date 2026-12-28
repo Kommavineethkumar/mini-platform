@@ -2,7 +2,7 @@
 import type { Level } from "./inboxAppsLogic";
 
 export const APP_LEVELS: readonly { id: Level; label: string; sub: string }[] = [
-  { id: "mine", label: "What is for you", sub: "When someone names you, answers you, hands you something or needs your yes." },
+  { id: "mine", label: "Only what is for you", sub: "When someone names you, answers you, hands you something or needs your yes." },
   { id: "all", label: "Everything", sub: "Also what your team adds, and every comment." },
   { id: "none", label: "Nothing", sub: "It waits under Muted at the end of your inbox, without a count." },
 ];

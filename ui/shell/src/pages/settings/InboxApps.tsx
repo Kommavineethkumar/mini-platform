@@ -31,7 +31,7 @@ export function InboxApps() {
             <div key={r.app} class="set-row set-app-row" data-app={r.app}>
               <AppIcon appId={r.app} name={r.name} category={r.category} size={28} />
               <div class="tx"><div class="ti">{r.name}</div><div class="su">{APP_LEVELS.find((l) => l.id === level)?.sub}</div></div>
-              <Select ariaLabel={`What ${r.name} sends you`} width={180} value={level} disabled={busy === r.app} options={APP_LEVELS.map((l) => ({ value: l.id, label: l.label }))}
+              <Select ariaLabel={`What ${r.name} sends you`} width={220} value={level} disabled={busy === r.app} options={APP_LEVELS.map((l) => ({ value: l.id, label: l.label }))}
                 onChange={(to) => { setBusy(r.app); void setLevel({ ...at, name: r.name }, to).finally(() => setBusy("")); }} />
             </div>
           );

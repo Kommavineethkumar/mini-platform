@@ -327,13 +327,14 @@ export const flatten = (groups: readonly InboxGroup[]): InboxView[] => groups.fl
  */
 export interface OpenTarget { appId: string; viewId: string; params: Record<string, unknown>; context?: Context }
 
+/** The workspace, and the project of it, that a row is about. */
+export function contextOf({ account, org, note }: InboxItem): Context | undefined {
+  const ws = bare(note.workspaceId), project = bare(note.projectId);
+  return ws ? { account, org: bare(org), workspace: account ? `${account}/${ws}` : ws, ...(project ? { project } : {}) } : undefined;
+}
 export function targetOf(item: InboxItem): OpenTarget {
   const n = item.note;
-  const ws = bare(n.workspaceId);
-  const project = bare(n.projectId);
-  const context: Context | undefined = ws
-    ? { account: item.account, org: bare(item.org), workspace: item.account ? `${item.account}/${ws}` : ws, ...(project ? { project } : {}) }
-    : undefined;
+  const ws = bare(n.workspaceId), project = bare(n.projectId), context = contextOf(item);
   if (n.kind === "time_away") return { appId: PORTAL_APP, viewId: "main", params: { section: "people", view: "away" } };
   if (n.kind === "announcement") return { appId: PORTAL_APP, viewId: "main", params: { section: "announcements", announcement: n.announcementId } };
   // The Library with the add window for this app open. An app asked about is answered in a window of its own (`openInboxItem`).

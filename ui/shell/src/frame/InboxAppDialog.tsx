@@ -41,8 +41,7 @@ function Choose({ at }: { at: NonNullable<typeof choosingApp.value> }) {
       <Button onClick={close} disabled={busy}>Cancel</Button>
       <Button kind="primary" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
     </>}>
-      <fieldset class="inbox-app-set" disabled={busy}>
-        <legend class="lbl">Send me</legend>
+      <fieldset class="inbox-app-set" disabled={busy} aria-label={`What ${at.name} sends you`}>
         {APP_LEVELS.map((l) => {
           const none = l.id === "all" && !shares && pick !== "all";
           return <Radio key={l.id} name="inbox-app-level" checked={pick === l.id} disabled={busy || none} label={l.label} sub={none ? "This app shares nothing with your team yet." : l.sub} onChange={() => setPick(l.id)} />;
