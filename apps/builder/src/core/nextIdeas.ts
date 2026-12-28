@@ -133,8 +133,10 @@ function fromUse(r: Read, rows: NextInput["rows"], today: string | undefined): F
       }
     }
     if (all.length >= LONG && !hasSearch(r)) out.push(search(t, `You have ${num(all.length)} ${t.many} now, and finding one means scrolling.`));
-    else if (all.length >= LONG && !hasSort(r) && (due || amount(t))) {
-      out.push(offer("sort", t, `Let me sort ${t.many} by ${say(due ?? (amount(t) as TableField))} or by name`, `You have ${num(all.length)} ${t.many} now, in the order they were added.`));
+    // On a board the person puts them in order.
+    else if (all.length >= LONG && !hasSort(r) && !TOPICS.board?.has(r) && (due || amount(t))) {
+      out.push(offer("sort", t, `Let me sort ${t.many} by ${due ? `their ${dayOf(due)}` : say(amount(t) as TableField)} or by name`,
+        `You have ${num(all.length)} ${t.many} now. Sorted, the ${due ? "next ones are" : "largest are"} on top.`));
     }
     if (all.length >= ENOUGH) {
       const unused = kept(t).find((f) => f.name !== t.title && !f.required && f.type !== "yesno" && f.type !== "choice" && all.every((x) => empty(x[f.name])));
@@ -231,8 +233,8 @@ export function nextIdeas(input: NextInput): Idea[] {
   const planned = written(nextOf(input.plan).filter((n) => plainAsk(n.ask) && n.why.length <= 160), "planned")
     .filter((n) => !askedAbout.has(n.topic) && !TOPICS[n.topic]?.has(r));
   const basic: Fit[] = basicIdeas(r).map((i) => ({ ...i, topic: i.id === "reminders" ? "remind" : i.id }))
-    // Tables say which of their dates are worth a reminder.
-    .filter((i) => i.topic !== "remind" || r.tables.length === 0);
+    // Tables say which of their dates are worth a reminder, and on a board the person puts things in order.
+    .filter((i) => (i.topic !== "remind" || r.tables.length === 0) && (i.topic !== "sort" || !TOPICS.board?.has(r)));
   const use = fromUse(r, input.rows, input.today), shape = fromShape(r, input).filter((i) => !askedAbout.has(i.topic));
   // What is lost or cannot be used at all comes before anything new, one at a time; the rest of what is missing for anyone comes last.
   const broken = basic.filter((i) => i.id === "remember" || i.id === "icon-names" || i.id === "field-labels")

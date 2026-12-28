@@ -44,6 +44,13 @@ describe("what fits the app", () => {
     expect(ideas(app(SPENDING, "", "<h2>Budgets</h2>"), { plan }).map((i) => i.id)).not.toContain("planned");
   });
 
+  it("offers sorting in a long list, and not on a board, where the person puts things in order", () => {
+    const rows = kept(Array.from({ length: 14 }, (_, n) => row(n)));
+    const html = (script: string) => app(ORDERS, script, '<input type="search" id="q">');
+    expect(ideas(html(""), { rows, max: 12 }).find((i) => i.key === "sort:orders")).toMatchObject({ ask: "Let me sort orders by their “Due” date or by name", why: "You have 14 orders now. Sorted, the next ones are on top." });
+    expect(topics(html("board(list, { by: draw });"), { rows })).not.toContain("sort");
+  });
+
   it("never offers again what was turned down, and has something else in its place", () => {
     const [first, second] = ideas(app(ORDERS));
     const then = ideas(app(ORDERS), { passed: [first?.key ?? ""] });
