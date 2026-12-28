@@ -228,6 +228,28 @@ half the time is not read. It does not find two descriptions that say the same i
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
+### Building it together
+
+Until here the team tries one person's app, or each goes on with a copy. This is for two or more people who build the same app at the
+same time. Each has the whole app in their own Builder, and there is one app that they all have.
+
+1. In the maker's window: **Build it together…**. It says what the others get, and that nobody sees the chat or what was kept in the
+   app. A teammate who can add to the place finds **Build it with Asha** on the app, and gets it as it is there now.
+2. A line over the app says one thing at a time, the most pressing first: what the others added that is not here yet, what somebody made
+   that is in nobody else's app yet, what somebody is asking Builder for at this moment, or that this is the newest version.
+3. What a person makes is shown to the others as soon as it is a version, before it is in the app: "Ben made “A list with checks”. It
+   isn't in the app yet." **See it** opens it to try, beside one's own and both together. From there it can be put into one's own app, or
+   added for everyone.
+4. **Add mine to the app** gives it to everyone. Nothing changes in the others' apps by that: they see it first too, and **Bring it in**
+   puts it into theirs. Undo goes back to before.
+5. When both changed the app at once, one of them is first. The other is told, and brings that in before adding. Where they changed
+   different parts, both stay, and **Together** shows what comes out. Where they changed the same part, the person chooses for each such
+   place between their own, the other's, or both where both only added something. Nothing is chosen for them, and the button waits.
+   What was made is never thrown away: it stays a version in the app of whoever made it, and the others read that a choice was made.
+6. The button with the people on it lists who is here, what is not in the app yet and what was added by whom. There a person leaves, or
+   the maker stops it for everyone. Everyone keeps their app as it is.
+7. Offline, people go on with their own app. What they made is shown to the others, and can be added, once they are back.
+
 ## What goes where
 
 | Part | Where |
@@ -252,6 +274,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
 | A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
 | Two people's changes in one page | `src/core/teamMerge.ts` |
+| Building it together: the room, one's own app beside it, the line and the look | `src/core/teamBuild.ts` (pages in `teamPages.ts`), `teamOwn.ts`, `src/ui/useTeamBuild.ts`, `BuildTogether.tsx` |
 | The ask that comments make, and which of them a version answers | `src/core/teamTodo.ts` |
 | Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
@@ -273,6 +296,8 @@ to a teammate. Only an app that its maker shows is ever named there.
   else. Builder decides: at most 300 records of 8 KB, and 40 changes in ten seconds from one person, so an app that answers each change
   with another one stops there and says why. The records go out under the name of the person who pressed **Try it together**. A viewer
   sees them and can't change them.
+- **Which version is the newest** while an app is built together: one entry names it, and it is written only if nobody else wrote it in
+  the meantime, so two people who add at the same moment can't both be first. A version is never changed once it is there.
 - **What is read:** names, comments, icons and headers are checked and cut to length, and a page that does not match its card is not run.
 
 ## Limits
@@ -303,4 +328,9 @@ to a teammate. Only an app that its maker shows is ever named there.
   version to use. A copy keeps one page of the maker's beside its own versions, the last that it took in.
 - A copy that took in a version doesn't know what the maker's app asked for then. When the next one is put together with it, everything
   that either asks for stays, also what one of them took away.
+- An app that is built together keeps the pages of its newest versions; an older one can be read about and not opened.
+  When the page that two apps both came from is not on the device any more, the choice is between the two whole apps.
+- Building together shares the page. The app's name and icon stay each person's own. The version that the team tries and comments on is
+  still the one that its maker shows. To take something out for everyone, take it out of one's own and add that.
+- Someone who builds with an older Mini sees none of this, and nothing of theirs is lost by it.
 - Someone who may arrange a workspace can remove any entry in its rooms, as in every room.
