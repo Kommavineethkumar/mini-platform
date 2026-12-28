@@ -61,8 +61,8 @@ describe("how the records of a made app are linked", () => {
     await h.press("How they are linked");
     await wait(() => expect(h.title()).toBe("How they are linked"));
     expect(h.of("Clients")).toEqual([
-      "Clients (3)", "Belongs to", "Another client (Part of)", "Has", "Clients (1)", "Jobs (2)", "Visits (2)",
-      "When one is removed", "Visits can’t be without one. While it has any, it stays, or they go with it.", "Clients stay, with “Part of” empty.", "Jobs stay, with “Client” empty.",
+      "Clients (3)", "Belongs to", "Another client (Part of)", "Has", "Clients (1)", "Jobs (1)", "Visits (2)",
+      "When one is removed", "It can’t go while it has visits, unless they go with it.", "Clients stay, with “Part of” empty.", "Jobs stay, with “Client” empty.",
       "Nothing is linked to 2 of them.",
     ]);
     expect(h.of("Visits")).toEqual(["Visits (2)", "Belongs to", "Job, always", "Client, always", "When one is removed", "Nothing else changes.", "“Job” of 1 visit names one that is gone."]);
@@ -76,7 +76,7 @@ describe("how the records of a made app are linked", () => {
   it("shows the ones whose link leads nowhere, empties it, and takes that back", async () => {
     const h = await open();
     await h.press("How they are linked");
-    await h.press("Show them: “Client” of 1 job names one that is gone.");
+    await h.press("Show it: “Client” of 1 job names one that is gone.");
     await wait(() => expect(h.dialog().textContent).toContain("Gate"));
     expect(h.dialog().textContent).not.toContain("Roof");
     await h.press("Back");

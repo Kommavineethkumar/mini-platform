@@ -169,6 +169,14 @@ describe("removing a record", () => {
     expect([p.mini.table("jobs").get("j1").client, p.mini.table("jobs").get("j2").client]).toEqual([null, "c1"]);
   });
 
+  it("asks nothing of a person who may not remove it: the shared records refuse it and say why", async () => {
+    const p = await open(SEED, { share: async (own: object) => ({ ...own, may: () => false }) });
+    p.remove("clients", "c1");
+    expect(p.asked()).toBeNull();
+    expect(p.gone()).toBe(false);
+    expect(p.mini.table("jobs").get("j1").client).toBe("c1");
+  });
+
   it("says that its comments go out of sight and its task on the Board stays", async () => {
     const p = await open(SEED, { share: async (own: object) => ({ ...own, comments: () => ({ count: 3, open: () => undefined }), links: () => ({ task: { id: "t", column: "Doing" }, approval: null }) }) });
     p.remove("clients", "c3");

@@ -119,6 +119,11 @@ export function recordRemoval(tables: readonly TableSpec[], words: ReturnType<ty
     };
     const start = find();
     if (!start) return;
+    // Not theirs to remove: nothing to ask. The shared records refuse it, and Mini says why.
+    if (mini().can?.("remove", t.name, start.id) === false) {
+      mini().table(t.name).remove?.(start.id);
+      return;
+    }
     const read = (): (Question & { l: Look }) | null => {
       const r = find();
       if (!r) return null;

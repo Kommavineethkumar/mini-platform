@@ -23,6 +23,7 @@ each of which opens. The button says how many go: **Remove**, or **Remove all 4*
 - `parts` are pairs of a table and its link: `[["visits", "client"], ["photos", "visit"]]`. What belongs to a part goes with it.
 - **It is worked out again on the press.** When a teammate added a visit while the question was up, that is said first, and nothing is removed.
 - **It reads what this page has.** Links from other apps are not looked for, so nothing is said about them.
+- A person who may not remove it is asked nothing: the shared records refuse it, as before.
 - An example only ever takes examples along.
 
 The `editor` block and all of Mini's ready-made apps remove this way, and Builder writes it into new apps. An app whose own code calls
