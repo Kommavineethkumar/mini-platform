@@ -1179,7 +1179,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record archived by `by`, or with null brought back. Nothing else about it changes. */
   const shelve = (r: AppRecord, by: string | null): AppRecord => {
     const now = Date.now();
-    const { ["~:old"]: _was, ...own } = r as AppRecord & Record<string, unknown>;
+    const { "~:old": _was, ...own } = r as AppRecord & Record<string, unknown>;
     return { ...own, ...(by === null ? {} : { "~:old": { at: now, by } }), updatedAt: now } as AppRecord;
   };
   /** Whether a record of any table points at this one. */
