@@ -10,6 +10,7 @@ import { namedIn, namePicker, type NamePicker } from "./atNames";
 import { answeredBy, lastTalks, talkOf, talksOf } from "./commentTalk";
 import { type BarDevices, devicesAsked, devicesAtRest, devicesClashes, devicesNews, devicesPanel } from "./ownDevicesView";
 import { isRecord, sameData } from "./protocol";
+import { numberIn, type NumberWords } from "./teamNumbers";
 import { type DueTable, duesOf } from "./recordDue";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
@@ -43,7 +44,7 @@ export interface NewsRow { /** Which change it is, also when it is drawn again. 
 /** Something to do, the comments to open, or something else to write in the box. `puts`: goes back in the box once it is done. */
 interface RowAct { label: string; about: string; run?: () => Promise<void>; on?: BarAt["on"]; puts?: string; mode?: Mode; text?: string; /** The person goes on in Mini's own window (Choice.leaves). */ leaves?: true }
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
-export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string; /** The names it had before: a renamed field is stored under those too. */ was?: readonly string[]; /** What its options were called before, each with the word it is now. */ renamed?: Readonly<Record<string, string>>; /** What else in the record belongs to it: those names, and what is kept beside them. */ also?: readonly string[] }[]; /** A record as the app reads it: a teammate's version may keep a field under another name or as another kind. Null: not a record. */ read?(value: unknown): Record<string, unknown> | null }>;
+export type TableWords = Record<string, { one: string; many?: string; title: string; /** How its records are numbered, where they are. */ number?: NumberWords; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string; /** The names it had before: a renamed field is stored under those too. */ was?: readonly string[]; /** What its options were called before, each with the word it is now. */ renamed?: Readonly<Record<string, string>>; /** What else in the record belongs to it: those names, and what is kept beside them. */ also?: readonly string[] }[]; /** A record as the app reads it: a teammate's version may keep a field under another name or as another kind. Null: not a record. */ read?(value: unknown): Record<string, unknown> | null }>;
 export const readAs = <V extends Record<string, unknown> | undefined>(w: TableWords[string] | undefined, value: V): V => (value && ((w?.read?.(value) ?? value) as V));
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
@@ -183,7 +184,7 @@ function fieldsOf(kept: TeamChange, w: TableWords[string] | undefined, me: strin
 /** What a record is called, or what the app calls one. */
 export function titleOf(table: string, value: TeamChange["value"], words: TableWords | undefined): string {
   const w = words?.[table], v = w ? readAs(w, value)?.[w.title] : undefined, one = w?.one || "record";
-  return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
+  return short(`${numberIn(value)} ${typeof v === "string" ? v : typeof v === "number" ? String(v) : ""}`.trim(), 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
 /** What a record is called in Mini's own places. "Second interview" says too little in an inbox: what it belongs to, as the candidate, is named with it. */
 export function itemTitle(records: readonly { table: string; id: string; value: TeamChange["value"] }[], table: string, value: TeamChange["value"], words: TableWords | undefined): string {

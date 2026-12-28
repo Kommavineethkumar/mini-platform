@@ -3,6 +3,7 @@
 // (teamRecordsPage.ts). All of it is read from the table's declaration and the record, which a teammate may have written. Pure.
 import { isArchived } from "@mini/types/archivedRecords";
 import { doneIn, saysDone, saysDropped, saysWhose, statusFieldOf } from "@mini/types/recordLinks";
+import { numberIn } from "./teamNumbers";
 import { saysWho } from "./whoWords";
 
 /** A field as the app declares it. The page knows no options. */
@@ -178,7 +179,7 @@ export function dueLine(t: DueTable, value: unknown, people: readonly Person[], 
   return `${says.charAt(0).toUpperCase()}${says.slice(1)}.${who ? ` Mini reminds ${who} on the day.` : ""}`;
 }
 /** What the record is called, as one short line. */
-export const dueTitle = (t: Pick<DueTable, "one" | "title">, value: unknown): string => line(isObject(value) ? value[t.title] : "", 120) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
+export const dueTitle = (t: Pick<DueTable, "one" | "title">, value: unknown): string => line(isObject(value) ? [numberIn(value), value[t.title]].filter((x) => typeof x === "string" && x).join(" ") : "", 120) || `${t.one.charAt(0).toUpperCase()}${t.one.slice(1)} without a name`;
 
 /** A short name for a text: told apart from the others of one person, and it says nothing of what it stands for. */
 export function markOf(...parts: readonly (string | number)[]): string {

@@ -26,7 +26,7 @@ const LINKS_CALL = /(?<![\w$.])mini\s*\.\s*records\s*\([^)]*\)\s*\.\s*(?:pick|at
 export const usesRecordLinks = (html: string, tables: readonly TableSpec[]): boolean => linkedKinds(tables).length > 0 || LINKS_CALL.test(html);
 
 /** For the models: one line, at the end of what they are told of other apps' records. */
-export const RECORD_LINK_TEXT = `- To point at a record that another of the person's apps keeps (a customer), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) looks one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button that calls mini.records("customer").show(job.customer). Copy no other field of it.`;
+export const RECORD_LINK_TEXT = `- For a record that another of their apps keeps (a customer), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) looks one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button calling mini.records("customer").show(job.customer). Copy no other field of it.`;
 
 export type RecordStanding = { state: "here" | "looking" | "away" | "gone" | "asks" | "name"; name: string; appName: string; row?: SharedRecordRow; says: string };
 /** What this file adds to the handle of a kind. */

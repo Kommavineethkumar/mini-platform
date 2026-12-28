@@ -8,6 +8,7 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
+import { askNumber, type NumberWords } from "./teamNumbers";
 import { dueLine, dueTitle, duesOf } from "./recordDue";
 import { alsoOn, didWords, dueTable, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import { openOwnDevices, type OwnKept } from "./ownDevices";
@@ -175,7 +176,7 @@ export function privateSide(own: PageStore, table: string, me: () => { id: strin
   const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.stored ? own.stored() : own.flush(); }));
   return {
     // What was typed a moment ago is still on its way: counted and shared like the rest. What cannot be saved is said elsewhere.
-    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueIn(r), me()), at: r.updatedAt })); },
+    async load() { await saved().catch(() => {}); return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: askNumber(signed(valueIn(r), me())), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
     async remove(id) { own.drop(table, id); await saved(); },
     // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
@@ -375,7 +376,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   let who = () => ({ id: "", name: "" });
   const { version, remindsDue } = bridge.init();
   const host = pageHost(bridge);
-  const team = await openTeamRecords(host, { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const team = await openTeamRecords(host, { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), numbers: Object.fromEntries(o.tables.flatMap((t): [string, NumberWords][] => { const w = o.words?.[t]?.number; return w ? [[t, w]] : []; })), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   const own = o.kept ? openOwnDevices(ownHost(host), { key: o.key, tables: o.tables, kept: o.kept }) : undefined;
   // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.

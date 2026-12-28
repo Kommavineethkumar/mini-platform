@@ -7,7 +7,7 @@
 // Pure: no DOM, no Preact.
 import { SAMPLES_KEY } from "./app/sampleRecords";
 import { recordBulk } from "./app/bulk";
-import { type AppRecord, type Move, RECORD_LIMITS, RECORD_PREFIX, recordTools, SEEDED_KEY, type TableField, type TableSpec } from "./app/records";
+import { type AppRecord, type Move, RECORD_LIMITS, RECORD_PREFIX, recordTools, NUMBERS_KEY, SEEDED_KEY, type TableField, type TableSpec } from "./app/records";
 
 export const tools = recordTools(RECORD_LIMITS);
 export type Kv = Record<string, unknown>;
@@ -41,7 +41,7 @@ export const titled = (s: string) => capital(s);
 export const num = (n: number) => n.toLocaleString();
 export const count = (n: number, t: Pick<TableSpec, "one" | "many">) => `${num(n)} ${n === 1 ? t.one : t.many}`;
 export const an = (word: string) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
-export const nameOf = (t: TableSpec, r: AppRecord) => tools.title(t, r) || `${titled(t.one)} without a name`;
+export const nameOf = (t: TableSpec, r: AppRecord) => tools.called(t, r) || `${titled(t.one)} without a name`;
 
 // ---- records ------------------------------------------------------------------------------------------
 
@@ -237,7 +237,7 @@ export function makeRecord(tables: readonly TableSpec[], t: TableSpec, given: Re
 // ---- what an app keeps outside its tables ------------------------------------------------------------
 
 /** Marks that Mini and the app set for themselves. */
-const MARKS = new Set([SEEDED_KEY, SAMPLES_KEY]);
+const MARKS = new Set([SEEDED_KEY, SAMPLES_KEY, NUMBERS_KEY]);
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** `raw`: words kept as they are, not as JSON. */
 export interface PlainValue { key: string; name: string; value: Json; raw: boolean }
