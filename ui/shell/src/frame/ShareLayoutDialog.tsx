@@ -1,10 +1,11 @@
 // Share… and Make this the team layout… (state/sharedLayouts.ts). Person: pick someone in the organisation and the parts, then
 // send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
-// (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
+// (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again. Widgets the person built go with
+// what they typed in them, so both name each one with that, and one with anything typed in it goes only when it is ticked.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio, useLeaving } from "@mini/kit";
 import "./shareLayout.css";
-import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
+import { PART_LABEL, builtWidgets, fits, partsOf, pickParts, withoutBuilt, type PartName } from "@mini/types/layoutBundle";
 import { findPeople, layoutFile, manageable, publishTeam, replacesWords, shareDialog, shareTo, sharingBusy, teamNow, type Mode, type Person, type TeamNow, type TeamTarget } from "../state/sharedLayouts";
 import { toast } from "../state/store";
 
@@ -32,6 +33,8 @@ function Dialog() {
   const b = d.bundle;
   const has = partsOf(b);
   const [parts, setParts] = useState<PartName[]>(has);
+  const built = builtWidgets(b);
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(built.filter((w) => w.typed).map((w) => w.id)));
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [who, setWho] = useState<Person | null>(null);
@@ -62,26 +65,27 @@ function Dialog() {
     teamNow(chosen).then((now) => { if (live) setShown({ at: target, now }); }, () => { /* offline: publishing says so */ });
     return () => { live = false; };
   }, [target, selectedTarget, d.mode]);
-  const replaces = chosen && shown?.at === target ? replacesWords(shown.now, parts, chosen.name) : null;
+  const going = withoutBuilt(b, left), picked = pickParts(going, parts), some = partsOf(picked).length > 0;
+  const replaces = chosen && shown?.at === target ? replacesWords(shown.now, partsOf(picked), chosen.name) : null;
   // An aria-modal dialog keeps Tab and Shift+Tab inside it (its own Escape handler closes it, so the scope only traps).
   const modal = useLeaving<HTMLDivElement>();
   useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
 
-  const picked = pickParts(b, parts);
   const fit = fits(picked, d.mode === "person" ? "message" : "setting");
   const toggle = (p: PartName) => setParts(parts.includes(p) ? parts.filter((x) => x !== p) : [...parts, p]);
+  const toggleBuilt = (id: string) => { const next = new Set(left); if (!next.delete(id)) next.add(id); setLeft(next); };
   const busy = sharingBusy.value;
 
   const send = async () => {
     if (d.mode === "person") {
       if (!who) return;
-      const r = await shareTo(who, b, parts);
+      const r = await shareTo(who, going, parts);
       if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
     } else {
       const t = manageable.peek().find((x) => targetKey(x) === target);
       if (!t) return;
-      const r = await publishTeam(t, b, mode, parts, shown?.at === target ? shown.now : undefined);
+      const r = await publishTeam(t, going, mode, partsOf(picked), shown?.at === target ? shown.now : undefined);
       if (r.now) setShown({ at: target, now: r.now });
       if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
     }
@@ -93,7 +97,7 @@ function Dialog() {
       <div ref={box} class="sl-dialog" role="dialog" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-modal="true" aria-labelledby="sl-t">
         <h2 id="sl-t">{d.mode === "person" ? `Share “${b.name}”` : `Make “${b.name}” a team layout`}</h2>
         <div class="sl-sub">{d.mode === "person"
-          ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Content is never included: no files, tabs or conversations."
+          ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Files, tabs and conversations are never included."
           : "Members of that workspace or project see it in their layout picker. Suggested: anyone with no layout of their own follows it. Fixed: everyone sees it and cannot change what it sets."}</div>
 
         {d.mode === "person" ? (
@@ -134,13 +138,23 @@ function Dialog() {
           ))}
         </div>
 
-        {!fit.ok && parts.length > 0 && <Banner tone="danger">{fit.message}</Banner>}
+        {built.length > 0 && parts.includes("dashboard") && (
+          <>
+            <div class="sl-h" id="sl-built">Widgets you built</div>
+            <div class="sl-sub">They go with their name and what you typed in them.</div>
+            <fieldset class="sl-people" aria-labelledby="sl-built">
+              {built.map((w) => <Checkbox key={w.id} checked={!left.has(w.id)} onChange={() => toggleBuilt(w.id)} label={w.title} sub={[w.about, w.typed].filter(Boolean).join(" · ") || undefined} />)}
+            </fieldset>
+          </>
+        )}
+
+        {!fit.ok && some && <Banner tone="danger">{fit.message}</Banner>}
         {msg && <Banner tone={msg.warn ? "danger" : "info"} role="status">{msg.text}</Banner>}
         <div class="sl-ft">
-          {d.mode === "person" && !fit.ok && parts.length > 0 && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
+          {d.mode === "person" && !fit.ok && some && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
           <span class="grow" />
           <button type="button" class="sl-btn" onClick={close}>Cancel</button>
-          <button type="button" class="sl-btn primary" disabled={busy || !parts.length || !fit.ok || (d.mode === "person" ? !who : !selectedTarget)} onClick={() => void send()}>
+          <button type="button" class="sl-btn primary" disabled={busy || !some || !fit.ok || (d.mode === "person" ? !who : !selectedTarget)} onClick={() => void send()}>
             {d.mode === "person" ? "Send" : "Publish"}
           </button>
         </div>

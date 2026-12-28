@@ -12,7 +12,7 @@ it("associates equal-titled pinned actions with their own visible app label with
   const editor = { appId: "dev.mini.editor", appName: "Editor" };
   const files = { appId: "dev.mini.files", appName: "Files" };
   const pressTile = vi.fn();
-  const store = { ran: signal({}), decls: signal([editor, files]), pressTile } as unknown as Store;
+  const store = { ran: signal({}), decls: signal([editor, files]), pinnedDefs: signal({}), loadPinnedDefs: async () => {}, pressTile } as unknown as Store;
   const label = "Write a workspace file";
   const tile = (id: string, app: string, action: string): Instance => ({
     id, size: "s", ref: { t: "action", app, action, label },

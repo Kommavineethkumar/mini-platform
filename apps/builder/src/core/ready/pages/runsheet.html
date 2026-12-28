@@ -154,7 +154,7 @@ const KINDS = ["Went wrong", "Went well", "Next time"];
 const pointsOf = (e) => partsOf("points", "event", e.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
 /** Where an event is best opened: long before it, on its day, or when it is over. */
 const phase = (e) => (isPast(e) ? "after" : daysTo(e.day) > 1 ? "before" : "day");
-const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
+const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the events, one for everybody.
 const currency = () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);

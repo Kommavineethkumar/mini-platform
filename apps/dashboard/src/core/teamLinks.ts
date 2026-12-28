@@ -8,6 +8,7 @@
 //                address the link came with; rewriting `link.<key>` instead would lose who added the link.
 //   place.<key>  where it was moved to.
 // Removing takes only `link.<key>` away. Putting it back finds whatever others did to its title, address and place in the meantime.
+import { carriesSignIn } from "@mini/types/pageAddress";
 import { ADDRESS_WANTED, CORE_PAGES, siteName, webAddress } from "./links";
 import { plain } from "./teamToday";
 
@@ -60,24 +61,33 @@ export const placeId = (key: string) => `place.${key}`;
 // ---------------------------------------------------------------- where a link goes
 
 export const HAS_LOGIN = "This address has a name or password in it, and everyone would see it. Take it out first.";
-/** An address the team may have: what Quick links takes, short enough, and with no sign-in written into it. */
-export function teamAddress(text: string): string | null {
+export const HAS_CODE = "This link may hold a sign-in code, and everyone would see it. Use the page's link without the code.";
+/** An address that may be opened from the list: what Quick links takes, short enough, and with no name or password in it. */
+function openable(text: string): string | null {
   const url = text.length <= ADDRESS_MAX ? webAddress(text) : null;
   return url && url.length <= ADDRESS_MAX && !hasLogin(url) ? url : null;
+}
+/** An address the team may be given: one that may be opened, and that lets nobody in as someone else. */
+export function teamAddress(text: string): string | null {
+  const url = openable(text);
+  return url && !carriesSignIn(url) ? url : null;
 }
 export function hasLogin(address: string): boolean {
   try { const u = new URL(webAddress(address) ?? ""); return !!(u.username || u.password); } catch { return false; }
 }
 
 /** What to say about a typed address that `teamAddress` does not take. */
-export const addressProblem = (text: string): string => (hasLogin(text) ? HAS_LOGIN : ADDRESS_WANTED);
+export const addressProblem = (text: string): string => (hasLogin(text) ? HAS_LOGIN : openable(text) ? HAS_CODE : ADDRESS_WANTED);
 
-/** What a stored value opens, checked again on the way out: a web address, an app's view, or one of Mini's own pages. Else null. */
+/**
+ * What a stored value opens, checked again on the way out: a web address, an app's view, or one of Mini's own pages. Else null.
+ * A link stays in the list, where it can be changed or removed, also when `teamAddress` would not take its address.
+ */
 export function targetOf(v: unknown): LinkTarget | null {
   if (!isObj(v)) return null;
   if (v.url !== undefined) {
     // Only an address written whole is one here: a teammate's page would have made it so.
-    const url = typeof v.url === "string" && /^https?:\/\//i.test(v.url) && v.app === undefined ? teamAddress(v.url) : null;
+    const url = typeof v.url === "string" && /^https?:\/\//i.test(v.url) && v.app === undefined ? openable(v.url) : null;
     return url ? { url } : null;
   }
   if (typeof v.app !== "string" || !APP.test(v.app)) return null;

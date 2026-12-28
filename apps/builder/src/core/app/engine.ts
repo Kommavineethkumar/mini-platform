@@ -38,6 +38,7 @@ import {
   reviewMessages,
   storedBrief,
 } from "./plan";
+import { type Called, wordChecks } from "../teamHabits";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
 import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext, withoutSaid } from "./planread";
@@ -905,7 +906,7 @@ async function reviewAgainstPlan(
   measured: readonly RepairProblem[] = [],
 ): Promise<Candidate | undefined> {
   // Measured defects are statements too: the reviewer reads the code that computes them.
-  const statements = [...doneWhen(plan), ...measured.slice(0, 3).map((p) => `This measured defect is fixed: ${p.message}`)];
+  const statements = [...doneWhen(plan), ...measured.slice(0, 3).map((p) => `This measured defect is fixed: ${p.message}`), ...wordChecks(candidate.html, (request.appNotes as { calls?: readonly Called[] } | undefined)?.calls ?? [], request.ask)];
   const plain = reviewMessages(statements, candidate.html);
   if (!plain) return undefined;
   const messages = withTrace(plain, rulesOf(plan));

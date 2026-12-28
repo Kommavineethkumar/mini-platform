@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  LANE_BYTES, LAYOUT_BUNDLE_VERSION, MIGRATIONS, PROPOSAL_SUBJECT, SHARE_SUBJECT, canonicalJson, decodeBundle, encodeBundle, fits, layoutMessageBody,
-  layoutSubject, parseLayoutMessage, pickParts, revOf, utf8Bytes, type LayoutBundle,
+  LANE_BYTES, LAYOUT_BUNDLE_VERSION, MIGRATIONS, PROPOSAL_SUBJECT, SHARE_SUBJECT, builtWidgets, canonicalJson, cleanSharedCustom, decodeBundle, encodeBundle, fits, layoutMessageBody,
+  layoutSubject, parseLayoutMessage, pickParts, revOf, utf8Bytes, withoutBuilt, type LayoutBundle,
 } from "@mini/types/layoutBundle";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as {
@@ -96,6 +96,34 @@ describe("encodeBundle", () => {
     expect(decoded.bundle.parts.dashboard?.items).toEqual([{ widget: "custom:c_sales", size: "m" }]);
     expect(decoded.bundle.parts.dashboard?.customs?.c_sales?.source.input).toEqual({ table: "sales" });
     expect(JSON.stringify(decoded.bundle)).not.toContain("secret-123");
+  });
+});
+
+describe("widgets a person built", () => {
+  const custom = (id: string, input?: Record<string, unknown>) => ({ id, title: `Widget ${id}`, template: "metric", source: { action: "tables.query.v1", ...(input ? { input } : {}) }, map: { value: "$.n" }, refreshSec: 300 });
+  it("keep plain values and drop the ones that read as a sign-in, whatever the field is called", () => {
+    const kept = {
+      repo: "mini", query: "is:open author:me", limit: 5, done: false, tags: ["a", "b"], page: "https://example.com/articles/2026?page=2", id: "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e",
+      city: "Token Street 5", since: 1766900000000,
+    };
+    const dropped = {
+      a: "ghp_abcdefghijklmnopqrst1234", b: "4242 4242 4242 4242", c: "password: hunter2", d: "https://example.com/list?access_token=abc123", e: "see https://user:pw@example.com/x",
+      f: ["fine", "sk-live-abcdefghijklmnopqrstu"], g: "Bearer abcdefghijkl123456", h: "postgres://me:pw@db.example.com/x", i: 4242424242424242, j: "https://example.com/magic-link/9f3a7c2b1d8e4f60aa", pin: "1234",
+    };
+    expect(cleanSharedCustom("c", custom("c", kept))?.source.input).toEqual(kept);
+    expect(cleanSharedCustom("c", custom("c", dropped))?.source.input).toBeUndefined();
+  });
+  const b = encodeBundle({ name: "Ops", parts: { dashboard: { items: [{ widget: "builtin:clock" }, { widget: "custom:c1" }, { widget: "custom:c2" }], customs: { c1: custom("c1", { repo: "mini", tags: ["x", "y"] }), c2: custom("c2") } as never } } });
+  it("are listed with what they were set to look up", () => {
+    expect(builtWidgets(b)).toEqual([{ id: "c1", title: "Widget c1", typed: "repo: mini · tags: x, y" }, { id: "c2", title: "Widget c2", typed: "" }]);
+  });
+  it("can be left out one by one, and an empty Dashboard goes too", () => {
+    const one = withoutBuilt(b, new Set(["c1"])).parts.dashboard;
+    expect(one?.items).toEqual([{ widget: "builtin:clock" }, { widget: "custom:c2" }]);
+    expect(Object.keys(one?.customs ?? {})).toEqual(["c2"]);
+    expect(withoutBuilt(b, new Set())).toBe(b);
+    const only = encodeBundle({ name: "x", parts: { dashboard: { items: [{ widget: "custom:c1" }], customs: { c1: custom("c1", { repo: "mini" }) } as never } } });
+    expect(withoutBuilt(only, new Set(["c1"])).parts).toEqual({});
   });
 });
 

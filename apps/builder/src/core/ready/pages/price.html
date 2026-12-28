@@ -193,7 +193,7 @@ const $ = (id) => document.getElementById(id);
 
 let products = load("products", null);
 let currentId = load("current", null);
-let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let currency = load("currency", null) || REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 let view = load("view", "price");
 let sort = load("sort", "name");
 

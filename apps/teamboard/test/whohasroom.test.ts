@@ -1,7 +1,7 @@
 // Who has room (Labs), the pure part: a row for everyone on the board, by name, and only what the board can count.
 import { describe, expect, it, vi } from "vitest";
 import type { Person, Task } from "../src/core";
-import { handOver, loadWords, roomOf, sliceWords } from "../src/room";
+import { firstWords, handOver, loadWords, roomOf, sliceWords } from "../src/room";
 
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
 const people: Person[] = [["z", "Zoe"], ["a", "Ana"], ["me", "Mo"]].map(([id = "", name = ""]) => ({ id, name, email: `${id}@x.test`, role: "member" }));
@@ -32,6 +32,21 @@ describe("roomOf", () => {
   it("keeps tasks nobody has in the board's own order, finished ones left out", () => {
     const r = room([task(null, { id: "late", column: "doing", order: 0 }), task(null, { id: "b", order: 5 }), task(null, { id: "a", order: 1 }), task(null, { column: "done" })]);
     expect(r.unassigned.map((t) => t.id)).toEqual(["a", "b", "late"]);
+  });
+});
+
+describe("firstWords", () => {
+  const t = task(null, { title: "Poster" });
+  const no = (current: unknown, more = {}) => Object.assign(new Error("A teammate changed assignee."), { code: "conflict", detail: { reason: "field_conflict", field: "assignee", current, ...more } });
+  it("names who has the task when a teammate was first", () => {
+    expect(firstWords(no("user:a"), t, people, "me")).toBe("Ana was first: “Poster” is with them now.");
+    expect(firstWords(no("user:me"), t, people, "me")).toBe("“Poster” is with you already.");
+    expect(firstWords(no("user:gone"), t, people, "me")).toBe("A teammate was first: “Poster” is with somebody else now.");
+    expect(firstWords(no(null), t, people, "me")).toBe("A teammate changed who has “Poster”. Nobody has it now.");
+  });
+  it("leaves every other refusal to its own words", () => {
+    expect(firstWords(no("x", { field: "notes" }), t, people, "me")).toBeNull();
+    expect(firstWords(new Error("offline"), t, people, "me")).toBeNull();
   });
 });
 
