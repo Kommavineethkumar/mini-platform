@@ -131,6 +131,8 @@ export interface ThreadProps {
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
   ask?: ThreadAsk;
+  /** What was done at once and needed no change, when questions are off (`Asked.told`). */
+  atOnce?: ThreadAsk["asked"];
   /**
    * Show where it changed (Labs): a quiet line under the current change saying how many places changed, with Show me to walk
    * through them again. Given only for the change whose version is `sha`. Absent: the lab is off or there is nothing to say.
@@ -460,7 +462,7 @@ function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: numbe
 function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse: (change: string) => void }) {
   return (
     <article class="bd-turn bd-asked">
-      <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{asked.q}</p>
+      <p class="bd-turn-ask">{!asked.told && <span class="bd-asked-tag">Question</span>}{asked.q}</p>
       <p class="bd-asked-say">{asked.say}</p>
       {asked.change && (
         <div class="bd-asked-change">
@@ -521,7 +523,8 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onFixLeft, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, onPass, pins, onUnpin, onPin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, cutOff: cutAsk, cutShort, docked = false, apart = false, told = false, atOnce }: ThreadProps) {
+  const answers = ask?.asked ?? atOnce;
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -604,7 +607,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.questions],
-    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, cutAsk?.ask, cutAsk?.why, stopped, ask?.answering?.soFar, ask?.asked.length],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, cutAsk?.ask, cutAsk?.why, stopped, ask?.answering?.soFar, answers?.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
   useLayoutEffect(toNewest, [docked, toNewest]);
@@ -666,7 +669,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
         {...(turn.gone?.length && i === head ? { onPutBack: () => fill({ ask: putBackAsk(turn.gone ?? []), why: "" }) } : {})}
         {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
-      ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
+      ...(answers ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
         ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ ask: c, why: "" })} />
         : null)),
     ];
@@ -703,7 +706,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     const at = document.activeElement;
     if (at instanceof HTMLElement && chat.current?.contains(at)) at.blur();
   };
-  const latest = ask?.asked.filter((a) => a.after >= turns.length) ?? [];
+  const latest = answers?.filter((a) => a.after >= turns.length) ?? [];
   const dockLog = !docked ? null : (
     <>
       {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && !cutOff && (
