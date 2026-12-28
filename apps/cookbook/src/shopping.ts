@@ -1,6 +1,6 @@
 // The one shopping list. Each line is a thing to buy, made of parts: what a dish needs or what the person typed. The parts keep
 // where they came from, so a line can say what it is for, and a planned dinner is never put on the list twice unnoticed. Pure.
-import { addUp, amountText, isUnit, sameFamily, type UnitId } from "./amount";
+import { addUp, amountText, isUnit, oneKind, sameFamily, type UnitId } from "./amount";
 import { dayInWords } from "./days";
 import { type Dish, ingredientsFor } from "./dish";
 import { alike, apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
@@ -185,8 +185,7 @@ export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: s
 /** The amount of a line: compatible units added, others kept apart ("200 g + 1 cup"). */
 export function lineAmount(l: Pick<Line, "parts">): string {
   const sums: { unit?: UnitId; size?: string; parts: { n: number; unit?: UnitId }[] }[] = [];
-  for (const p of l.parts) {
-    if (!p.n) continue;
+  for (const p of oneKind(l.parts.flatMap(({ n, unit, size }) => (n ? [{ n, unit, size }] : [])))) {
     const same = sums.find((x) => sameFamily(x.unit, p.unit) && x.size === p.size), one = { n: p.n, ...(p.unit ? { unit: p.unit } : {}) };
     if (same) same.parts.push(one); else sums.push({ unit: p.unit, size: p.size, parts: [one] });
   }

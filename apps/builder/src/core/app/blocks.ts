@@ -881,7 +881,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
   if (Array.isArray(v)) {
-    if (v.length < 2) return v[0] ? miniFile(v[0], small) : "";
+    if (v.length < 2) return v[0] ? miniFile(v[0], small, all) : "";
     const row = miniEl("div", "mk-files");
     row.append(...v.map((x) => miniFile(x, small, all || v)));
     return row;

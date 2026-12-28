@@ -761,6 +761,9 @@ describe("the ready-made apps for a team", () => {
       by.type("post-text", "The provider is told"); await by.send("#post");
       expect(by.all("#line .said")).toEqual(["The provider is told"]);
       await by.press("Fix is in place");
+      // The stage says it already.
+      expect(by.all("#line .part")).toEqual(["Fix is in place", "It began"]);
+      expect(by.all("#line .said")).toEqual(["The provider is told"]);
       await by.press("Copy for customers");
       expect(by.text("#copy-name")).toBe("For customers");
       await by.press("Close");
@@ -889,6 +892,11 @@ describe("the ready-made apps for a team", () => {
       await drawn();
       expect(went()).toHaveLength(2);
       expect(by.text("#sheet")).not.toContain("-4");
+      // So does an Undo: theirs stays, and the one who pressed it is told why.
+      await by.press("Undo");
+      expect(went()).toHaveLength(1);
+      expect(by.text("#sheet")).toContain("-2");
+      expect(by.text("[data-mini-toast]")).toBe("Somebody else took it off too, so it stays off");
       await by.press("Leave out");
       expect(by.text("#used")).toBe("");
       w.tellParts([], { state: "asks", sources: [{ appName: "Field jobs" }] });
