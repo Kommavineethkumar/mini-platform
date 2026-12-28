@@ -1237,6 +1237,8 @@ export type BridgeMessage =
   // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
   | { mini: 1; type: "shared.roles"; key: string }
   | { mini: 1; type: "shared.rolesOpen"; key: string }
+  /** The person handed this item to a teammate (`to`: their id), or took it back (null). */
+  | { mini: 1; type: "shared.handed"; key: string; to: string | null }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
   | { mini: 1; type: "typing"; on: boolean }

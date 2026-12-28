@@ -140,6 +140,7 @@ const TABLES = { requests: mini.table("requests"), answers: mini.table("answers"
 /** What goes with a record when it is removed, the fields with a name of a teammate, and the ones the app sets itself. */
 const PARTS = { requests: [["messages", "request"]] };
 const WHO = { requests: ["who"], answers: ["who"], messages: ["who"] };
+const HOLDS = { requests: "who" };
 const QUIET = { requests: ["state", "ended"], answers: ["checked"], messages: ["request", "side", "answer"] };
 // Kept as text, so that Schedule shows when to look at a request again, and not every word that was said.
 const MOMENTS = { requests: { came: "datetime-local" }, messages: { at: "datetime-local" } };

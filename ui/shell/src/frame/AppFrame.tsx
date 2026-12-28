@@ -64,7 +64,7 @@ import { openWhoCanDo } from "../state/appRolesStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
-import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, handTaps, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
@@ -1139,6 +1139,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       sharedSent = wire;
       post(reg.ctx, { type: "shared.info", ...info });
     });
+    // Handed on by this person: an app made in Builder keeps who does what in its own records, and puts the name there too. It knows
+    // the people of its shared records already; only the id goes, and no other app hears of it.
+    const onHand = (of: { appId: string; key: string; scope: { key: string } }, to: string | null) => {
+      if (of.appId === app.id && of.key.startsWith("record:") && scopePayload()?.scope.key === of.scope.key) post(reg.ctx, { type: "shared.handed", key: of.key, to });
+    };
+    handTaps.add(onHand);
     // The team's words, for an app that marks them where people write to each other.
     const stopWords = effect(() => {
       if (!wantsWords.value) return;
@@ -1224,7 +1230,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false); setTyping(item.id, false);
-      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); handTaps.delete(onHand); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (sendsTo) unsentClosed(app.id, sendsTo);
       if (!layered) {
