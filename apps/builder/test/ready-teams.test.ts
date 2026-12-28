@@ -44,7 +44,7 @@ const hands = (win: Window) => {
     await drawn();
   };
   const type = (name: string, value: string) => {
-    const el = every(`[name="${name}"], #${name}`).find(shown);
+    const el = every(`[name="${name}"]`).find(shown) ?? every(`#${name}`).find(shown);
     if (!el) throw new Error(`Nothing to type in: ${name}`);
     el.value = value; tell(el, "input"); tell(el, "change");
   };
@@ -521,6 +521,34 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#waiting")).toMatch(/Shop admin/);
       expect(by.text("#examples")).toBe("");
     }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+
+  it("starts the first piece, candidate, shift or day at a client, job or branch of one's own, and says what stays an example", { timeout: 60_000 }, async () => {
+    const me = { "app:me": JSON.stringify("Tom Reed") };
+    const first = async (page: Parameters<typeof use>[0], press: string, asks: string, own: Record<string, string>, then: Record<string, string>, at: string, shows: RegExp) => {
+      await use(page, async (by) => {
+        await by.press(press);
+        expect(by.text("#editor-name")).toBe(asks);
+        await by.fill(own);
+        expect(by.text("#editor-name")).not.toBe(asks);
+        await by.fill(then);
+        expect(by.text(at)).toMatch(shows);
+        expect(by.text("#examples")).toBe("");
+      }, { ...me });
+    };
+    await first(signoffs, "New piece", "First, who is it for?", { client: "Corner Cafe", says: "Ines Roth" }, { piece: "Menu" }, "main", /Menu/);
+    await first(interviews, "New candidate", "First, what is the job?", { job: "Baker", lead: "Ana Costa" }, { name: "Sam Lee" }, "main", /Sam Lee/);
+    await first(shifts, "New shift", "First, where is it?", { name: "Harbour" }, { what: "Counter", who: "Tom Reed" }, "main", /Counter/);
+    await first(daily, "Enter a day", "First, which branch is it?", { name: "Harbour" }, { card: "120" }, "main", /120/);
+    // What is added to an example is for trying out: it says that nobody else sees it.
+    await use(signoffs, async (by) => {
+      await by.press("Add a change");
+      await by.fill({});
+      expect(by.text("#editor-fields .form-error")).toBe("Answer \u201cWhat should change?\u201d");
+      await by.fill({ wish: "Bigger prices" });
+      expect(by.text("[data-mini-toast]")).toMatch(/^Added to the examples, so only you see it/);
+      expect(by.text("#examples")).not.toBe("");
+    }, { ...me });
   });
 
   it("moves what is still to come when it runs late, and takes the plan to another day", { timeout: 60_000 }, async () => {
