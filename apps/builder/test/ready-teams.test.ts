@@ -12,6 +12,7 @@ import launch from "../src/core/ready/pages/launch";
 import oncall from "../src/core/ready/pages/oncall";
 import purchases from "../src/core/ready/pages/purchases";
 import runsheet from "../src/core/ready/pages/runsheet";
+import signoffs from "../src/core/ready/pages/signoffs";
 import starters from "../src/core/ready/pages/starters";
 import support from "../src/core/ready/pages/support";
 import { TEAMS } from "../src/core/ready/teams";
@@ -53,7 +54,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["helpdesk", "support"], ["saved answers", "support"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -135,7 +136,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -775,6 +776,82 @@ describe("the ready-made apps for a team", () => {
       await by.press("Take it: A walk. Nobody has it yet");
       expect(by.text("#talks")).toMatch(/Tom Reed.*Tom Reed/);
     }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("takes a piece of work from the brief to a sign-off, and counts the rounds against the price", { timeout: 60_000 }, async () => {
+    await use(signoffs, async (by) => {
+      await by.press("Clients");
+      await by.press("Add a client");
+      await by.fill({ client: "Corner Cafe", says: "Ines Roth", rounds: "1" });
+      expect(by.text("#which h2")).toBe("Corner Cafe");
+      await by.press("New piece");
+      await by.fill({ piece: "Menu", due: day(5), brief: "Two pages, easy to read" });
+      expect(by.text("#one-stage")).toBe("To make");
+      await by.press("Show the first round");
+      await by.fill({ what: "First ideas" });
+      expect(by.text("#editor-fields .form-error")).toMatch(/Add the picture, the file or a link/);
+      await by.fill({ page: "https://example.com/menu" });
+      expect(by.text("#one-stage")).toBe("To look at first \u00b7 Round 1");
+      await by.press("Fine to send");
+      await by.press("Copy a mail");
+      const mail = (by.win.document.getElementById("copy-text") as unknown as HTMLTextAreaElement).value;
+      expect(mail).toMatch(/^Hello Ines,[\s\S]*round 1 of Menu: First ideas\.\nhttps:\/\/example\.com\/menu/);
+      expect(mail).not.toMatch(/Harbour|Alpine|more round/);
+      await by.press("Close");
+      await by.press("It is sent");
+      await by.fill({ "say-day": day(2) });
+      expect(by.text("#one-stage")).toBe("With the client \u00b7 Round 1");
+      expect(by.text("#one-where")).toMatch(/1 of 1 round used/);
+      expect(by.text("#rounds")).toMatch(/Sent today$/);
+      await by.press("They want changes");
+      await by.fill({ "say-text": "" });
+      expect(by.text("#say-error")).toMatch(/at least one thing/);
+      await by.fill({ "say-text": "- Bigger prices\n2. No photo of the soup" });
+      expect(by.all("#one-wishes li")).toEqual([expect.stringContaining("Bigger prices"), expect.stringContaining("No photo of the soup")]);
+      expect(by.text("#verdict h3")).toBe("2 changes to make");
+      await by.press("Done: Bigger prices"); await by.press("Done: No photo of the soup");
+      expect(by.text("#verdict h3")).toBe("Every change is made");
+      await by.press("Show the next round");
+      await by.fill({ page: "https://example.com/menu-2" });
+      await by.press("Fine to send"); await by.press("It is sent"); await by.fill({});
+      expect(by.text("#one-where")).toMatch(/1 round more than in the price/);
+      await by.press("They signed it off");
+      await by.fill({ "say-text": "Lovely, print it." });
+      expect(by.text("#verdict")).toMatch(/^Signed off by Ines RothLovely, print it\./);
+      await by.press("Copy the sign-off");
+      expect((by.win.document.getElementById("copy-text") as unknown as HTMLTextAreaElement).value).toMatch(/^Menu, for Corner Cafe\nSigned off by Ines Roth on .*\nRound 2: With the changes .*\n\u201cLovely, print it\.\u201d\nChanged on the way:\n- Bigger prices\n- No photo of the soup$/);
+      await by.press("Close");
+      await by.press("Undo");
+      expect(by.text("#one-stage")).toBe("With the client \u00b7 Round 2");
+      await by.press("To do");
+      expect(by.text("#todo-name")).toBe("Nothing to do");
+      expect(by.text("#todo")).toMatch(/They have itMenuCorner Cafe/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("takes everything of a client along when the client is removed, and brings all of it back", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp(composePage(signoffs).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), {});
+    try {
+      type Kept = { add(v: object): { id: string }; all(): object[] };
+      const kept = (win as unknown as { kept: Record<string, Kept> }).kept, by = hands(win), counts = () => ["clients", "pieces", "rounds", "wishes"].map((t) => kept[t]?.all().length);
+      const c = kept.clients?.add({ client: "Corner Cafe" }), p = kept.pieces?.add({ piece: "Menu", client: c?.id });
+      kept.rounds?.add({ piece: p?.id, what: "First", page: "https://example.com", state: "With the client", sentOn: day(-5), answer: day(-1) });
+      kept.wishes?.add({ piece: p?.id, wish: "Bigger" });
+      await drawn();
+      expect(by.text("#one-stage")).toBe("No answer yet \u00b7 Round 1");
+      expect(counts()).toEqual([1, 1, 1, 1]);
+      // A teammate writes the answer down while somebody else is still writing: the first one stays.
+      await by.press("They signed it off");
+      const r = kept.rounds?.all()[0] as { id: string };
+      (kept.rounds as unknown as { update(id: string, v: object): void }).update(r.id, { state: "Changes", saidBy: "Ines Roth" });
+      await by.fill({ "say-who": "Ines" });
+      expect(by.text("#say-error")).toBe("Somebody wrote it down first: Changes, Ines Roth.");
+      expect(by.text("#one-stage")).toBe("Changes to make \u00b7 Round 1");
+      (win.document.getElementById("say-cancel") as unknown as HTMLElement).click();
+      await by.press("Clients"); await by.press("Change Corner Cafe"); await by.press("Remove");
+      expect(counts().slice(1)).not.toContain(undefined);
+      expect((kept.rounds?.all() as { demo?: boolean }[]).every((r) => r.demo)).toBe(true);
+      await by.press("Undo");
+      expect(counts()).toEqual([1, 1, 1, 1]);
+    } finally { await close(); }
   });
   it("takes a request from the first words to an answer that is kept for everybody", { timeout: 60_000 }, async () => {
     await use(support, async (by) => {

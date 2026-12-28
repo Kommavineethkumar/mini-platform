@@ -1079,7 +1079,8 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
         .fallback(not_found)
-        .layer(middleware::from_fn_with_state(state.clone(), crate::guest_view::hide_addresses));
+        .layer(middleware::from_fn_with_state(state.clone(), crate::guest_view::hide_addresses))
+        .layer(middleware::from_fn(crate::packed::pack_large_answers));
 
     Router::new()
         .route("/", get(crate::setup_page::front))

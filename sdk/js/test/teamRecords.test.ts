@@ -328,6 +328,28 @@ describe("who uses the shared records", () => {
   });
 });
 
+describe("an answer that fails as the app opens", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("the team's records are offered moments later, and a Portal that stays away is asked less and less", async () => {
+    const o = office(), kim = o.person("kim"), s = await o.person("sam").open(), pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    await s.share({ copy: false });
+    o.state.up = false;
+    const k = await kim.open();
+    await pass(1000);
+    expect(k.state().shared).toBe(false);
+    o.state.up = true; await pass(1500);
+    expect(k.state()).toMatchObject({ shared: true, undecided: true });
+    // Away for two minutes: a few looks, then one every half minute.
+    const ask = kim.host.host.request as (method: string, path: string, body?: unknown) => Promise<unknown>;
+    let looks = 0;
+    kim.host.host.request = (async (method: string, path: string, body?: unknown) => { if (method === "GET") looks++; return ask(method, path, body); }) as typeof kim.host.host.request;
+    o.state.up = false; kim.host.hostEmit("hello", {});
+    await pass(120_000);
+    expect(looks).toBeGreaterThan(4); expect(looks).toBeLessThan(9);
+  });
+});
+
 describe("what is new since this person was last here", () => {
   const MIN = 60_000;
   beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
@@ -891,6 +913,13 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(now()).toMatchObject({ stage: "Won", owner: "Lee" });
     expect(kim.clashes()).toEqual([]);
     expect(kim.state().back).toMatchObject({ sent: 1 });
+  });
+
+  it("a record added and changed at once arrives, and nothing is asked", async () => {
+    const made = { name: "Birch", stage: "New", createdAt: 2, addedById: "kim" };
+    const { kim, sam } = await apart(async (k) => { const deals = k.store("deals"); await deals.set("n", made); await deals.set("n", { ...made, name: "Birch for Kim" }, made); }, (set) => set({ owner: "Lee" }));
+    expect(kim.clashes()).toEqual([]);
+    expect((await rowsOf(sam)).find((r) => r.id === "n")?.value).toMatchObject({ name: "Birch for Kim", addedById: "kim" });
   });
 
   it("only the field both changed is asked about, the rest goes in", async () => {

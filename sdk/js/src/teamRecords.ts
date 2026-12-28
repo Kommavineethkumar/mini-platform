@@ -212,6 +212,8 @@ export interface TeamRecordsOptions {
 const KEY_RE = /^[a-z0-9]{2,16}$/;
 const TABLE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const RETRY_MS = 30_000;
+/** One answer that failed is mostly a moment's trouble, and until it is read again nobody is told of the team's records: the first looks come sooner. */
+const SOON_MS = [2_000, 5_000, 15_000];
 /** Away for longer than this, and what changed meanwhile is new. Coming back sooner is the same visit. */
 const AWAY_MS = 30 * 60_000;
 /** The records have to be on screen this long to count as seen: an agent's look at them does not. */
@@ -455,11 +457,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   // ---- what the Portal says about sharing
 
-  let retry: ReturnType<typeof setTimeout> | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null, failed = 0;
   let visible = true;
   const later = () => {
     if (retry || closed || !visible) return;
-    retry = setTimeout(() => { retry = null; void check(); }, RETRY_MS);
+    retry = setTimeout(() => { retry = null; void check(); }, offline ? SOON_MS[failed++] ?? RETRY_MS : RETRY_MS);
   };
   /** The newest read wins; an older answer that arrives late changes nothing. */
   let reads = 0;
@@ -497,7 +499,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       canManage: caps ? caps.canManage === true : role === "owner" || role === "admin",
     }));
     if (mine !== reads || team !== s) return;
-    offline = false; removed = false;
+    offline = false; removed = false; failed = 0;
     stoppedAt = known.sharing?.on === false && isRecord(entry) && typeof entry.at === "number" ? entry.at : Number.POSITIVE_INFINITY;
     narrow(s);
     // An app may offer these names, and draws by who can do what, so it draws again when they change.

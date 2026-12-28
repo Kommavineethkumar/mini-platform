@@ -50,7 +50,7 @@ function mergingPortal() {
         const cur = p.entries[op.id];
         const live = cur && !cur.tomb ? cur.seq : 0;
         let value = op.value;
-        if (op.ifSeq !== undefined && op.ifSeq !== live) {
+        if ((op.ifSeq !== undefined && op.ifSeq !== live) || (op.base !== undefined && !live)) {
           const merged = op.base !== undefined && cur && !cur.tomb ? mergeFields(op.base, op.value, cur.value) : null;
           if (!merged?.ok) { rejected.push({ i, code: "conflict", ...(cur ? { current: copy(cur) } : {}) }); return; }
           value = merged.value;
@@ -93,6 +93,33 @@ describe("canvas edits", () => {
     // Whoever's write was merged on the server hears about the merge, so a canvas redraws it.
     expect(seenByA.at(-1)).toEqual(shape({ x: 40, fill: "ok" }));
     a.close(); b.close();
+  });
+
+  it("an entry made and changed without a connection arrives as a new one, beside other changes in the same request", async () => {
+    const portal = mergingPortal();
+    const h = portal.host("Asha");
+    const a = await createCollabRoom<Shape>(h.host, "canvas", { presenceMs: 0 });
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const refused = vi.fn(), clash = vi.fn();
+    a.subscribe("refused", refused); a.subscribe("conflict", clash);
+    portal.up = false;
+    for (const id of ["a:2", "a:3"]) {
+      await a.update(id, shape()).catch(() => {});
+      await a.update(id, shape({ fill: "pasted" }), { base: shape() }).catch(() => {});
+    }
+    await a.update("a:1", shape({ x: 40 }), { base: shape() }).catch(() => {});
+    await tick();
+    // Somebody took an entry of this name away meanwhile: that is still theirs to say.
+    portal.write("a:3", shape()); portal.entries["a:3"] = { tomb: true, seq: ++portal.head, by: "Ben", at: 9 };
+    portal.up = true;
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(a.get("a:2")).toMatchObject({ value: shape({ fill: "pasted" }) }));
+    await vi.waitFor(() => expect(a.entries().some((e) => e.pending)).toBe(false));
+    expect(portal.entries["a:2"].value).toEqual(shape({ fill: "pasted" }));
+    expect(portal.entries["a:1"].value).toEqual(shape({ x: 40 }));
+    expect(portal.entries["a:3"].tomb).toBe(true);
+    expect(clash.mock.calls.map(([e]) => e.id)).toEqual(["a:3"]);
+    a.close();
   });
 
   it("an unsent edit replaced by a later one keeps the base both started from", async () => {

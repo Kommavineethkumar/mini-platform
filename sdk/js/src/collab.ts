@@ -1066,6 +1066,26 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     return drafts;
   }
 
+  /**
+   * An entry made and then changed while the change waits is one draft, the change on what I had made (`base`). The portal
+   * never had that, so it refuses the change, and says so by naming nothing that was ever there: then the entry goes out as
+   * the new one it is. The first try keeps its `base`, for an entry that arrived although its answer did not.
+   */
+  async function postDrafts(part: Draft[]): Promise<CollabSendResult> {
+    const res = await post(part.map((draft) => draft.op), undefined, part), rejected: CollabSendResult["rejected"] = [], fresh: { i: number; draft: Draft; op: WireOp }[] = [];
+    for (const r of res.rejected) {
+      const draft = part[r.i], op = draft?.op;
+      if (draft && op?.op === "set" && r.code === "conflict" && r.current === undefined && op.base !== undefined && op.ifSeq === 0) { const { base: _made, ...bare } = op; fresh.push({ i: r.i, draft, op: bare }); }
+      else rejected.push(r);
+    }
+    if (!fresh.length) return res;
+    let again: CollabSendResult;
+    // No answer: they stay in the queue, while what the first request did counts.
+    try { again = await post(fresh.map((f) => f.op), undefined, fresh.map((f) => f.draft)); } catch { return { ...res, rejected }; }
+    const place = <R extends { i: number }>(r: R): R => ({ ...r, i: fresh[r.i]?.i ?? -1 });
+    return { ...res, ...again, applied: [...res.applied, ...again.applied.map(place)], rejected: [...rejected, ...again.rejected.map(place)] };
+  }
+
   const refusal = (e: unknown): { code: string; full?: true } => {
     const status = e instanceof MiniApiError ? e.status : 0;
     return { code: status === 403 ? "forbidden" : status === 413 ? "too_large" : "invalid", ...(isFull(e) ? { full: true as const } : {}) };
@@ -1076,7 +1096,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     for (const [i, draft] of part.entries()) {
       if ((closed && !last) || accessRemoved || !await renew()) break;
       try {
-        const one = await post([draft.op], undefined, [draft]);
+        const one = await postDrafts([draft]);
         res.head = one.head;
         if (one.roomGeneration) res.roomGeneration = one.roomGeneration;
         res.applied.push(...one.applied.map((a) => ({ ...a, i })));
@@ -1100,7 +1120,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if ((closed && !last) || accessRemoved) return;
       const ops = part.map((draft) => draft.op);
       let res: CollabSendResult;
-      try { res = await post(ops, undefined, part); } catch (e) {
+      try { res = await postDrafts(part); } catch (e) {
         if (accessRemoved) return;
         if (isOffline(e)) throw e;
         if (isTransient(e)) return flushLater(e);

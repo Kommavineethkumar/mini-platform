@@ -17,7 +17,7 @@ const fx = vi.hoisted(() => ({
   context: { workspace: "ws-a" } as Record<string, string>, settings: {} as Record<string, unknown>,
   on: new Map<string, Set<Heard>>(), disk: new Map<string, Uint8Array>(), kv: new Map<string, unknown>(), kvReads: [] as string[],
   here: [] as string[], lists: 0, calls: [] as { id: string; input: Record<string, unknown> }[], answers: {} as Record<string, (input: Record<string, unknown>, opts: Opts) => unknown>,
-  toasts: [] as { text: string; action?: string }[], opened: [] as unknown[], shown: [] as unknown[],
+  collab: undefined as unknown, toasts: [] as { text: string; action?: string }[], opened: [] as unknown[], shown: [] as unknown[],
 }));
 vi.mock("@mini/sdk", async (load) => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", async (load) => {
   return {
     ...(await import("../../../sdk/js/src/source")), MiniApiError: (await load<typeof import("@mini/sdk")>()).MiniApiError,
     mini: {
-      get context() { return fx.context; }, theme: "light", view: { params: {}, slot: "full-page" }, get settings() { return fx.settings; },
+      get context() { return fx.context; }, get collab() { return fx.collab; }, theme: "light", view: { params: {}, slot: "full-page" }, get settings() { return fx.settings; },
       on: (name: string, cb: Heard) => { const all = fx.on.get(name) ?? new Set<Heard>(); fx.on.set(name, all.add(cb)); return () => { all.delete(cb); }; },
       handle: () => () => {}, ui: { setTitle: () => {}, toast: (text: string, action?: string) => { fx.toasts.push({ text, ...(action ? { action } : {}) }); }, openView: (o: unknown) => { fx.opened.push(o); } },
       cap: async (cap: string, op: string) => { if (cap === "actions.invoke" && op === "list") { fx.lists++; return { actions: fx.here.map((id) => ({ id })) }; } throw new Error("unknown"); },
@@ -172,6 +172,14 @@ describe("the switch and the other apps", () => {
     await flush();
     expect(host.querySelector(".pass-pill")).toBeNull();
     expect(fx.calls).toEqual([]); // selecting words and looking at the pill send nothing
+  });
+  it("offers no task to somebody whose access to the team's board is view only, and keeps the rest", async () => {
+    fx.collab = { teamScope: () => ({ role: "viewer", capabilities: { canWrite: false } }) };
+    try {
+      await open();
+      await select(SEND);
+      expect(pill()).toEqual(["Event", "Card"]);
+    } finally { fx.collab = undefined; }
   });
   it("goes when the words are let go of", async () => {
     await open();

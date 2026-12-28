@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // The ready-made apps for home (spec.ts says what each part is).
-import { js, on, type ReadySpec, STYLES } from "./spec";
+import { HUE, js, on, type ReadySpec, STYLES } from "./spec";
 
 const shopping: ReadySpec = {
   id: "shopping", name: "Shopping list", icon: "cart", style: STYLES.shopping,
@@ -16,6 +16,8 @@ const shopping: ReadySpec = {
   },
   show: { items: { side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
   pages: {},
+  hues: { "Fruit and vegetables": HUE.green, Bread: HUE.amber, "Milk and eggs": HUE.blue, "Meat and fish": HUE.red, Cupboard: HUE.orange, Frozen: HUE.teal, Drinks: HUE.violet, Household: HUE.pink, Other: HUE.grey },
+  marks: { "Fruit and vegetables": "apple", Bread: "bread", "Milk and eggs": "bottle", "Meat and fish": "fish", Cupboard: "jar", Frozen: "snow", Drinks: "glass", Household: "soap", Other: "basket" },
   headline: js(`() => {
   const left = rows("items").filter((r) => !r.got).length;
   return left ? \`\${count(left, "thing", "things")} left to buy\` : "Nothing left to buy";
@@ -99,14 +101,16 @@ const budget: ReadySpec = {
     categories: { kind: "list", label: "Categories", about: "each category with its limit for a month", table: "categories", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No categories yet", "Add the ones you use, like Food or Travel, with a limit for the month."] },
   },
   show: {
-    categories: { sub: js("(r) => { const s = spentOn(r); return r.monthlyLimit ? `${money(s)} of ${money(r.monthlyLimit)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthlyLimit && spentOn(r) > r.monthlyLimit ? "Over" : "")'), side: js("(r) => (r.monthlyLimit && spentOn(r) <= r.monthlyLimit ? `${money(r.monthlyLimit - spentOn(r))} left` : \"\")") },
-    spending: { sub: js('(r, from) => line(dateWords(r.date), from !== "categories" && nameOf("categories", r.category))'), side: js("(r) => money(r.amount)") },
+    categories: { lead: js("(r) => mark(r.name)"), sub: js("(r) => { const s = spentOn(r); return r.monthlyLimit ? `${money(s)} of ${money(r.monthlyLimit)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthlyLimit && spentOn(r) > r.monthlyLimit ? "Over" : "")'), side: js("(r) => (r.monthlyLimit && spentOn(r) <= r.monthlyLimit ? `${money(r.monthlyLimit - spentOn(r))} left` : \"\")") },
+    spending: { lead: js('(r) => mark(nameOf("categories", r.category))'), sub: js('(r, from) => line(dateWords(r.date), from !== "categories" && nameOf("categories", r.category))'), side: js("(r) => money(r.amount)") },
   },
   pages: {
     categories: { sub: js("() => monthWords(shownMonth)"), figures: js('(r) => [["Spent", money(spentOn(r))], ...(r.monthlyLimit ? [[spentOn(r) > r.monthlyLimit ? "Over by" : "Left", money(Math.abs(r.monthlyLimit - spentOn(r))), `of ${money(r.monthlyLimit)}`]] : [])]'), facts: [], texts: [],
       lists: [{ table: "spending", by: "category", sort: js('newestFirst("date")'), empty: "Nothing spent here yet." }] },
   },
   tones: { Over: "hot" },
+  hues: { Food: HUE.orange, Home: HUE.blue, Travel: HUE.teal, Fun: HUE.pink },
+  marks: { Food: "food", Home: "home", Travel: "plane", Fun: "ticket", Health: "health", Clothes: "bag", Gifts: "gift", Car: "car", Bills: "receipt" },
   headline: js("() => `${money(sum(spentIn(today().slice(0, 7))))} spent in ${monthWords(today().slice(0, 7))}`"),
   helpers: js(`/** The month the overview is about: "2026-03". */
 let shownMonth = today().slice(0, 7);
@@ -182,12 +186,12 @@ const reading: ReadySpec = {
       };
     }`) },
   },
-  show: { books: { sub: js("(r) => line(r.author, starred(r))"), tag: js("(r) => r.shelf"), side: js('(r) => (r.shelf === "Finished" ? dateWords(r.finished) : "")') } },
+  show: { books: { lead: js("(r) => cover(r.title)"), sub: js("(r) => line(r.author, starred(r))"), tag: js("(r) => r.shelf"), side: js('(r) => (r.shelf === "Finished" ? dateWords(r.finished) : "")') } },
   pages: { books: { sub: js("(r) => r.author"), quick: ["shelf", "stars"], facts: ["finished"], texts: ["thoughts"] } },
-  tones: { "Want to read": "calm" },
+  hues: { "Want to read": HUE.grey, Reading: HUE.blue, Finished: HUE.green },
   headline: js(`() => {
   const now = rows("books").filter((r) => r.shelf === "Reading").map((r) => r.title);
-  return now.length ? \`Reading \${now.join(" and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
+  return now.length ? \`Reading \${few(now, " and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
 }`),
   helpers: js(`const starred = (r) => (r.stars === "No stars yet" ? "" : r.stars);
 const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));`),

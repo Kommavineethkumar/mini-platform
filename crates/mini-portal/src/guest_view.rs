@@ -27,7 +27,7 @@ pub(crate) async fn hide_addresses(State(s): State<PortalState>, req: Request, n
 }
 
 /// A JSON body that is there in full. A stream (events, a model's answer) and a download are never held back to be read.
-fn is_whole_json(res: &Response) -> bool {
+pub(crate) fn is_whole_json(res: &Response) -> bool {
     res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("application/json"))
         && res.body().size_hint().exact().is_some()
 }

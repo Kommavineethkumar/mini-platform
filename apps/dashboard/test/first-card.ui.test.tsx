@@ -52,6 +52,13 @@ describe("what it offers", () => {
     expect(few.slice(0, 4).map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
     expect(goalOpens(few[3])).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } });
   });
+  it("offers nothing that begins something for the team to somebody who may only look there", async () => {
+    const { s } = await mount();
+    expect(goals()).toContain("project");
+    await act(() => { s.mayWrite.value = false; });
+    expect(goals()).not.toContain("project");
+    expect(goals()).toContain("write"); // a note of their own
+  });
   it("has Mini open a goal's two apps together, so one never takes the other's place", () => {
     const read = cardGoals(ALL).find((g) => g.goal.id === "read");
     assert(read);

@@ -180,6 +180,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   access: () => import("./pages/access"),
   purchases: () => import("./pages/purchases"),
   interviews: () => import("./pages/interviews"),
+  signoffs: () => import("./pages/signoffs"),
   support: () => import("./pages/support"),
   helpers: () => import("./pages/helpers"),
   oncall: () => import("./pages/oncall"),

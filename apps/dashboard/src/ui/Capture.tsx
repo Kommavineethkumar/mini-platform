@@ -36,10 +36,13 @@ export function without(installed: readonly string[] | null): Dest[] {
   return DESTS.filter((d) => d !== "ask" && !installed.includes(TAKES[d].app));
 }
 
+/** The places to offer: a task is the team's own, so it is not one for somebody who may only look here. A note and an event are their own. */
+const destsFor = (store: Store): readonly Dest[] => (store.mayWrite.value ? DESTS : DESTS.filter((d) => d !== "task"));
+
 /** Places no app here took, learned from an answer and only for the apps that were there then: Enter does not suggest them again. */
 const nobody = signal<{ apps: string; out: ReadonlySet<Dest> }>({ apps: "", out: new Set() });
 const appsOf = (store: Store): string => [...new Set(store.decls.value.map((d) => d.appId))].sort().join(" ");
-const outFor = (store: Store): ReadonlySet<Dest> => new Set<Dest>([...(nobody.value.apps === appsOf(store) ? nobody.value.out : []), ...without(store.installed.value)]);
+const outFor = (store: Store): ReadonlySet<Dest> => new Set<Dest>([...(nobody.value.apps === appsOf(store) ? nobody.value.out : []), ...without(store.installed.value), ...(store.mayWrite.value ? [] : ["task" as const])]);
 
 interface Said { text: string; tone?: "bad"; /** What Enter does now stands after it. */ next?: boolean; /** The words may still arrive (they wait in Requests), so clearing them is the person's to do. */ clear?: boolean; /** Nothing here takes them: an app that does is one press away. */ get?: Dest }
 
@@ -127,7 +130,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
 
   const out = outFor(store), blank = !text.trim();
   const guess = suggest(text, store.minute.value, last, out, pasted);
-  const to = picked ?? guess.to, when = whenIn(firstLine(text), store.minute.value);
+  const to = picked && !(picked === "task" && !store.mayWrite.value) ? picked : guess.to, when = whenIn(firstLine(text), store.minute.value);
 
   const tell = (s: Said | null, stay = false) => {
     window.clearTimeout(live.current.timer);
@@ -180,7 +183,8 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
       const el = e.currentTarget as HTMLTextAreaElement;
       if (el.selectionStart !== el.value.length || el.selectionEnd !== el.value.length) return;
       e.preventDefault();
-      setPicked(DESTS[(DESTS.indexOf(to) + 1) % DESTS.length]);
+      const dests = destsFor(store);
+      setPicked(dests[(dests.indexOf(to) + 1) % dests.length]);
     }
   };
   const hintId = `cap-${inst.id}`;
@@ -188,13 +192,13 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
 
   return (
     <form class={`composer${cls ? ` ${cls}` : ""}`} ref={form} data-blank={blank ? "" : undefined} inert={preview || undefined}
-      onSubmit={(e) => { e.preventDefault(); const words = now(); void send(picked ?? suggest(words, store.minute.value, live.current.last, outFor(store), pasted).to, words, true); }}>
+      onSubmit={(e) => { e.preventDefault(); const words = now(); void send(picked && to === picked ? picked : suggest(words, store.minute.value, live.current.last, outFor(store), pasted).to, words, true); }}>
       <textarea ref={box} name="question" rows={1} class="c-in cap-in" value={text} placeholder={placeholder} aria-label={label} aria-describedby={blank ? undefined : hintId}
         onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} onPaste={(e) => { if (!now().trim() && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
       <div class="c-bar">
         {blank ? !said && idle((t) => void send("ask", t, false), busy) : (
           <fieldset class="cap-to" aria-label="Where it goes">
-            {DESTS.map((d) => (
+            {destsFor(store).map((d) => (
               <Button key={d} size="sm" icon={DEST[d].icon} kind={d === to ? "primary" : undefined} label={d === to ? `${DEST[d].label}, what Enter does` : DEST[d].label} onClick={() => void send(d, now(), true)}>
                 {DEST[d].label}{d === to && <span class="cap-enter" aria-hidden="true">↵</span>}
               </Button>
