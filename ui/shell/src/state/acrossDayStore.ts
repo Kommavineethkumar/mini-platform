@@ -71,7 +71,8 @@ export async function readAcross(gap = AGAIN_MS): Promise<void> {
   const { places } = where.peek(), t = Date.now(), today = dayKey(t), front = places.map((p) => p.key).join("\n");
   if (!mayRead.peek() || document.visibilityState === "hidden" || (last.front === front && last.today === today && t - last.at < gap)) return;
   last = { front, at: t, today };
-  await (going = readNow(places, t, today));
+  going = readNow(places, t, today);
+  await going;
 }
 
 async function readNow(places: readonly Place[], t: number, today: string): Promise<void> {
