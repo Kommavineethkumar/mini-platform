@@ -34,6 +34,9 @@ export const TONE_LIGHTS = {
   violet: ["#e1d6ff", "#3d3260"],
 } as const satisfies Record<Tone, readonly [light: string, dark: string]>; // style-ok: colours for the generated app, not Mini
 
+/** The middle of each, for bars: brighter than the words, softer than a warning light. */
+const TONE_MIDS = { blue: "#5b8def", teal: "#2fb5a4", green: "#4fb868", amber: "#eba33f", red: "#ee6f69", rose: "#e96f9e", violet: "#9476ea" } as const satisfies Record<Tone, string>; // style-ok: colours for the generated app, not Mini
+
 const names = Object.keys(TONES) as Tone[];
 const values = (at: 0 | 1) => names.map((n) => `--tone-${n}:${TONES[n][at]};--tone-${n}-light:${TONE_LIGHTS[n][at]}`).join(";");
 export const TONE_VARS_CSS: readonly string[] = [
@@ -47,8 +50,8 @@ export const TONE_SOFT = 12;
 const soft = `color-mix(in srgb,var(--tone,var(--accent)) ${TONE_SOFT}%,transparent)`;
 
 export const LOOK_PARTS_CSS: readonly string[] = [
-  ...names.map((n) => `[data-tone="${n}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light)}`),
-  ...Object.entries(TONE_WORDS).map(([word, n]) => `[data-tone="${word}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light)}`),
+  ...names.map((n) => `[data-tone="${n}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:${TONE_MIDS[n]}}`),
+  ...Object.entries(TONE_WORDS).map(([word, n]) => `[data-tone="${word}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:${TONE_MIDS[n]}}`),
   `.tag[data-tone]{background:${soft};color:var(--tone,var(--accent))}`,
   // A row of figures: no boxes, only a line between them.
   ".stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px 0}",
@@ -64,7 +67,7 @@ export const LOOK_PARTS_CSS: readonly string[] = [
   ".two-line{display:grid;gap:1px;flex:1 1 160px;min-width:0;overflow-wrap:anywhere;text-align:start}",
   ".two-line>strong{font-weight:600}",
   // The one large fill of a screen: the app's lightest tone, with its deep one for the words.
-  ".panel.lead-panel{border-color:transparent;background:linear-gradient(145deg,color-mix(in srgb,var(--accent-light,var(--accent-soft)) 45%,var(--card)),var(--accent-light,var(--accent-soft)))}",
+  ".panel.lead-panel{border-color:transparent;background:linear-gradient(145deg,color-mix(in srgb,var(--accent-light,var(--accent-soft)) 20%,var(--card)),color-mix(in srgb,var(--accent-light,var(--accent-soft)) 58%,var(--card)))}",
   ".lead-panel :is(h2,.sub,.label,.result>strong){color:var(--accent-deep,var(--text))}",
   ".lead-panel .meter-bar{background:var(--card)}",
   ".lead-panel .tag:not([data-tone]){background:var(--card)}",
@@ -122,8 +125,8 @@ export const LOOK_CSS: readonly string[] = [
   // A card in a card is a second frame around the same thing.
   ".panel .panel:not(.lead-panel){padding:0;border:0;border-radius:0;background:none;box-shadow:none}",
   // Buttons: the main one is lit, the others are a light wash of the colour.
-  `.button:not(.primary,.quiet){border-color:transparent;background:color-mix(in srgb,var(--accent) 8%,var(--card))}`,
-  `.button:not(.primary,.quiet):hover{background:color-mix(in srgb,var(--accent) 13%,var(--card))}`,
+  `.button:not(.primary,.quiet){border-color:transparent;background:color-mix(in srgb,var(--accent) 11%,var(--card))}`,
+  `.button:not(.primary,.quiet):hover{background:color-mix(in srgb,var(--accent) 16%,var(--card))}`,
   `.button.quiet:hover{border-color:transparent;background:${wash(8)}}`,
   `.button.primary{border-color:transparent;background:${lit("var(--accent-lit)", "var(--accent)")};box-shadow:0 8px 18px -10px ${shade(70)}}`,
   `.button.primary:hover{background:${lit("var(--accent-lit)", "var(--accent)")};filter:brightness(1.05)}`,
@@ -143,7 +146,7 @@ export const LOOK_CSS: readonly string[] = [
   // Bars, from the middle tone to the strong one.
   ".meter-bar,body .mk-track{height:10px;border-radius:999px;background:color-mix(in srgb,var(--tone-light,var(--accent-light)) 55%,var(--card))}",
   ".meter-bar::before{background:linear-gradient(90deg,var(--accent-mid),var(--accent-strong))}",
-  ".meter-bar[data-tone]::before{background:var(--tone)}",
+  ".meter-bar[data-tone]::before{background:var(--tone-mid)}",
   "body .mk-track i{border-radius:999px;box-shadow:none;background:linear-gradient(90deg,var(--accent-mid),var(--accent-strong))}",
   "body .mk-bar1{fill:var(--accent-strong)}",
   "body .mk-line{stroke:var(--accent-strong);stroke-width:3}",

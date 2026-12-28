@@ -110,7 +110,7 @@ describe("styleCss", () => {
     for (const name of APP_KIT_LAYOUT_VARS) {
       if (name.startsWith("--r-")) expect(css, name).not.toContain(`${name}:`);
       else expect(css, name).toMatch(new RegExp(`${name}:`));
-      expect(styleCss({ layout: "board", accent: "teal", density: "compact", display: "book", ground: "plain", shape: "soft" }), name).toMatch(new RegExp(`${name}:`));
+      expect(styleCss({ layout: "board", accent: "teal", density: "compact", display: "book", soft: true }), name).toMatch(new RegExp(`${name}:`));
     }
     expect(css).toContain("--page-max:1040px");
     expect(css).toContain("h1,h2{font-family:");
