@@ -16,7 +16,7 @@ export const weekNote = (w: PlannedWeek): string => [
 export const weekText = (w: PlannedWeek, place?: string): string => [`Dinners${place ? ` in ${place}` : ""}, ${rangeWords(w.from, w.to, w.today)}`, "", ...dayLines(w)].join("\n");
 
 /** What is still to buy, in its groups, as boxes that can be ticked in the note. */
-export const listNote = (l: ListOut, today: string): string => [
+export const listNote = (l: { groups: readonly { name: string; items: ListOut["groups"][number]["items"] }[] }, today: string): string => [
   `Shopping list, ${dayAndMonth(today, today)}`,
   ...l.groups.flatMap((g) => {
     const open = g.items.filter((i) => !i.ticked);

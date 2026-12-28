@@ -40,6 +40,9 @@ Pieces are parted by commas, semicolons or new lines. "Birch, Inc." and a piece 
 **Undo** is the app's one action for taking a change back, `<app>.records.undo.v1` (`builder-agent-records.md`): for a day, only the
 person's own records, and never over a later change.
 
+A line that begins with "add" or "new" and the word of a record ("add loan Projector") opens Mini's form instead, which says the app and the workspace:
+[builder-app-surfaces.md](builder-app-surfaces.md#adding-from-anywhere).
+
 ## Limits
 
 - An app installed before this gets it the next time it is changed and added again.

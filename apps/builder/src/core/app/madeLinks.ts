@@ -16,8 +16,9 @@ export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 
-/** One date a record has: the field it starts in, and the one it ends in. */
-export interface DateFields { day: string; until?: string; timed: boolean; label: string }
+/** One date a record has: the field it starts in, and the one it ends in. `clock`: a field for words that holds the time it ends at, "12:30". */
+export interface DateFields { day: string; until?: string; clock?: string; timed: boolean; label: string }
+const OFF = /^(?:off|called off|cancell?ed)$/;
 const wordsOf = (name: string) => name.replace(/[_-]/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -26,7 +27,8 @@ export function dateFieldsOf(t: Pick<TableSpec, "fields">): DateFields[] {
   const dates = t.fields.filter((f) => (f.type === "date" || f.type === "datetime") && !f.works);
   const starts = dates.filter((f) => START.test(wordsOf(f.name))), ends = dates.filter((f) => END.test(wordsOf(f.name)));
   const pair = starts.length === 1 && ends.length === 1 && starts[0]?.type === ends[0]?.type ? { from: starts[0], to: ends[0] } : null;
-  return dates.flatMap((f) => (pair && f === pair.to ? [] : [{ day: f.name, ...(pair && f === pair.from ? { until: pair.to?.name } : {}), timed: f.type === "datetime", label: capital(f.label ?? wordsOf(f.name)) }]));
+  const clocks = t.fields.filter((f) => f.type === "text" && !f.works && END.test(wordsOf(f.name))), clock = !pair && dates.length === 1 && dates[0]?.type === "datetime" && clocks.length === 1 ? { clock: clocks[0]?.name } : {};
+  return dates.flatMap((f) => (pair && f === pair.to ? [] : [{ day: f.name, ...(pair && f === pair.from ? { until: pair.to?.name } : {}), ...clock, timed: f.type === "datetime", label: capital(f.label ?? wordsOf(f.name)) }]));
 }
 
 export interface LinkWorkerConfig {
@@ -41,6 +43,8 @@ export interface LinkWorkerConfig {
   status: Record<string, StatusField & { done: string | true; /** Every word of it that says finished. */ over?: string[] }>;
   /** Where a record says which others it was made one with. */
   joined?: string;
+  /** What says that it does not take place after all, by table. */
+  off: Record<string, string>;
   /** What says whose a shared record is, by table. */
   who?: Record<string, string>;
 }
@@ -53,12 +57,16 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
     const over = doneOptions(t.fields.find((x) => x.name === f?.name));
     return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (over[0] ?? ""), ...(f.kind === "choice" ? { over } : {}) }]] : [];
   }));
+  const off = Object.fromEntries(tables.flatMap((t) => {
+    const f = t.fields.find((x) => x.type === "yesno" && OFF.test(wordsOf(x.name)));
+    return f ? [[t.name, f.name]] : [];
+  }));
   const who = Object.fromEntries(team ? tables.flatMap((t) => {
     const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);
     return f ? [[t.name, f.name]] : [];
   }) : []);
   const dates = Object.keys(dated).length ? `${ns}.dates.list.v1` : undefined, linked = team ? `${ns}.linked.items.v1` : undefined;
-  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who, joined: JOINED_FROM } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
+  return dates || linked ? { tables: [...tables], prefix, dated, status, off, ...(team ? { team, who, joined: JOINED_FROM } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
 }
 
 /** The two actions, as the manifest declares them. */
@@ -94,7 +102,9 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
   const ofWhat = async (t: TableSpec, load: (table: string) => Promise<unknown[]>) => {
     const links = t.fields.filter((f) => f.type === "link"), on = links.length === 1 ? cfg.tables.find((o) => o.name === links[0]?.table) : undefined;
     const names = new Map(!on ? [] : kept(on, await load(on.name).catch(() => [])).map((r) => [r.id, tools.title(on, r)] as const));
-    return (r: Row) => { const other = on ? names.get(String(r[links[0]?.name ?? ""])) : ""; return `${titled(t, r)}${other ? `, ${other}` : ""}`; };
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    // A date of a course is called as the course is, so that is said once.
+    return (r: Row) => { const own = titled(t, r), other = on ? names.get(String(r[links[0]?.name ?? ""])) : ""; return other && !same(own, other) ? `${own}, ${other}` : own; };
   };
   const stands = (t: TableSpec, r: Row): { label: string; done: boolean } | null => {
     const s = cfg.status[t.name];
@@ -126,8 +136,10 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         return name(r).slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
+        if (r[cfg.off[t.name] ?? ""] === true) continue;
         for (const f of fields) {
-          const start = r[f.day], day = dayOf(start), end = f.until ? r[f.until] : null, last = dayOf(end);
+          const ends = f.until ?? f.clock, start = r[f.day], day = dayOf(start), said = f.clock ? String(r[f.clock] ?? "").trim() : "";
+          const end = f.until ? r[f.until] : /^([01]\d|2[0-3]):[0-5]\d$/.test(said) ? `${day}T${said}` : null, last = dayOf(end);
           if (!day || day > to || (day < from && last < from)) continue;
           const how = stands(t, r), key = `record:${t.name}:${r.id}`, time = f.timed ? String(start).slice(11, 16) : "", span = last > day && (Date.parse(last) - Date.parse(day)) / 86_400_000 < 366;
           const length = time && last === day ? Math.round((Date.parse(`${String(end)}:00Z`) - Date.parse(`${String(start)}:00Z`)) / 60_000) : 0, minutes = length >= 5 && length <= 1440 ? length : 0;
@@ -140,7 +152,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
             open: { view: "main", params: shared ? { sharedItem: key } : { table: t.name, record: r.id } },
             ...(shared && yours(t, r) ? { yours: true } : {}),
             // What ends at a time on another day, or before it starts, is moved in the app itself.
-            ...(f.timed && f.until && end && !minutes ? {} : { move: { ...by, day: f.day, ...(f.until && end ? { until: f.until } : {}), ...(f.timed ? { timed: true } : {}) } }),
+            ...(f.timed && end && !minutes ? {} : { move: { ...by, day: f.day, ...(ends && end ? { until: ends } : {}), ...(f.timed ? { timed: true, ...(f.clock && end ? { clock: true } : {}) } : {}) } }),
             ...(s && how && !how.done && s.done ? { done: { label: "Mark done", said: "Marked done", ...(shared ? { record: key, set: { [s.name]: s.done } } : { action: `${String(cfg.dates).replace(/dates\.list\.v1$/, t.name)}.update.v1`, input: { id: r.id, [s.name]: s.done } }) } } : {}),
           });
         }
