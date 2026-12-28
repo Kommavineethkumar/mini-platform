@@ -193,6 +193,50 @@ describe("a team note two people write in", () => {
     expect(banner()).toBeNull();
   });
 
+  /** A teammate takes the note off the team, by deleting it or by moving it to another workspace. */
+  const takenOff = async (net: Awaited<ReturnType<typeof open>>["net"], id: string) => {
+    const theirs = await createCollabRoom<Note>(net.device(noteScope("member", "asha")).host, "notes", { presenceMs: 0 });
+    rooms.push(theirs);
+    await theirs.remove(id);
+  };
+
+  it.each(["Keep mine", "Accept deletion"])("the open note is gone when I am back: asks what to do with my offline words (%s)", async (choice) => {
+    const { net, device } = await open();
+    device.offline();
+    await typeAfter("- park", " by bus");
+    await act(async () => { leave(box()); });
+    await tick(30);
+    await takenOff(net, "n_a");
+    device.back();
+    await vi.waitFor(() => expect(banner()?.textContent).toContain("deleted this note while you had unsaved changes"), { timeout: 3000 });
+    await tick(30);
+    expect(banner()).not.toBeNull();
+    expect(box().value).toContain("- park by bus");
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === choice)?.click(); });
+    await tick(30);
+    expect(banner()).toBeNull();
+    expect(net.text("n_a")).toBeUndefined();
+    const kept = Object.values(net.portal.entries).filter((e) => String((e?.value as Note | undefined)?.text).includes("- park by bus"));
+    expect(kept).toHaveLength(choice === "Keep mine" ? 1 : 0);
+    // Whatever was chosen, the other notes open.
+    await openRow("Other note");
+    expect(box().value).toBe("Other note");
+  });
+
+  it("a closed note is gone when I am back: my offline words are kept as a new note, and it says so", async () => {
+    const { net, device } = await open();
+    device.offline();
+    await typeAfter("- park", " by bus");
+    await act(async () => { leave(box()); });
+    await tick(30);
+    await openRow("Other note");
+    await takenOff(net, "n_a");
+    device.back();
+    await vi.waitFor(() => expect(host.textContent).toContain("Your version was kept as a new note."), { timeout: 3000 });
+    await openRow("Plan");
+    expect(box().value).toContain("- park by bus");
+  });
+
   it("does not touch the text box in the middle of a word an input method is writing", async () => {
     const { net } = await open();
     const ta = box();
