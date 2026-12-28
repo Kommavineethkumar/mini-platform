@@ -500,6 +500,7 @@ fn ctx_matches_collab(ctx: &Context, account: &str, org: &str, workspace_id: Opt
 }
 
 /// A Portal collab room of `app` changed (via SSE `collab.ops` or local `/collab/.../ops`): re-read any matching watched sets.
+/// Also while one is being read: a worker only reads rooms while it gives its rows, so this is never its own doing, and that read may be older.
 pub(crate) fn collab_changed(state: &S, app: &str, account: &str, org: &str, workspace_id: Option<&str>, project_id: Option<&str>) {
     let keys: Vec<Key> = {
         let mut all = lock(&state.shareddata);
@@ -508,7 +509,7 @@ pub(crate) fn collab_changed(state: &S, app: &str, account: &str, org: &str, wor
         }
         all.seen
             .iter_mut()
-            .filter(|(k, s)| k.app == app && !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, workspace_id, project_id))
+            .filter(|(k, s)| k.app == app && !s.waiting && ctx_matches_collab(&s.ctx, account, org, workspace_id, project_id))
             .map(|(k, s)| {
                 s.waiting = true;
                 k.clone()
@@ -537,7 +538,7 @@ pub(crate) fn collab_resync(state: &S, account: &str, org: &str) {
         }
         all.seen
             .iter_mut()
-            .filter(|(_, s)| !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, None, None))
+            .filter(|(_, s)| !s.waiting && ctx_matches_collab(&s.ctx, account, org, None, None))
             .map(|(k, s)| {
                 s.waiting = true;
                 k.clone()

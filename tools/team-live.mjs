@@ -12,6 +12,7 @@
 //   --people Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest    who is in it (these when left out); the first one is the admin
 //   --apps notes,schedule,teamboard                           Mini's own apps for everyone (a usual set when left out)
 //   --made desk,equipment                                     ready-made apps of Builder for everyone, as `local.live<id>` (none when left out)
+//   --made-html board.html,parts.html                         apps from pages you wrote, as `local.live<file name>`: the page's title is their name
 //   --made-files a.minipkg,b.minipkg                          packages made elsewhere, for everyone
 //   --project Launch                                          work in a project of that name instead of the whole workspace
 //   --size 1280x820                                           the windows
@@ -29,28 +30,29 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const USUAL = ["notes", "teamboard", "schedule", "canvas", "tables", "checkin", "files", "builder"];
 const ROLES = ["org-admin", "admin", "member", "viewer", "guest"];
-/** The words a person sees there: what is hidden is left out. */
-/** With what Mini's own notes in a made app say: they stand in a shadow root, which `innerText` leaves out. */
+/** The words a person sees there: what is hidden is left out. With what Mini's own notes in a made app say: they stand in a shadow root, which `innerText` leaves out. */
 const words = async (place, options = { timeout: 8000 }) => `${await place.locator("body").innerText(options)}${await place.locator("[data-mini-saves] section").allInnerTexts().then((all) => all.map((x) => `\n${x}`).join(""))}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Packages of Builder's ready-made apps, made by Builder's own code, one file for each. */
-export async function madePackages(ids, dir) {
+/** Packages of Builder's ready-made apps, and of pages in files, made by Builder's own code, one file for each. */
+export async function madePackages(ids, dir, pages = []) {
   const vite = await import(createRequire(join(ROOT, "apps/builder/package.json")).resolve("vite").replace(/index\.cjs$/, "dist/node/index.js"));
   const server = await vite.createServer({ configFile: false, root: join(ROOT, "apps/builder"), logLevel: "error", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
   try {
     const [{ installPackage }, { withApp }, { draftOf }, { makeReady, READY }] = await Promise.all(["package", "app/history", "blueprints", "ready/index"].map((m) => server.ssrLoadModule(`/src/core/${m}.ts`)));
     const made = [], not = ids.filter((id) => !READY.some((r) => r.id === id));
     if (not.length) throw new Error(`No ready-made app is called ${not.join(" or ")}. There are: ${READY.map((r) => r.id).join(", ")}.`);
-    for (const id of ids) {
-      const { html, header } = await makeReady(id), app = `local.live${id}`;
+    const page = (path) => { const html = readFileSync(resolve(path), "utf8"), name = /<title>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() || basename(path, ".html"); return { html, header: { name, description: `${name}.`, icon: "grid", permissions: [] } }; };
+    const all = [...ids.map((id) => ({ id, read: () => makeReady(id) })), ...pages.map((path) => ({ id: basename(path, ".html").toLowerCase().replace(/[^a-z0-9]/g, ""), read: () => page(path) }))];
+    for (const { id, read } of all) {
+      const { html, header } = await read(), app = `local.live${id}`;
       const file = join(dir, `${app}.minipkg`);
       writeFileSync(file, installPackage(withApp({ ...draftOf("focus"), id: app, name: header.name }, { html, header, turns: [], head: -1, snapshots: {} })));
       made.push({ id: app, name: header.name, file });
@@ -67,7 +69,7 @@ async function up(o) {
   const { team, until } = await loadTs("tools/e2e/two-people.ts");
   const apps = o.apps.split(",").filter(Boolean).map((a) => (a.includes(".") ? a : `dev.mini.${a}`));
   // First what can be refused for a wrong word, so that nothing is left running behind it.
-  const made = o.made ? await madePackages(o.made.split(","), tmp) : [];
+  const list = (x) => (x ?? "").split(",").filter(Boolean), made = o.made || o["made-html"] ? await madePackages(list(o.made), tmp, list(o["made-html"])) : [];
   const browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
   const t = await team({ people, apps, ...(o.project ? { project: o.project } : {}) }).catch(async (e) => { await browser.close(); throw e; });
   for (const file of (o["made-files"] ?? "").split(",").filter(Boolean)) made.push({ file: resolve(file) });
@@ -175,7 +177,7 @@ function send(at, what) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values, positionals: [what, ...rest] } = parseArgs({ allowPositionals: true, options: {
-    people: { type: "string", default: "Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest" }, apps: { type: "string", default: USUAL.join(",") }, made: { type: "string" }, "made-files": { type: "string" },
+    people: { type: "string", default: "Asha:org-admin,Ben,Priya,Vic:viewer,Gil:guest" }, apps: { type: "string", default: USUAL.join(",") }, made: { type: "string" }, "made-html": { type: "string" }, "made-files": { type: "string" },
     stay: { type: "boolean" }, project: { type: "string" }, size: { type: "string", default: "1280x820" }, at: { type: "string", default: join(ROOT, "target/team-live.json") },
   } });
   if (what === "up" && !values.stay) await upBehind(values.at);

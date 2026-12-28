@@ -8,8 +8,8 @@ import { bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
 import { placeName, placePath } from "./starters";
 import { randomWord } from "./starterValues";
-import { deedDone, namesOf, type Deed, type Lists, type Step } from "./whoCanSee";
-import { toast } from "./store";
+import { deedDone, namesOf, whyLook, type Deed, type Lists, type Step } from "./whoCanSee";
+import { contexts, toast } from "./store";
 
 /** What was in front when it was asked: the item is only named, since it is seen by whoever sees the place it is shared in. */
 export interface SeeSheet { scope: CollabScope; item?: string; /** Go straight to asking for more access. */ ask?: boolean }
@@ -18,6 +18,13 @@ export function openWhoSees(scope = activeTeamScope.peek(), opts: Omit<SeeSheet,
   if (scope?.account && !scope.capabilities.isPersonal) seeSheet.value = { scope, ...opts };
 }
 export const closeWhoSees = (): void => { seeSheet.value = null; };
+
+/** Why this person may look here and not change it, from their own roles: nothing has to be read for it. */
+export function whyLookHere(scope: CollabScope): string {
+  const ws = contexts.value?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.workspaces.find((w) => w.id === scope.workspaceId);
+  const project = scope.kind === "project" ? ws?.projects.find((p) => p.id === scope.projectId)?.role : undefined;
+  return whyLook(scope.guest ? "guest" : ws?.role === "viewer" ? "workspace" : project === "viewer" ? "project" : undefined, namesOf(scope));
+}
 
 const enc = encodeURIComponent;
 const members = async (scope: CollabScope, path: string) => membersOf(await api.portal<unknown>(scope.account ?? "", "GET", path));
