@@ -1,6 +1,6 @@
 // The messages teammates suggest for a shared chat: the dialog that writes one, and the list under the chat's name where its owner
 // uses or dismisses them. docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Dialog, LinkButton, TextArea, useListMotion } from "@mini/kit";
+import { ago, agoInline, Avatar, Banner, Button, Dialog, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Checks } from "../../core/team/checks";
 import { shareWords } from "../../core/team/jobs";
@@ -71,7 +71,7 @@ export function TipList({ host, chat, now, mine, checks, canUse, onUse, onError 
   };
   return <div ref={room} class="ag-room">{rows.length > 0 && <section class="tc-stood" aria-label="Suggested messages">
     <h3>{rows.length === 1 ? "Suggested message" : "Suggested messages"}</h3>
-    <ul ref={list} class="tc-tips">{shown.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${ago(t.usedAt, now).replace(/^Just/, "just")}`))}</ul>
+    <ul ref={list} class="tc-tips">{shown.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${agoInline(t.usedAt, now)}`))}</ul>
   </section>}</div>;
 }
 

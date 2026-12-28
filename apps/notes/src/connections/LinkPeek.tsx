@@ -7,7 +7,7 @@
 //   Space on a link, Alt+Enter in the text box, a long press: asked for, so it takes the keyboard and stays until Escape, its
 //   Close, or a press beside it, and then gives the keyboard back.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, Portal, ago, createHoverIntent, modPressed } from "@mini/kit";
+import { Button, IconButton, Portal, agoInline, createHoverIntent, modPressed } from "@mini/kit";
 import type { NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { Markdown, type PictureDraw } from "../markdown";
@@ -250,7 +250,7 @@ function Card({ open, places, card, rest, close, notes, openId, find, onOpen, on
         {before && <IconButton icon="left" label={`Back to “${targetOf(notes, before.title)?.note.title ?? before.title}”`} onClick={() => walk(steps.slice(0, -1))} />}
         <div class="peek-name">
           <h3 id="link-peek-title">{note?.title ?? step.title}</h3>
-          {note && <p>Edited {ago(note.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}{tags.tags.map((t) => <span key={t} class="md-tag">#{t}</span>)}{tags.more > 0 && <span>and {tags.more} more</span>}</p>}
+          {note && <p>Edited {agoInline(note.updatedAt)}{tags.tags.map((t) => <span key={t} class="md-tag">#{t}</span>)}{tags.more > 0 && <span>and {tags.more} more</span>}</p>}
         </div>
         {note && <Button size="sm" kind="primary" label={`Open “${note.title}”`} onClick={show}>Open</Button>}
         {held && <IconButton icon="x" size={14} label="Close" onClick={() => close(true)} />}

@@ -1,7 +1,7 @@
 // The person's own Schedule, when that app is here and on. Everything works without it: what needs it is simply not shown.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { eventsFor, follow, onSchedule, putOn, standing, takeOff, type Invoke } from "./alongside";
+import { eventsFor, follow, NOT_BACK, onSchedule, putOn, standing, takeOff, type Invoke } from "./alongside";
 import type { TripRow } from "./core";
 import type { Actions } from "./worker";
 import { localDay } from "./days";
@@ -38,9 +38,20 @@ export async function andFollow(change: () => Promise<Changed>, input: Actions["
     const had = "from" in was ? was : { from, to };
     const today = localDay(Date.now()), after = { id, name, ...(from && to ? { from, to } : {}) };
     const followed = await follow(call, { id, name: was.name ?? name, ...(had.from && had.to ? { from: had.from, to: had.to } : {}) }, after, today);
-    if (followed) return { ...r, schedule: followed.schedule, ...(followed.off ? { undo: { ...r.undo, input: { ...r.undo.input, onSchedule: true } } } : {}) };
-    return input.onSchedule && eventsFor(after, today).length && await putOn(call, after, today) ? { ...r, schedule: "Back on your Schedule too" } : r;
+    if (followed) return { ...r, schedule: followed.schedule, ...(followed.missed ? { missed: true } : {}), ...(followed.off ? { undo: { ...r.undo, input: { ...r.undo.input, onSchedule: true } } } : {}) };
+    if (!input.onSchedule || !eventsFor(after, today).length) return r;
+    return await putOn(call, after, today) ? { ...r, schedule: "Back on your Schedule too" } : { ...r, schedule: NOT_BACK, missed: true };
   } finally { if (!--changing) for (const look of looks) look(); }
+}
+
+/** A trip whose days there are not as they should be. */
+export type Missed = { id: string; name: string; from?: string; to?: string };
+/** What Schedule did not take a moment ago, once more, and what to say then: the days that the trip has by now, or none for one that is `gone`. */
+export async function onceMore({ id, name, from, to }: Missed, gone: boolean): Promise<string> {
+  const today = localDay(Date.now()), trip = { id, name, ...(from && to ? { from, to } : {}) }, there = !gone && eventsFor(trip, today).length > 0;
+  if (there ? !await putOn(call, trip, today) : (await onSchedule(call, id))?.length !== 0 && !(await takeOff(call, id)).off) throw new Error("Schedule did not take it.");
+  for (const look of looks) look();
+  return there ? `On your Schedule: ${name}` : `Taken off your Schedule: ${name}`;
 }
 
 /** What a press did, and where its first day stands now. */
@@ -58,8 +69,8 @@ export function useOnSchedule(trip: TripRow, today: string): { label: string | u
   useEffect(() => { look(); looks.add(look); const off = mini.on("visibility", (visible) => { if (visible) look(); }); return () => { turn.current++; looks.delete(look); off(); }; }, [look]);
   const press = async (): Promise<Pressed | undefined> => {
     try {
-      if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule. Try again."); return { text: "Taken off your Schedule" }; }
-      if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Schedule did not take it. Try again.");
+      if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule."); return { text: "Taken off your Schedule" }; }
+      if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Its days could not be put on your Schedule.");
       const [first] = (await onSchedule(call, id)) ?? [];
       return { text: at === "other" ? "Updated on your Schedule" : "On your Schedule", see: seeOnSchedule(first?.id, first?.date ?? "") };
     } finally { look(); }

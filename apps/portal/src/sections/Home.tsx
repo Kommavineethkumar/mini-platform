@@ -187,7 +187,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const checkingEmptyWork = tasks.data !== undefined && work.open === 0 && (tasks.loading || !!tasks.error);
   const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
-  const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
+  const { next: later, open: laterOpen } = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today), [tasks.data, s.me.user.id, today]);
   // With nothing after what Needs you holds, the section would be a heading over nothing. It goes once that is known, and stays
   // away while it is read again, so the page does not jump; a read that failed brings it back until one succeeds.
   const nothingLater = useRef(false);
@@ -235,7 +235,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       <HomeAway />
       <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
-      {showWork && <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+      {showWork && <Section title="Your work" sub={visibleWork.data && laterOpen > 0 ? `${laterOpen} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">

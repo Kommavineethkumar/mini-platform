@@ -40,6 +40,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: v
 }
 /* A box to type a name in takes the room that its button leaves. */
 .actions > div:has(> div > input.inp) { flex: 1 1 calc(200px * var(--text-scale)); }
+.actions > div:has(> input[type="time"]) ~ div:has(> div > input.inp) { max-width: calc(280px * var(--text-scale)); }
 /* Health at the start, Post at the end with its key beside it: with large text the two go to the next line together. The word count comes after Health, so nothing moves when the first word is typed. */
 .post-end { order: 2; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); margin-inline-start: auto; }
 .post-end > .post-hint { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }

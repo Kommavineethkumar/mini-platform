@@ -93,9 +93,10 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (min-width: 720px) { .adm-queue-main .pt-card-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container (min-width: 1000px) { .adm-queue-list { width: 360px; } }
 /* Nothing to show beside the list (it is empty, or its rows are decided where they stand): the list has the page to itself, with no blank half. */
-.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) { display: block; height: auto; }
-.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-list { width: auto; border: 0; }
-.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-main { display: none; }
+.adm-queue:not(:has(> .adm-queue-main > :not(:empty))) { display: block; height: auto; }
+.adm-queue:not(:has(> .adm-queue-main > :not(:empty))) > .adm-queue-list { width: auto; border: 0; }
+.adm-queue:not(:has(> .adm-queue-main > :not(:empty))) > .adm-queue-main { display: none; }
+.adm-queue:not(:has(> .adm-queue-main > :not(:empty))) .adm-queue-head > .mini-seg { align-self: flex-start; }
 @container (max-width: 640px) {
   .adm-queue { flex-direction: column; height: auto; }
   .adm-queue-list { width: auto; border-right: 0; border-bottom: 1px solid var(--hair); overflow: visible; }
