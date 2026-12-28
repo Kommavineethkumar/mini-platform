@@ -20,9 +20,9 @@ function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof page
     remove: async (id) => { calls.push({ op: "del", id }); if (refuse) throw new Error(refuse); shared.delete(id); },
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
-  const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
-  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+  const state = { using: "mine" as TeamState["using"], offline: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
+  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  return { level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
 describe("the page's store", () => {
@@ -120,6 +120,15 @@ describe("the page's store", () => {
     expect(s.say).toHaveBeenCalledWith("You can look at these records but not change them.");
     expect(look).toHaveBeenCalledWith();
     expect(await s.page.load("leads")).toEqual([]);
+  });
+
+  it("has the page look again when what this person may do changes, and answers what that is", async () => {
+    const s = setup(), look = vi.fn();
+    s.use("team"); s.page.watch(look);
+    expect(s.page.may?.("edit", "leads", "a")).toBe(true);
+    s.level("edit"); await tick(); expect(look).not.toHaveBeenCalled();
+    s.level("add"); await tick(); expect(look).toHaveBeenCalledOnce();
+    expect(s.page.may?.("edit", "leads", "a")).toBe(false);
   });
 
   it("says a change that did not hold once: the page has it with its words, so the line above does not say it too", async () => {

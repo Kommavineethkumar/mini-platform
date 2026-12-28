@@ -186,6 +186,21 @@ another one for single people.
   `team.may("add" | "edit" | "remove" | "manage", table?, id?)`, `team.roles()` and `team.setRole({can, person?})`.
 - A record without the id of who added it (from an older app) belongs to whoever changed it last.
 
+Where people meet it:
+
+- **Mini's window** (`ui/shell/src/frame/AppRolesDialog.tsx`): "Who can do what" lists everybody at once and then each person of the workspace,
+  with the level they have. It opens from **Who can do what…** in the line above the app, for whoever has `manage`, also in the
+  question before sharing, so the level holds from the first record on. A page cannot list the people of a workspace, so the page asks
+  Mini for the window (`shared.roles` with its key, CONTRACT.md § 5) and Mini takes the workspace and the app from the frame that asked.
+  An older Mini does not answer, and after three seconds the line says to update Mini.
+- **The line above the app** says what this person can do where that is less than changing everything, and whether everybody sees the records.
+- **The app's own controls**: `mini.can("add" | "edit" | "remove" | "manage", table?, recordOrId?)` for code, and two marks for the page:
+  `data-mini-needs="add leads"` on New and its form, `data-mini-needs="edit leads" data-mini-record="<id>"` on what changes one record.
+  Mini hides what this person may not do and shows it again when the level changes (`apps/builder/src/core/app/needs.ts`). With records of
+  one's own everything is there. The ready-made apps do this; Builder's instructions tell the model to.
+- **Mini's window for a record and the one for several** (`openRecord.ts`, `bulkPanel.ts`) leave out Edit, or say which ones are not theirs.
+- A change an app tries all the same is refused by the Portal, taken back in the page and said, with the words to copy.
+
 ## The Agent, other apps and scheduled work
 
 These run in `worker.js` with no page, and a worker has no way to the Portal. While shared records are what this person uses
