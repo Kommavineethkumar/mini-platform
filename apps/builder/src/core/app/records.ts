@@ -722,8 +722,11 @@ type CapHost = {
   share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
 } | null;
 
-/** Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device. */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean };
+/**
+ * Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device.
+ * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
+ */
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; closed(): boolean };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -758,22 +761,25 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
-      let copies = 0;
+      let copies = 0, closed = false;
       const read = async (table: string): Promise<unknown[]> => {
-        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => {
+          if (e?.code === "forbidden") closed = true;
+          return null;
+        })) as { live?: unknown; entries?: unknown } | null | undefined) : null;
         if (room?.live === true && Array.isArray(room.entries)) {
           return (room.entries as Array<{ id?: unknown; value?: unknown; at?: unknown } | null>).flatMap((e) =>
             e && typeof e.id === "string" && e.value && typeof e.value === "object" && !Array.isArray(e.value) ? [{ ...e.value, id: e.id, updatedAt: typeof e.at === "number" ? e.at : 0 }] : []);
         }
         copies += 1;
-        if (!at) return [];
+        if (!at || closed) return [];
         const start = `${at}${table}/e/`;
         return (await rows(start)).flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      return Object.assign(read, { live: () => copies === 0 });
+      return Object.assign(read, { live: () => copies === 0, closed: () => closed });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
