@@ -252,6 +252,8 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
 
 /** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
 const NARROW_PX = 720;
+/** Under this, at the usual text size, the box to ask and the buttons on both its sides don't fit in one row under the app. */
+const TIGHT_PX = 900;
 /** Said under a change that was asked for with no model set up. */
 const NEEDS_MODEL = "Asking for a change needs an AI model, and none is set up yet. Your app works without one.";
 
@@ -261,11 +263,14 @@ type WorkSide = "app" | "chat";
 /** The version of the app a draft shows, by its turn; undefined while there is no app. */
 const versionOf = (d: Draft | null): string | undefined => (d?.app ? `${d.projectId ?? ""}:${d.app.turns[d.app.head]?.id ?? ""}` : undefined);
 const NO_VIEWS: Views = { names: [], at: -1 };
-/** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
+/** How much larger than usual the person has Mini's text. */
+const textScale = (): number => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+/** Whether the window is narrower than this, kept up to date as it is resized. `text`: it grows with the text size. */
+function useNarrow(px: number, text = false): boolean {
+  const under = () => window.innerWidth < px * (text ? textScale() : 1);
+  const [narrow, setNarrow] = useState(under);
   useEffect(() => {
-    const measure = () => setNarrow(window.innerWidth < NARROW_PX);
+    const measure = () => setNarrow(under());
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
@@ -542,7 +547,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   /** Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back that opened an app and said where it came from. */
   const [backArrival, setBackArrival] = useState<TrailArrival | null>(null);
   const [sendNote, setSendNote] = useState<string | null>(null);
-  const narrow = useNarrow();
+  const narrow = useNarrow(NARROW_PX), tight = useNarrow(TIGHT_PX, true);
   // A narrow window shows the app or the chat. It opens on the app, and turns to the chat when only the person can go on: a
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
@@ -3033,7 +3038,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const style = { "--bd-thread-w": `${chatWidth.width}px` };
     return (
       <div ref={onScreen} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
-        {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
+        {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app", ...(tight ? { "data-tight": "" } : {}) } : {})}>
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")} {...(draft.app ? { onVersion: versionHistory.show } : {})}
