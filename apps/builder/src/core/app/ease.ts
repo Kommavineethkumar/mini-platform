@@ -11,11 +11,12 @@
 // attribute that the page's `:focus` rules are rewritten to.
 //
 // Like the smoke run it is a quality signal and not a security gate: the report comes from the app's own realm.
+import { CLEAR_KINDS, clearMessage, isClear, MAX_KNOWN, MAX_KNOWN_CHARS } from "./clear";
 import type { SmokeProblem } from "./engine";
 
 export const EASE_PASS = "Keyboard, screen reader and contrast";
-/** The kinds of finding, the ones that shut somebody out first. */
-export const EASE_KINDS = ["reach", "keys", "dialog", "name", "field", "contrast", "ring", "lost", "said", "state", "picture", "order", "heading"] as const;
+/** The kinds of finding, the ones that shut somebody out first. Those of the empty, waiting and failed screens (clear.ts) go the same way. */
+export const EASE_KINDS = ["reach", "keys", "dialog", "name", "field", "contrast", "ring", "lost", "said", "state", "picture", "order", "heading", ...CLEAR_KINDS] as const;
 export type EaseKind = (typeof EASE_KINDS)[number];
 export type EaseTheme = "light" | "dark";
 export interface EaseFinding {
@@ -56,6 +57,8 @@ export interface EaseReport {
   controls: number;
   pressed: number;
   texts: number;
+  /** The words on the app's screens, from the look at it with its sample records (clear.ts). */
+  said?: string[];
 }
 export type EaseMode = { kind: "ease" };
 
@@ -104,10 +107,10 @@ export function readEase(data: unknown): EaseReport | undefined {
       ...(text(f.near, 40) ? { near: text(f.near, 40) } : {}), ...(text(f.glyph, 4) ? { glyph: text(f.glyph, 4) } : {}), ...(f.inForm === true ? { inForm: true } : {}),
     }];
   });
-  return { findings, screens: num(data.screens), controls: num(data.controls), pressed: num(data.pressed), texts: num(data.texts) };
+  return { findings, screens: num(data.screens), controls: num(data.controls), pressed: num(data.pressed), texts: num(data.texts), ...(Array.isArray(data.said) ? { said: data.said.slice(0, MAX_KNOWN).map((t) => text(t, MAX_KNOWN_CHARS)).filter(Boolean) } : {}) };
 }
 
-export const easeCode = (kind: EaseKind): `ease.${EaseKind}` => `ease.${kind}`;
+export const easeCode = (kind: EaseKind): string => `${isClear(kind) ? "clear" : "ease"}.${kind}`;
 const RANK = new Map<EaseKind, number>(EASE_KINDS.map((k, i) => [k, i]));
 /** The findings, the worst first. */
 export const byWeight = (all: readonly EaseFinding[]): EaseFinding[] => [...all].sort((a, b) => (RANK.get(a.kind) ?? 0) - (RANK.get(b.kind) ?? 0) || (a.ratio ?? 0) - (b.ratio ?? 0));
@@ -117,6 +120,7 @@ const q = (s: string) => `"${s}"`;
 export function easeMessage(f: EaseFinding): string {
   const at = `${f.where ? ` (${f.where})` : ""}`;
   const note = f.note ? ` ${f.note}` : "";
+  if (isClear(f.kind)) return clearMessage(f);
   switch (f.kind) {
     case "reach": return `${q(f.what)}${at} can be pressed with a mouse only. Make it a <button>, or put a <button> with the same action in it.`;
     case "keys": return `${q(f.what)}${at} can be reached with Tab, but Enter and Space do nothing on it. Make it a real <button>.`;
@@ -135,7 +139,7 @@ export function easeMessage(f: EaseFinding): string {
 }
 
 /** The findings as problems for the engine, each once, the worst first. Warnings: the app runs. */
-export function easeProblems(report: EaseReport): SmokeProblem[] {
+export function easeProblems(report: Pick<EaseReport, "findings">): SmokeProblem[] {
   return byWeight(report.findings).map((f) => ({ code: easeCode(f.kind), severity: "warn", message: easeMessage(f) }));
 }
 

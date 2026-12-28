@@ -4,6 +4,7 @@
 //   node tools/builder-eval/ease.mjs app.html [more.html …]     your own files
 //   node tools/builder-eval/ease.mjs --ready [id,id …]          the ready-made apps Builder ships
 //   --fix   also puts right what needs no model (core/app/easeFix.ts), looks again and lists what is left
+//   --clear looks at the empty, waiting and failed screens instead (core/app/clear.ts)
 //   --concurrency K (default 4)   --tags (where each one is in the file)   --json
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ import { passRunner } from "./chrome.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const BUILDER = join(ROOT, "apps/builder");
-const { values: argv, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: "boolean", default: false }, concurrency: { type: "string", default: "4" }, json: { type: "boolean", default: false }, fix: { type: "boolean", default: false }, tags: { type: "boolean", default: false } } });
+const { values: argv, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: "boolean", default: false }, concurrency: { type: "string", default: "4" }, json: { type: "boolean", default: false }, fix: { type: "boolean", default: false }, clear: { type: "boolean", default: false }, tags: { type: "boolean", default: false } } });
 if (!argv.ready && positionals.length === 0) {
   console.error("usage: node tools/builder-eval/ease.mjs <app.html …> | --ready [ids]");
   process.exit(2);
@@ -26,6 +27,7 @@ const cacheDir = mkdtempSync(join(tmpdir(), "builder-ease-"));
 const vite = await createServer({ root: BUILDER, configFile: false, cacheDir, logLevel: "error", appType: "custom", server: { middlewareMode: true, watch: null } });
 const smokeMod = await vite.ssrLoadModule("/src/core/app/smoke.ts");
 const { byWeight, easeMessage } = await vite.ssrLoadModule("/src/core/app/ease.ts");
+const { clearParts } = await vite.ssrLoadModule("/src/core/app/clear.ts");
 const { easeByCode, easeScore } = await vite.ssrLoadModule("/src/core/app/easeFix.ts");
 const { applyStyle, DEFAULT_STYLE, readStyle } = await vite.ssrLoadModule("/src/core/app/look.ts");
 // Builder gives each new app a look of its own; a file written by hand gets the plain one.
@@ -45,7 +47,19 @@ await Promise.all(Array.from({ length: Math.max(1, Number(argv.concurrency) || 1
   while (next < apps.length) {
     const app = apps[next++];
     const started = Date.now();
-    const look = (html) => pass(html, {}, AbortSignal.timeout(20_000), { kind: "ease" }).catch((e) => ({ errors: [{ message: String(e) }] }));
+    const once = (html, seed, mode) => pass(html, seed, AbortSignal.timeout(20_000), mode).catch((e) => ({ errors: [{ message: String(e) }] }));
+    const states = async (html) => {
+      let bad, screens = 0, pressed = 0;
+      const { findings } = await smokeMod.lookClear(clearParts(html), async (seed, mode) => {
+        const r = await once(html, seed, mode);
+        if (!r.ease) bad ??= r;
+        screens = Math.max(screens, r.ease?.screens ?? 0);
+        pressed += r.ease?.pressed ?? 0;
+        return r;
+      });
+      return bad ?? { errors: [], ease: { findings, screens, controls: 0, pressed, texts: 0 } };
+    };
+    const look = argv.clear ? states : (html) => once(html, {}, { kind: "ease" });
     let r = await look(app.html);
     if (argv.fix && r.ease?.findings.length) {
       const quick = easeByCode(app.html, r.ease.findings), now = quick.tried ? await look(quick.html) : r;
