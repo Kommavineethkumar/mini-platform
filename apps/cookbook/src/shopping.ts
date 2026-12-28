@@ -80,15 +80,20 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
   return { ...thing(i.item, groups, i.unit === "tin" || i.unit === "can"), text: i.text, ...(n ? { n } : {}), ...(n && i.unit ? { unit: i.unit } : {}), ...(n && i.size ? { size: i.size } : {}) };
 }
 
-/** What a dish needs for some people, and what is left out: basics the person always has, and what is at home now (`isThere`). */
+/** For so many people what a kitchen always has is not enough: 12 people need a glass of oil, 120 need more than a bottle. */
+export const MANY = 20;
+const fromTap = (name: string): boolean => foodKey(name).split(" ").at(-1) === "water";
+
+/** What a dish needs for some people, and what is left out: basics the person always has, and what is at home now (`isThere`).
+ *  For many people only water from the tap is, because nothing here knows how much of the rest there is. */
 export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[], isThere: (name: string) => boolean = () => false): { needs: Need[]; leftOut: string[]; atHome: string[] } {
-  const needs: Need[] = [], leftOut: string[] = [], atHome: string[] = [];
+  const needs: Need[] = [], leftOut: string[] = [], atHome: string[] = [], enough = (name: string): boolean => servings < MANY || fromTap(name);
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;
     const whole = isThere(i.item), split = apart(i.item, basics), sides = split.length > 1 || whole ? split : i.item.split(/\s+(?:and|&)\s+/i), names = whole ? [i.item] : sides.some(isThere) ? sides : split;
     for (const name of names) {
-      if (isBasic(name, basics)) leftOut.push(shopName(name).toLowerCase());
-      else if (isThere(name)) atHome.push(shopName(name).toLowerCase());
+      if (isBasic(name, basics) && enough(name)) leftOut.push(shopName(name).toLowerCase());
+      else if (isThere(name) && enough(name)) atHome.push(shopName(name).toLowerCase());
       else needs.push({ ...(names.length > 1 ? { ...thing(name, groups), text: i.text } : needOf(i, groups)), ...from, dish: d.name });
     }
   }
@@ -128,15 +133,17 @@ export const linesOf = (s: Shopping): Line[] => Object.values(s.lines);
 
 export interface Put { /** Lines that are new or grew, in order. */ lines: Line[]; fresh: number; already: Line[] }
 
-/** Puts needs on the list. A thing that is still to buy grows; what is ticked is bought, so more of it is a new line. */
-export function put(s: Shopping, needs: readonly Need[], newId: () => string, now: number): Put {
+/** Puts needs on the list. A thing that is still to buy grows; what is ticked is bought, so more of it is a new line.
+ *  `before`: the lines before a meal was taken out to be put in again; a thing keeps its line, so who gets it still does. */
+export function put(s: Shopping, needs: readonly Need[], newId: () => string, now: number, before: readonly Line[] = []): Put {
+  const same = new Map(before.filter((l) => isLeft(l) && !s.lines[l.id]).map((l) => [foodKey(l.name), l.id]));
   const open = new Map(linesOf(s).filter(isLeft).map((l) => [foodKey(l.name), l])), touched = new Map<string, Line>(), already: Line[] = [];
   let fresh = 0;
   needs.forEach(({ name, key, group, ...part }, i) => {
     const was = open.get(key);
     // Typed again without an amount: it says nothing new.
     if (was && !part.src && !part.dish && !part.n && !part.free) { already.push(was); return; }
-    const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: newId(), name, group, parts: [part], at: now + i / 1000 };
+    const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: same.get(key) ?? newId(), name, group, parts: [part], at: now + i / 1000 };
     if (!was) fresh++;
     open.set(key, next);
     s.lines[next.id] = next;
