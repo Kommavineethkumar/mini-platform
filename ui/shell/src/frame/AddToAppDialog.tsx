@@ -97,6 +97,7 @@ function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; n
   return (
     <Dialog title={`Add ${aOne(t.one)}`} width={520} onClose={closeAdd} typed={busy ? undefined : typed}
       footer={<>{many && <Button disabled={busy} onClick={onBack}>Back</Button>}<span class="grow" /><Button kind="primary" busy={busy} onClick={() => void add()}>Add to {t.app}</Button></>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Return in any of the form's fields adds it */}
       <div ref={box} class="mf" onKeyDown={onKey}>
         <p class="mf-seen" data-tells><Icon name={team ? "users" : "lock"} size={14} /><span>{team ? `Goes to ${t.app} in ${workspace ?? "your workspace"}. Everyone who can see the ${t.many} there sees it, with your name.` : `Goes to ${t.app}${workspace ? ` in ${workspace}` : ""}. Only you see it.`}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><Ask scope={scope} form={form} ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} disabled={busy} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} {...(team ? {} : { picks: (q) => ownPicks(place, q) })} /></div>)}
