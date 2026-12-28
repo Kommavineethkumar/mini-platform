@@ -63,6 +63,8 @@ export interface TeamState {
   talk: boolean;
   /** How far this person goes with the shared records. While they are private there is nobody to ask: `manage`. */
   can: TeamLevel;
+  /** How far this person goes with the shared records, also while they use their own. */
+  there: TeamLevel;
   /** Who can do what can be said here: the Portal holds everybody to it, and this person may. */
   canSetRoles: boolean;
   /** The records are shared, and not with this person. */
@@ -872,7 +874,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       ...(notice ? { notice } : {}),
       unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
       news: news().length, here: here().map((p) => p.name), talk: using === "team" && !!talk,
-      can: using === "team" ? level() : "manage", barred: !!team && !removed && barred(),
+      can: using === "team" ? level() : "manage", there: level(), barred: !!team && !removed && barred(),
       canSetRoles: !!team && !removed && known.can !== undefined && canWrite && (level() === "manage" || (!shared && !known.roles)),
     };
   };

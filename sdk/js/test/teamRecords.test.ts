@@ -753,7 +753,8 @@ describe("working together", () => {
       await tick(900);
       expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
       expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
-      if (code === "forbidden") expect(kim.state().notice).not.toMatch(/changed this first/);
+      // The page says why, with the words, so the line above it does not say it a second time.
+      expect(kim.state().notice).toBeUndefined();
     }
   });
 

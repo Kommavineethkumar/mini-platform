@@ -1,7 +1,7 @@
 // The store a built app's page works over (apps/builder/src/core/app/records.ts): its own while records are private, the
 // team's once they are shared, with nothing for the app to do.
 import { describe, expect, it, vi } from "vitest";
-import { pageStore, type Did, type PageRecord, type PageStore } from "../src/teamRecordsPage";
+import { pageStore, privateSide, type Did, type PageRecord, type PageStore } from "../src/teamRecordsPage";
 import type { RecordRow, RecordStore, TeamRecords, TeamState } from "../src/teamRecords";
 import { tick } from "./harness";
 
@@ -129,6 +129,30 @@ describe("the page's store", () => {
     s.level("edit"); await tick(); expect(look).not.toHaveBeenCalled();
     s.level("add"); await tick(); expect(look).toHaveBeenCalledOnce();
     expect(s.page.may?.("edit", "leads", "a")).toBe(false);
+  });
+
+  it("says a change that did not hold once: the page has it with its words, so the line above does not say it too", async () => {
+    const why = "Someone else changed this first, so your change was not saved.", told: string[] = [];
+    let notice: string | undefined = why;
+    const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost: (_t: string, _r: PageRecord, w: string) => { told.push(w); } } as unknown as PageStore;
+    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
+    const page = pageStore(own, team, ["leads"]);
+    page.put("leads", lead("a", "Acme")); await tick();
+    expect(told).toEqual([why]);
+    expect(notice).toBeUndefined();
+    // Something else it has to say stays.
+    notice = "2 changes could not be sent."; page.put("leads", lead("a", "Acme 2")); await tick();
+    expect(notice).toBe("2 changes could not be sent.");
+  });
+
+  it("counts and shares a record that is still being saved", async () => {
+    const saved: PageRecord[] = [], waiting: PageRecord[] = [lead("a", "Acme")];
+    const own = { load: async () => [...saved], stored: async () => { saved.push(...waiting.splice(0)); }, put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as unknown as PageStore;
+    const side = privateSide(own, "leads", () => ({ id: "usr_sam", name: "Sam" }));
+    expect((await side.load()).map((r) => r.id)).toEqual(["a"]);
+    // One that cannot be saved now does not keep the rest from being counted.
+    own.stored = async () => { throw new Error("Try again in a moment."); };
+    expect(await side.load()).toHaveLength(1);
   });
 
   it("hears the team while shared and its own store while private, never both", async () => {

@@ -8,7 +8,7 @@ import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", canSetRoles: false, barred: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false, can: "manage", there: "edit", canSetRoles: false, barred: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
@@ -126,6 +126,33 @@ describe("what the line says", () => {
     // Said before anything is shared, by whoever is about to.
     expect(view({ shared: false, using: "mine", canShare: true, canSetRoles: true }, "share", "add")).toBe("Share this app's records with Design? Everyone in the workspace can see them, add more, and change what they added. Guests and viewers can only look. [Share with Design, Who can do what…, Cancel]");
     expect(view({ using: "mine", barred: true, can: "none" }, "none", "none")).toBe("Only you can see these records Sam shares records here with other people in Design. Ask them if you need to see those. []");
+    // Asked to open the shared ones: what this person can do there.
+    expect(view({ using: "mine", undecided: true, there: "add" }, "none", "none")).toContain("everyone who sees these records can see too");
+    expect(view({ using: "mine", undecided: true, there: "view" }, "none", "add")).toContain("You can look at them but not change them.");
+  });
+  it("opens the comments while it has something to say, and says it there and again once they are closed", () => {
+    const { team } = fakeTeam(), on = { table: "leads", id: "a" }, notice = "Someone else changed this first, so your change was not saved.";
+    Object.assign(team, { records: () => [{ table: "leads", id: "a", value: { name: "Acme" }, at: 1 }], comments: () => [] });
+    const view = (panel: "none" | "talk" | "talks", s: Partial<TeamState> = {}) => barView({ ...base, shared: true, using: "team", talk: true, notice, ...s }, panel, 0, team, { words: { leads: { one: "lead", many: "leads", title: "name" } } }, 0, 8, { on });
+    expect(view("none")?.text).toBe(notice);
+    expect(view("talk")).toMatchObject({ text: "Comments on Acme", more: notice, box: { kind: "say" } });
+    expect(view("talks")).toMatchObject({ text: "Comments", more: notice });
+    // Changes that wait for an answer come first everywhere.
+    expect(view("talk", { unsent: 1 })?.choices.map((c) => c.label)).toEqual(["Send again", "Let them go", "Later"]);
+  });
+  it("tells somebody who may only look that they can only look, before they open the records", () => {
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam" })?.more).toContain("with your name");
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam", canShare: false, there: "view" })?.more).toBe("You can look at them but not change them.");
+  });
+  it("counts again when the person adds a record while the question is open", async () => {
+    const { team } = fakeTeam();
+    let many = 1, mine = () => {};
+    team.countMine = async () => many;
+    off = mountTeamBar(team, document, undefined, { onMine: (cb) => { mine = cb; } }); await tick();
+    await press("Share");
+    expect(bar()?.textContent).toContain("Share with my 1 record");
+    many = 2; mine(); await tick();
+    expect(bar()?.textContent).toContain("Share with my 2 records");
   });
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
@@ -446,8 +473,8 @@ describe("comments on a record", () => {
 
   it("tells Mini which record's comments are open, and hands it to a teammate where that is possible", async () => {
     const { team } = talkTeam({ here: ["Lee"] }, [ben("Who calls them?")]), hand = vi.fn(), shows: unknown[] = [];
-    let may = false;
-    off = mountTeamBar(team, document, undefined, { words, onShow: (on) => { if (JSON.stringify(shows.at(-1)) !== JSON.stringify(on)) shows.push(on); }, can: () => may, hand }); await tick();
+    let may = false, handed: ((on: { table: string; id: string }) => void) | undefined;
+    off = mountTeamBar(team, document, undefined, { words, onShow: (on) => { if (JSON.stringify(shows.at(-1)) !== JSON.stringify(on)) shows.push(on); }, can: () => may, hand, onHand: (cb) => { handed = cb; } }); await tick();
     await press("1 comment");
     expect(shows).toEqual([null]);
     await press("Acme");
@@ -459,6 +486,11 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Ben will see this in the app. Hand it to them, and it is in their inbox too.");
     await press("Hand to a teammate…");
     expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
+    // Handed over: it is not suggested again. Naming them in another comment does.
+    handed?.({ table: "deals", id: "b" }); expect(bar()?.textContent).toContain("in their inbox too");
+    handed?.({ table: "deals", id: "a" }); expect(bar()?.textContent).not.toContain("in their inbox too");
+    await type("@Ben Ode and this?"); await press("Comment");
+    expect(bar()?.textContent).toContain("in their inbox too");
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
     expect(bar()?.textContent).not.toContain("in their inbox too");

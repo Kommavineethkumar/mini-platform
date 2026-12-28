@@ -7,12 +7,15 @@
 //! setting goes back to what the GTK theme and `settings.ini` say. GTK is single-threaded: everything here runs on the
 //! main thread, where `Native` runs and where the portal's signal is delivered.
 //!
+//! Many GTK themes come in one brightness only, and the lists WebKitGTK opens for a page's own menus and suggestions are
+//! drawn with the theme: white lists on a dark page. Where the theme cannot follow, Mini takes GTK's own (`stand_in`).
+//!
 //! The desktop's accent colour comes from the same places; the shell shows it as its System accent.
 
 use crate::ipc::Appearance;
 use gtk::gio::{self, prelude::*};
 use gtk::glib;
-use gtk::prelude::GtkSettingsExt;
+use gtk::prelude::{GtkSettingsExt, StyleContextExt};
 use std::cell::{Cell, RefCell};
 
 const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
@@ -24,6 +27,7 @@ const ACCENT: &str = "accent-color";
 /// GNOME's own settings, read where no settings portal answers.
 const GNOME_INTERFACE: &str = "org.gnome.desktop.interface";
 const PREFER_DARK: &str = "gtk-application-prefer-dark-theme";
+const THEME: &str = "gtk-theme-name";
 /// A portal that does not answer within this long is treated as absent: the call blocks the main thread.
 const READ_TIMEOUT_MS: i32 = 500;
 
@@ -34,6 +38,8 @@ thread_local! {
     static WRITING: Cell<bool> = const { Cell::new(false) };
     /// What the setting read after Mini's last write.
     static WROTE: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Set while GTK's own theme stands in for the desktop's.
+    static STOOD_IN: Cell<bool> = const { Cell::new(false) };
     /// Whether the window follows the desktop (System); the portal's signal is ignored otherwise.
     static FOLLOW: Cell<bool> = const { Cell::new(false) };
     /// The portal proxy, once made: kept so its `SettingChanged` subscription lives as long as the app.
@@ -221,8 +227,40 @@ fn write(settings: &gtk::Settings, dark: Option<bool>) {
         // No preference: what the theme and settings.ini say, undoing an earlier Light or Dark.
         None => settings.reset_property(PREFER_DARK),
     }
+    follow_with_theme(settings, dark);
     WROTE.with(|w| w.set(Some(settings.is_gtk_application_prefer_dark_theme())));
     WRITING.with(|w| w.set(false));
+}
+
+/// The desktop's theme where it draws light or dark as asked, else GTK's own theme, which has both.
+fn follow_with_theme(settings: &gtk::Settings, dark: Option<bool>) {
+    if STOOD_IN.with(|s| s.replace(false)) {
+        settings.reset_property(THEME);
+    }
+    let name = settings.gtk_theme_name().unwrap_or_default();
+    if let Some(theme) = stand_in(dark, theme_is_dark(), &name) {
+        STOOD_IN.with(|s| s.set(true));
+        settings.set_gtk_theme_name(Some(theme));
+    }
+}
+
+/// The theme to use in place of `name`, when that one is drawn in the other brightness. High contrast stays high contrast.
+fn stand_in(want: Option<bool>, is: Option<bool>, name: &str) -> Option<&'static str> {
+    if want.is_none() || is.is_none() || want == is {
+        return None;
+    }
+    let own = if name.starts_with("HighContrast") { "HighContrast" } else { "Adwaita" };
+    (name != own).then_some(own)
+}
+
+/// Whether the theme in use draws lists dark; `None` for one that does not name its colours.
+fn theme_is_dark() -> Option<bool> {
+    let path = gtk::WidgetPath::new();
+    path.append_type(gtk::Window::static_type());
+    let style = gtk::StyleContext::new();
+    style.set_path(&path);
+    let c = style.lookup_color("theme_base_color")?;
+    Some(0.2126 * c.red() + 0.7152 * c.green() + 0.0722 * c.blue() < 0.5)
 }
 
 /// The settings portal, made (and subscribed to) on first use; `None` where there is none.
@@ -294,6 +332,17 @@ mod tests {
         assert!(someone_elses(false, Some(false), true));
         assert!(!someone_elses(false, Some(true), true), "Mini's own value, told late");
         assert!(!someone_elses(true, Some(false), true), "while Mini writes");
+    }
+
+    #[test]
+    fn a_theme_of_one_brightness_is_stood_in_for() {
+        assert_eq!(stand_in(Some(true), Some(false), "Yaru"), Some("Adwaita"));
+        assert_eq!(stand_in(Some(false), Some(true), "Arc-Dark"), Some("Adwaita"));
+        assert_eq!(stand_in(Some(true), Some(false), "HighContrastLight"), Some("HighContrast"));
+        assert_eq!(stand_in(Some(true), Some(true), "Yaru-dark"), None, "it follows");
+        assert_eq!(stand_in(None, Some(true), "Arc-Dark"), None, "the desktop decides");
+        assert_eq!(stand_in(Some(true), None, "Odd"), None, "a theme that does not say");
+        assert_eq!(stand_in(Some(true), Some(false), "Adwaita"), None, "nothing better to take");
     }
 
     #[test]
