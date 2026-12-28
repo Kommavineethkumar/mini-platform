@@ -244,8 +244,6 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const cells = kit.cells(tools, columns);
   const writer = kit.writer(tools, cfg.kind);
   const book = kit.book(tools, io.tables, cfg.brought);
-  // A store without levels holds only the person's own.
-  const may = (what: "add" | "edit" | "remove", table: string, id?: string) => (io as { may?(what: string, table: string, id?: string): boolean }).may?.(what, table, id) ?? true;
 
   // ---- small things
 
@@ -438,7 +436,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const added = and(sizes(one, "added"));
       const changed = and(sizes(one, "changed"));
       const words = [added, changed && `${changed} updated`].filter(Boolean).join(", ");
-      const can = one.tables.some((x) => x.added.some((r) => may("remove", x.t.name, r.id)) || x.changed.some((r) => may("edit", x.t.name, r.id)));
+      const can = one.tables.some((x) => x.added.some((r) => io.may("remove", x.t.name, r.id)) || x.changed.some((r) => io.may("edit", x.t.name, r.id)));
       return el("li", {}, el("div", {}, el("div", {}, words), el("div", { class: "sub" }, [whose(one), day(one.at)].filter(Boolean).join(", "))), can && button("Take back…", () => takeBack(one.id), "", { disabled: stop, "aria-label": `Take back ${words}, brought in ${day(one.at)}` }));
     })), list.length > most && button(`Show ${num(Math.min(list.length - most, 20))} more`, () => { most += 20; home(); }));
   };
@@ -446,7 +444,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const takeBack = (id: string, everything = false) => {
     const one = book.list(io.rows).find((x) => x.id === id);
     if (!one) return home("Nothing is left of it here.");
-    const p = book.back(id, io.rows, may, everything);
+    const p = book.back(id, io.rows, io.may, everything);
     const with_ = io.sharing();
     const gone = io.tables.map((t) => [t, p.moves.filter((m) => m.table === t.name && !m.to).length] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
     const did = [gone.length > 0 && `${and(gone.map(([t, n]) => count(n, t)))} ${are(p.removed, "is", "are")} removed`, p.restored > 0 && `${num(p.restored)} ${are(p.restored, "goes", "go")} back to what ${are(p.restored, "it was", "they were")}`].filter(Boolean).join(" and ");
@@ -461,7 +459,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       p.theirs > 0 && el("p", { class: "sub" }, `${num(p.theirs)} ${are(p.theirs, "is", "are")} not yours to change and ${are(p.theirs, "stays", "stay")}.`),
     ], [button("Back", () => home()), button("Take it back", () => during("Taking it back", async () => {
       // Worked out again now: a teammate may have changed one while this was on the screen.
-      const now = book.back(id, io.rows, may, everything);
+      const now = book.back(id, io.rows, io.may, everything);
       if (now.moves.length !== p.moves.length || now.later.length !== p.later.length || now.theirs !== p.theirs) return () => takeBack(id, everything);
       await io.apply(now.moves);
       move(`${capital(did)}.`.replace(/ (is|are) removed/, (_, w) => ` ${w === "is" ? "was" : "were"} removed`).replace(/ (goes|go) back to what (it was|they were)/, " went back to what $2"), now.moves);
@@ -722,7 +720,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       else if (got !== "problem") rows.set(got.id, at);
     }
     const out = taker.done();
-    const theirs = out.updated.filter((u) => !may("edit", t.name, u.from.id));
+    const theirs = out.updated.filter((u) => !io.may("edit", t.name, u.from.id));
     if (theirs.length > 0) {
       const not = new Set(theirs.map((u) => u.to));
       out.updated = out.updated.filter((u) => !not.has(u.to));

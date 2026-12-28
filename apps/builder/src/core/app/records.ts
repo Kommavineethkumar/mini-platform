@@ -673,6 +673,8 @@ export interface RecordStore {
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
+  may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
@@ -694,6 +696,7 @@ export interface RecordsIo {
   /** Records a table takes. */
   limit(): number;
   sharing(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  may(what: "add" | "edit" | "remove" | "manage", table: string, id?: string): boolean;
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
@@ -1138,6 +1141,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           any: (name) => (rows.get(name)?.size ?? 0) > 0,
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
           sharing: () => store?.sharing?.() ?? null,
+          may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           ...(files ? { file: { url: files.url, put: files.put } } : {}),
