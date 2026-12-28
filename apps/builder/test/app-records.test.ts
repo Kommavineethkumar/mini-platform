@@ -353,6 +353,7 @@ describe("the actions the Agent and other apps call", () => {
       ...recordNotes(tablesOf(APP)),
       ...launcherNote(tablesOf(APP)),
       "Your other apps can use its contacts and leads. Mini asks you about each app first.",
+      "It can open websites in your browser when you press a link.",
     ]);
     expect(surfaceNotes({ html: APP })[1]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });

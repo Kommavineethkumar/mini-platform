@@ -54,7 +54,7 @@ export interface WeekPlan {
   /** On the shared week: thanks to whoever cooked, for the dinners of the last days. */
   thanks?: { all: readonly Thanks[]; say: (m: Pick<Thanks, "id">, on: boolean) => Promise<Done> };
   /** On the shared week: what is left over of the last dinners. */
-  left?: { all: readonly LeftOver[]; /** How many portions; 0 when nothing is left any more. */ say: (m: Pick<LeftOver, "id" | "name" | "date">, portions: number) => Promise<Done>; have: (m: Pick<LeftOver, "id">, on: boolean) => Promise<Done> };
+  left?: { all: readonly LeftOver[]; /** How many portions; 0 when nothing is left any more. */ say: (m: Pick<LeftOver, "id" | "name" | "date">, portions: number) => Promise<Done>; /** So many portions for this person, or for where they take them; 0 leaves them to others. */ have: (m: Pick<LeftOver, "id">, n: number, to?: string) => Promise<Done> };
   /** What of these days could go on the shopping list. */
   needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[]; /** Of one's own plan: what is at home already. */ atHome?: string[] }>;
   shop: (meals: string[]) => Promise<Done>;

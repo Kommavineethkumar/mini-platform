@@ -137,6 +137,9 @@ fn shared_font_response(bytes: &'static [u8]) -> Response {
 /// app's bundle and links this path instead (`SHARED_KIT_CSS_HREF` in `sdk/js/src/vite.ts`).
 pub(crate) const SHARED_KIT_CSS: &str = "/shared/v1/kit.css";
 
+/// Where the script that shows documents is served (`SHARED_DOCUMENTS_HREF` in tools/build-esbuild.mjs).
+pub(crate) const SHARED_DOCUMENTS: &str = "/shared/v1/documents.js";
+
 /// The five stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`. The last holds only
 /// rules for the Linux desktop (every selector names `data-platform="linux"`), here so an app built before it gets them too.
 static KIT_BASE_CSS: [&str; 5] = [
@@ -278,12 +281,42 @@ fn shared_kit_css_response(headers: &HeaderMap, query: Option<&str>) -> Response
     response.body(Body::from(kit.plain.clone())).unwrap()
 }
 
-/// The answer for `path` when it is exactly a shared kit file's: a shared font or [`SHARED_KIT_CSS`]. The Relay
+/// What shows a PDF or an Office file in an app's page, with Mini's one copy of pdf.js (ui/filetext/src/show): a file of
+/// the built shell, which loads pdf.js from here too. The same public bytes for every app, asked for again before each
+/// use like the stylesheet. `None` in a build without the shell.
+fn shared_documents_response(headers: &HeaderMap) -> Option<Response> {
+    let file = shell_file_at("shared/documents.js")?;
+    let response = Response::builder()
+        .header(header::ETAG, file.etag)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::VARY, "accept-encoding")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    if etag_matches(headers, file.etag) {
+        return Some(response.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap());
+    }
+    let response = response
+        .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
+        .header("x-content-type-options", "nosniff");
+    if file.gzip && accepts_gzip(headers) {
+        return Some(response.header(header::CONTENT_ENCODING, "gzip").body(Body::from(file.stored)).unwrap());
+    }
+    file.plain().map(|bytes| response.body(Body::from(bytes)).unwrap())
+}
+
+/// `GET /shared/v1/documents.js`.
+pub async fn shared_documents(headers: HeaderMap) -> Response {
+    shared_documents_response(&headers).unwrap_or_else(not_found)
+}
+
+/// The answer for `path` when it is exactly a shared file's: a shared font, [`SHARED_KIT_CSS`] or [`SHARED_DOCUMENTS`]. The Relay
 /// gateway and a remote window's endpoint give it to a sandboxed app frame, whose request carries neither a session
 /// nor a token.
 pub(crate) fn shared_asset_at(path: &str, query: Option<&str>, headers: &HeaderMap) -> Option<Response> {
     if path == SHARED_KIT_CSS {
         return Some(shared_kit_css_response(headers, query));
+    }
+    if path == SHARED_DOCUMENTS {
+        return shared_documents_response(headers);
     }
     path.strip_prefix(SHARED_FONTS).and_then(shared_font_bytes).map(shared_font_response)
 }
@@ -331,10 +364,11 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
     // the app's own scripts and styles. Name the app's own package path explicitly (path-scoped, so
     // an app cannot load another app's code), which under a grant is the grant path. Images may come
     // from the own path and from the icon endpoint, not from other apps' files; styles from the own
-    // path and the host's shared kit stylesheet; fonts from the own path and the host's shared fonts.
+    // path and the host's shared kit stylesheet; fonts from the own path and the host's shared fonts; scripts from
+    // the own path and the one the host shares, which shows documents.
     let own = OWN_PATH;
     let mut csp = format!(
-        "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own}; \
+        "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_DOCUMENTS} http://localhost:{port}{SHARED_DOCUMENTS}; \
          style-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_KIT_CSS} http://localhost:{port}{SHARED_KIT_CSS}; \
          img-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}/api/v1/apps/ http://localhost:{port}/api/v1/apps/; \
          font-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_FONTS} http://localhost:{port}{SHARED_FONTS}; \
@@ -1303,9 +1337,30 @@ mod tests {
         assert_eq!(routed.headers()[header::CACHE_CONTROL], "no-cache");
         assert_eq!(routed.headers()["access-control-allow-origin"], "*");
         assert!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap().is_empty());
-        for bad in ["/shared/v1/other.css", "/shared/v1/kit.css/", "/shared/v1/"] {
+        for bad in ["/shared/v1/other.css", "/shared/v1/other.js", "/shared/v1/documents.js/", "/shared/v1/kit.css/", "/shared/v1/"] {
             assert!(shared_asset_at(bad, None, &headers).is_none(), "{bad}");
         }
+    }
+
+    /// The script that shows documents is a file of the shell, so there is one copy of it, and every app's page may load it.
+    #[tokio::test]
+    async fn the_script_that_shows_documents_comes_from_the_shell() {
+        let Some(built) = shell_file_at("shared/documents.js") else { return };
+        let response = shared_asset_at(SHARED_DOCUMENTS, None, &HeaderMap::new()).unwrap();
+        assert_eq!(response.headers()["content-type"], "text/javascript; charset=utf-8");
+        assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        let etag = response.headers()[header::ETAG].clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), built.plain().unwrap());
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_ENCODING, header::HeaderValue::from_static("gzip"));
+        let packed = shared_documents(headers.clone()).await;
+        assert_eq!(packed.headers().get(header::CONTENT_ENCODING).is_some(), built.gzip);
+        headers.insert(header::IF_NONE_MATCH, etag);
+        let kept = shared_documents(headers).await;
+        assert_eq!(kept.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(kept.headers()["access-control-allow-origin"], "*");
     }
 
     /// The versioned address names the stylesheet's bytes, so it alone may be kept without asking. Any other query

@@ -18,6 +18,7 @@ import { peopleOf } from "./firstDayStore";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps } from "./itemDiscussionsLogic";
 import { liveFrames } from "./liveFrames";
+import { changed, comesBack, keepComing, refused, sharedTables } from "./madeRecords";
 import { selfWindowId } from "./runtimeBus";
 import { apps, connection, contexts, eventTaps } from "./store";
 import { appsIn } from "./takeStore";
@@ -65,21 +66,26 @@ async function lookUpKey(app: string, version: string, { context }: Place): Prom
   return key;
 }
 
+type Declares = { app: string; version: string; all: Declared[] };
+const declares = (a: { id: string; manifest: { name: string; version: string; actions?: unknown } }): Declares[] => {
+  const all = declaredKinds(a.id, a.manifest.name, a.manifest.actions);
+  return all.length ? [{ app: a.id, version: a.manifest.version, all }] : [];
+};
+/** What one app shares there. Throws where nobody could be asked. */
+async function sharesOf(place: Place, { app, version, all }: Declares): Promise<Shared[]> {
+  const key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
+  const said = key ? await readTeamRoom(place.scope, app, `${key}.sharing`) : [], sharing = readSharing(said), roles = readRoles(Object.fromEntries(said.map((e) => [e.id, e])));
+  return key && sharing.on ? all.map((d) => ({ ...d, key, people: sharing.people, who: sharing.who, roles })) : [];
+}
+
 async function look(place: Place): Promise<Shared[]> {
-  const queue = (await appsIn(place.context)).filter((a) => a.enabled && !a.id.startsWith("dev.mini.")).flatMap((a) => {
-    const all = declaredKinds(a.id, a.manifest.name, a.manifest.actions);
-    return all.length ? [{ app: a.id, version: a.manifest.version, all }] : [];
-  });
+  const queue = (await appsIn(place.context)).filter((a) => a.enabled && !a.id.startsWith("dev.mini.")).flatMap(declares);
   const out: Shared[] = [];
   let asked = 0, failed = 0;
   const lane = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       asked++;
-      try {
-        const { app, version, all } = next, key = all.find((d) => d.key)?.key ?? (await lookUpKey(app, version, place));
-        const said = key ? await readTeamRoom(place.scope, app, `${key}.sharing`) : [], sharing = readSharing(said), roles = readRoles(Object.fromEntries(said.map((e) => [e.id, e])));
-        if (key && sharing.on) out.push(...all.map((d) => ({ ...d, key, people: sharing.people, who: sharing.who, roles })));
-      } catch (e) { if (!roomClosed(e)) failed++; }
+      try { out.push(...(await sharesOf(place, next))); } catch (e) { if (!roomClosed(e)) failed++; }
     }
   };
   await Promise.all(Array.from({ length: LANES }, lane));
@@ -196,6 +202,25 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   return { state: list.state === "ready" && !isAway(scope) ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
 }
 
+/** How long the launcher waits to hear whether an app's records are shared, before it goes on as if they were not. */
+const ADD_WAIT_MS = 4_000;
+/** The records an app's "Add" command (`<stem>.add.v1`) would add to, where they are shared with the workspace the person is in, and whether they may add one. Null where they are not, or nobody could be asked. */
+export async function sharedToAdd(appId: string, stem: string): Promise<{ many: string; may: boolean } | null> {
+  const at = contexts.peek()?.active, place = at ? placeAt(at, appId) : null;
+  if (!place) return null;
+  const find = async () => {
+    const app = (await appsIn(place.context)).find((a) => a.id === appId);
+    if (!app) return null;
+    const { id, manifest } = app, actions = (manifest.actions as { id?: unknown }[] | undefined)?.filter((a) => String(a?.id).startsWith(`${stem}.`));
+    const of = declares({ id, manifest: { ...manifest, actions } })[0], shared = of && (await sharesOf(place, of))[0];
+    if (!shared) return null;
+    const list = listOf(place.scope, shared);
+    await read(list);
+    return list.state === "unshared" ? null : { many: shared.kind.many, may: mayWriteIn(list) };
+  };
+  return Promise.race([find().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ADD_WAIT_MS))]);
+}
+
 // ---------------------------------------------------------------- changing one
 export const session = `records-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
 export interface Change { app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
@@ -222,13 +247,19 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
     if (moved) { tell(list); return no(`Somebody changed “${moved.words.charAt(0).toUpperCase()}${moved.words.slice(1)}” of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
     const times = recordTimes();
     times.here(c.record, kept?.value as Record<string, unknown>);
-    const value = times.sent(c.record, { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) });
+    const from = now.value as Record<string, unknown>, to = { ...from, ...checked.fields, ...alongside(checked.fields, shared.moved) };
+    const why = refused(place.scope, kind.app, kind.table, c.record, { fields: kind.fields, ...(shared.says ? { says: shared.says } : {}) }, to, from);
+    if (why) return no(why);
     try {
-      const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;
+      // Finished here is finished: what comes back comes back (state/madeRecords.ts).
+      const table = (await sharedTables().catch(() => [])).find((t) => t.appId === kind.app && t.table === kind.table), comes = table ? await comesBack(place.scope, table, c.record, from, to) : { value: to };
+      const r = await keepComing(comes, c.record, now.seq, times, (ops) => req<CoreAnswer | null>("POST", path, { session, ops })), took = Array.isArray(r?.applied) ? r.applied.find((a) => a.i === 0) : undefined, value = times.sent(c.record, comes.value);
       // Who may change what was chosen anew a moment ago: what is known here is not it any more.
       if (!took && Array.isArray(r?.rejected) && r.rejected[0]?.code === "not_yours") { await read(list); tell(list); return no(atLeast(list.can ?? "view", "add") ? own : only); }
       if (!took) continue;
       if ((list.entries.get(c.record)?.seq ?? 0) < took.seq) list.entries = new Map(list.entries).set(c.record, { id: c.record, value, seq: took.seq, by: place.scope.self?.id ?? "", at: Date.now() });
+      changed(place.scope, kind.app, kind.table, c.record, from);
+      if (comes.value !== to) await read(list);
       tell(list);
       return { ok: true };
     } catch (e) {

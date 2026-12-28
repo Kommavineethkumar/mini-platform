@@ -21,7 +21,7 @@ export interface DishRow {
 /** What can be written about a dish. `null` empties a field that may be empty. */
 export interface DishFields { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
 
-export const LIMITS = { name: 120, ingredients: 100, steps: 80, step: 2000, notes: 5000, source: 1000, tags: 12, tag: 30, serves: 100, minutes: 7 * 24 * 60, dishes: 1000 } as const;
+export const LIMITS = { name: 120, ingredients: 100, steps: 80, step: 2000, notes: 5000, source: 1000, tags: 12, tag: 30, serves: 1000, minutes: 7 * 24 * 60, dishes: 1000 } as const;
 export const SERVES = 4;
 
 // ------------------------------------------------------------------ writing one down

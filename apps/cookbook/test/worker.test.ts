@@ -114,7 +114,7 @@ describe("dishes", () => {
     expect(await refusal("cookbook.dish.get.v1", { name: "dal" })).toBe("Several dishes fit “dal”: Dal fry, Dal makhani. Say which one.");
     expect(await refusal("cookbook.dish.get.v1", { name: "pie" })).toBe("There is no dish called “pie”.");
     expect(await refusal("cookbook.dish.get.v1", {})).toBe("Say which dish: its id or its name.");
-    expect(await refusal("cookbook.dish.get.v1", { name: "dal fry", servings: 0 })).toBe("servings must be a whole number from 1 to 100.");
+    expect(await refusal("cookbook.dish.get.v1", { name: "dal fry", servings: 0 })).toBe("servings must be a whole number from 1 to 1000.");
     expect(await refusal("cookbook.dish.update.v1", { id: "nope", name: "X" })).toBe("That dish is not here any more.");
     expect(await refusal("cookbook.undo.v1", { id: "nope" })).toBe("That can no longer be undone.");
   });

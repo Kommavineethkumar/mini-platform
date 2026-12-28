@@ -700,7 +700,7 @@ describe("file import and export", () => {
 
   it("the installed page keeps its narrowed policy", () => {
     const doc = files(appDraft(FILES))["ui/index.html"] ?? "";
-    expect(doc).toContain("form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'");
+    expect(doc).toContain("form-action 'none'; frame-src 'none'; object-src 'none'; worker-src blob:");
   });
 
   it("remote addresses and navigation are still refused", () => {

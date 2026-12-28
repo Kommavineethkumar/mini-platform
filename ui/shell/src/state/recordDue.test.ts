@@ -21,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { repeatRules } from "@mini/types/recordRepeat";
 import { APP, KEY, newWorld, roomOf, TEAM, tree, world, write } from "./recordPeople.fixture";
+import { appChoices } from "./inboxApps";
 import { resetDiscussionsForTests, teamOfRow } from "./itemDiscussions";
 import { dueHeard, forgetDue, remindersOf, setLead, tellDue } from "./recordDue";
 import { readAnew } from "./sameRead";
@@ -147,6 +148,21 @@ describe("a record that is due", () => {
 });
 
 describe("a person's own choice", () => {
+  it("of nothing from the whole app keeps its dates quiet for them alone, but for a record they asked about", async () => {
+    put("r2", { name: "Bolt", owner: "Ben and Priya", due: "2027-01-01" });
+    try {
+      appChoices.value = [{ account: "ben", org: "org", app: APP, name: "Leads", level: "none", at: 1 }];
+      await at("ben");
+      expect(await remindersOf(scopeOf("ben"), APP, KEY)).toMatchObject({ mine: false, lead: -1 });
+      vi.setSystemTime(new Date(2027, 0, 1, 10)); await everybody();
+      expect(heard()).toEqual(["priya: Bolt, due today (Leads)"]);
+      vi.setSystemTime(new Date(2027, 0, 1, 11)); put("r1", { owner: "Ben Ode", due: "2027-01-04" });
+      await at("ben"); await setLead(scopeOf("ben"), APP, KEY, 0);
+      vi.setSystemTime(new Date(2027, 0, 4, 10)); await everybody();
+      expect(heard().slice(1)).toEqual(["ben: Acme, due today (Leads)"]);
+    } finally { appChoices.value = []; }
+  });
+
   it("holds on every device of theirs and changes nobody else's", async () => {
     vi.setSystemTime(new Date(2026, 11, 28, 11));
     await at("priya");

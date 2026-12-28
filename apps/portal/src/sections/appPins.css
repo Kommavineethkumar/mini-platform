@@ -14,7 +14,7 @@
 .pt-pin-name > :last-child, .pt-pin-total { font-size: var(--fs-meta); }
 .pt-pin-total { flex: none; align-self: flex-start; padding-block-start: var(--sp-05); }
 .pt-pin-open:hover, .pt-pin-rows button:hover { background: var(--hover); }
-:is(.pt-pin-open, .pt-pin-rows button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:is(.pt-pin-open, .pt-pin-rows button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .pt-pin-number { margin: 0; padding-inline: var(--sp-05); font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); line-height: 1.15; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .pt-pin-none { margin: 0; padding-inline: var(--sp-05); font-size: var(--fs-sm); }

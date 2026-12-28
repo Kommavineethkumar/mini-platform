@@ -617,6 +617,10 @@ describe("comments on a record", () => {
     // Someone who may only look still gets to the task.
     may = false; to({ here: [] }); await tick();
     expect(buttons()).toContain("Open its task");
+    // Whoever asked wrote the last comment more often than not: how it stands is said to them as well.
+    may = true; now = { task: null, approval: { state: "changes", by: "Priya Rao" } };
+    await type("@Ben can you?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Priya asked for changes. Ben has this in the inbox too.");
     expect(linksLine({ task: null, approval: { state: "changes", by: "Priya Rao", note: "Add a price!" } })).toBe("Priya asked for changes: Add a price!");
     expect(linksLine({ task: null, approval: { state: "approved", by: "" } })).toBe("Someone approved it.");
   });

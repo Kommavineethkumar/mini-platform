@@ -7,7 +7,7 @@
 //   e:<dinner>:<person>   "I'm in", or not: that person's own word too, for the day they said it about
 //   b:<dinner>:<person>   what that person brings along, for the day they said it about
 //   l:<dinner>            how many portions were left over; whoever is in the kitchen says so, so anyone may change it
-//   h:<dinner>:<person>   "I'll have some" of those, one portion: that person's own word
+//   h:<dinner>:<person>   "I'll have some" of those, one portion, or how many and where they go: that person's own word
 //   t:<dinner>:<person>   thanks to whoever cooked it, for the day it was on: that person's own word
 //   s:<dinner>            what it needs was put on the shared shopping list, for how many
 import { addDays, dayInWords, daysFrom, isDay, WEEK } from "./days";
@@ -26,7 +26,10 @@ export const DISH_BYTES = 18_000;
 const NAME_MAX = 200;
 export const BRING_MAX = 80;
 /** Portions one can say are left over. */
-export const LEFT_MAX = 20;
+export const LEFT_MAX = 1000;
+/** From here on it is a kitchen for many: whoever takes some says how many portions, and where they go. */
+export const LEFT_MANY = 10;
+export const LEFT_TO_MAX = 60;
 /** For how many days after a dinner what is left of it is offered. */
 export const LEFT_DAYS = 3;
 /** For how many days after a dinner whoever cooked it reads who says thanks. */
@@ -38,12 +41,12 @@ export interface CookValue { name: string; /** "19:30": about when they have it 
 export interface ShoppedValue { serves: number }
 /** Whether someone eats along. A dinner that moves to another day asks again, so the word is only for `date`. */
 export interface EatValue { name: string; date: string; in: boolean; /** How many people who are not in the workspace come along. Left out when nobody does. */ guests?: number }
-export const GUESTS_MAX = 10;
+export const GUESTS_MAX = 500;
 /** "Salad", for the dinner on `date`. */
 export interface BringValue { name: string; date: string; what: string }
 /** What was left of the dinner on `date`. `said` tells one time it was said from the next, so that who had some then does not count now. */
 export interface LeftValue { portions: number; date: string; said: string }
-export interface HaveValue { name: string; said: string }
+export interface HaveValue { name: string; said: string; /** How many portions: one without it. */ n?: number; /** "Night shelter". */ to?: string }
 export interface ThanksValue { name: string; date: string }
 export type DinnersValue = DinnerValue | SharedDish | CookValue | EatValue | BringValue | LeftValue | HaveValue | ThanksValue | ShoppedValue;
 export interface DinnersEntry { id: string; value: DinnersValue; by: string; at: number }
@@ -82,7 +85,7 @@ export function dinnerProblem(id: string, v: unknown): string | null {
   if (key.kind === "e") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : !isDay(v.date) ? "date" : typeof v.in !== "boolean" ? "in" : v.guests === undefined || whole(v.guests, GUESTS_MAX) ? null : "guests";
   if (key.kind === "b") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : !isDay(v.date) ? "date" : typeof v.what === "string" && v.what.trim() && v.what.length <= BRING_MAX ? null : "what";
   if (key.kind === "l") return !whole(v.portions, LEFT_MAX) ? "portions" : !isDay(v.date) ? "date" : typeof v.said === "string" ? null : "said";
-  if (key.kind === "h") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : typeof v.said === "string" ? null : "said";
+  if (key.kind === "h") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : typeof v.said !== "string" ? "said" : v.n !== undefined && !whole(v.n, LEFT_MAX) ? "n" : v.to === undefined || (typeof v.to === "string" && v.to.length <= LEFT_TO_MAX) ? null : "to";
   if (key.kind === "t") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : isDay(v.date) ? null : "date";
   if (key.kind === "r") return dishProblem(v);
   return about(v) ?? (!isDay(v.date) ? "date" : typeof v.at !== "number" ? "at" : v.serves !== undefined && !whole(v.serves, LIMITS.serves) ? "serves" : v.from !== undefined && typeof v.from !== "string" ? "from" : null);
@@ -96,8 +99,10 @@ export function dishProblem(v: object): string | null {
 }
 
 export type Brings = Person & { what: string };
+/** What someone takes of what is left over. */
+export interface Takes { n: number; to?: string }
 export type Eats = Person & { guests?: number };
-export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; /** "19:30": about when it is ready, as a cook said last. */ ready?: string; /** Who said they eat along, and who said they do not. */ eats: { yes: Eats[]; no: Person[] }; brings: Brings[]; /** What was left over, and who has some of it. */ left?: { portions: number; said: string; have: Person[] }; /** Who says thanks to whoever cooked. */ thanks: Person[]; shopped?: number }
+export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; /** "19:30": about when it is ready, as a cook said last. */ ready?: string; /** Who said they eat along, and who said they do not. */ eats: { yes: Eats[]; no: Person[] }; brings: Brings[]; /** What was left over, and who has some of it. */ left?: { portions: number; said: string; have: (Person & Takes)[] }; /** Who says thanks to whoever cooked. */ thanks: Person[]; shopped?: number }
 
 export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
   const all = new Map<string, Dinner>();
@@ -111,7 +116,7 @@ export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
     if (k.kind === "c" && k.person === e.by) { const { name, ready } = e.value as CookValue; d.cooks.push({ id: e.by, name: cleanName(name) }); if (isClock(ready)) d.ready = ready; }
     if (k.kind === "e" && k.person === e.by && (e.value as EatValue).date === d.date) { const v = e.value as EatValue; d.eats[v.in ? "yes" : "no"].push({ id: e.by, name: cleanName(v.name), ...(v.in && v.guests ? { guests: v.guests } : {}) }); }
     if (k.kind === "b" && k.person === e.by && (e.value as BringValue).date === d.date) d.brings.push({ id: e.by, name: cleanName((e.value as BringValue).name), what: cleanName((e.value as BringValue).what) });
-    if (k.kind === "h" && k.person === e.by && (e.value as HaveValue).said === d.left?.said) d.left.have.push({ id: e.by, name: cleanName((e.value as HaveValue).name) });
+    if (k.kind === "h" && k.person === e.by && (e.value as HaveValue).said === d.left?.said) { const v = e.value as HaveValue; d.left.have.push({ id: e.by, name: cleanName(v.name), n: v.n ?? 1, ...(v.to ? { to: cleanName(v.to) } : {}) }); }
     if (k.kind === "t" && k.person === e.by && (e.value as ThanksValue).date === d.date) d.thanks.push({ id: e.by, name: cleanName((e.value as ThanksValue).name) });
     if (k.kind === "s") d.shopped = (e.value as ShoppedValue).serves;
   }
@@ -142,21 +147,28 @@ export function eatsText({ cooks, eats }: Pick<Dinner, "cooks" | "eats">, me: st
   return [yes, !not ? "" : yes ? not.replace(/^You\b/, "you") : `${not} in`, n && `${counted(n, "guest")} ${n === 1 ? "comes" : "come"} too`].filter(Boolean).join(", ");
 }
 /** More are counted, so that a dinner stays one or two lines. */
-const BROUGHT = 3;
+const BROUGHT = 3, NAMED = 3;
 /** "You bring bread, Asha brings salad". */
 export function bringsText({ brings }: Pick<Dinner, "brings">, me: string): string {
   const all = [...brings.filter((b) => b.id === me), ...brings.filter((b) => b.id !== me)], named = all.slice(0, all.length > BROUGHT ? BROUGHT - 1 : BROUGHT), more = all.length - named.length;
   return [...named.map((b) => `${b.id === me ? "You bring" : `${b.name} brings`} ${b.what}`), ...(more ? [`${more} others bring something`] : [])].join(", ");
 }
 /** What is left over of a dinner of the last days, as the week says it. */
-export interface LeftOver { id: string; name: string; date: string; portions: number; text: string; /** Portions nobody has said they want. */ free: number; mine: boolean }
+export interface LeftOver { id: string; name: string; date: string; portions: number; text: string; /** Portions nobody has said they want. */ free: number; mine: boolean; /** How many this person takes, and where to. */ takes?: Takes }
+/** So many portions are spoken for. */
+export const spokenFor = (have: readonly Takes[]): number => have.reduce((n, p) => n + p.n, 0);
+/** "Priya has 20 for Night shelter, you have 5": once somebody takes more than one, each is said. */
+function takenText(have: readonly (Person & Takes)[], me: string): string {
+  const all = [...have.filter((p) => p.id === me), ...have.filter((p) => p.id !== me)], named = all.slice(0, all.length > NAMED ? NAMED - 1 : NAMED), more = all.slice(named.length);
+  return [...named.map((p) => `${p.id === me ? "you have" : `${p.name} has`} ${p.n}${p.to ? ` for ${p.to}` : ""}`), ...(more.length ? [`${more.length} others have ${spokenFor(more)}`] : [])].join(", ");
+}
 /** "Dal from yesterday: 2 portions left over, Asha has one". Once all of it is spoken for, only who has some still sees it. */
 export function leftOvers(dinners: readonly Dinner[], me: string, today: string): LeftOver[] {
   const old = addDays(today, -LEFT_DAYS);
   return dinners.filter((d) => d.left && d.date <= today && d.date >= old).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? 1 : -1)).flatMap((d): LeftOver[] => {
-    const { portions, have } = d.left as NonNullable<Dinner["left"]>, free = Math.max(0, portions - have.length), isMine = have.some((p) => p.id === me), who = (you: string, one: string, many: string): string => they(have, me, you, one, many).replace(/^You\b/, "you");
-    const text = `${d.name} from ${dayInWords(d.date, today)}: ${free ? [`${counted(free, "portion")} left over`, who("have one", "has one", "have one each")].filter(Boolean).join(", ") : who("have what was left", "has what was left", "have what was left")}`;
-    return free || isMine ? [{ id: d.id, name: d.name, date: d.date, portions, text, free, mine: isMine }] : [];
+    const { portions, have } = d.left as NonNullable<Dinner["left"]>, free = Math.max(0, portions - spokenFor(have)), own = have.find((p) => p.id === me), isMine = !!own, many = have.some((p) => p.n > 1 || p.to), who = (you: string, one: string, many: string): string => they(have, me, you, one, many).replace(/^You\b/, "you");
+    const text = `${d.name} from ${dayInWords(d.date, today)}: ${many ? [free ? `${counted(free, "portion")} left over` : "nothing left over", takenText(have, me)].join(", ") : free ? [`${counted(free, "portion")} left over`, who("have one", "has one", "have one each")].filter(Boolean).join(", ") : who("have what was left", "has what was left", "have what was left")}`;
+    return free || isMine ? [{ id: d.id, name: d.name, date: d.date, portions, text, free, mine: isMine, ...(own ? { takes: { n: own.n, ...(own.to ? { to: own.to } : {}) } } : {}) }] : [];
   });
 }
 /** "You and Asha say thanks". */

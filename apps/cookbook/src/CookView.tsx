@@ -127,6 +127,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
               {dish.servings !== dish.serves && <LinkButton onClick={() => { setAsked(dish.serves); set({ servings: dish.serves }); }}>{`Back to ${dish.serves}`}</LinkButton>}
             </div>
             <NewAmounts servings={dish.servings} />
+            {steps.length > 0 && dish.servings >= dish.serves * 2 && <p class="muted small">{`The times in the steps are for ${dish.serves}. A larger pot takes longer.`}</p>}
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul class="ticks" role="list">
               {dish.ingredients.map((i, n) => (i.heading

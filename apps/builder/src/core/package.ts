@@ -39,7 +39,7 @@ const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fo
  * `connect-src` is narrowed at run time, once the handshake names the Mini origin (installedAppRuntime). Popups cannot be
  * turned off by a meta CSP: Mini's shell leaves `allow-popups` out of the app's frame (`frameSandbox`, ui/shell AppFrame.tsx).
  */
-export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
+export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src blob:">`;
 
 /** A listing's own line about the app: at most 140 characters, cut between words. */
 const summaryLine = (text: string): string => {

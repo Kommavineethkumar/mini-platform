@@ -176,11 +176,23 @@ describe("what a shared record is called", () => {
       { key: "record:leads:a", title: "Acme", kind: "Lead", state: { label: "Talking", tone: "progress" }, facts: [{ label: "Follow up", value: "2027-03-04" }] },
       { key: "record:trips:t", title: "Oslo", kind: "Trip", facts: [{ label: "Start", value: "2027-02-27" }] },
     ], live: true });
+    // One that was made one with another says what that one is called now, by the key that was asked.
+    const one = answers({ ...ROWS, leads: { a: { company: "Acme", stage: "Won", "~:joined": ["old"] } } });
+    expect(await one.call("linked.items", { keys: ["record:leads:old"] })).toMatchObject({ items: [{ key: "record:leads:old", title: "Acme", state: { label: "Won" } }], live: true });
+    expect(((await one.call("linked.items", { keys: ["record:leads:old", "record:leads:a"] })) as { items: { key: string }[] }).items.map((i) => i.key)).toEqual(["record:leads:a", "record:leads:old"]);
+    expect(((await one.call("linked.items", { query: "acme" })) as { items: { key: string }[] }).items.map((i) => i.key)).toEqual(["record:leads:a"]);
     expect(await a.call("linked.items", { query: "bir" })).toMatchObject({ items: [{ key: "record:leads:b", state: { label: "Won", tone: "ok" } }] });
     expect(await a.call("linked.items", { query: "private" })).toEqual({ items: [], live: true });
     await expect(a.call("linked.items", {})).rejects.toMatchObject({ code: "invalid_input" });
     await expect(a.call("linked.items", { query: "bir" }, { kind: "app", appId: "local.other" })).rejects.toMatchObject({ code: "forbidden" });
     // Not the workspace's own word: a key that is left out says nothing of the record.
     expect(await answers(null, ROWS).call("linked.items", { query: "acme" })).toEqual({ items: [], live: false });
+  });
+  it("done is every word that says so, and names of fields in another language are understood", async () => {
+    const tables = { faelle: { one: "Fall", many: "Fälle", title: "name", fields: { name: "text!", zustaendig: "text", von: "date", bis: "date", status: "choice: Open | Fixed | Closed" } } };
+    const a = answers({ faelle: { a: { name: "Lift", status: "Closed", von: "2027-03-02", bis: "2027-03-04" }, b: { name: "Lampe", status: "Fixed", von: "2027-03-02" }, c: { name: "Tür", status: "Open", von: "2027-03-02" } } }, {}, draft(tables));
+    const items = ((await a.call("linked.items", { keys: ["a", "b", "c"].map((k) => `record:faelle:${k}`) })) as { items: { title: string; state?: { tone?: string } }[] }).items;
+    expect(items.map((i) => [i.title, i.state?.tone === "ok"])).toEqual([["Lift", true], ["Lampe", true], ["Tür", false]]);
+    expect(dateFieldsOf(tablesOf(html(tables))[0] as never)).toMatchObject([{ day: "von", until: "bis" }]);
   });
 });
