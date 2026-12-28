@@ -370,10 +370,18 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (of.length) draft?.keep(Object.fromEntries(of.map((g) => [g.f.name, g.now()])), Object.fromEntries(of.map((g) => [g.f.name, g.was])));
       else draft?.drop();
     };
+    /** What a table says when it cannot keep something, in the app's language. */
+    const told = (m: string): string => {
+      for (const [p, w] of own?.errors ?? []) {
+        const x = new RegExp(p).exec(m);
+        if (x) return words.cap(w.replace(/\$(\d)/g, (_, n) => x[Number(n)] ?? ""));
+      }
+      return m;
+    };
     /** Half a day typed reads as none at all. */
     const half = (g: Given) => (g.f.type === "date" || g.f.type === "datetime") && (g.on as HTMLInputElement).validity?.badInput === true;
     const problems = (): Record<string, string> => ({
-      ...table.check?.(Object.fromEntries(changed().map((g) => [g.f.name, g.now()])), r.id),
+      ...Object.fromEntries(Object.entries(table.check?.(Object.fromEntries(changed().map((g) => [g.f.name, g.now()])), r.id) ?? {}).map(([k, m]) => [k, told(m)])),
       ...Object.fromEntries(Array.from(given.values()).filter(half).map((g) => [g.f.name, say("Finish the {0}, or clear it.", words.named(g.f))])),
     });
     const mark = (g: Given, why = "") => {
@@ -414,14 +422,6 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     let adding = 0;
     const error = el("p", "", "error");
     error.setAttribute("role", "alert");
-    /** What a table says when it cannot keep something, in the app's language. */
-    const told = (m: string): string => {
-      for (const [p, w] of own?.errors ?? []) {
-        const x = new RegExp(p).exec(m);
-        if (x) return words.cap(w.replace(/\$(\d)/g, (_, n) => x[Number(n)] ?? ""));
-      }
-      return m;
-    };
     const wrong = (err: unknown) => {
       error.textContent = err instanceof Error && err.message ? told(err.message) : say("That could not be saved. Try again.");
       if (!error.isConnected) body.append(error);
@@ -588,14 +588,14 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         // The word or the record that was picked is not there any more.
         if ((g.on as HTMLElement).tagName === "SELECT" && g.now() !== v[g.f.name]) g.set(now);
         const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-        if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", `Changed meanwhile${words.said(g.f, r, nameOf) ? ` to “${words.said(g.f, r, nameOf).slice(0, 80)}”` : ". It is empty there"}. Saving puts yours back.`, "more"));
+        if (Object.hasOwn(w, g.f.name) && !same(w[g.f.name], g.was) && !same(v[g.f.name], g.was)) g.box.append(el("span", words.said(g.f, r, nameOf) ? say("Changed meanwhile to “{0}”. Saving puts yours back.", words.said(g.f, r, nameOf).slice(0, 80)) : say("Changed meanwhile. It is empty there. Saving puts yours back."), "more"));
       }
       if (changed().length) {
         const line = el("div", "", "draft");
         line.setAttribute("role", "status");
         const day = new Date(at);
         const today = new Date().toDateString() === day.toDateString();
-        line.append(el("span", `Your draft from ${today ? day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : day.toLocaleDateString([], { day: "numeric", month: "long" })} is back. Only you see it.`), button("Start over", () => { draft.drop(); draw(); }));
+        line.append(el("span", say("Your draft from {0} is back. Only you see it.", today ? day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : day.toLocaleDateString([], { day: "numeric", month: "long" }))), button(say("Start over"), () => { draft.drop(); draw(); }));
         body.prepend(line);
       } else draft.drop();
     }
