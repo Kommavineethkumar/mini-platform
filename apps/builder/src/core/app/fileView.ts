@@ -346,6 +346,8 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     if (!holder.isConnected) {
       opener = doc.activeElement as HTMLElement | null;
       doc.body.append(holder);
+      // `all: initial` takes this with the rest: without it the scrollbars are light over a dark app.
+      holder.style.colorScheme = doc.defaultView?.getComputedStyle(doc.documentElement).colorScheme || "";
     }
     if (!dialog.open) dialog.showModal();
     void draw();

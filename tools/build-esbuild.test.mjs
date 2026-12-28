@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -245,7 +246,7 @@ test("pdf.js is once in the shell: in the script that shows documents, which the
   // It loads no other file: this is the only one an app's page may load beside its own.
   assert.deepEqual(readdirSync(join(dist, "shared")), ["documents.js"]);
   assert.ok(!/(?:^|[;}])import\s*["'{*]|\bfrom\s*["']/.test(shared));
-  const { build } = await import("esbuild");
+  const { build } = createRequire(createRequire(import.meta.url).resolve("vite/package.json"))("esbuild");
   const own = await build({ entryPoints: [join(root, "ui/filetext/src/pdf.ts")], bundle: true, format: "esm", write: false, plugins: [sharedDocumentsPlugin], logLevel: "error" });
   const text = own.outputFiles.map((f) => f.text).join("");
   assert.ok(text.includes(`import("${SHARED_DOCUMENTS_HREF}")`));
