@@ -192,7 +192,7 @@ const OFFLINE = "You are offline. Try again when you are connected.";
 const OPENING = "The shared records are still opening. Try again in a moment.";
 const NO_TEAM = "Open this app in a team workspace to share its records.";
 
-interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true }
+interface Sharing { on: boolean; by: { id: string; name: string }; at: number; /** Stopped, and the records were deleted. */ gone?: true; /** Who stopped it. */ stopped?: { id: string; name: string } }
 /** What this device remembers about the app in this workspace: enough to open the app offline as it was. */
 interface Remembered { choice?: { round: number; using: "mine" | "team" }; sharing?: Sharing | null; seq?: number; role?: CollabRole; canWrite?: boolean; canManage?: boolean; seen?: true; /** Shared records may be on this device. */ cached?: true; /** Who uses the shared records: their id and name. */ people?: Record<string, string>; /** The version of the app each of them has, by id. */ versions?: Record<string, string>; /** The round this person shared with their own records, until those are on their way. */ copying?: number; /** How far this person goes, as the Portal said. Missing: it knows no levels. */ can?: TeamLevel; roles?: TeamRoles | null }
 /**
@@ -225,7 +225,7 @@ function readWas(x: unknown, round: number): Map<string, Was> {
 
 function readSharing(x: unknown): Sharing | null {
   if (!isRecord(x) || typeof x.on !== "boolean" || typeof x.at !== "number" || !isRecord(x.by)) return null;
-  return { on: x.on, at: x.at, by: { id: String(x.by.id ?? ""), name: String(x.by.name ?? "").slice(0, 80) }, ...(x.on === false && x.gone === true ? { gone: true } : {}) };
+  return { on: x.on, at: x.at, by: { id: String(x.by.id ?? ""), name: String(x.by.name ?? "").slice(0, 80) }, ...(x.on === false && x.gone === true ? { gone: true } : {}), ...(x.on === false && isRecord(x.stopped) ? { stopped: { id: String(x.stopped.id ?? ""), name: String(x.stopped.name ?? "").slice(0, 80) } } : {}) };
 }
 
 /** The people who use the shared records, one entry each beside `sharing`: `p-<id>`. */
@@ -428,6 +428,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }));
     if (mine !== reads || team !== s) return;
     offline = false; removed = false;
+    stoppedAt = known.sharing?.on === false && isRecord(entry) && typeof entry.at === "number" ? entry.at : Number.POSITIVE_INFINITY;
     narrow(s);
     // An app may offer these names, and draws by who can do what, so it draws again when they change.
     if (using === "team" && JSON.stringify([people, can, roles]) !== were) for (const subs of tableSubs.values()) call(subs);
@@ -740,6 +741,25 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   /** Make what is open agree with what is known: which records this person uses, and what may stay on the device. */
   const barred = () => known.sharing?.on === true && known.can === "none";
+  /** When sharing stopped, by the Portal's clock. */
+  let stoppedAt = Number.POSITIVE_INFINITY;
+  /**
+   * Somebody else stopped sharing while this person used the shared records. What they added that never got there, or got there
+   * after the stop, is on no screen any more: it goes to their own records. What they made of someone else's is said as lost.
+   */
+  async function takeBack(): Promise<number> {
+    const who = known.sharing?.stopped?.name || "Someone", self = team?.self?.id ?? "", why = `${who} stopped sharing these records before your change was sent.`;
+    let kept = 0;
+    for (const [t, room] of rooms ?? []) {
+      const late = new Map(room.entries().filter((e) => e.pending || (e.by === self && e.at > stoppedAt)).map((e) => [e.id, e.value]));
+      for (const w of room.unsent()) if (w.op === "set" && isRecord(w.value)) late.set(w.id, w.value);
+      for (const [id, value] of late) {
+        const own = isOwn(value, room.get(id)?.by ?? self, self) && await mine(t).set(id, value).then(() => true, () => false);
+        if (own) kept++; else lost.push([t, id, value, why]);
+      }
+    }
+    return kept;
+  }
   const wanted = () => !!team && !removed && !barred() && known.sharing?.on === true && known.choice?.round === known.sharing.at && known.choice.using === "team";
   async function settle() {
     const was = using, sharing = known.sharing;
@@ -757,11 +777,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       }
       using = "team";
     } else {
+      const over = was === "team" && !removed && known.seen && sharing?.on === false && sharing.stopped?.id !== team?.self?.id ? await takeBack() : null;
       using = "mine";
       closeRooms();
+      if (over !== null) notice = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;
       if (team && known.cached && (removed || barred() || (known.seen && !sharing?.on))) await forget(team);
     }
     await mark();
+    tellLost();
     call(stateSubs);
     if (was !== using) for (const subs of tableSubs.values()) call(subs);
   }
@@ -1117,7 +1140,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         }
       }
       const sharing = known.sharing;
-      if (!sharing || !(await write(s, { ...sharing, on: false }))) { await read(); await settle(); throw new Error("Someone else changed this first. Try again."); }
+      if (!sharing || !(await write(s, { ...sharing, on: false, stopped: me() }))) { await read(); await settle(); throw new Error("Someone else changed this first. Try again."); }
       await settle();
       // Sharing again asks everyone again: nobody counts as using them until they join.
       const ops = Object.keys(known.people ?? {}).map((id) => ({ op: "del", id: PERSON + id }));
