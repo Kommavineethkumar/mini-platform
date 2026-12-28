@@ -252,6 +252,7 @@ async function boot() {
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
       webApi: { list: () => mini.webApi.list() },
+      sharedSets: { list: () => mini.sharedData.list() },
       webData: { list: () => mini.webData.list(), describe: (id) => mini.webData.describe(id) },
       rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
@@ -261,6 +262,8 @@ async function boot() {
       // The shell's own window asks where the copy goes (ui/shell/src/frame/CarryApp.tsx); Builder is not told which workspaces there are.
       carry: (parcel: CarryParcel) => { parent.postMessage({ type: "mini.builder.carry", ...parcel }, "*"); },
       onOtherWorkspace: (f: (on: boolean, look?: boolean) => void) => { otherTold.add(f); f(otherWorkspace); return () => { otherTold.delete(f); }; },
+      // What was said to somebody's ask about an app: Mini's window looks it up in the team's own room and writes to whoever asked (ui/shell/src/state/appAsksStore.ts).
+      answered: (appId: string, ask: string) => { parent.postMessage({ type: "mini.builder.answered", appId, ask }, "*"); },
       // Where a version went once the person pressed there (Mini's Share window): that it went, never to whom.
       onSent: (f: (appId: string, version: string, to: SentTo) => void) => {
         const heard = (e: MessageEvent) => {

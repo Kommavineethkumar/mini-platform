@@ -124,7 +124,7 @@ const TABLES = { incidents: mini.table("incidents"), updates: mini.table("update
 const PARTS = { incidents: [["updates", "incident"], ["todos", "incident"]] };
 const WHO = { incidents: ["lead"], updates: ["who"], todos: ["who"] };
 // Kept as text, so that Schedule does not show every word that was said.
-const MOMENTS = { updates: ["at"] };
+const MOMENTS = { updates: { at: "datetime-local" } };
 const QUIET = { incidents: ["state"], updates: ["incident", "state"], todos: ["incident", "done"] };
 const CHECK = {
   incidents: (v) => (v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.end && v.end < v.start ? "It cannot be over before it began." : ""),

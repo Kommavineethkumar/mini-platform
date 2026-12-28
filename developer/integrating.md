@@ -190,6 +190,8 @@ Send ids only, at most 1 KB of plain JSON: Board refuses more. The link is kept 
 
 **New.** Send `show.note`, `show.task` or `show.event` with `{ id }`, and Notes, Board or Schedule opens that very thing. You need no extra permission. For an event that repeats, the id is the event's id, an `@` and the day: `e12@2026-12-28`. If your app keeps notes, tasks or events, declare the same intent with a view and read the id with `shownId` from `@mini/sdk/showItem`.
 
+**New.** A row that `shared.data` gave you from an app made in Builder opens in that app: send `show.record` with `{ set, id }` and `to` set to the app's id, right after a press. Mini opens that app alone, never another in its place.
+
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 
 ## Widgets on the Dashboard

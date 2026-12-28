@@ -18,6 +18,15 @@ export function setUnsaved(id: string, on: boolean, appId = ""): boolean {
   return true;
 }
 
+/** Views in which someone is in the middle of typing (`typing`, CONTRACT § 5). A new version of the app waits for them, and nothing else does. */
+export const typingViews = signal<ReadonlySet<string>>(new Set());
+export function setTyping(id: string, on: boolean): void {
+  if (typingViews.peek().has(id) === on) return;
+  const next = new Set(typingViews.peek());
+  if (on) next.add(id); else next.delete(id);
+  typingViews.value = next;
+}
+
 export type EndKind = "stop" | "window" | "quit";
 export interface UnsavedQuestion { title: string; body: string; confirm: string; danger: true }
 

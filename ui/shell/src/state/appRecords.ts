@@ -9,7 +9,7 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import { APP_RECORDS, NO_APP_RECORDS, type AppFieldValue, type AppRecordKind, type AppRecordChanged, type AppRecordsRead } from "@mini/types/appRecords";
 import { api, req } from "../api/client";
 import { allFrames, handleCentrally, post, type FrameCtx } from "../frame/bridge";
-import { checkedFields, declaredKinds, movedOn, readSharing, rememberedKey, toRecord, type Declared } from "./appRecordsModel";
+import { alongside, checkedFields, declaredKinds, movedOn, readSharing, rememberedKey, settled, toRecord, type Declared } from "./appRecordsModel";
 import { appCollabMode, scopeFor } from "./collabScope";
 import { parseCoreDoc, readTeamRoom, roomClosed, teamRoomPath, type CoreAnswer, type CoreDoc, type CoreEntry } from "./coreRooms";
 import { peopleOf } from "./firstDayStore";
@@ -176,7 +176,7 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (list.state !== "ready") await read(list);
   if (list.state === "unshared") return { ...NO_APP_RECORDS, state: "unshared" };
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
-  const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, e); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
+  const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, settled(e, shared)); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
   return { state: list.state === "ready" && !isAway(scope) ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
 }
 
@@ -197,14 +197,14 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
   for (let turn = 0; turn < 3; turn++) {
     await read(list);
     if (list.state === "unshared") return no(`${kind.appName} does not share its ${kind.many} with you any more.`);
-    const now = list.entries.get(c.record), is = now && toRecord(kind, now);
+    const kept = list.entries.get(c.record), now = kept && settled(kept, shared), is = now && toRecord(kind, now);
     if (list.state !== "ready" || !path) return no(unreached);
     if (!now || !is) return no(`That ${kind.one} is not in ${kind.appName} any more.`);
     if (!atLeast(list.can ?? "edit", "add")) { tell(list); return no(only); }
     if (isLocked(list, now)) return no(own);
     const moved = movedOn(kind, now, c.expect);
     if (moved) { tell(list); return no(`Somebody changed the ${moved.words} of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
-    const value = { ...(now.value as Record<string, unknown>), ...checked.fields };
+    const value = { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) };
     try {
       const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;
       // Who may change what was chosen anew a moment ago: what is known here is not it any more.

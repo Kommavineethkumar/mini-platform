@@ -2,6 +2,8 @@
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 mod announcement;
+pub mod app_keeping;
+mod app_use;
 mod builder_starters;
 mod knowledge;
 pub mod message_later;
@@ -1613,6 +1615,10 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
     // Organisation-shared Builder starters (service/builder_starters.rs).
     Migration { name: "builder_starters", hooks: &[], sql: builder_starters::SCHEMA },
+    // How many people opened a shared app in a week, never who (service/app_use.rs).
+    Migration { name: "app_use", hooks: &[], sql: app_use::SCHEMA },
+    // Who looks after a shared app, who is asked to, and the apps an organisation retired (service/app_keeping.rs).
+    Migration { name: "app_keeping", hooks: &[], sql: app_keeping::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -5805,6 +5811,7 @@ impl SqliteTx<'_> {
     pub fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         self.exec("UPDATE listing_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
+        self.exec("UPDATE app_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         Ok(())
     }
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over

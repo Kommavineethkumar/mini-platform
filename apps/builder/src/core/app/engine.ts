@@ -86,6 +86,7 @@ import { watchText } from "./watch";
 import { addedCalls, callsIn, callsInto, siteCatalog, type SiteCall, siteProblems, siteText, usedCalls, withoutCalls } from "./siteCalls";
 import { addedWeb, webCatalog, webProblems, webText } from "./webCatalog";
 import { usedWeb, webIn, webInto, type WebSource, withoutWeb } from "./webData";
+import { recordsPlanText, recordsText } from "./recordsPrompt";
 import { type ListedSharedSet, sharedDataProblems, sharedDataPromptText } from "./sharedData";
 import { tablesOf } from "./records";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
@@ -191,7 +192,7 @@ export interface TurnRequest {
   sends?: boolean;
   /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
   shows?: boolean;
-  /** Live shared data sets offered by other installed apps on this Mini (`core/app/sharedData.ts`). */
+  /** What other apps on this Mini share (`core/app/sharedData.ts`): the models are told which kinds of record they keep (`recordsPrompt.ts`). */
   sharedSets?: readonly ListedSharedSet[];
   /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
   mine?: boolean;
@@ -434,7 +435,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
+    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), siteText(brief, callsOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`), sharedDataPromptText(`${request.ask}\n${brief ?? ""}`, request.sharedSets), recordsText(`${request.ask}\n${brief ?? ""}`, request.sharedSets)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -714,7 +715,7 @@ function materialFor(request: TurnRequest): string | undefined {
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
   const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
-  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
+  return [knownFaultsText(app?.turns[app.head]?.left), reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), siteCatalog(callsOf(request), request.ask, app ? usedCalls(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html), sharedDataPromptText(request.ask, request.sharedSets, app?.html), recordsPlanText(request.ask, request.sharedSets, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
