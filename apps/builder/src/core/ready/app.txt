@@ -502,7 +502,7 @@ mini.onOpen((r, table) => {
   openRecord(...(on[0] || [table, r.id]));
 });
 //#hands
-/** Handed over in Mini: the new name stands here too. Taken back, the former one does, unless it was changed since. */
+/** Handed over in Mini: the name follows. Taken back, so does the former one, unless it was changed since. */
 const gave = new Map();
 mini.handed?.((table, id, to) => {
   const field = HANDS[table], now = TABLES[table]?.get(id)?.[field] ?? "", was = gave.get(id);
@@ -512,33 +512,32 @@ mini.handed?.((table, id, to) => {
 });
 //#end
 //#others
-/** A name as it is compared: no capitals, accents or signs, and a space around each word. */
+/** For comparing names. */
 const plainly = (name) => ` ${String(name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()} `;
-const stateIn = (x) => String(x.values.state || x.values.status || "");
-/** What the other apps have, by table. */
+const stateIn = (x) => String(x.values.state || x.values.status || ""), overIn = (o, x) => o.over.includes(stateIn(x));
 const found = {};
 let allOthers = "";
 for (const [table, o] of Object.entries(OTHERS)) o.from.watch((all, info) => { found[table] = { all, info }; redraw(); });
-/** What is from `r`: it says its name, or that of its person. The longest name counts, so "Birch" has none of "Birch Dental". */
+/** What is from `r`, by its name or its person's. Of two names that fit, the longer counts. */
 function fromThem(table, r) {
-  const o = OTHERS[table], own = plainly(titleOf(table, r)), person = plainly(o.person(r)), known = rows(table).map((x) => plainly(titleOf(table, x))).filter((x) => x.trim()), over = (x) => o.over.includes(stateIn(x));
+  const o = OTHERS[table], own = plainly(titleOf(table, r)), person = plainly(o.person(r)), known = rows(table).map((x) => plainly(titleOf(table, x))).filter((x) => x.trim()).sort((a, b) => b.length - a.length);
   return found[table].all.filter(({ values }) => {
-    const who = plainly(values[o.by.find((f) => values[f])]), named = known.filter((x) => who.includes(x)).sort((a, b) => b.length - a.length)[0];
-    return named ? named === own : person.trim() && (who === person || (person.trim().includes(" ") && who.includes(person)));
-  }).sort((a, b) => over(a) - over(b) || o.sort(a, b));
+    const who = plainly(values[o.by.find((f) => values[f])]), named = known.find((x) => who.includes(x));
+    return named ? named === own : person.trim().includes(" ") && who.includes(person);
+  }).sort((a, b) => overIn(o, a) - overIn(o, b) || o.sort(a, b));
 }
 function othersOf(table, r) {
   const o = OTHERS[table], { info } = found[table] || {};
   if (!info || info.sample || r.demo || ["looking", "none"].includes(info.state)) return [];
-  const apps = [...new Set(info.sources.map((x) => x.appName))].join(" or "), no = `no ${o.many}`, keyed = (el, key) => { el.dataset.key = key; return el; };
+  const apps = [...new Set(info.sources.map((x) => x.appName))].join(" or "), no = `no ${o.many}`;
   if (["choose", "asks"].includes(info.state)) return load(no, false) ? [] : [make("section", "panel", make("h2", "", o.ask[0].replace("{app}", apps)), make("p", "sub", o.ask[1]), make("div", "toolbar",
-    keyed(button("Look there", "", () => o.from.choose()), "look"), button("No, thanks", "quiet", () => { save(no, true); redraw(); })))];
+    button("Look there", "", () => o.from.choose()), button("No, thanks", "quiet", () => { save(no, true); redraw(); })))];
   const all = fromThem(table, r), some = allOthers === r.id ? all : all.slice(0, 5), says = info.says || (all.length ? "" : o.empty);
   return [make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(o.many)), make("span", "sub", apps)), all.length ? make("ul", "list", ...some.map((x) => {
-    const open = keyed(make("button", "open", make("span", "name", x.name), make("span", "sub", o.sub(x.values))), `other ${x.ref}`);
+    const open = make("button", "open", make("span", "name", x.name), make("span", "sub", o.sub(x.values)));
+    open.dataset.key = `other ${x.ref}`;
     open.addEventListener("click", async () => { const why = await o.from.open({ ref: x.ref, name: x.name }); if (why) undoToast(why); });
-    open.title = `Open in ${x.appName}`;
-    return make("li", `item row${o.over.includes(stateIn(x)) ? " done" : ""}`, open, make("span", "ends", tag(stateIn(x))));
+    return make("li", `item row${overIn(o, x) ? " done" : ""}`, open, make("span", "ends", tag(stateIn(x))));
   })) : null, says && make("p", "sub", says), all.length > some.length ? button(`Show all ${all.length}`, "", () => { allOthers = r.id; redraw(); }) : null)];
 }
 //#end
