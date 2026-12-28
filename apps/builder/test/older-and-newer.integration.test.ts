@@ -22,6 +22,7 @@ import type { OwnFiles } from "../../../sdk/js/src/teamFiles";
 import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
 import { JOINED_FROM } from "../src/core/app/joined";
 import { type AppRecord, readTables, recordTools } from "../src/core/app/records";
+import type * as Hands from "../src/core/app/hand";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../tools/e2e/two-people";
 
 const APP = "local.deals", VERSIONS: Version[] = ["newer", "older"], WAIT = 60_000;
@@ -469,6 +470,30 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
     b.r.close();
     await t.of("Ben").update();
     await until("the same once he is updated", async () => (await open("Ben")).join() === "Beta", WAIT);
+  }), 240_000);
+
+  it.each(VERSIONS)("records put in order by hand and pinned, with a Portal that is %s and a teammate whose app is from before: what they change meanwhile and the place both stay", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const { handKeeper } = await moduleOf<typeof Hands>("newer", "apps/builder/src/core/app/hand.ts"), a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened);
+    await a.r.share({ copy: false });
+    for (const [n, id] of ["acme", "beta", "corn"].entries()) await a.r.store("deals").set(id, { ...row(id), createdAt: 1000 + n });
+    await joined(b);
+    const was = await until("all three at Ben's", async () => { const r = await b.rows(); return Object.keys(r).length === 3 ? r : null; }, WAIT) as Record<string, Record<string, unknown>>;
+    // The page's own code for it, over the records as they are here.
+    let here = await a.rows() as Record<string, Record<string, unknown>>;
+    const work: Promise<unknown>[] = [], hand = handKeeper({ rows: () => Object.entries(here).map(([id, v]) => ({ ...v, id })) as never, one: (_, id) => (here[id] ? { ...here[id], id } as never : undefined), may: () => true, who: () => "", put: (_, { id, ...next }, { id: __, ...from }) => { here[id] = next; work.push(a.r.store("deals").set(id, next as never, from as never)); } })("deals");
+    const order = () => Object.keys(here).sort((x, y) => (hand.key(x) < hand.key(y) ? -1 : 1));
+    expect(order()).toEqual(["corn", "beta", "acme"]);
+    hand.move("acme", null, "corn");
+    hand.pin("beta", true);
+    // Ben saves both as he had them before that.
+    await Promise.all([...work, b.r.store("deals").set("acme", { ...was.acme, note: "From Ben" }, was.acme), b.r.store("deals").set("beta", { ...was.beta, note: "From Ben" }, was.beta)]);
+    await until("both changes of both", async () => {
+      for (const s of [a, b]) { here = await s.rows() as typeof here; expect([order(), hand.pinned("beta"), hand.pinned("acme"), here.acme.note, here.beta.note]).toEqual([["acme", "corn", "beta"], true, false, "From Ben", "From Ben"]); }
+      return true;
+    }, WAIT);
+    // And as he has them now: the place he knows nothing of goes along.
+    await b.r.store("deals").set("acme", { ...here.acme, name: "Acme Ltd" }, here.acme);
+    await until("the new name, at the top", async () => { here = await a.rows() as typeof here; return here.acme.name === "Acme Ltd" && order()[0] === "acme"; }, WAIT);
   }), 240_000);
 
   it("an app that shows what a record was before, in a Mini that cannot ask for it yet", () => withTeam({ ben: "older", portal: "newer" }, async (t, opened) => {
