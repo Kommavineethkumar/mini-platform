@@ -33,6 +33,10 @@ page, no row is cut in two, numbers stand to the right with as many places after
 in it is left out. A list with many columns lies on its side, one with very many is set smaller. In full, only what is filled in is
 there, with its pictures; after 200 pictures the names stand for the rest. Pages are numbered where the browser can.
 
+WebKit on Linux does less: the names of the columns stand on the first page only, a wide list stays upright, pages have no numbers,
+and a row can still, now and then, be cut at the foot of a page. It counts the length of a page without the margin that the page asks
+for, which would cut a row at the foot of every one, so there `print.ts` leaves the margin to the print window.
+
 The page stands beside `<body>` while it is printed, so an app that draws itself again does not take it away, and goes when the print
 window closes. Where a page cannot print, it is saved as a web page that any browser prints, and the window says so.
 

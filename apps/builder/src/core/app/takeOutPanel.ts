@@ -28,34 +28,34 @@ export const OUT_CSS = [
 const P = "[data-mini-paper]";
 export const PAPER_CSS = [
   // style-ok: ink on paper. What is printed is black on white whatever theme it is shown in
-  `${P}{all:initial;box-sizing:border-box;--ink:#18181b;--soft:#52525b;--line:#d4d4d8;display:block;color:var(--ink);background:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}`,
+  `${P}{all:initial;box-sizing:border-box;--ink:#18181b;--soft:#52525b;--line:#d4d4d8;display:block;color:var(--ink);background:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}`, // style-ok: on paper
   `${P} :not(style){all:revert;box-sizing:border-box}`,
   `${P} h1{margin:0;font-size:22px;font-weight:600;line-height:1.25}`, // style-ok: a heading on paper
   `${P} h2{margin:0 0 6px;font-size:15px;font-weight:600;line-height:1.3;break-after:avoid}`, // style-ok: the same
-  `${P} .about{margin:4px 0 18px;color:var(--soft)}`,
-  `${P} .part+.part{margin-top:26px}`,
+  `${P} .about{margin:4px 0 18px;color:var(--soft)}`, // style-ok: on paper
+  `${P} .part+.part{margin-top:26px}`, // style-ok: on paper
   `${P} table{width:100%;border-collapse:collapse;font-size:inherit}`,
   `${P} thead{display:table-header-group}`,
   `${P} tr{break-inside:avoid}`,
-  `${P} :is(th,td){padding:6px 12px 6px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;white-space:pre-line}`,
+  `${P} :is(th,td){padding:6px 12px 6px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;white-space:pre-line}`, // style-ok: on paper
   `${P} :is(th,td):last-child{padding-right:0}`,
   `${P} thead th{border-bottom-color:var(--ink);color:var(--soft);font-weight:600;vertical-align:bottom}`,
   `${P} tbody th{font-weight:600}`,
   `${P} .n{text-align:right;white-space:nowrap}`,
   `${P} .d{white-space:nowrap}`,
-  `${P} .u{overflow-wrap:anywhere;min-width:90px}`,
-  `${P} .l{min-width:150px}`,
-  `${P}.many{font-size:10px}`,
-  `${P} .one{padding:14px 0 16px;border-top:1px solid var(--line);break-inside:avoid}`,
+  `${P} .u{overflow-wrap:anywhere;min-width:90px}`, // style-ok: on paper
+  `${P} .l{min-width:150px}`, // style-ok: on paper
+  `${P}.many{font-size:10px}`, // style-ok: on paper
+  `${P} .one{padding:14px 0 16px;border-top:1px solid var(--line);break-inside:avoid}`, // style-ok: on paper
   `${P} .one:has(.l,img){break-inside:auto}`,
   `${P}.alone .one{padding-top:0;border-top:0}`,
   `${P}.alone .one+.one{break-before:page}`,
-  `${P} dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:0}`,
+  `${P} dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:0}`, // style-ok: on paper
   `${P} dl>div{break-inside:avoid}`,
   `${P} dl>.whole{grid-column:1/-1}`,
-  `${P} dt{color:var(--soft);font-size:11px}`,
+  `${P} dt{color:var(--soft);font-size:11px}`, // style-ok: on paper
   `${P} dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}`,
-  `${P} img{display:block;max-width:100%;max-height:300px;margin-top:4px;border-radius:4px;break-inside:avoid}`,
+  `${P} img{display:block;max-width:100%;max-height:300px;margin-top:4px;border-radius:4px;break-inside:avoid}`, // style-ok: on paper
 ].join("");
 
 /** Some records to choose from, in the order they are shown: the ticked ones, the ones that match, all of them. */
@@ -208,7 +208,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       page.replaceChildren(sheet);
       const scale = Math.min(1, (desk.clientWidth - 32) / w || 1);
       page.style.cssText = `width:${w * scale}px;height:${h * scale}px`;
-      sheet.style.cssText = `width:${w}px;padding:60px;transform:scale(${scale})`;
+      sheet.style.cssText = `width:${w}px;padding:60px;transform:scale(${scale})`; // style-ok: the edges of paper
     };
     redraw = () => {
       if (!desk.isConnected) redraw = null;

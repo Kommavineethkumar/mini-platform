@@ -40,7 +40,10 @@ export function printer(win: Window, css: string) {
     if (!el) throw new Error("There is nothing to print.");
     const name = String(title ?? doc.title ?? "").replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Document";
     const style = doc.createElement("style");
-    style.textContent = css;
+    // WebKit on Linux counts a page's length without the margin a page asks for, so rows would be cut in two at the foot of every
+    // page. There the print window's own margins hold.
+    const agent = win.navigator?.userAgent ?? "";
+    style.textContent = /Linux/.test(agent) && !/Chrome|Android|Firefox/.test(agent) ? css.replace(/@page\{margin:[^}]*\}/, "") : css;
     doc.head.append(style);
     const was = doc.title;
     const marked: Array<[Element, string]> = [];
