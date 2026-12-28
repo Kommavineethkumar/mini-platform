@@ -272,6 +272,8 @@ describe("the ways in", () => {
   it("the app's own row opens it only where the workspace keeps the list", async () => {
     await at("u_asha"); const close = vi.fn(), send = vi.fn();
     expect(await keptByTeam(APP, "loans")).toBe(true); expect(await keptByTeam(OWN, "books")).toBe(false);
+    // Only the app can name one of these: the launcher's own form is left to do it.
+    expect(await keptByTeam(APP, "checks")).toBe(false);
     expect(await addShared({ appId: OWN, table: "books", name: "", close, send })).toBe(false); expect(close).not.toHaveBeenCalled();
     expect(await addShared({ appId: APP, table: "loans", name: "Projector", close, send })).toBe(true);
     expect(send).toHaveBeenCalledWith({ kind: "make", make: "record", appId: APP, table: "loans", name: "Projector" });

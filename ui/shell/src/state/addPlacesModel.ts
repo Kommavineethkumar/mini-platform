@@ -45,9 +45,11 @@ export function placesOf(tables: readonly MadeTable[], sharing: ReadonlyMap<stri
   }
   return { places: places.sort((a, b) => a.table.app.localeCompare(b.table.app)), missed, kept };
 }
+/** Whether this form can fill a list at all. */
+export const fillable = (t: MadeTable, tables: readonly MadeTable[]): boolean => !noFormFor(formable(t, OWN), tables.filter((x) => x.appId === t.appId).map((x) => formable(x, OWN)));
 /** Whether there may be a place, before anything is asked of the workspace. */
 export const mayHavePlaces = (tables: readonly MadeTable[], scope: CollabScope | null, personal = !scope): boolean =>
-  tables.some((t) => isMadeApp(t.appId) && (!t.team || personal || !!(scope?.capabilities.canWrite && scope.self)) && !noFormFor(formable(t, OWN), tables.filter((x) => x.appId === t.appId).map((x) => formable(x, OWN))));
+  tables.some((t) => isMadeApp(t.appId) && (!t.team || personal || !!(scope?.capabilities.canWrite && scope.self)) && fillable(t, tables));
 
 /** "In Equipment, shared with Studio". Said wherever a place is offered, so nobody has to guess who will see it. */
 export const whereLine = (p: AddPlace, workspace: string | undefined): string => `In ${p.table.app}, ${p.home === "team" ? `shared with ${oneLine(workspace ?? "", 60) || "your workspace"}` : "only you see it"}`;

@@ -9,7 +9,7 @@ import { besideList, madeTables, recordName, type MadeAction, type MadeTable } f
 import type { Answers } from "@mini/types/requestForm";
 import { HostError, api, explain } from "../api/client";
 import { addFront, mayAddHere, placesHere, placesTurn, type AddFront } from "./addOpen";
-import { addInput, mayHavePlaces, placesOf, unasked, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
+import { addInput, fillable, mayHavePlaces, placesOf, unasked, type AddPlace, type AddPlaces, type Sharing } from "./addPlacesModel";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
 import { mayAdd, sharingOf, some } from "./madeForms";
 import { twinOf } from "./madeFits";
@@ -66,8 +66,9 @@ export async function lookQuick(): Promise<void> {
 export async function keptByTeam(app: string, table: string): Promise<boolean> {
   const front = addFront();
   if (!front || front.personal) return false;
-  const t = (await sharedTables()).find((x) => x.appId === app && x.table === table);
-  if (!t) return false;
+  const all = await sharedTables(), t = all.find((x) => x.appId === app && x.table === table);
+  // A list that this form cannot fill is left to the launcher's own (picker/launch.ts `shared`).
+  if (!t || !fillable(t, all)) return false;
   try { const s = front.scope && await sharingFor(front.scope, app, t.team); return !s || s.on; } catch { return true; }
 }
 
