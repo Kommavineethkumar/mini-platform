@@ -11,6 +11,16 @@ Mini's own **Records** window (`builder-app-import.md`) has it, the same in ever
 | The window, the saving, the one Undo | `core/app/recordsPanel.ts` |
 | Many at once over what is stored by then | `batch` in `core/app/saving.ts` |
 
+## From the app's own list
+
+A list with search has **Select several** beside it: every finder (`core/app/everyday.ts`) and every list of the ready-made apps, with
+nothing to write for the model that makes the app. `mini.several(table)` (`recordsPanel.ts`) gives the button, `look(records)` tells it
+what the list shows. It is there when that is more than one record and the person may change or delete at least one; examples do not count.
+
+It opens the same table with just what the list shows, in the list's order, so that what was found there does not have to be found again.
+"Show all 40" brings the rest. Another table and the same one twice are not offered there, because they are not about this list, and
+**Done** goes back to the button. The window and its one Undo are the same from both ways in.
+
 ## On the screen
 
 - **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
@@ -41,6 +51,8 @@ order they stand in.
   only the fields the act changed, and only where nobody changed that field again.
 - The same-one-twice screen is drawn again when one of its records changes, and a press on what is no longer true is refused.
 - While records are shared the acts need a connection and a role that may change them; else the table can only be looked at.
+- Where a person may only add, an act is for the ticked records they added. The number on its button is of those, and the line says how
+  many of the ticked ones stay as they are. Links to what they delete are emptied in their own records, and left in those of others.
 
 ## Size and speed
 
