@@ -50,14 +50,15 @@ afterEach(async () => {
   render(null, root); root.remove(); setAccount("");
 });
 
-it("saves an agenda to Notes, and reads only the milestones for it, when it is chosen", async () => {
+it("saves an agenda to Notes from what the page has read, and asks for nothing twice", async () => {
   await show();
   const before = w.request.mock.calls.length;
+  expect(reads("/projects/p1/milestones")).toBe(1);
   await press("Write it up…");
   expect(find("Write it up…")?.getAttribute("aria-expanded")).toBe("true");
   expect(w.request.mock.calls).toHaveLength(before);
   await press("Agenda in Notes", 3);
-  expect(w.request.mock.calls.slice(before).map((c) => c[2])).toEqual(["/projects/p1/milestones"]);
+  expect(w.request.mock.calls).toHaveLength(before);
   expect(w.send).toHaveBeenCalledTimes(1);
   expect(sent()).toMatchObject({ intent: "create.note", data: { title: expect.stringMatching(/^Spring launch, /), back: { view: "main", params: { section: "projects", project: "p1" } } } });
   const text = sent().data.text;
@@ -104,9 +105,10 @@ it("says nothing when no app was chosen or none takes it, and says it plainly wh
 it("sends nothing from a pane of another workspace, nothing that looks like a password, and nothing once it is closed", async () => {
   w.instance = "v1~other";
   await show();
+  const read = reads("/milestones");
   await choose("Agenda in Notes");
   expect(root.textContent).toContain("open its workspace first");
-  expect(reads("/milestones")).toBe(0);
+  expect(reads("/milestones")).toBe(read);
   w.instance = "v1";
   await show(undefined, [{ ...late, title: "password: hunter2" }]);
   await choose("Catch me up with the Agent");

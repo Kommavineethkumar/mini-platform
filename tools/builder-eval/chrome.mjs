@@ -52,8 +52,8 @@ export function passRunner(browser, smokeMod) {
   };
 }
 
-/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use, the look at a narrow window and ease included. */
-export function smokeRunner(browser, smokeMod) {
+/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use, the look at a narrow window and ease included. `tests` reads an app's own tests (core/app/jobTests.ts), to run them too. */
+export function smokeRunner(browser, smokeMod, tests) {
   const smokePass = passRunner(browser, smokeMod);
-  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true, clear: html });
+  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true, clear: html, ...(tests ? { tests: tests(html) } : {}) });
 }

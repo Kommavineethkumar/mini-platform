@@ -75,6 +75,8 @@ const { runTurn } = await vite.ssrLoadModule("/src/core/app/engine.ts");
 const { hostModel } = await vite.ssrLoadModule("/src/core/app/model.ts");
 const { buildAppDoc } = await vite.ssrLoadModule("/src/core/preview.ts");
 const smokeMod = await vite.ssrLoadModule("/src/core/app/smoke.ts");
+// Older checkouts write no tests with an app.
+const { readTests } = await vite.ssrLoadModule("/src/core/app/jobTests.ts").catch(() => ({}));
 const { commit } = await vite.ssrLoadModule("/src/core/app/history.ts");
 // Older checkouts have no comparison: a run of theirs still says what was asked and what came out.
 const kept = await vite.ssrLoadModule("/src/core/app/kept.ts").catch(() => null);
@@ -98,7 +100,7 @@ const contextWindow = Number(argv["context-window"]) || psWindow || undefined;
 const browser = await chromium.launch({ executablePath: chromePath() });
 
 // ---------------------------------------------------------------- smoke run (usePreview.ts runSmokeInFrame), in Chrome
-const runSmokeInChrome = smokeRunner(browser, smokeMod);
+const runSmokeInChrome = smokeRunner(browser, smokeMod, readTests);
 
 // ---------------------------------------------------------------- render + probe
 async function openApp(html, theme) {
@@ -200,6 +202,7 @@ async function evaluateApp(rec, html, header, dir) {
     rec.check = checkApp(html, header);
     const sm = await runSmokeInChrome(html, new AbortController().signal);
     rec.everyday = sm.everyday ?? null;
+    rec.tests = sm.tests ?? null;
     rec.smoke = { problems: sm.problems, passed: sm.run?.passed ?? null, run: sm.run ?? null };
     rec.render = await renderApp(html, dir);
     rec.probe = await probeApp(html);
@@ -237,7 +240,7 @@ async function recheck(p, sample, dir, recordFile) {
   const rec = JSON.parse(readFileSync(recordFile, "utf8"));
   const html = readFileSync(join(dir, "app.html"), "utf8");
   const header = JSON.parse(readFileSync(join(dir, "header.json"), "utf8"));
-  for (const k of ["check", "smoke", "render", "probe", "gate", "gateNote", "everyday", "score"]) delete rec[k];
+  for (const k of ["check", "smoke", "render", "probe", "gate", "gateNote", "everyday", "tests", "score"]) delete rec[k];
   rec.error = rec.error?.split("\npost-run:")[0] || null;
   await evaluateApp(rec, html, header, dir);
   rec.recheckedAt = new Date().toISOString();
@@ -296,8 +299,8 @@ async function runOne(p, sample) {
     emit: (line) => { progress.push({ t: Date.now(), line }); console.log(`[eval] ${key}: ${line}`); },
     smoke: async (html, signal) => {
       const r = await runSmokeInChrome(html, signal);
-      inTurnSmokes.push({ bytes: Buffer.byteLength(html), problems: r.problems });
-      return { problems: r.problems, seen: r.seen, ease: r.ease };
+      inTurnSmokes.push({ bytes: Buffer.byteLength(html), problems: r.problems, ...(r.tests ? { tests: r.tests } : {}) });
+      return { problems: r.problems, seen: r.seen, ease: r.ease, ...(r.tests ? { tests: r.tests } : {}) };
     },
     // A person answering Allow (logged); App.tsx waits for the person here.
     approve: async (added, asks) => { approvals.push({ kind: "caps", added, asks }); return true; },
@@ -325,7 +328,7 @@ async function runOne(p, sample) {
       const html = next.draft?.app?.html ?? "", file = `change-${i + 1}.html`;
       if (next.committed) result = next;
       writeFileSync(join(dir, file), html);
-      chain.push({ ask, status: next.status, committed: next.committed, calls: calls.length - from, said: next.draft?.app?.turns.at(-1)?.gone ?? [], lost: lostSince(was.app.html, html, [ask]), lostSinceStart: lostSince(first, html, asks.slice(0, i + 1)), problems: next.problems, app: file });
+      chain.push({ ask, status: next.status, committed: next.committed, calls: calls.length - from, said: next.draft?.app?.turns.at(-1)?.gone ?? [], lost: lostSince(was.app.html, html, [ask]), lostSinceStart: lostSince(first, html, asks.slice(0, i + 1)), problems: next.problems, tests: next.draft?.app?.turns.at(-1)?.tests ?? null, left: next.draft?.app?.turns.at(-1)?.left ?? [], app: file });
       console.log(`[eval] ${key}: change ${i + 1} "${ask}" -> ${next.status}, ${chain.at(-1).lost?.length ?? "?"} lost, ${chain.at(-1).lostSinceStart?.length ?? "?"} since the start`);
     }
   } catch (e) { error = String(e?.stack ?? e); }

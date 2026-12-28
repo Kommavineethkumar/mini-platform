@@ -96,7 +96,7 @@ describe("a workspace's Home", () => {
     await press(/^Design board/);
     await press("Launch. 1 overdue. Open the project");
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    expect(tabs()).toEqual(["Home*", "Overview", "Check-ins", "Milestones", "Search", "Reviews"]);
+    expect(tabs()).toEqual(["Home*", "Overview", "Check-ins", "Milestones", "Search"]);
     expect(sheet()?.textContent).toContain("Launch");
   });
 

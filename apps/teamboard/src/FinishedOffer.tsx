@@ -3,9 +3,10 @@
 // Nothing is sent until "Tell them" is pressed, and only to the names that show. It never takes the keyboard, one shows at a
 // time, and it goes with the task: out of Done, or deleted. What was typed is kept in case the task comes back.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ErrorNote, IconButton, Listbox } from "@mini/kit";
-import { finishedBody, readyBody } from "@mini/briefs/handover";
+import { Button, Chip, ErrorNote, Icon, IconButton, Listbox } from "@mini/kit";
+import { finishedBody, linkedLine, readyBody } from "@mini/briefs/handover";
 import type { Person, Task } from "./core";
+import { plain } from "./follows";
 import type { ReviewAsk } from "./reviewAsk";
 import { tellOnce, type TellApi } from "./tellOnce";
 import { inWords, whoToTell, type Teller } from "./whoWaits";
@@ -17,7 +18,7 @@ const LEAVE_MS = 90_000, TOLD_MS = 6000;
 const SWAP_MS = 400;
 
 type Kind = "finished" | "review";
-interface Offer { kind: Kind; /** Where the task was moved: the offer goes when it leaves. */ column: string; /** A review: the people it could be. */ choices: Teller[]; api: TellApi; taskId: string; title: string; tell: Teller[]; at: number; swapped: boolean }
+interface Offer { kind: Kind; /** Where the task was moved: the offer goes when it leaves. */ column: string; /** A review: the people it could be. */ choices: Teller[]; api: TellApi; taskId: string; title: string; tell: Teller[]; at: number; swapped: boolean; /** What is linked to it is left out of the message. */ alone?: boolean; /** The task as it was moved: an older reading of the board that comes in late says nothing about it. */ rev: number }
 type Sending = { kind: "idle"; error?: string } | { kind: "sending" } | { kind: "unsure"; error: string; body: string; since: number } | { kind: "told"; names: string; /** Kept here: it is sent when the connection is back. */ waits?: boolean };
 const IDLE: Sending = { kind: "idle" };
 /** What was sent, or waits here to be sent. */
@@ -33,12 +34,17 @@ export interface FinishedOffer {
   /** This person moved `task` here from column `from`. Says the offer in words for a screen reader, or "" when there is none. */
   moved(from: string, task: Task): string;
   offer: Offer | null; tell: Teller[]; text: string; sending: Sending;
+  /** What is linked to the task for everyone on this board, by title: it goes with the message. */
+  linked: string[];
+  leaveLinks(): void;
   setText(text: string): void; remove(id: string): void; choose(id: string): void; send(): Promise<void>; close(): void;
 }
 
 export function useFinishedOffer(p: {
   /** A team board this person can change. */
   on: boolean; api: TellApi; tasks: Task[]; people: Person[]; meId: string; doneColumn: string | undefined;
+  /** What everyone on this board can open of a task's linked work. */
+  links?: ((task: string) => readonly { title: string }[]) | undefined;
   /** Where work waits for a review, and who would look at it. */
   reviewColumn?: string | undefined; reviewer?: (task: Task) => ReviewAsk;
   say: (words: string) => void; onTold: () => void;
@@ -64,7 +70,9 @@ export function useFinishedOffer(p: {
   const tell = here(offer);
   const choices = offer?.choices.filter((x) => p.people.some((person) => person.id === x.id)) ?? [];
   const task = offer && p.tasks.find((t) => t.id === offer.taskId);
-  const gone = !!offer && (!p.on || offer.api !== p.api || task?.column !== offer.column || (tell.length === 0 && sending.kind !== "told" && !choices.length));
+  const linkedOf = (o: Offer | null) => (o && !o.alone ? latest.current.links?.(o.taskId) ?? [] : []).map((l) => plain(l.title, 60)).filter(Boolean);
+  const left = !!offer && task?.column !== offer.column && !(task && task.updatedAt < offer.rev);
+  const gone = !!offer && (!p.on || offer.api !== p.api || left || (tell.length === 0 && sending.kind !== "told" && !choices.length));
   useEffect(() => {
     const o = now.current.offer;
     if (!gone || !o) return;
@@ -73,7 +81,8 @@ export function useFinishedOffer(p: {
   }, [gone, offer]);
 
   return {
-    offer: gone || !offer ? null : { ...offer, choices }, tell, text, sending, setText,
+    offer: gone || !offer ? null : { ...offer, choices }, tell, text, sending, setText, linked: linkedOf(offer),
+    leaveLinks() { const o = now.current.offer; if (o && now.current.sending.kind === "idle") change({ ...o, alone: true }); },
     moved(from, moved) {
       const l = latest.current, was = now.current;
       const kind: Kind | undefined = moved.column === l.doneColumn ? "finished" : moved.column === l.reviewColumn ? "review" : undefined;
@@ -84,7 +93,7 @@ export function useFinishedOffer(p: {
       const ask = kind === "review" ? l.reviewer?.(moved) : undefined;
       const people = ask ? ask.tell : kind === "review" ? [] : whoToTell(moved, l.tasks, l.people, l.meId, l.doneColumn);
       if (!people.length && !ask?.choices.length) { if (was.offer) show(null); return ""; }
-      show({ kind, column: moved.column, choices: ask?.choices ?? [], api: l.api, taskId: moved.id, title: moved.title, tell: people, at: Date.now(), swapped: !!was.offer });
+      show({ kind, column: moved.column, choices: ask?.choices ?? [], api: l.api, taskId: moved.id, title: moved.title, tell: people, at: Date.now(), swapped: !!was.offer, rev: moved.updatedAt });
       return people.length ? `You can tell ${inWords(people.map((x) => x.name))} that it ${WORDS[kind].about}.` : "You can choose who should look at it.";
     },
     // A review goes to one person: without them, somebody else is chosen.
@@ -101,7 +110,8 @@ export function useFinishedOffer(p: {
       if (!o || o !== offer || gone || !tell.length || was.kind === "sending" || was.kind === "told") return;
       if (o.swapped && Date.now() - o.at < SWAP_MS) return;
       const retry = was.kind === "unsure" ? was : null;
-      const body = retry?.body ?? (o.kind === "review" ? readyBody(tell[0]?.id ?? "", now.current.text) : finishedBody(tell.map((x) => x.id), now.current.text));
+      const words = [now.current.text.trim(), linkedLine(linkedOf(o))].filter(Boolean).join("\n");
+      const body = retry?.body ?? (o.kind === "review" ? readyBody(tell[0]?.id ?? "", words) : finishedBody(tell.map((x) => x.id), words));
       const since = retry?.since ?? Date.now(), names = inWords(tell.map((x) => x.name));
       setSending({ kind: "sending" });
       const told = await tellOnce(o.api, { taskId: o.taskId, body, meId: p.meId, since, check: !!retry });
@@ -167,6 +177,7 @@ export function FinishedBar({ finished: f }: { finished: FinishedOffer }) {
           } } : {})}>{x.name}</Chip>
         ))}</span>
         <span class="done-tell-about muted ell" title={offer.title}>about {offer.title}</span>
+        {f.linked.length > 0 && <Chip title={f.linked.join(", ")} disabled={locked} removeLabel={f.linked.length === 1 ? `Do not mention ${f.linked[0]}` : "Do not mention the linked work"} onRemove={() => { box.current?.focus({ preventScroll: true }); f.leaveLinks(); }}><Icon name="link" size={12} /> <span class="done-tell-link ell">{f.linked.length === 1 ? f.linked[0] : `${f.linked.length} linked items`}</span></Chip>}
         <input ref={box} class="inp sm done-tell-what" aria-label={`${words.box}, optional`} placeholder={`${words.box} (optional)`} value={text} maxLength={2000} readOnly={locked}
           onInput={(e) => { if (!locked) f.setText(e.currentTarget.value); }}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.isComposing || e.keyCode === 229 || e.repeat || !e.currentTarget.value.trim())) e.preventDefault(); }} />

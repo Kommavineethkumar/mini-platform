@@ -7,7 +7,7 @@ import { applyStyle } from "../app/look";
 import { styleOf } from "../app/planread";
 import { sanitize } from "../app/sanitize";
 import { deriveCaps } from "../app/permissions";
-import { readTables, type TableField, TABLES_ATTR, type TableSpec } from "../app/records";
+import { readTables, type TableField, TABLES_ATTR, type TableSpec, typeWord } from "../app/records";
 import { glyphBody } from "../appIcon";
 import { applyArt, EMPTY_ART } from "../draw/pictureArt";
 import { tablesText, WEBSITE } from "./declare";
@@ -290,7 +290,7 @@ ${scriptOf(spec, own, uses)}
 /** The plan kept with the app, in the shape a planner writes (app/prompt.ts), so a later ask to the model carries what the app is. */
 export function planOf(spec: ReadySpec): string {
   const { tables } = readTables(tablesBlock(spec));
-  const type = (f: TableField) => `${f.name}${f.label ? ` "${f.label}"` : ""} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+  const type = (f: TableField) => `${f.name}${f.label ? ` "${f.label}"` : ""} ${typeWord(f)}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
   return [
     `APP: ${spec.name} - ${spec.description}`,
     `FOR: ${spec.plan.who}`,

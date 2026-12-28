@@ -77,6 +77,23 @@ describe("the past of a record", () => {
     await press("Put back…");
     expect(text()).toContain("so this one may not open any more");
   });
+  it("names the files of a field with several, and puts them back", async () => {
+    const photo = (id: string, name = "door.jpg") => ({ id, name, type: "image/jpeg", size: 9 }), week = 8 * 86_400_000;
+    const words = { deals: { ...WORDS.deals, fields: [...WORDS.deals.fields, { name: "photos", type: "file" }] } };
+    const open = async (was: object[], now: object[], ago = 1000) => {
+      const s = setup({ a: { name: "Acme", photos: now } }, [ben(2, { at: Date.now() - ago, before: { name: "Acme", photos: was }, after: { name: "Acme", photos: now } })], { words });
+      s.win.open({ table: "deals", id: "a" }); await settle();
+      const said = text();
+      await press("Put back…");
+      const old = text().includes("may not open any more");
+      s.win.close();
+      return { said, old };
+    };
+    expect((await open([photo("a"), photo("b", "roof.jpg")], [photo("a")])).said).toContain("Photos: was door.jpg, roof.jpg→, now door.jpg");
+    expect((await open([photo("a"), photo("b")], [photo("a"), photo("c")])).said).toContain("now other files with those names");
+    expect((await open([photo("a")], [], week)).old).toBe(true);
+    expect((await open([], [photo("a")], week)).old).toBe(false);
+  });
   it("tells and puts back a field that an update of the app gave another name", async () => {
     // The app calls it "mobile" now. A record from before keeps "phone" until somebody changes it, and "phone" goes along for the earlier version.
     const read = (v: unknown) => { const r = v as RecordValue; return { ...r, mobile: r.mobile ?? r.phone ?? "" }; };

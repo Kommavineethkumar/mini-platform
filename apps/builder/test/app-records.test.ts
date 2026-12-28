@@ -559,6 +559,42 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect(atob(src.split(",")[1] ?? "")).toBe("a receipt");
   });
 
+  it("several in one field: a list, each written once, and the Agent reads their names", async () => {
+    const mini = fakeMini();
+    const html = page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const a = await openFiles(mini, html);
+    const [one, two] = [await a.mini.keepFile(pdf("one")), await a.mini.keepFile(Object.assign(pdf("two"), { name: "taxi.pdf" }))];
+    expect(a.claims.add({ what: "None" }).papers).toEqual([]);
+    const claim = a.claims.add({ what: "Taxi", papers: [one, two, one] });
+    expect(claim.papers).toEqual([one, two]);
+    expect(a.claims.add({ what: "One", papers: two }).papers).toEqual([two]);
+    await a.flush();
+    await settle();
+    expect(keysOf(mini).sort()).toEqual([`fl:${one.id}:0`, `fl:${two.id}:0`].sort());
+    expect(() => a.claims.update(claim.id, { papers: Array.from({ length: 13 }, (_, i) => ({ ...one, id: `abcdefgh${i + 10}` })) })).toThrow("can hold up to 12");
+    expect(() => a.claims.add({ what: "No", papers: ["taxi.pdf"] })).toThrow("must be a file");
+    const run = worker(mini, draft(html));
+    const found = await run("claims.list", { find: "taxi.pdf" });
+    expect((found.items as { what: string }[]).map((r) => r.what).sort()).toEqual(["One", "Taxi"]);
+    expect((found.items as { papers: unknown }[])[0]?.papers).toContainEqual({ name: "taxi.pdf", type: "application/pdf", size: 3 });
+    // A record from before, when the field held one file, and the way back.
+    const was = html.replace('"files"', '"file"');
+    mini.kv.set("tb:claims:old", { id: "old", what: "Old", papers: two, createdAt: 1, updatedAt: 1 });
+    expect((await openFiles(mini, html)).claims.get("old")?.papers).toEqual([two]);
+    expect((await openFiles(mini, was)).claims.get(claim.id)?.papers).toEqual(one);
+  });
+
+  it("two people who change the files of one record both keep what they did", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2")], createdAt: 1, updatedAt: 1 } });
+    const a = await openFiles(mini, page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;'));
+    const save = a.claims.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = a.claims.get("A") as Rec;
+    save("A", { papers: [file("2"), file("3")] }, opened);
+    expect(save("A", { papers: [file("1"), file("2"), file("4")] }, opened).papers).toEqual([file("2"), file("3"), file("4")]);
+    expect(save("A", { papers: [] }, a.claims.get("A") as Rec).papers).toEqual([]);
+  });
+
   it("refuses what is no file or too large, in a sentence for the person", async () => {
     const a = await openFiles(fakeMini());
     await expect(a.mini.keepFile(undefined)).rejects.toThrow("Choose a file first.");

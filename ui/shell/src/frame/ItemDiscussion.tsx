@@ -4,7 +4,7 @@
 // people for a look is ItemLook.tsx. Loaded when first opened. It is no modal: the app beside it stays in view and in use, and Escape closes it. Message text is drawn as
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
 import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, ago, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges, SETTLE_SM, personActed, settle, useMakesRoom, useSettle } from "@mini/kit";
 import { segments, type Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
@@ -13,12 +13,14 @@ import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import type { SharedTo } from "@mini/types/sharedItem";
 import { announce } from "../state/announce";
+import { decidedIn, decidedPlaces, loadDecided, openDecided, type DecidedPlace } from "../state/decidedStore";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
-import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
+import { decidedRows, doneWords, listRows, unreadIn, withWords, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withLinks, withMention } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withInstead, withLinks, withMention } from "../state/itemThreadLogic";
+import { CORE } from "../state/layout";
 import { openUrl } from "../state/openUrl";
 import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
@@ -32,12 +34,11 @@ import { useFirstNew } from "../pages/common/firstNew";
 import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
-import { StatusHint } from "./StatusHint";
+import { CoverInstead, StatusHint } from "./StatusHint";
 import { useWhoLooks } from "./useWhoLooks";
 import { TellMe } from "./TellMe";
 import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
-import { coverFor } from "../state/teamStatus";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { isAway, waitingAt } from "../state/waitingComments";
 import "./itemDiscussion.css";
@@ -45,6 +46,8 @@ import "./itemDiscussion.css";
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
 const FIRST = ["textarea:not([disabled])", 'input[type="search"]', ".idisc-list .mini-lr", "button"];
 const appName = (id: string): string => appById.value.get(id)?.manifest.name ?? "an app that is not here";
+/** The same for a list that has polls in it, which are Mini's own. */
+const decidedApp = (id: string): string => (id === CORE ? "Poll" : appName(id));
 
 export function ItemDiscussion() {
   const s = discussionSheet.value;
@@ -398,7 +401,8 @@ function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; ite
         <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment. Type @ for a teammate, # for a team item." value={draft.text} readOnly={sending}
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={onKey} {...at.field} />
       </div>
-      <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={item.scope} item={item} people={at.named.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <CoverInstead scope={item.scope} people={at.named} does="Write to" disabled={sending} onChoose={(cover, was) => { change(withInstead(draft, was, cover)); field.current?.focus(); }} />
       <div class="idisc-send">
         {asks && !nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
@@ -428,8 +432,6 @@ function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: Discu
   useEffect(() => { if (known) { setWho((w) => w ?? known); if (document.activeElement === search.current && !search.current?.value) noteField.current?.focus(); } }, [known?.address]);
   // The person picked stays in the list while another name is looked for, so the choice is always in view.
   const people = who && !found.people.some((p) => p.address === who.address) ? [who, ...found.people] : found.people;
-  // Somebody who is away may have said who looks after things until then.
-  const covers = who ? coverFor(item.scope, who.address.slice(5)) : undefined;
   // The people come a moment after the press that opened this: they fade in, and the form grows up to hold them. Not while a name is typed.
   const pick = useRef<HTMLDivElement>(null);
   useMakesRoom(pick, people.length ? "people" : "");
@@ -459,7 +461,7 @@ function Hand({ t, item, to, begun, onDone, onCancel }: { t: Thread; item: Discu
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
-      {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
+      <CoverInstead scope={item.scope} people={who ? [who] : []} does="Hand it to" disabled={busy} onChoose={(cover) => { setWho(cover); noteField.current?.focus(); }} />
       <div class="idisc-write">
         {at.list}
         <textarea ref={noteField} class="inp" rows={begun ? 4 : 2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}
@@ -489,7 +491,11 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const index = indexOf(s.scope), me = s.scope.self?.id;
   const yours = yoursIn(s.scope);
   const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
-  const decided = index ? [...index.entries.values()].filter((e) => e.decided?.length) : [];
+  // What was marked in a comment, and what meetings and polls came to (decidedStore.ts), as one list.
+  useEffect(() => void loadDecided(s.scope), [s.scope.key]);
+  const said = decidedIn(s.scope), places = useMemo(() => decidedPlaces(said?.things ?? []), [said?.things]);
+  const decided: (DecidedRow & { thing?: DecidedPlace["thing"]; entry?: DiscussionEntry })[] = [...(index ? decidedRows(index.entries.values()).map((e) => ({ ...e, entry: e })) : []), ...places]
+    .sort((a, b) => b.decided[0].at - a.decided[0].at);
   // Open and Resolved are two lists; the rest of a long one drops in under its first rows.
   const list = useRef<HTMLUListElement>(null);
   useSettle(list, filter, SETTLE_SM);
@@ -500,6 +506,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
     openItemOf({ appId: e.app, key: e.key, viewId: e.view }, s.scope);
     openDiscussion({ appId: e.app, viewId: e.view, key: e.key, title: e.title, scope: s.scope }, { back: true });
   };
+  const openDecision = (e: (typeof decided)[number]) => { if (e.entry) openRow(e.entry); else if (e.thing) openDecided(e.thing, s.scope); };
   const again = () => void loadIndex(s.scope);
   const toNew = useFirstNew(box, ROWS);
   useRowStops(() => box.current, ROWS, (filter === "decided" ? decided : rows).length > STOPS_FROM);
@@ -513,8 +520,11 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedList box={box} entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
-              : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
+            : filter === "decided" ? decided.length ? <>
+                {said?.status === "failed" && <div class="idisc-old"><span class="idisc-quiet" role="status">What meetings and polls decided could not all be loaded.</span><Button size="sm" onClick={() => void loadDecided(s.scope)}>Try again</Button></div>}
+                <DecidedList box={box} rows={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={decidedApp} onOpen={openDecision} />
+              </>
+              : <Empty icon="check" title="No decisions" sub="What a meeting or a poll decides, and a comment you mark as decided, is kept here." />
             : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
               : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />

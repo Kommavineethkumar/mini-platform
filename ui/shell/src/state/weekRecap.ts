@@ -7,14 +7,9 @@
 // write the room, so each part is checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
 import type { DiscussionEntry } from "@mini/types/discussionIndex";
-import { winnerOf } from "@mini/types/itemQuestion";
 import { oneLine as line } from "@mini/types/oneLine";
-import { pollsOf } from "@mini/types/teamPolls";
 import { farOf, farWords, isLate, type Goal, type Work } from "./goals";
-import { leftProblem, type Outcome } from "../../../../apps/schedule/src/cameOfIt";
-import { eventProblem, type ScheduleEvent } from "../../../../apps/schedule/src/model";
-import { DECISION_LABEL } from "../../../../apps/teamboard/src/decisions";
-import { parseBoard } from "./newHere";
+import { decidedInMeetings, decidedInPolls, decidedLine, decidedOnBoard, decidedOnItems, openSteps } from "../../../../apps/schedule/src/decidedHere";
 import { dayFromKey, dayKey } from "./starterSets";
 import { storyOf, weekName, weekOf } from "./storySoFar";
 
@@ -72,37 +67,9 @@ export function weekChoices(all: readonly Recap[], now: number): { value: string
 
 export interface Offered {
   board: unknown; milestones: unknown; work: Work; goals: { open: readonly Goal[]; reached: readonly Goal[] };
-  /** What people talk about here, with what was marked as decided. */ items: readonly Pick<DiscussionEntry, "title" | "decided">[];
+  /** What people talk about here, with what was marked as decided. */ items: readonly DiscussionEntry[];
   /** Schedule's events here, and what its meetings came to. */ events?: readonly CoreEntry[]; talk?: readonly CoreEntry[];
   /** The polls here. */ asked?: readonly CoreEntry[];
-}
-interface Said { at: number; text: string }
-/** What was decided in the meetings here, as Schedule keeps it. One of an event that is gone is left out, as Schedule does. */
-function saidInMeetings(events: readonly CoreEntry[], talk: readonly CoreEntry[]): Said[] {
-  const titles = new Map(events.flatMap((e) => (eventProblem(e.value) === null ? [[e.id, line((e.value as ScheduleEvent).title, 80)] as const] : [])));
-  return talk.flatMap((e) => {
-    if (!e.id.startsWith("o~") || leftProblem(e.id, e.value) !== null) return [];
-    const v = e.value as Outcome, title = titles.get(v.event);
-    return title === undefined ? [] : [{ at: v.at, text: title ? `${title}: ${v.text}` : v.text }];
-  });
-}
-/** What polls came to, once they closed. One where two answers are level, or nobody answered, decided nothing. */
-const saidInPolls = (asked: readonly CoreEntry[], now: number): Said[] => pollsOf(asked, now).over.flatMap(({ poll, tally, ended }) => {
-  const won = winnerOf(tally);
-  return won === null || ended === undefined ? [] : [{ at: ended, text: `Poll: ${line(poll.question.text, 170)} ${poll.question.answers[won]}` }];
-});
-/**
- * The decisions on the board, by the task's id: a task labelled as one, once it says what was decided. That is when it came from a note
- * ("Decided on Dec 24 in …") or a workshop, or is in the last column. One that is still a question stays an open task.
- */
-function saidOnBoard(raw: unknown): ReadonlyMap<string, Said> {
-  const { done } = parseBoard(raw), all = isObj(raw) && Array.isArray(raw.tasks) ? raw.tasks.filter(isObj) : [], num = (v: unknown) => (typeof v === "number" ? v : 0);
-  return new Map(all.flatMap((t): [string, Said][] => {
-    const labels = Array.isArray(t.labels) ? t.labels.map((l) => line(l, 60).toLowerCase()) : [], text = line(t.title, 200);
-    if (typeof t.id !== "string" || !text || !labels.includes(DECISION_LABEL.toLowerCase())) return [];
-    if (labels.includes("workshop") || /^Decided\b/m.test(typeof t.notes === "string" ? t.notes : "")) return [[t.id, { at: num(t.createdAt), text }]];
-    return t.column === done ? [[t.id, { at: num(t.updatedAt), text }]] : [];
-  }));
 }
 /** A day that still reads right next week: never "tomorrow". */
 const on = (key: string): string => dayFromKey(key)?.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) ?? key;
@@ -112,14 +79,16 @@ const first = (all: string[]): string[] => linesOf(all);
 export function linesFor(o: Offered, week: string, now: number): Lines {
   const start = weekStart(week) ?? weekOf(now), end = weekOf(start + 10 * DAY), inWeek = (t: number) => t >= start && t < end;
   const story = storyOf({ board: o.board, milestones: o.milestones, updates: null, notes: [], events: [], sessions: [], shelf: [], started: null, names: new Map() }, now);
-  const board = saidOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.key.slice("task:".length)))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
-  const talks = o.items.flatMap((i) => (i.decided ?? []).map((d) => ({ at: d.at, text: i.title ? `${line(i.title, 80)}: ${d.text}` : d.text })));
-  const decided = [...talks, ...saidInMeetings(o.events ?? [], o.talk ?? []), ...saidInPolls(o.asked ?? [], now), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
+  const board = decidedOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.key.slice("task:".length)))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
+  const decided = [...decidedOnItems(o.items), ...decidedInMeetings({ events: o.events ?? [], talk: o.talk ?? [] }, now), ...decidedInPolls(o.asked ?? [], now), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
 
   const today = dayKey(now), soon = dayKey(now + SOON_DAYS * DAY), due = (x: { title: string; due: string | null }) => `${line(x.title, 180)}, ${(x.due ?? "") < today ? "was due" : "due"} ${on(x.due ?? "")}`;
   const near = <T extends { done: boolean; due: string | null }>(all: Iterable<T>): T[] => [...all].filter((x) => !x.done && x.due !== null && x.due <= soon).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
   const left = [...o.work.tasks].flatMap(([id, t]) => (t.done || board.has(id) ? [] : [t])), tasks = near(left), rest = left.length - tasks.length;
-  const open = [...near(o.work.milestones.values()).map((m) => `Milestone: ${due(m)}`), ...tasks.map(due)].slice(0, LINES_MAX - 1);
+  // What a meeting left to do and is on no board: said then or before, and nobody ticked it off. Whose it is stays in the meeting.
+  const steps = openSteps({ events: o.events ?? [], talk: o.talk ?? [] }, now).filter((s) => s.at < end).sort((a, b) => a.at - b.at)
+    .map((s) => { const title = `${s.about}: ${s.text}`; return s.due ? due({ title, due: s.due }) : title; });
+  const open = [...near(o.work.milestones.values()).map((m) => `Milestone: ${due(m)}`), ...tasks.map(due), ...steps].slice(0, LINES_MAX - 1);
   if (rest > 0) open.push(`${rest} ${tasks.length ? "more " : ""}open ${rest === 1 ? "task" : "tasks"} on the board`);
   return {
     goals: first([
@@ -127,7 +96,7 @@ export function linesFor(o: Offered, week: string, now: number): Lines {
       ...o.goals.open.map((g) => { const far = farOf(g, o.work); return [far.total ? `${g.title}: ${farWords(far).replace(/^[AND]/, (c) => c.toLowerCase())}` : g.title, ...(isLate(g, now) && g.day ? [`was due ${on(g.day)}`] : [])].join(", "); }),
     ]),
     done: first(done.map((m) => (m.kind === "milestone" ? `Milestone: ${m.title}` : m.title))),
-    decided: first(decided.map((d) => d.text)),
+    decided: first(decided.map(decidedLine)),
     open: first(open),
   };
 }

@@ -89,6 +89,11 @@ tick some and press `Copy to your Mini`. What you put in stays when Builder clos
 `Fill it with samples`, or pick `With sample data` in Builder. Each is marked `Sample`, only you see them, and `Clear samples` takes
 them all away and leaves your own. No AI model is needed ([how it works](../design/builder-samples.md)).
 
+**Tests of its main jobs.** Builder writes a few with each app (`Add a lead`, `The total adds up`) and runs them after every
+change, also one you make by hand. When a change breaks one, Builder mends it first, and says so in the chat if it can't. See them, stop
+one or add one in your own words in `Test`, under `What it should do`. They run on a copy with nothing in it, never on what you
+saved ([how it works](../design/builder-tests.md)).
+
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
