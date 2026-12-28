@@ -9,7 +9,7 @@
 //   setting (Settings, General) as an installed app hears it (installedRuntime.ts), and the computer's where Mini follows it.
 // Pure: no DOM, no Preact. `bootCalm` is serialised into the page and uses nothing from outside itself.
 
-const STILL = "animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important";
+const STILL = "animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important"; // style-ok: stops all motion in the made app's own page
 const all = (root: string) => ["", "::before", "::after", "::backdrop"].map((part) => `${root} *${part}`).join(",");
 /** Stops everything that moves. "Full" in Mini's settings wins over the computer's own setting, as in Mini itself. */
 export const STILL_CSS: readonly string[] = [
@@ -19,10 +19,10 @@ export const STILL_CSS: readonly string[] = [
 
 /** How a dialog, a menu and a view open. */
 export const OPEN_CSS: readonly string[] = [
-  ".dialog[open]{animation:kit-open 200ms cubic-bezier(.2,.8,.2,1)}",
-  ".dialog[open]::backdrop{animation:kit-fade 200ms ease-out}",
-  ".menu-list{animation:kit-open 130ms cubic-bezier(.2,.8,.2,1)}",
-  ":is(.page>section,section[data-tab]){animation:kit-fade 180ms ease-out}",
+  ".dialog[open]{animation:kit-open 200ms cubic-bezier(.2,.8,.2,1)}", // style-ok: motion in the made app's own page
+  ".dialog[open]::backdrop{animation:kit-fade 200ms ease-out}", // style-ok: motion in the made app's own page
+  ".menu-list{animation:kit-open 130ms cubic-bezier(.2,.8,.2,1)}", // style-ok: motion in the made app's own page
+  ":is(.page>section,section[data-tab]){animation:kit-fade 180ms ease-out}", // style-ok: motion in the made app's own page
   "@keyframes kit-open{from{opacity:.2;transform:translateY(8px) scale(.985)}}",
   "@keyframes kit-fade{from{opacity:.2}}",
 ];
@@ -194,7 +194,7 @@ export function bootCalm(win: Window & typeof globalThis, c: typeof CALM, theirs
     if (one && seen(one)) {
       const wash = "color-mix(in srgb,var(--accent) 12%,var(--card,transparent))";
       // As the chosen row of a list is drawn: a little wider than its words, with round ends.
-      play(one.el, [one.el.matches(".item") ? { backgroundColor: wash, borderRadius: "12px", boxShadow: `-8px 0 ${wash},8px 0 ${wash}` } : { backgroundColor: wash }, {}], c.washMs, since("wash"), { easing: "ease-out" });
+      play(one.el, [one.el.matches(".item") ? { backgroundColor: wash, borderRadius: "12px", boxShadow: `-8px 0 ${wash},8px 0 ${wash}` } : { backgroundColor: wash }, {}], c.washMs, since("wash"), { easing: "ease-out" }); // style-ok: as the chosen row in the made app's own page
     }
   };
 
