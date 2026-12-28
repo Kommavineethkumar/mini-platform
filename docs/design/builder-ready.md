@@ -135,7 +135,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; ten are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; thirteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
@@ -148,6 +148,10 @@ a few people plan and many come now and then. The ninth is **Purchases** (who as
 budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
 agency or somebody who works alone.
+
+Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
+what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
@@ -186,6 +190,11 @@ agency or somebody who works alone.
   sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
   "Copy where it stands" gives one client's work without a word about another. Each change
   the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
+- **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
+  sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
+  take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
+  shifts or none, and nobody is given two at once, in whatever branch the other one is.
+- **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does
