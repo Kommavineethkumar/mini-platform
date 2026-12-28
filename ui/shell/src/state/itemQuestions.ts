@@ -250,9 +250,9 @@ async function sendQuestion(t: Thread, people: readonly Person[], body: string, 
 // ---------------------------------------------------------------- asking people to look at the item
 
 const lookSends = new Map<string, { body: string; clientId: string }>();
-/** Ask these people whether the item looks good. `instead`: one asked before, which this one takes the place of, so it is closed. */
-export async function askForLook(t: Thread, people: readonly Person[], note: string, instead?: Asked): Promise<Said> {
-  const body = questionBody(lookQuestion(people.map((p) => p.address.slice(5)), note)), sent = lookSends.get(t.ref);
+/** Ask these people whether the item looks good. `instead`: one asked before, which this one takes the place of, so it is closed. `any`: one yes is enough. */
+export async function askForLook(t: Thread, people: readonly Person[], note: string, instead?: Asked, any = false): Promise<Said> {
+  const body = questionBody(lookQuestion(people.map((p) => p.address.slice(5)), note, any)), sent = lookSends.get(t.ref);
   // The same people and words again are the same message: a retry never tells them twice.
   const clientId = sent?.body === body ? sent.clientId : newClientId();
   lookSends.set(t.ref, { body, clientId });
@@ -269,6 +269,11 @@ export function lookOn(t: Thread, now: number): (Asked & { look: Look }) | null 
   if (!last) return null;
   const look = lookOf(last.m, last.q, r.entries.values(), changesTo(t.item), now);
   return look && { ...last, look };
+}
+
+/** What this person came to answer: the look that waits for them, else the one asked for last. Null until it is known. */
+export function lookToAnswer(t: Thread, now: number): Message | null {
+  return waitingFor(t, now).find((w) => isLook(w.m, w.q))?.m ?? (toLookFor(t, now).length ? null : lookOn(t, now)?.m ?? null);
 }
 
 /** For tests: what this window holds. */

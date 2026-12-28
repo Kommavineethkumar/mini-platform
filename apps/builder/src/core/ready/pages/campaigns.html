@@ -129,7 +129,7 @@ function fromInbox(d) {
 const saidOn = (d) => (d ? [...fromInbox(d), ...partsOf("answers", "draft", d.id).filter((a) => a.seen === print(d)).sort((a, b) => a.createdAt - b.createdAt)].reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
 const ANSWERS = SAID.answers.fields.answer.replace("choice: ", "").split(" | ");
 const no = (a) => a.answer !== ANSWERS[0];
-const asked = (p) => [p.asks, p.also].filter((n) => n?.trim());
+const asked = (p) => [p.asks, p.also].flatMap((n) => (n || "").split(",")).map((n) => n.trim()).filter(Boolean);
 /** Who still has to answer. With nobody named, one yes from anybody will do. */
 const missing = (p) => { const all = saidOn(last(p)); return asked(p).filter((n) => !all.some((a) => same(a.who, n))); };
 const STAGES = ["To change", "To say yes to", "Ready to go out", "To make", "Out"];
@@ -224,7 +224,7 @@ function drawOne(p) {
   const files = [...(x?.files || []), ...(d?.files || [])];
   $("draft").hidden = !d;
   $("draft").replaceChildren(...(d ? [make("div", "head", make("h3", "grow", nameOf("drafts", d, d.what)), make("span", "sub", countOf(d))), files.length > 0 && miniFile(files), x && make("p", "sub", line(x.name, x.by && `by ${x.by}`)), d.words && make("p", "words", d.words), outside(d), answers.length > 0 && make("ul", "lines", answers.map((a) => make("li", "", heard(a))))].filter(Boolean) : []));
-  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard))).reverse());
+  $("before").replaceChildren(...all.slice(0, -1).map((o, i) => make("li", "", make("strong", "", `Draft ${i + 1}: ${o.what}`), saidOn(o).map(heard).map(([who, said]) => make("p", "sub", who, said && ": ", said)))).reverse());
 }
 /** The next draft starts from the one before it. */
 const newDraft = (p) => { const d = last(p); edit("drafts", { given: { piece: p.id, what: d ? "With the changes" : "First draft", words: d?.words, picture: d?.picture, files: d?.files, page: d?.page }, title: `${d ? "New" : "First"} draft: ${short(p.piece)}`, why: asked(p).length ? `${asked(p).join(" and ")} will be asked to say yes to it.` : "" }); };

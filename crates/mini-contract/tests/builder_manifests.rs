@@ -100,10 +100,10 @@ fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
     let jobs: Manifest = serde_json::from_value(golden["app/jobs"].clone()).unwrap();
     assert_eq!((jobs.actions.len(), jobs.background.as_ref().map(|b| b.triggers.len())), (2, Some(4)));
     // Tables (records.ts, launch.ts): five actions each, three more for shared records, one Undo for the app, one for the launcher: what it asks; two
-    // more are what Mini's own apps ask of it (madeLinks.ts): its dates, and what a shared record is called.
+    // more are what Mini's own apps ask of it (madeLinks.ts): its dates, and what a shared record is called; and one is its live view (liveWidget.ts).
     let tables: Manifest = serde_json::from_value(golden["app/tables"].clone()).unwrap();
     let launcher = tables.launcher.as_ref().expect("a launcher block");
-    assert_eq!((tables.actions.len(), launcher.commands.len()), (20, 4));
+    assert_eq!((tables.actions.len(), launcher.commands.len(), tables.widgets.len()), (21, 4, 1));
     assert_eq!(launcher.search.as_ref().map(|s| s.action.as_str()), Some("com.acme.tasks.launcher.records.v1"));
     assert_eq!(serde_json::to_value(launcher).unwrap(), golden["app/tables"]["launcher"], "nothing of it is dropped on the way in");
     // A package from outside Mini starts with its background work off, and the install review says so.

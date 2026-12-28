@@ -16,8 +16,8 @@ import { announce } from "../state/announce";
 import { decidedIn, decidedPlaces, loadDecided, openDecided, type DecidedPlace } from "../state/decidedStore";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { decidedRows, doneWords, listRows, unreadIn, withWords, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
-import { parseQuestion } from "../state/itemQuestionLogic";
-import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
+import { askedOf, parseQuestion } from "../state/itemQuestionLogic";
+import { askDraft, followPicks, keepAsk, lookOn, lookToAnswer, picks, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
 import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withInstead, withLinks, withMention } from "../state/itemThreadLogic";
 import { CORE } from "../state/layout";
@@ -112,7 +112,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const [put, setPut] = useState(0);
   useEffect(() => {
     setHand(!!s.hand);
-    if (s.hand || s.mention || s.look) { setTask(null); setAsking(s.look ? { people: [] } : null); }
+    if (s.hand || s.mention || s.look || s.answer) { setTask(null); setAsking(s.look ? { people: [] } : null); }
     if (s.mention) write([{ address: `user:${s.mention.id}`, name: s.mention.name }]);
   }, [s]);
   /** Back to the composer, with these people in the comment being written. Nothing goes before Send. `words`: for a comment with nothing in it yet. */
@@ -142,6 +142,16 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
     setFailed(null);
     if (await reach(ref, d)) setLit({ id: d.id }); else setFailed("Mini could not go back to that comment. Check the connection and press it again.");
   };
+  // Opened to answer, or to ask again: both begin with the look there is, once it is known. Once for each time it was asked.
+  const begun = useRef<typeof s | null>(null), on = t?.status === "ready" && begun.current !== s && (s.answer || s.look) ? t : null;
+  const toAnswer = on && s.answer ? lookToAnswer(on, Date.now()) : null, before = on && s.look && picks.value?.scope.key === item.scope.key && picks.value.status !== "loading" ? { look: lookOn(on, Date.now()) } : null;
+  useEffect(() => { if (toAnswer) { begun.current = s; void goTo(toAnswer); } }, [toAnswer?.id, s]);
+  useEffect(() => {
+    if (!before || !t) return;
+    begun.current = s;
+    const { look } = before;
+    if (look?.m.from === `user:${me}`) setAsking({ people: askedOf(look.m).map((id) => ({ address: `user:${id}`, name: nameOf(t, `user:${id}`) })), instead: look });
+  }, [!before, s]);
   const closeTask = () => {
     const id = task?.id;
     toComment.current = true;

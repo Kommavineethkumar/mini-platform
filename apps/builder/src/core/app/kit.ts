@@ -22,7 +22,7 @@
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
 import { STILL_CSS } from "./calm";
-import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
+import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, SELECT_CSS, TONE_VARS_CSS } from "./kitLook";
 import { ROOM_CSS } from "./kitRoom";
 import { languageCss, pageLanguage } from "./language";
 import { attrsOf, readStyle, styleElements } from "./look";
@@ -386,9 +386,9 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
  */
 export function appKitCss(html?: string): string {
   const room = ROOM_CSS.join("\n");
-  if (html === undefined) return `${APP_KIT_CSS}\n${room}`;
+  if (html === undefined) return `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const style = readStyle(html);
-  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${room}`;
+  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");

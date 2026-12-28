@@ -73,26 +73,46 @@ export function PreviewCard({ w, size, width = 244, look = "glass" }: { w: Galle
   );
 }
 
-function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; busy: boolean; quiet?: boolean; level: "h3" | "h4"; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
-  const [size, setSize] = useState<WidgetSize>(w.defaultSize);
-  const [look, setLook] = useState<PreviewLook>("glass");
+/** Where a widget can go now, and where it is already. Reads signals: call it while drawing. */
+function placesOf(w: GalleryWidget) {
   const team = teamTarget.value;
   const onHome = widgetOnHome({ app: w.appId, widget: w.widget });
+  const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
+  const inSidebar = sidebarHere.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const targets = targetsFor(w, {
-    teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
-    alreadyInSidebar: sidebarHere.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
-    topbarFull: topbarFull.value,
-    alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
+    teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value, alreadyInSidebar: !!inSidebar,
+    topbarFull: topbarFull.value, alreadyInTopbar: !!inTopbar,
     menubarFull: menubarWidgetsFull(menubarChoices.value),
     alreadyInMenubar: hasMenubarWidget(menubarChoices.value, { app: w.appId, widget: w.widget }),
     home: homeTakesWidgets.value ? { already: !!onHome, full: homeWidgetsFull.value } : undefined,
   });
-  const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
-  const inSidebar = sidebarHere.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
-  const does = inPlaceLine(w.preview);
-  const pre = prerequisite(w);
   // "Already there" is said by the "In your sidebar" mark and by each place's own Remove in its menu, not as one more place.
   const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar) && !(t.target === "topbar" && inTopbar) && !(t.target === "home" && onHome));
+  return { onHome, inTopbar, inSidebar, offered };
+}
+
+/** Puts it there. The sentence to say, or nothing where the place says it itself, with Undo. */
+async function putWidget(w: GalleryWidget, t: Target, size: WidgetSize): Promise<string | undefined> {
+  if (t !== "home") return placeWidget({ widget: w, target: t, size });
+  keepWidget({ app: w.appId, widget: w.widget }, w.title);
+}
+
+/** Only the button that adds one widget, for a page that says in its own words what it is. */
+export function AddWidget({ w }: { w: GalleryWidget }) {
+  const [busy, setBusy] = useState(false);
+  const pick = async (t: Target) => {
+    setBusy(true);
+    try { const said = await putWidget(w, t, w.defaultSize); if (said) shellToast(said); } catch (e) { shellToast(explain(e), undefined, "error"); } finally { setBusy(false); }
+  };
+  return <AddTo title={w.title} places={placesOf(w).offered} busy={busy} quiet onPick={(t) => void pick(t)} />;
+}
+
+function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; busy: boolean; quiet?: boolean; level: "h3" | "h4"; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
+  const [size, setSize] = useState<WidgetSize>(w.defaultSize);
+  const [look, setLook] = useState<PreviewLook>("glass");
+  const { onHome, inTopbar, inSidebar, offered } = placesOf(w);
+  const does = inPlaceLine(w.preview);
+  const pre = prerequisite(w);
   const sizes = ORDER.filter((s) => w.sizes.includes(s));
   return (
     <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} data-rest-scope="" draggable={w.placements.includes("sidebar")}
@@ -186,9 +206,8 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
   const place = async (w: GalleryWidget, t: Target, size: WidgetSize) => {
     setBusy(true);
     try {
-      // Home says it itself, with Undo.
-      if (t === "home") keepWidget({ app: w.appId, widget: w.widget }, w.title);
-      else toast(await placeWidget({ widget: w, target: t, size }));
+      const said = await putWidget(w, t, size);
+      if (said) toast(said);
       onPlaced?.();
     } catch (e) { toast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };

@@ -329,7 +329,13 @@ function tellRecordsChanged(ev: MiniEvent) {
   if (ev.type !== "portal.collab.ops") return;
   const at = RECORDS_ROOM.exec(String((ev.target as { id?: unknown } | undefined)?.id ?? ""));
   if (!at) return;
-  const event = { type: "records.changed", at: ev.at, app: at[1], table: at[2] };
+  tellMinisOwn({ type: "records.changed", at: ev.at, app: at[1], table: at[2] });
+}
+/** `widget.changed`, for the Dashboard: a widget it shows was read again, so it takes what Mini has now. Which one, never what it says. */
+function tellWidgetChanged(ev: MiniEvent) {
+  if (ev.type === "widget.changed" && typeof ev.appId === "string" && typeof ev.widget === "string") tellMinisOwn({ type: ev.type, at: ev.at, app: ev.appId, widget: ev.widget });
+}
+function tellMinisOwn(event: MiniEvent) {
   for (const c of frames.values()) if (c.ready && c.appId.startsWith("dev.mini.") && c.eventSubs.has(event.type)) post(c, { type: "host.event", event });
 }
 
@@ -337,6 +343,7 @@ function tellRecordsChanged(ev: MiniEvent) {
 export function forwardHostEvent(ev: MiniEvent) {
   notePageOwner(ev);
   tellRecordsChanged(ev);
+  tellWidgetChanged(ev);
   let redacted: MiniEvent | null = null;
   for (const c of frames.values()) {
     if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;
