@@ -77,8 +77,9 @@ import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, Shell
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
-import type { SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
+import type { RecordFields, RecordSet, SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
+import type { Looked, RecordCard, RecordRef } from "./recordCard";
 import type { PagesInto, RowsInto } from "./pageDrop";
 import type { CarriedFile, FilesInto } from "./fileDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
@@ -1265,6 +1266,18 @@ export type BridgeMessage =
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
   | { mini: 1; type: "shared.pick"; id: string; title?: string }
   | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
+  // `mini.shared.set` (one of Mini's own apps → shell): change fields of a record that a made app shares with the workspace. The shell writes
+  // it as the person, and refuses any other app. `expect`: only while the record still says this. `was`: what to set to take it back.
+  | { mini: 1; type: "shared.set"; id: string; app: string; key: string; fields: RecordFields; expect?: RecordFields }
+  | ({ mini: 1; type: "shared.set.result"; re: string } & RecordSet)
+  // `mini.shared.look` and `find` (one of Mini's own apps → shell): how records that made apps share are now, as a card shows them, or the ones
+  // that a few words find. The shell reads them as the person; `looked: null` for any other app. `shared.changed` (shell → app): someone wrote in
+  // a table this view asked about; without `app`, any of them may be another one now.
+  | { mini: 1; type: "shared.look"; id: string; items: RecordRef[] }
+  | { mini: 1; type: "shared.looked"; re: string; looked: Looked[] | null }
+  | { mini: 1; type: "shared.find"; id: string; query: string; limit: number }
+  | { mini: 1; type: "shared.found"; re: string; found: { records: RecordCard[]; missed: boolean } | null }
+  | { mini: 1; type: "shared.changed"; app?: string; keys?: string[] }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
   // `rows` (additive, sent only when it is so): it takes other rows of Mini's sidebar too, any app's or those of the apps named.

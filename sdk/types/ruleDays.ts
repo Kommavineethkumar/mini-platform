@@ -71,3 +71,5 @@ export function spanWords(e: Each, day: string): string {
   if (e.each === "month") return e.day > 15 ? local(day, { month: "long" }) : local(dayPlus(day, -e.day), { month: "long" });
   return e.each === "workday" ? dayLong(day) : `The ${e.each === "two" ? "two weeks" : "week"} to ${dayShort(day)}`;
 }
+/** How long after the day a rule runs: "the next day", "2 weeks later". */
+export const inDays = (n: number): string => (n === 0 ? "the same day" : n === 1 ? "the next day" : n % 7 === 0 ? (n === 7 ? "a week later" : `${n / 7} weeks later`) : `${n} days later`);

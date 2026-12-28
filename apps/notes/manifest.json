@@ -5227,7 +5227,7 @@
       "key": "labsQuickInsert",
       "type": "boolean",
       "title": "Labs: Type / to add",
-      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date, a record from an app your team made and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

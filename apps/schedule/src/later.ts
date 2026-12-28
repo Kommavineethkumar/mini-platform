@@ -32,8 +32,9 @@ export const TemplatesDialog = laterPart(() => import("./TemplatesDialog").then(
 export const DeletedDialog = laterPart(() => import("./DeletedDialog").then((m) => m.DeletedDialog));
 export const ReadyForDialog = laterPart(() => import("./ReadyForDialog").then((m) => m.ReadyForDialog));
 export const AppDatesDialog = laterPart(() => import("./AppDatesDialog").then((m) => m.AppDatesDialog));
+export const MoveDateDialog = laterPart(() => import("./MoveDateDialog").then((m) => m.MoveDateDialog));
 export const ImportDialog = laterPart(() => import("./ImportDialog").then((m) => m.ImportDialog));
 
 // Tests draw these and look at once; read one by one, since some lead to each other. One that a test cannot read says so when it is
 // drawn. Left out of the build.
-if (import.meta.env.MODE === "test") for (const part of [EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog, ImportDialog]) await part.ready().catch(() => {});
+if (import.meta.env.MODE === "test") for (const part of [EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog, MoveDateDialog, ImportDialog]) await part.ready().catch(() => {});

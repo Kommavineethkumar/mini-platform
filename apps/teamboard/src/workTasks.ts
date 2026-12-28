@@ -1,12 +1,12 @@
 // Linked work through the Board's actions. The way back: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has
-// it open can say so; and every shape of one canvas board that is on a task, in one read (`teamboard.work.linked.v1`). A note, a canvas, a session, one of its cards or an event is asked about by name (`from`); without a name, an app asks
+// it open can say so; and every shape of one canvas board that is on a task, in one read (`teamboard.work.linked.v1`). A note, a canvas, a session, one of its cards or an event is asked about by name (`from`), and so is a shared record of a made app; without a name, an app asks
 // about a thing of its own, and which app that is comes from Mini alone. The way in: the item a new task is made from
 // (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the links and the
 // board, each as the person asking.
 import { assigneeKind } from "./core";
 import type { BoardData } from "./core";
 import type { Actor } from "@mini/sdk/worker";
-import { NO_LINKS, WORK_APPS, WORK_PER_BOARD, isAddWorkApp, isSameWork, linkOf, linksByTask, readBack, readWork, stored } from "./linkedWork";
+import { NO_LINKS, WORK_APPS, WORK_PER_BOARD, isAddWorkApp, isSameWork, linkOf, linksByTask, readBack, readWork, stored, wayTo } from "./linkedWork";
 import type { Work } from "./linkedWork";
 import { allLinks, privateThing } from "./privateWork";
 import type { AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
@@ -41,7 +41,7 @@ export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown
     throw refuse("Only Schedule can ask which tasks an event is on.", "forbidden");
   }
   const read = isAddWorkApp(from) ? readBack(from, back) : null;
-  if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas, creative or schedule, and "back" the view params that open the item there.');
+  if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas, creative, schedule or made, and "back" the view params that open the item there, or for made {app, key} of the record.');
   return { from, back: read };
 }
 
@@ -59,8 +59,8 @@ export function workGiven(input: unknown, app?: string): Work | undefined {
   if (input === undefined) return undefined;
   const keys = typeof input === "object" && input !== null ? Object.keys(input) : [];
   const work = keys.length === 3 ? readWork(input) : null;
-  if (!work || !isAddWorkApp(work.from) || work.from === "schedule") throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
-  if (app !== undefined && WORK_APPS[work.from].id !== app) throw Object.assign(new Error('"work" must be an item of the app that asks.'), { code: "forbidden" });
+  if (!work || !isAddWorkApp(work.from) || work.from === "schedule") throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there; or from made, with {app, key} of a shared record.'), { code: "invalid_input" });
+  if (app !== undefined && wayTo(work).id !== app) throw Object.assign(new Error('"work" must be an item of the app that asks.'), { code: "forbidden" });
   return work;
 }
 

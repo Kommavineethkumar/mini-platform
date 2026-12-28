@@ -34,6 +34,24 @@ it("forwards an untagged lag notice to ready subscribed frames", () => {
   expect(other.postMessage).not.toHaveBeenCalled();
 });
 
+it("tells Mini's own apps that asked which app's shared records changed, and nothing about them", () => {
+  const add = (appId: string, itemId: string, asked: string) => {
+    const win = fakeWin(), r = registerFrame({ itemId, appId, win, hostOrigin: HOST, handler: vi.fn() });
+    regs.push(r); markReady(r.ctx); r.ctx.eventSubs.add(asked);
+    return win;
+  };
+  const schedule = add("dev.mini.schedule", "s", "records.changed"), quiet = add("dev.mini.notes", "n", "visibility"), made = add("local.other", "o", "records.changed");
+  const ops = (id: string) => ({ type: "portal.collab.ops", at: 7, target: { kind: "room", id }, data: { ops: "[{\"id\":\"leads:a\"}]", user: "u2" } });
+  forwardHostEvent(ops("local.crm/k3y9k3y9.t-leads"));
+  expect(schedule.postMessage.mock.calls.map(([m]) => m)).toEqual([{ mini: 1, type: "host.event", event: { type: "records.changed", at: 7, app: "local.crm", table: "leads" } }]);
+  // A room that holds no table of records says nothing.
+  for (const id of ["local.crm/board", "dev.mini.schedule/events", "core/starters", ""]) forwardHostEvent(ops(id));
+  expect(schedule.postMessage).toHaveBeenCalledTimes(1);
+  // One that did not ask, and one that is not Mini's own.
+  expect(quiet.postMessage).not.toHaveBeenCalled();
+  expect(made.postMessage).not.toHaveBeenCalled();
+});
+
 it("tracks Remote interest across subscriptions, reloads and frame removal", () => {
   const send = vi.spyOn(hostEvents, "setRemoteEventInterest");
   const remoteFrame = (itemId: string) => {

@@ -26,6 +26,7 @@ import { launcherUndoId } from "./launch";
 import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules";
 import { BROUGHT_IN } from "./broughtIn";
 import { JOINED_FROM } from "./joined";
+import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
 import { type YoursIo, type YoursPage, yoursSource } from "./yours";
@@ -425,11 +426,12 @@ ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
-- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and add beside "fields" "moved": {"mobile": "phone: text"} (new name: old name and old type): it keeps its values. Another type keeps every value that fits it.
+- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". No settings in a table, no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and add beside "fields" "moved": {"mobile": "phone: text"} (new name: old name and old type): it keeps its values. Another type keeps every value that fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand?, history? } or null: a record's page has the buttons Comment for open() and, where given, "Hand over" for hand() and History for history(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
+- A record's page has the buttons of mini.comments("leads", id) -> { count, open(), hand?, history? } or null: "Comment", "Hand over", "History"; and of mini.links("leads", id) -> { task, approval, board?(), approve?() } or null: "Add to the Board" and "Ask for approval", beside task.column and approval.state ("asked", "approved", "changes"). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+${MADE_LINKS_BUILD_TEXT}`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -1014,7 +1016,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
-export const recordStoreSource = (): string => `((h,p,q)=>(${kvRecordStore.toString()})(h,p,q,(${timesHere.toString()})))`;
+export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
 export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}${tables.some((t) => t.repeats) ? `,(${repeatRules.toString()})()` : ""})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -1047,6 +1049,8 @@ export interface RecordStore {
   handOver?(table: string, ids: readonly string[], to: string): void;
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
+  /** What Mini's own apps have on one shared record: its task on the Board, and whether it was approved. Null while the records are private. */
+  links?(table: string, id: string): RecordLinksHere | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
@@ -1077,6 +1081,13 @@ export interface RecordStore {
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
+/** What `mini.links` gives (sdk/js/src/teamRecordsPage.ts `PageLinks`): `board` opens the task or adds one, `approve` asks a teammate; missing where this person cannot. */
+export interface RecordLinksHere {
+  task: { title: string; column: string; done: boolean; who?: string } | null;
+  approval: { state: "asked" | "approved" | "changes"; by: string; to?: string[]; note?: string } | null;
+  board?(): void;
+  approve?(): void;
+}
 /** What a person may do with shared records: `manage` is to say who can do what (docs/design/builder-team-data.md). */
 export type May = "add" | "edit" | "remove" | "manage";
 
@@ -1157,11 +1168,14 @@ type CapHost = {
   share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[]; read?(value: unknown): Record<string, unknown> | null }>): Promise<RecordStore>;
 } | null;
 
+/** Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device. */
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean };
+
 /**
- * Records in the app's own storage, one key each. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
+ * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
  * the worker has none, and writes with calls of its own. `here` puts the times of a shared record on this person's clock.
  */
-export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
+export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, team?: string, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere): Omit<RecordStore, "load"> & { load(table: string, keep?: (saved: unknown) => unknown): Promise<unknown[]>; shared(always?: boolean): Promise<SharedReader | null> } {
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
   /** Everything under a key prefix, with its key. `keep` takes what it needs of each as it comes: a worker has little room. */
   const rows = async (start: string, keep: (saved: unknown) => unknown = (v) => v): Promise<[string, unknown][]> => {
@@ -1182,19 +1196,30 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
   return {
     load: async (table, keep) => (await rows(`${prefix}${table}:`, keep)).map(([, v]) => v),
     /**
-     * While shared records are what this person uses: how to read the copy of them on this device. Null otherwise. For what
-     * runs with no page and so has no way to the workspace itself. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
+     * While shared records are what this person uses: how to read them. Null otherwise; `always` reads them for someone who has not
+     * opened the app since a teammate shared them, too. For what runs with no page: the workspace is asked first (`collab.room`,
+     * which only reads), and the copy on this device answers while it cannot. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
      */
-    shared: async () => {
-      const at = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
-      if (typeof at !== "string" || !at) return null;
-      return async (table) => {
+    shared: async (always) => {
+      const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      const at = typeof mark === "string" ? mark : "";
+      if (!at && !(always && team)) return null;
+      let copies = 0;
+      const read = async (table: string): Promise<unknown[]> => {
+        const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch(() => null)) as { live?: unknown; entries?: unknown } | null | undefined) : null;
+        if (room?.live === true && Array.isArray(room.entries)) {
+          return (room.entries as Array<{ id?: unknown; value?: unknown; at?: unknown } | null>).flatMap((e) =>
+            e && typeof e.id === "string" && e.value && typeof e.value === "object" && !Array.isArray(e.value) ? [{ ...e.value, id: e.id, updatedAt: typeof e.at === "number" ? e.at : 0 }] : []);
+        }
+        copies += 1;
+        if (!at) return [];
         const start = `${at}${table}/e/`;
         return (await rows(start)).flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
+      return Object.assign(read, { live: () => copies === 0 });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
@@ -2013,6 +2038,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return isSample(t.name, id) ? null : (store?.comments?.(t.name, nowId(t.name, id)) ?? null);
         },
+        links: (name: unknown, id: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return store?.links?.(t.name, nowId(t.name, id)) ?? null;
+        },
         // For Mini's own part that opens records (openRecord.ts).
         missing: (name: unknown, id: unknown) => {
           const t = byName(String(name));
@@ -2165,9 +2195,12 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
   return { type: "object", properties };
 }
 
-/** The table in the words of its declaration, for an app that offers it to the person: Recipes ("When a customer is added", apps/recipes/src/made.ts).
- *  `elsewhere`: the fields that hold a record of another app. They read as its name; only the app itself can choose another. */
-const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
+/**
+ * The table in the words of its declaration, for an app that offers it to the person (sdk/js/src/madeRecords.ts): Recipes' "When a customer
+ * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window. `elsewhere`: the
+ * fields that hold a record of another app. They read as its name; only the app itself can choose another.
+ */
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.
@@ -2202,27 +2235,29 @@ function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, u
 }
 
 /** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
-export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[]): Record<string, unknown>[] {
+export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[], team?: string): Record<string, unknown>[] {
   return tables.flatMap((t) => {
     const ids = recordActionIds(ns, t.name);
     const fields = Object.fromEntries(given(t).map((f) => [f.name, fieldSchema(tables, f)]));
     const required = t.fields.filter(mustGive).map((f) => f.name);
     const which = { type: "string", minLength: 1, maxLength: 200, description: `The ${t.one}: its id from ${ids.list}, or its exact ${titleWords(t)} when only one has it` };
     const record = recordSchema(t);
+    // The Agent reads this before it picks: once the records are the workspace's the plain change is refused, and the person's OK to it was for nothing.
+    const instead = team ? ` When the ${t.many} are shared with the workspace, ${ns}.${t.name}.change-shared.v1 does it.` : "";
     return [
       {
         id: ids.list,
         title: `List ${t.many} in ${app}`,
-        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.`,
+        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
         input: listInput(tables, t),
-        output: { type: "object", "x-record": recordWords(t), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: how fresh they are" } } },
+        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace, and whether they may be older ones" } } },
         sideEffect: "none",
         handler: "worker",
       },
       {
         id: ids.add,
         title: `Add ${an(t.one)} to ${app}`,
-        description: `Keeps a new ${t.one} in ${app}. It shows there at once.`,
+        description: `Keeps a new ${t.one} in ${app}. It shows there at once.${instead}`,
         input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
@@ -2232,7 +2267,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
       {
         id: ids.update,
         title: `Change ${an(t.one)} in ${app}`,
-        description: `Changes the fields given and leaves the rest of the ${t.one} as it is.`,
+        description: `Changes the fields given and leaves the rest of the ${t.one} as it is.${instead}`,
         input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         sideEffect: "local",
@@ -2334,9 +2369,11 @@ export interface RecordWorkerConfig {
   app: string;
   /** The action that takes back what the person just added (launch.ts). */
   undo: string;
+  /** The key its shared records are kept under (team.ts). Absent for an app that cannot share. */
+  team?: string;
 }
 
-export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string): RecordWorkerConfig {
+export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string, team?: string): RecordWorkerConfig {
   return {
     tables: [...tables],
     ids: Object.fromEntries(tables.map((t) => [t.name, recordActionIds(ns, t.name)])),
@@ -2350,6 +2387,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     others: OTHERS_PREFIX,
     app,
     undo: launcherUndoId(ns),
+    ...(team ? { team } : {}),
   };
 }
 
@@ -2363,7 +2401,7 @@ type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 /** The worker's side of the tables: list, add, update, remove and import over the same keys the page uses. Serialised into worker.js. */
 export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, takeRows: typeof rowTaker): Record<string, Handler> {
   const table: Record<string, Handler> = {};
-  const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix);
+  const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, undefined, cfg.team);
   const mayChange = async (ctx: WorkerCtx, t: TableSpec, verb: "change" | "remove") => {
     if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Open ${cfg.app} to add or change them. The Agent does it with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
   };
@@ -2468,9 +2506,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const q = given(input);
       const shared = await storeOf(ctx).shared();
       const rows = reader(ctx, shared);
-      const fresh = shared ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
       const linked = await rows.linked(linkedTo);
       const own = (await rows.whole(t.name)).map((r) => tools.work(t, r));
+      const fresh = shared ? { note: `These ${t.many} are shared with the workspace.${shared.live() ? "" : ` This is how they were the last time ${cfg.app} was open on this computer.`}` } : {};
       const rowsOf = (name: string) => tools.over(linked.get(name) ?? none);
       if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1, ...fresh };
       const find = tools.text(q.find ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);

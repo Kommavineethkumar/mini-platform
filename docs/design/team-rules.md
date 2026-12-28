@@ -19,6 +19,14 @@ One thing that starts it, and one to three things to do.
 
 A team's [request forms](request-forms.md) put a label on what they bring in, so a rule for added tasks with that label sees to requests, and one for tasks nobody takes to the requests nobody has picked up.
 
+**Apps the team made in Builder** take part when they share their records ([made-app-links.md](made-app-links.md)). Nobody writes code for it.
+
+- **It starts when** a record is added to one of the app's tables, or when one of its choices or yes/no fields becomes a value: *When a lead in Pipeline becomes Won, add the task "Send the contract" for Priya.*
+- **It can** add a record to a table, with values for its fields, or set a field of the record the rule is about. For a task that was made of a record, that is the record's field. What is added is named after the item when no title is given.
+- The other steps work for a record too: a task links back to it in its notes, a comment is written in the app's own comments on it, and it can go on the shelf or to somebody. A person in it, by a field that names one, can be told or get the task.
+- Records belong to the workspace, so what starts with a record or adds one is offered in the workspace and not in a project. A project's rule can still set the record of its task.
+- The rule keeps the app's and the table's words. Somebody who does not have the app reads the rule as it is, and that it waits for the app; it changes nothing for them. A field or an option that is gone is named.
+
 What does not go together is not offered: only a task has a column or a label, and a hand-over does not hand over again.
 
 It has no name to type: the rule in words is its name, with the names columns and people have now. A rule whose column, person, milestone or table is gone says so, and so does one that adds tasks on a board where every new task needs a field that the board does not fill in: a rule cannot know what to put there. Up to 20 in one place.
@@ -60,13 +68,14 @@ The words of a comment are the team's, not theirs, so it starts with "Team rule:
 - **Not for what was done before.** A rule sees to what is done after it was set, changed or switched on.
 - **By the last word.** Somebody who presses "Looks good" and then "Needs changes" said the second. One who takes the answer back said neither. An item that left the shelf again was not put there.
 - **Not about private things.** What is done in Vault, Capital, Spending, Keep in touch and Sysmon starts no rule.
-- **Not in a flood.** 20 runs a minute at most, and it says so.
+- **Not in a flood.** 20 runs a minute at most, and it says so. More than ten records of one table that would start a rule within a moment, as when a list is brought in, are left alone, with one line that says so.
+- **Records: by who wrote them, in one go.** A rule writes a record under a session of its own (`team-rule-…`), and no Mini starts a rule from such a change, whichever computer it reaches. So a rule never sets off a rule, also not by way of the task that goes with the record. A record that goes to a value and straight back to what it was did not become it. An example that came with the app starts nothing.
 
 ## Seeing it, and stopping it
 
 - The person who set it off reads a notice with **Undo** and **Show rules**.
 - **What they did** lists the last 100 runs of a month (more are remembered for a day, so that nothing is done twice): the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
-- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, takes off the label and the day it set, takes out the look back while nobody has written in it and the question while nobody has answered, and takes it off the shelf if the rule put it there and nobody wrote a line on it. A task it had made of a poll is no longer listed there, so one can be made again. What was written and who an item was handed to stay, because they were read. So does a move out of the finished column: that a task is finished is for a person to say. When Mini cannot reach the team, what is left can be taken back later.
+- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, takes off the label and the day it set, takes out the look back while nobody has written in it and the question while nobody has answered, and takes it off the shelf if the rule put it there and nobody wrote a line on it. A task it had made of a poll is no longer listed there, so one can be made again. A record it added is removed, and a field it set gets its old value, unless somebody has changed that since. What was written and who an item was handed to stay, because they were read. So does a move out of the finished column: that a task is finished is for a person to say. When Mini cannot reach the team, what is left can be taken back later.
 - Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch. Only their own word counts for it, the Portal lets nobody else change it, and this device remembers it too.
 - Each rule says who added it, and who changed or switched it last by the Portal's word.
 - Whoever may only look, and guests, read the rules and what they did, and have no controls.
@@ -77,14 +86,16 @@ The words of a comment are the team's, not theirs, so it starts with "Team rule:
 - A note or an event a rule makes for a task is linked on that task's card, the way one made there by hand is. Nobody is invited: everybody who has the place sees it. The time is on the clock of whoever set it off.
 - A step that needs an app this person has switched off does not go through, and says so.
 - An item whose app keeps its own discussion (a Canvas board) can start a rule, but nothing is written on it from here.
+- A task that a rule adds for a record leads back to it, and does not go along with its status: that is for the task somebody made of it by hand.
+- To know what a record was before, a Mini reads the tables that rules name soon after it opens. A change made in those first seconds can be missed.
 
 ## Where it is
 
 Two core rooms (`sdk/types/coreRoom.ts`), with the Portal's rules for who may write:
 
-- `rules`: `rule-<id>` holds `{v, when, does, on, by, pos}`, with `v: 2` when it is for one label or one app, so that a Mini from before this does not run it for all; `off-<userId>` holds a person's own switch and counts only when the Portal says they wrote it.
+- `rules`: `rule-<id>` holds `{v, when, does, on, by, pos}`, with `v: 2` when it is for one label or one app, or starts with a record, so that a Mini from before this does not run it for all; `off-<userId>` holds a person's own switch and counts only when the Portal says they wrote it.
 - `ruleruns`: `run-<hash>` holds `{v, rule, words, item, steps, state, who}`. `who` must be the one who wrote it. The Mini that writes a run takes out what is old.
 
 A rule from a newer Mini that says something this one does not know is shown, can be switched off, and does not run here: a rule with a part left out would do something else than the team said.
 
-Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesOwed.ts` (what is still to be looked at), `teamRulesLate.ts` (tasks that are late, due soon, standing still or that nobody takes), `teamRulesTime.ts` with `sdk/types/ruleDays.ts` (a day that comes), `teamRulesEnds.ts` (goals and polls), `teamRulesJoined.ts` (who joined), `teamRulesRows.ts` (rows in tables), `teamRulesAlready.ts` (what is so already when a rule is written), `teamRulesMake.ts` (notes, events, look backs and questions), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.
+Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesOwed.ts` (what is still to be looked at), `teamRulesLate.ts` (tasks that are late, due soon, standing still or that nobody takes), `teamRulesTime.ts` with `sdk/types/ruleDays.ts` (a day that comes), `teamRulesEnds.ts` (goals and polls), `teamRulesJoined.ts` (who joined), `teamRulesRows.ts` (rows in tables), `teamRulesAlready.ts` (what is so already when a rule is written), `teamRulesMake.ts` (notes, events, look backs and questions), `teamRulesRecords.ts` with `teamRulesRecordSteps.ts` and `sdk/types/ruleRecords.ts` (records of apps the team made), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `teamRulesRecords.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.

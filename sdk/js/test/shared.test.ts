@@ -206,3 +206,47 @@ describe("choosing one of the team's items", () => {
     for (const bad of [null, "x", {}, { ...item, link: "https://a.example" }, { ...item, link: 4 }, { ...item, title: "" }, { ...item, app: undefined }]) expect(parsePickedItem(bad)).toBeNull();
   });
 });
+
+describe("records of made apps, for a card", () => {
+  const ref = { app: "dev.mini.made-crm", key: "record:leads:r1" };
+  const record = {
+    ...ref, appName: "Sales", title: "Acme", kind: "Lead", dates: [{ label: "Call", day: "2026-12-30", time: "09:30" }],
+    status: { field: "status", value: "New", label: "New", done: false, choices: [{ label: "New", value: "New", done: false }, { label: "Won", value: "Won", done: true }] },
+  };
+
+  it("asks how they are, and keeps of the answer only what a card shows", async () => {
+    const { mini, shell } = await readyMini(), looked = mini.shared.look([ref]);
+    await tick(5);
+    const ask = shell.fromApp.find((m) => m.type === "shared.look");
+    expect(ask).toMatchObject({ items: [ref] });
+    shell.send({ type: "shared.looked", re: ask?.id, looked: [{ ...ref, is: "here", record: { ...record, notes: "Budget is 40" } }, { ...ref, is: "soon" }, { app: "x", key: "y", is: "gone" }] });
+    expect(await looked).toEqual([{ ...ref, is: "here", record }]);
+  });
+
+  it("asks nothing for none, and says null when Mini refuses", async () => {
+    const { mini, shell } = await readyMini();
+    expect(await mini.shared.look([])).toEqual([]);
+    expect(shell.fromApp.some((m) => m.type === "shared.look")).toBe(false);
+    const looked = mini.shared.look([ref]), found = mini.shared.find({ query: "acme" });
+    await tick(5);
+    shell.send({ type: "shared.looked", re: shell.fromApp.find((m) => m.type === "shared.look")?.id, looked: null });
+    shell.send({ type: "shared.found", re: shell.fromApp.find((m) => m.type === "shared.find")?.id, found: null });
+    expect([await looked, await found]).toEqual([null, null]);
+  });
+
+  it("finds them by words, and hears when one was changed until it stops", async () => {
+    const { mini, shell } = await readyMini(), found = mini.shared.find({ query: "ac", limit: 5 }), heard: unknown[] = [], stop = mini.shared.onRecords((c) => { heard.push(c); });
+    await tick(5);
+    const ask = shell.fromApp.find((m) => m.type === "shared.find");
+    expect(ask).toMatchObject({ query: "ac", limit: 5 });
+    shell.send({ type: "shared.found", re: ask?.id, found: { records: [record, { ...record, title: "" }], missed: true } });
+    expect(await found).toEqual({ records: [record], missed: true });
+    shell.send({ type: "shared.changed", app: ref.app, keys: [ref.key, 4] });
+    shell.send({ type: "shared.changed" });
+    await tick(5);
+    stop();
+    shell.send({ type: "shared.changed" });
+    await tick(5);
+    expect(heard).toEqual([{ app: ref.app, keys: [ref.key] }, {}]);
+  });
+});

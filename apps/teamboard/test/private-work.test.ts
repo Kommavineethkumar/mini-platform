@@ -5,6 +5,7 @@ import type { KvStore } from "../src/personal";
 import { FULL_PRIVATE, PRIVATE_PER_BOARD, allLinks, appNames, changePrivate, faceOf, insidePath, isPrivate, keyOf, openAny, privateKey, privateLinkOf, readPrivate, sharedToo, withPrivate, type PrivateLink, type PrivateWork } from "../src/privateWork";
 import { UNREADABLE, readTaskLink, taskLinkParams, thingIn, thingSent } from "../src/taskLinks";
 import { readArrival } from "../src/arrive";
+import { readRecords, recordAsks, recordSaid } from "../src/recordsNow";
 
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Mini's name for the workspace folder
 const WS = "${workspace}";
@@ -158,5 +159,38 @@ describe("an event that is on a task both ways", () => {
     expect([...allLinks(new Map([["t1", [team]]]), [mine("t1", "e1"), other, elsewhere])]).toEqual([["t1", [other, team]], ["t2", [elsewhere]]]);
     expect(sharedToo(mine("t1", "e1"), [team])).toBe(true);
     for (const [w, there] of [[mine("t1", "e2"), [team]], [mine("t1", "e1"), [mine("t1", "e1")]], [mine("t1", "e1"), undefined], [link("t1", { ...FILE, back: { view: "main", params: { path: "e1" } } }), [team]]] as const) expect(sharedToo(w, there)).toBe(false);
+  });
+});
+
+describe("a record of a made app", () => {
+  const RECORD: Work = { from: "made", title: "Acme", back: { app: "local.leads", key: "record:leads:r1" } };
+  const MINE: PrivateWork = { app: "local.leads", title: "Acme", back: { view: "main", params: { sharedItem: "record:leads:r1" } } };
+  it("that its app shares is everyone's; anything else of that app stays with the person", () => {
+    expect(send("local.leads", { sharedItem: "record:leads:r1" })).toEqual({ ok: true, work: { ...RECORD, title: "Thing" } });
+    for (const params of [{ table: "leads", record: "r1" }, { sharedItem: "mine:r1" }, { sharedItem: "record:leads:r1", more: 1 }]) {
+      const read = send("local.leads", params);
+      expect(read.ok && isPrivate(read.work), JSON.stringify(params)).toBe(true);
+    }
+    const other = readTaskLink({ intent: "task.link", from: "local.leads", data: { title: "Thing", back: { view: "list", params: { sharedItem: "record:leads:r1" } } } });
+    expect(other.ok && isPrivate(other.work)).toBe(true);
+  });
+  it("is one row when the board shares it and the person linked it too, and shows its app by the name it has now", () => {
+    const shared = linkOf("t1", RECORD, 5);
+    if (!shared) throw new Error("no link");
+    expect(sharedToo(MINE, [shared])).toBe(true);
+    expect(sharedToo({ ...MINE, app: "local.crm" }, [shared])).toBe(false);
+    expect(allLinks(new Map([["t1", [shared]]]), [link("t1", MINE)]).get("t1")).toEqual([shared]);
+    expect(faceOf(RECORD, appNames([{ id: "local.leads", name: "Sales leads" }]))).toEqual({ app: "local.leads", icon: "box", name: "Sales leads" });
+  });
+  it("says what its app says of it, and that it is gone only when the workspace itself was read", () => {
+    const shared = linkOf("t1", RECORD, 5), mine = link("t1", { ...MINE, app: "local.crm" }), file = link("t1", FILE);
+    if (!shared) throw new Error("no link");
+    const links = [shared, mine, file], item = { key: "record:leads:r1", title: "Acme Ltd", kind: "Lead", state: { label: "Won", tone: "ok" } };
+    expect(recordAsks(links)).toEqual([{ app: "local.leads", keys: ["record:leads:r1"] }, { app: "local.crm", keys: ["record:leads:r1"] }]);
+    const now = readRecords(new Map<string, unknown>([["local.leads", { items: [item], live: true }], ["local.crm", { items: [], live: true }]]), links);
+    expect([...now]).toEqual([[shared.key, { title: "Acme Ltd", stands: "Won", done: true }], [mine.key, "gone"]]);
+    expect([...now.values()].map((n) => recordSaid(n, { name: "Leads" }))).toEqual(["Won · Leads", "No longer in Leads"]);
+    // From a copy, from nobody, or in no shape Board knows: nothing is said.
+    for (const answer of [{ items: [], live: false }, { items: [] }, { items: "x", live: true }, null]) expect(readRecords(new Map([["local.leads", answer]]), links).size, JSON.stringify(answer)).toBe(0);
   });
 });

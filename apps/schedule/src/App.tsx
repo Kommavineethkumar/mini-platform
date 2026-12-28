@@ -11,7 +11,7 @@ import { DATES_LIMITS } from "@mini/sdk/dates";
 import { addToProject, askTheAgent, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY } from "@mini/kit/src/rowStops";
-import { EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog } from "./later";
+import { EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog, MoveDateDialog } from "./later";
 import type { Doing, EventDialogProps, QueuedEditCheck, SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import { withWayBack } from "./openTogether";
@@ -175,8 +175,8 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
-import { pickedSaid, rangeAround, undoOf } from "./appDates";
-import { useAppDates } from "./useAppDates";
+import { movedItem, pickedSaid, rangeAround, undoOf, type PutAt } from "./appDates";
+import { useAppDates, type Changed } from "./useAppDates";
 import { whenSaid } from "./taskBlocks";
 import { awayDraft, duringSaid, eventsDuring } from "./duringDate";
 import { DateMenu, DATE_MENU_WIDTH, DuringLine } from "./DateMenu";
@@ -505,6 +505,7 @@ export function App() {
   /** "Repeat a week" (Labs): its dialog is open. */
   const [repeating, setRepeating] = useState(false);
   const [pickingApps, setPickingApps] = useState(false);
+  const [movingItem, setMovingItem] = useState<string | null>(null);
   const [dateMenu, setDateMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** "Where the week went" (Labs): its dialog is open. */
   const [wentOpen, setWentOpen] = useState(false);
@@ -740,7 +741,6 @@ export function App() {
   useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
   useEffect(() => { if (!labs.workHours) { setHoursOpen(false); setHoursKept(null); } }, [labs.workHours]);
   useEffect(() => { if (!labs.repeatWeek) setRepeating(false); }, [labs.repeatWeek]);
-  useEffect(() => { if (!labs.appDates) setPickingApps(false); }, [labs.appDates]);
   useEffect(() => { if (!labs.dateTime && !labs.dateDone) setDateMenu(null); }, [labs.dateTime, labs.dateDone]);
   // It is about the week on screen, so it goes with it.
   useEffect(() => { if (!labs.weekWent || view !== "week") setWentOpen(false); }, [labs.weekWent, view]);
@@ -1044,7 +1044,10 @@ export function App() {
     [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus(BY_KEY);
   }, [anchor, going]);
   // "Dates from your apps" (Labs): what the apps the person picked have on these days (appDates.ts).
-  const appDates = useAppDates(labs.appDates && room ? room : null);
+  // The dates of the team's own apps stand here for everyone once somebody puts them here; that needs no switch.
+  const appDates = useAppDates({ place: room, own: labs.appDates, room });
+  const teamDates = appDates.team, offersTeamDates = teamDates.apps.length > 0 && (teamDates.canChange || teamDates.on.size > 0 || teamDates.failed);
+  useEffect(() => { if (!labs.appDates && !offersTeamDates) setPickingApps(false); }, [labs.appDates, offersTeamDates]);
   const overlays = useMemo<OverlayItem[]>(
     () => only || byLabel ? [] : [...withoutPutHere(gathered?.items ?? [], stored).filter((i) => i.source !== "app" && shownSources[i.source] && (i.source !== "notes" || labs.noteTodos)), ...appDates.items].filter((i) => !q || i.title.toLowerCase().includes(q)),
     [gathered, stored, shownSources, labs.noteTodos, appDates.items, q, only, byLabel],
@@ -2512,7 +2515,7 @@ export function App() {
   const openItem = (it: OverlayItem, at?: HTMLElement) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
-    if (at && (offersTime(it) || canFinish(it))) {
+    if (at && (offersTime(it) || canFinish(it) || canMove(it))) {
       const r = at.getBoundingClientRect();
       setDateMenu({ id: it.id, x: Math.max(0, Math.min(r.left, window.innerWidth - DATE_MENU_WIDTH)), y: r.bottom + 4 });
       return;
@@ -2533,13 +2536,45 @@ export function App() {
   /** Not the line "3 more from Chores", a date that is over, or while there is nowhere to keep the time: those open the app. */
   const offersTime = (it: OverlayItem) => labs.dateTime && planWhere !== null && blocksRead && isAhead(it, now) && appDates.items.some((i) => i.id === it.id);
   /** "Tick off from Schedule" (Labs): what its app lets a person mark done from here. */
-  const canFinish = (it: OverlayItem) => labs.dateDone && !!it.done && appDates.items.some((i) => i.id === it.id);
+  const canFinish = (it: OverlayItem) => !!it.done && (it.team ? true : labs.dateDone) && mayChange(it.done) && appDates.items.some((i) => i.id === it.id);
+  /** A record the team shares is changed as the person: not by someone who may only look. */
+  const mayChange = (how: { action: string } | { record: string }) => !("record" in how) || mini.collab.teamScope?.()?.capabilities.canWrite === true;
+  const canMove = (it: OverlayItem) => !!it.move && mayChange(it.move);
+  /** Says that a date was changed in its app, with the way back. */
+  const sayChanged = (said: string, back: Extract<Changed, { ok: true }>["back"], backSaid: string) => {
+    const place = scheduleContext();
+    undoOffered("screen");
+    dateUndo.current = { until: Date.now() + UNDO_KEY_MS, run: async () => {
+      const r = await back();
+      if (scheduleContext() !== place) return;
+      if (r.ok) toast(backSaid); else setNotice(`That could not be taken back: ${r.why}`);
+    } };
+    if (typeof mini.ui.toast === "function") mini.ui.toast(said, UNDO); else setSpoken(`${said}.`);
+  };
+  const moveDate = async (it: OverlayItem, to: PutAt) => {
+    const place = scheduleContext();
+    setNotice(null); setInfo(null);
+    const r = await appDates.move(it, to);
+    if (!r || scheduleContext() !== place) return;
+    const name = cut(it.title, 60), at = (r.ok && r.at) || movedItem(it, to);
+    if (r.ok) sayChanged(`Moved “${name}” to ${itemWhen(at)} in ${overlayApp(it)}`, r.back, `“${name}” is back where it was`);
+    else setNotice(`“${name}” was not moved: ${r.why}`);
+  };
+  const itemWhen = (it: OverlayItem) => (it.start !== undefined && it.end !== undefined ? whenSaid({ start: it.start, end: it.end }, now, hour12) : daySaid(it.day));
   const finish = async (it: OverlayItem) => {
     const { done, open: { app } } = it, place = scheduleContext();
     if (!done || finishing.current) return;
     finishing.current = true;
     setNotice(null); setInfo(null);
     try {
+      if ("record" in done) {
+        const r = await appDates.set(app, done.record, done.set);
+        if (scheduleContext() !== place) return;
+        if (!r.ok) { setNotice(`${overlayApp(it)} could not do that: ${r.why}`); return; }
+        appDates.refresh(app);
+        sayChanged(`${done.said} in ${overlayApp(it)}: ${cut(it.title, 60)}`, r.back, `Taken back in ${overlayApp(it)}: ${cut(it.title, 60)}`);
+        return;
+      }
       const back = undoOf(await mini.call<unknown>(done.action, done.input ?? {}), appDates.acts(app));
       if (scheduleContext() !== place) return;
       appDates.refresh();
@@ -2557,7 +2592,8 @@ export function App() {
   };
   const mineIn = (span: Span) => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me));
   const mineBusy = (span: Span): Span[] => [...mineIn(span).map((o) => o.value), ...legsIn(span)];
-  const menuItem = dateMenu && (labs.dateTime || labs.dateDone) ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
+  const menuItem = dateMenu ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
+  const movingOne = movingItem ? appDates.items.find((i) => i.id === movingItem) : undefined;
   const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now, hours ?? undefined);
   const menuTimes = menuItem && offersTime(menuItem) ? timesFor(menuItem) : null;
   const keepHour = async (it: OverlayItem, at: Span) => {
@@ -3116,7 +3152,7 @@ export function App() {
   const moreGroups = useMenuGroups("schedule-more");
   /** The line of labels has the way to edit them, so the menu has it only while that line is not there. Before the first label, which is made on an event, there is nothing to edit. */
   const labelRow = labels.kept.labels.length > 0 && (view === "river" || !(byLabel || drawn.some((o) => labels.of(o.eventId))));
-  const moreRows = offered.length + 1 + [labelRow, clashing.length > 0, labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + 1 + [labelRow, clashing.length > 0, labs.appDates || offersTeamDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   /** The person's own switch for reminders, also in Schedule's settings. */
   const switchRemind = async () => {
@@ -3626,14 +3662,14 @@ export function App() {
                 sub={unavailable ? "Not available here" : s === "board" && checkingTasks ? "Checking…" : undefined}>{OVERLAY_LABEL[s]}</MenuItem>
             );
           })}
-          {labs.appDates && <MenuItem icon="grid" onClick={() => { setMoreAt(null); setPickingApps(true); }}
-            sub={pickedSaid((appDates.apps ?? []).filter((a) => appDates.picked.includes(a.appId)).map((a) => a.appName))}>Dates from your apps…</MenuItem>}
+          {(labs.appDates || offersTeamDates) && <MenuItem icon="grid" onClick={() => { setMoreAt(null); setPickingApps(true); }}
+            sub={pickedSaid((appDates.apps ?? []).filter((a) => appDates.picked.includes(a.appId) || (teamDates.on.has(a.appId) && teamDates.apps.includes(a) && !teamDates.hidden.includes(a.appId))).map((a) => a.appName))}>{labs.appDates ? "Dates from your apps…" : "Dates from your team’s apps…"}</MenuItem>}
           {unavailableTasks && <MenuItem icon="refresh" onClick={() => moreRow(retryTasks)}>Retry Tasks due</MenuItem>}
           {portfolio.applies && <>
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
-          {(offered.length > 0 || labs.appDates || portfolio.applies) && <MenuSep />}
+          {(offered.length > 0 || labs.appDates || offersTeamDates || portfolio.applies) && <MenuSep />}
           {labelRow && <MenuItem icon="tag" onClick={() => moreRow(() => setLabelsOpen(true))}>Labels…</MenuItem>}
           <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${usualWords ?? remindsOf}`}</MenuItem>
           {(view === "week" || view === "day" || view === "month") && <MenuSep />}
@@ -3942,6 +3978,8 @@ export function App() {
             taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : (o) => (o.private || scope.kind === "personal" ? doneOnCard(spent, o) : null)}
             onOpen={(id) => { const goes = restOpen && rest.ghosts.find((g) => g.id === id); if (goes) { toRow(goes.eventId); return; } if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
+            canMoveItem={canMove}
+            onMoveItem={(it, to) => void moveDate(it, to)}
             onOpenDay={days.length > 1 ? openDay : undefined}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
@@ -4022,9 +4060,11 @@ export function App() {
       {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes}
         during={eventsDuring(menuItem, mineIn, now)} onOpenEvent={openDuring} onAway={sayAway(menuItem)} onShowDays={() => setAnchor(Math.max(todayStart, dayFromKey(menuItem.day) ?? todayStart))}
         onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
+        onMove={canMove(menuItem) ? () => setMovingItem(menuItem.id) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
       {daysAway.open && !open && (() => { const list = awayList(daysAway.open.event.id); return list && <AwayDialog {...list} onTell={tellAway(list.view)} onClose={() => daysAway.setOpen(null)} />; })()}
-      {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
+      {movingOne && canMove(movingOne) && <MoveDateDialog key={movingOne.id} item={movingOne} onMove={(to) => void moveDate(movingOne, to)} onClose={() => setMovingItem(null)} />}
+      {pickingApps && (labs.appDates || offersTeamDates) && <AppDatesDialog dates={appDates} own={labs.appDates} place={place} now={now} onClose={() => setPickingApps(false)} />}
       {catching && catchShown && (
         <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}
           onOpenEvent={(o) => { closeCaught(); openOccurrence(o); }} />

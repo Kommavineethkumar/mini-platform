@@ -50,7 +50,7 @@ export function handedOver(n: OrgNotification, me: string | undefined): Handed |
 }
 
 /** An item's "I have this" in its discussion, as `haveBody` writes it. */
-const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
+export const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
 export interface Outcome { came: "taken" | "returned" | "retaken" | "finished" | "looked" | "help" | ProgressKind; /** What they wrote with it, for the row. */ note: string }
 /** How a task goes, as its holder told `me` in one press: the row says the kind, so only what they added is left. */
 function toldOf(body: string, me: string): Outcome | null {

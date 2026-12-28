@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, Waiting, agoInline, useMakesRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, aboutTeam, askedOfNew, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
+import { RULES_MAX, aboutTeam, askedOfNew, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, waitsFor, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
 import { useRowMotion, useSettleBelow } from "../pages/common/hooks";
 import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
@@ -23,6 +23,7 @@ import { TEAMBOARD_APP } from "../state/inboxLogic";
 import { focusFrontView } from "./focusReturn";
 import { LookOnly } from "./LookOnly";
 import { AnswerFields } from "./QuestionAnswers";
+import { RecordStepFields, RecordWhenFields, withTable } from "./RuleRecordFields";
 import { RulesTake } from "./RulesTake";
 import "./rules.css";
 
@@ -32,9 +33,10 @@ export function RulesDialog() {
 }
 
 /** What a rule that was just saved or switched on is for. */
-const onFor = (w: When): string => (w.on === "time" ? `The rule is on, and first runs on ${firstDay(w)}` : `The rule is on, for ${w.on === "free" ? "tasks nobody takes" : w.on === "reached" ? "goals that are reached" : w.on === "closed" ? "polls that close" : w.on === "joined" ? "whoever joins" : w.on === "row" ? (w.where ? "rows that say so" : "rows that are added") : startsByDay(w.on) ? (w.on === "still" ? "tasks that stand still" : `what becomes ${w.on === "late" ? "late" : "due soon"}`) : "what is done"} from now on`);
+const onFor = (w: When): string => (w.on === "time" ? `The rule is on, and first runs on ${firstDay(w)}` : `The rule is on, for ${w.on === "free" ? "tasks nobody takes" : w.on === "reached" ? "goals that are reached" : w.on === "closed" ? "polls that close" : w.on === "joined" ? "whoever joins" : w.on === "row" ? (w.where ? "rows that say so" : "rows that are added") : w.on === "record" ? `what happens in ${w.app.name}` : startsByDay(w.on) ? (w.on === "still" ? "tasks that stand still" : `what becomes ${w.on === "late" ? "late" : "due soon"}`) : "what is done"} from now on`);
 
 /** The first thing to do in the dialog, for the keyboard, when what it was on is gone. */
+const waits = (app: string): string => `${app} is not in your Mini, or does not share its records, so this waits for a teammate who has it.`;
 const FIRST = ".rules-list h3, .rules-ideas button, .rules-add";
 function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   const { scope } = it, did = !!it.did;
@@ -87,15 +89,18 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
     const all = choices(read.place, form.was), made = ruleOf(form.draft, all), here = made && found?.what === JSON.stringify(made) ? found.tasks : [], changed = !sameDraft(form.draft, form.from);
+    const away = made && waitsFor(made, read.place.made), lack = made && !form.was ? missingIn(made, all) : null;
     const inWords = made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words.";
     return (
       <Dialog class="rules" title={form.was ? "Change this rule" : `A rule for ${place}`} width={600} typed={changed} onClose={busy ? undefined : closeRules} footer={<>
         <Button onClick={back} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy || !made || (!!form.was && !changed && !(too && here.length))} onClick={() => made && void act(async () => { const kept = await keepRule(scope, made, form.was); if (too && here.length) void doForThese(scope, kept.id, here); return kept; }, form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
+        <Button kind="primary" disabled={busy || !made || !!lack || (!!form.was && !changed && !(too && here.length))} onClick={() => made && void act(async () => { const kept = await keepRule(scope, made, form.was); if (too && here.length) void doForThese(scope, kept.id, here); return kept; }, form.was ? "Rule changed" : onFor(made.when), `[data-rule="$"] h3`)}>{busy ? "Saving…" : "Save rule"}</Button>
       </>}>
         <div ref={box}>
           <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
           <p class="rules-says">{inWords}</p>
+          {lack && <p class="rules-hint">{lack}</p>}
+          {away && <p class="rules-hint">{waits(away)}</p>}
           {/* Heard once a name is typed, not again for each of its letters. The box below comes a moment later, so it is told as well. */}
           <SaidWhenSettled text={made && here.length ? `${inWords} Below, you can have it done once for ${alreadyWords(made, here.length)}.` : inWords} />
           {made && !read.off && form.was?.on !== false && <Already scope={scope} rule={made} was={form.was} board={board} place={all} runs={read.runs} busy={busy} found={here} on={too} onFound={setFound} onChange={setToo} />}
@@ -179,7 +184,7 @@ function Already({ scope, rule, was, board, place, runs, busy, found, on, onFoun
 }
 
 function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rule; place: Place; last?: Run; me: string; may: boolean; busy: boolean; onTurn: (on: boolean) => void; onChange: () => void }) {
-  const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), still = rule.newer ? null : missingIn({ when: rule.when, does: [] }, place), gone = still ?? (rule.newer ? null : missingIn(rule, place));
+  const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), still = rule.newer ? null : missingIn({ when: rule.when, does: [] }, place), gone = still ?? (rule.newer ? null : missingIn(rule, place)), away = rule.newer ? null : waitsFor(rule, place.made);
   // Who added it is what the rule says; who changed it last is what the Portal says.
   const changed = rule.changedBy === rule.by.id ? "" : rule.changedBy === me ? "you" : place.people.find((p) => p.id === rule.changedBy)?.name ?? "somebody who has left";
   return (
@@ -190,6 +195,7 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
       </div>
       <p>{rule.by.id && rule.by.id === me ? "You added this" : `Added by ${place.people.find((p) => p.id === rule.by.id)?.name ?? rule.by.name}`}{changed ? `, last changed by ${changed}` : ""}{last ? `. Last ran ${agoInline(last.at)}` : ""}{rule.on && rule.when.on === "time" ? `. Next on ${firstDay(rule.when)}` : ""}</p>
       {rule.newer && <p>It does not run in this Mini until you update it.</p>}
+      {away && <p>{waits(away)}</p>}
       {gone && <p class="rules-gone">{gone} {still ? "This rule does nothing now." : "That part does not go through."}</p>}
       {may && !rule.newer && <div class="rules-acts"><Button size="sm" kind="ghost" label={`Change the rule: ${words}`} disabled={busy} onClick={onChange}>Change</Button></div>}
     </li>
@@ -198,11 +204,12 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
 
 /** What can be done about a run: see the task it added and the look back it started, and take it all back. */
 function Acts({ run, scope, children }: { run: Run; scope: CollabScope; children: ComponentChildren }) {
-  const made = (kind: "look" | "task" | "ask") => (run.state === "undone" ? undefined : run.steps.map((s) => s.back).find((b) => b?.kind === kind) as { id: string } | undefined)?.id, look = made("look"), task = made("task"), ask = made("ask");
-  return look || task || ask || children ? <div class="rules-acts">
+  const made = (kind: "look" | "task" | "ask") => (run.state === "undone" ? undefined : run.steps.map((s) => s.back).find((b) => b?.kind === kind) as { id: string } | undefined)?.id, added = run.state === "undone" ? undefined : run.steps.map((s) => s.back).find((b) => b?.kind === "record"), look = made("look"), task = made("task"), ask = made("ask");
+  return look || task || ask || added || children ? <div class="rules-acts">
     {look && <Button size="sm" kind="ghost" onClick={() => { closeRules(); openLooks(scope, { at: look }); }}>Open the look back</Button>}
     {ask && <Button size="sm" kind="ghost" onClick={() => { closeRules(); openPolls(scope, { at: ask }); }}>Open the question</Button>}
     {task && <Button size="sm" kind="ghost" onClick={() => openOr({ app: TEAMBOARD_APP, key: task }, "The task", scope)}>Open the task</Button>}
+    {added?.kind === "record" && <Button size="sm" kind="ghost" onClick={() => openOr(added, "What it added", scope)}>Open what it added</Button>}
     {children}
   </div> : null;
 }
@@ -246,9 +253,12 @@ const WHEN: { name: string; of: { value: On; label: string }[] }[] = [
   { name: "Your team", of: [{ value: "joined", label: "Somebody joins" }, { value: "reached", label: "A goal is reached" }, { value: "closed", label: "A poll closes" }, { value: "row", label: "A row is added to a table" }] },
   { name: "Anything your team shares", of: [{ value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" }, { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" }] },
 ];
+/** Only where an app made in Builder shares its records with the whole workspace: anybody else has nothing to choose there. */
+const WHEN_RECORD: (typeof WHEN)[number] = { name: "Your team’s own apps", of: [{ value: "record", label: "A record is added or changed in an app" }] };
 const THEN: { value: Do; label: string }[] = [
   { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" }, { value: "ask", label: "Ask everybody a question" },
   { value: "note", label: "Start a note" }, { value: "event", label: "Put a time on the Schedule" },
+  { value: "record", label: "Add a record in an app" }, { value: "set", label: "Change the record in its app" },
 ];
 type Option = { value: string; label: string };
 const need = (value: string, options: Option[], ask: string): Option[] => (options.some((o) => o.value === value) ? options : [{ value, label: ask }, ...options]);
@@ -271,6 +281,9 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
   const labels = labelsOf(board);
   const tables = tableChoices(place), under = underChoices(place, draft.table);
   const sets = setChoices(place, labels, draft.label);
+  const made = !!place.made?.length, whenAll = (made && place.whole) || draft.on === "record" ? [...WHEN, WHEN_RECORD] : WHEN;
+  const mayDo = (kind: Do, now: Do): boolean => stepsFor(draft.on).includes(kind) && (kind === now || (kind === "record" ? made && !!place.whole : kind !== "set" || made));
+  const whoever = startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : draft.on === "row" ? "Whoever wrote it" : "Whoever did it";
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
   // Another step comes in under the ones there are, one taken out fades, and what a step asks for pushes the next ones down.
   useRowMotion(list, draft.steps.map((s) => String(s.key)), { selector: "li[data-step]", layout: [draft.on, ...draft.steps.map((s) => s.do)].join() });
@@ -279,8 +292,8 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
     <div class="rules-form">
       <fieldset class="rules-when" disabled={busy}>
         <legend>When</legend>
-        <select class="inp" aria-label="What starts the rule" aria-describedby={START_SAYS} value={draft.on} disabled={busy} onChange={(e) => onChange(withOn(draft, e.currentTarget.value as On))}>
-          {WHEN.map((w) => <optgroup key={w.name} label={w.name}>{w.of.filter((o) => o.value !== "row" || tables.length > 0 || draft.on === "row").map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
+        <select class="inp" aria-label="What starts the rule" aria-describedby={START_SAYS} value={draft.on} disabled={busy} onChange={(e) => { const on = e.currentTarget.value as On, to = withOn(draft, on); onChange(on === "record" && !to.records ? withTable(to, place) : to); }}>
+          {whenAll.map((w) => <optgroup key={w.name} label={w.name}>{w.of.filter((o) => o.value !== "row" || tables.length > 0 || draft.on === "row").map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
         </select>
         {(draft.on === "moved" || isStanding(draft.on)) && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
         {isStanding(draft.on) && <Select ariaLabel="For how long" value={draft.still} options={stillChoices(draft.still)} disabled={busy} onChange={(still) => onChange({ ...draft, still })} />}
@@ -291,7 +304,8 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
           : <p class="rules-hint" id={START_SAYS}>Give the tasks a label or a milestone on the Board first. Then choose it here.</p>)}
         {draft.on === "all" && sets.length > 0 && <p class="rules-hint" id={START_SAYS}>It runs when somebody finishes the last one that is still open.</p>}
         {draft.on !== "all" && startsWithTask(draft.on) && (labels.length > 0 || draft.label) && <Select ariaLabel="Which tasks" value={draft.label} options={labelChoices(labels, draft.label)} disabled={busy} onChange={(label) => onChange({ ...draft, label })} />}
-        {draft.on !== "time" && !aboutTeam(draft.on) && !startsWithTask(draft.on) && ((place.apps?.length ?? 0) > 1 || draft.app) && <Select ariaLabel="In which app" value={draft.app} options={appChoices(place)} disabled={busy} onChange={(app) => onChange({ ...draft, app })} />}
+        {draft.on === "record" && <RecordWhenFields draft={draft} place={place} busy={busy} says={START_SAYS} onChange={onChange} />}
+        {draft.on !== "record" && draft.on !== "time" && !aboutTeam(draft.on) && !startsWithTask(draft.on) && ((place.apps?.length ?? 0) > 1 || draft.app) && <Select ariaLabel="In which app" value={draft.app} options={appChoices(place)} disabled={busy} onChange={(app) => onChange({ ...draft, app })} />}
         {draft.on === "free" && <p class="rules-hint" id={START_SAYS}>The first Mini of your team that is open then sees to it. When somebody changes the task, the days start again. A comment does not count.</p>}
         {draft.on === "joined" && <p class="rules-hint" id={START_SAYS}>It runs once for each person who is added here from now on. Somebody who may only look is left alone.</p>}
         {draft.on === "row" && <>
@@ -311,13 +325,13 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
           return (
             <li key={s.key} data-flip-key={String(s.key)} data-step={s.key}>
               <div class="rules-kind">
-                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => stepsFor(draft.on).includes(o.value))} disabled={busy} onChange={(kind) => step(s.key, { do: kind })} />
+                <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => mayDo(o.value, s.do))} disabled={busy} onChange={(kind) => step(s.key, { do: kind, ...(kind !== s.do && (kind === "record" || kind === "set") ? { sets: [], table: "" } : {}) })} />
                 {draft.steps.length > 1 && <IconButton icon="x" label={`Take out step ${i + 1}`} disabled={busy} onClick={() => { onChange({ ...draft, steps: draft.steps.filter((x) => x.key !== s.key) }); setFocus((draft.steps[i + 1] ?? draft.steps[i - 1])?.key ?? null); }} />}
               </div>
               {s.do === "task" && <>
                 <Field ariaLabel={`Name of the new task${n}`} placeholder={draft.on === "time" ? "Plan the week" : draft.on === "reached" ? "Tell everybody" : draft.on === "closed" ? "Carry out" : draft.on === "joined" ? "Read how we work" : draft.on === "row" ? "See to it" : "Check it"} value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
                 <div class="rules-pair">
-                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, ...(forNobody(draft.on) ? [] : [{ value: "who", label: startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : draft.on === "row" ? "Whoever wrote it" : "Whoever did it" }]), ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
+                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, ...(forNobody(draft.on) ? [] : [{ value: "who", label: whoever }]), ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
                   <Select label="Due" value={s.days} options={dayChoices(s.days)} disabled={busy} onChange={(days) => step(s.key, { days })} />
                 </div>
                 {place.needs && <p class="rules-hint">{askedOfNew(place.needs)} Whoever looks after the Board can give it something to start with.</p>}
@@ -347,6 +361,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
                 </div>
                 <p class="rules-hint">By the clock of whoever’s Mini does this. Others see it in their own time.</p>
               </>}
+              {(s.do === "record" || s.do === "set") && <RecordStepFields draft={draft} s={s} n={n} place={place} people={people} nobody={forNobody(draft.on)} who={whoever} busy={busy} onChange={(to) => step(s.key, to)} />}
               {(s.do === "give" || s.do === "hand") && <Select ariaLabel={`Who gets it${n}`} value={s.to} options={need(s.to, people, "Choose somebody")} disabled={busy} onChange={(to) => step(s.key, { to })} />}
               {s.do === "move" && <Select ariaLabel={`Which column it goes to${n}`} value={s.column} options={need(s.column, columns(s.column), "Choose a column")} disabled={busy} onChange={(column) => step(s.key, { column })} />}
             </li>

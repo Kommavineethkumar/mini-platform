@@ -36,6 +36,24 @@ export function withName(text: string, caret: number, from: number, word: string
   return { text: before + after, caret: before.length };
 }
 
+/** `from`, `to`: where "@Kim" or "@Kim Park" stands in the text. */
+export interface Named<P> { from: number; to: number; person: P }
+/**
+ * Whom a comment names with an "@", each time it does. The longest whole name counts first, then a first name that only one of them
+ * has. `unclear`: names that stand for more than one of these people, so for nobody.
+ */
+export function namedIn<P extends { name: string }>(text: string, people: readonly P[]): { named: Named<P>[]; unclear: string[] } {
+  const named: Named<P>[] = [], unclear = new Set<string>(), all = people.map((person) => ({ person, name: plain(person.name) })).filter((p) => p.name).sort((a, b) => b.name.length - a.name.length);
+  const begins = (at: number, name: string) => text.slice(at, at + name.length).toLowerCase() === name.toLowerCase() && !/^[\p{L}\p{N}]/u.test(text.slice(at + name.length));
+  for (const m of text.matchAll(/(^|[^\p{L}\p{N}@])@(?=[\p{L}\p{N}])/gu)) {
+    const from = m.index + (m[1] ?? "").length, whole = all.find((p) => begins(from + 1, p.name))?.name, name = whole ?? all.map((p) => first(p.name)).sort((a, b) => b.length - a.length).find((f) => begins(from + 1, f));
+    if (name === undefined) continue;
+    const who = all.filter((p) => (whole ? p.name : first(p.name)).toLowerCase() === name.toLowerCase());
+    if (who.length === 1 && who[0]) named.push({ from, to: from + 1 + name.length, person: who[0].person }); else unclear.add(name);
+  }
+  return { named, unclear: [...unclear] };
+}
+
 export interface NamePicker {
   /** Looks again at what stands before the caret, and shows, changes or hides the list. */
   look(): void;
