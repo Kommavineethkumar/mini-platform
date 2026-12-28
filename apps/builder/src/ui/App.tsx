@@ -1230,7 +1230,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           // The version before the change, run to compare with: nothing on screen is about it.
           if (aside) { const r = await smokeRun(html, signal); return { problems: r.problems, ...(r.ease ? { ease: r.ease } : {}) }; }
           // The smoke run is the "Try it out" step: the stage's checklist hears it here, where it really starts.
-          if (live()) setRunning((r) => r && { ...r, step: "checking" });
+          if (live()) setRunning((r) => r && { ...r, step: "checking", ...(/^(Reading|Writing)/.test(r.progress ?? "") ? { progress: "Trying it out…" } : {}) });
           // Build together: the stage's sketch follows each version Builder tries.
           if (tgRun && live()) { tgRun.step = "checking"; tgRun.screen = screenFor(html); pushTogether(); }
           const r = await smokeRun(html, signal);
@@ -1921,6 +1921,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       cancelPendingSave();
       if (leaving && stored.current !== leaving && hasRecentWork(leaving)) await host.store.save(leaving);
       const next = await host.store.project(id);
+      // Cut off while it was made: it opens where it stopped, with Go on, and not with its words on Start.
+      const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
       if (switchSeq.current !== seq) return;
       stored.current = next;
       setNewChat((c) => (c?.project ? c : null));
@@ -1930,9 +1932,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setSample(undefined);
       setStageData("empty");
       setAtStart(false);
-      // Cut off while it was made: it opens where it stopped, with Go on, and not with its words on Start.
-      const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
-      if (switchSeq.current !== seq) return;
       const asked = host.model && !cut ? askedArrival(next) ?? wantedArrival(next) : null;
       if (!asked) setArrival((a) => (a?.from === "agent" ? null : a));
       if (next.app || cut) setWorking(true);

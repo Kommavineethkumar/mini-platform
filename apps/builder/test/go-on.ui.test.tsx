@@ -117,6 +117,24 @@ describe("a first version that is cut off", () => {
     await vi.waitFor(async () => { await settle(); expect(root.querySelector(".bd-turn-say")?.textContent).toContain("Made a bike list."); });
     expect(w.left()).toEqual([]);
   });
+
+  it("opens from Your apps where it stopped, and an app that is made opens as ever", async () => {
+    const w = world([PLAN, { text: REPLY.slice(0, CUT), end: gone() }]), kept = w.store();
+    const other = await kept.create("Van keys");
+    await kept.save({ ...(await made()), id: other.id, projectId: other.projectId, name: "Van keys" });
+    await build(w);
+    await vi.waitFor(async () => { await settle(); expect(find("Go on")).toBeTruthy(); });
+    const open = (name: string) => act(async () => { [...root.querySelectorAll<HTMLElement>(".bd-app-open")].find((b) => b.textContent?.includes(name))?.click(); });
+    await press("Apps");
+    await open("Van keys");
+    await settle(40);
+    expect(root.querySelector(".bd-start")).toBeNull();
+    expect(find("Go on")).toBeUndefined();
+    await press("Apps");
+    await open("Lend out bikes");
+    await vi.waitFor(async () => { await settle(); expect(root.querySelector(".bd-build")?.textContent).toContain("Your app isn't finished yet"); });
+    expect(root.querySelector(".bd-start")).toBeNull();
+  });
 });
 
 describe("a change that is cut off", () => {

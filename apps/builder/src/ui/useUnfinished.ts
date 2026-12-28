@@ -68,6 +68,8 @@ export function useUnfinished(store: Pick<Store, "unfinished" | "keepUnfinished"
       },
     };
     live.current = turn;
+    // Gone on with: it runs again, so how it ended before no longer counts.
+    if (from) save();
     return turn;
   };
 
