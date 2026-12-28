@@ -33,7 +33,7 @@ export function drawMention(name: string, item: ItemLink | undefined): Component
 
 /** The name in the sentence, which opens the record. Where it can't be read, the words as they were written. */
 function RecordMention({ line }: { line: RecordLine }) {
-  const now = useContext(RecordCardsContext)?.states.get(refKey(line)), record = now?.is === "here" || now?.is === "away" ? now.record : undefined, app = appOf(line, record);
+  const now = useContext(RecordCardsContext)?.of(refKey(line)), record = now?.is === "here" || now?.is === "away" ? now.record : undefined, app = appOf(line, record);
   const name = record?.title ?? line.name ?? `A record in ${app}`, why = now ? lookedWhy(now, app) : "", state = record?.status?.label;
   const words = <><Icon name="grid" size={12} /><span>{name}</span></>, about = why || [app, state].filter(Boolean).join(" · ");
   if (now?.is === "noApp") return <span class="record-mention still" title={about}>{words}</span>;
