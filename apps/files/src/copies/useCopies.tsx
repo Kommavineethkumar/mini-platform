@@ -7,7 +7,7 @@ import { steps, type Jobs } from "../pick/useJobs";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { WORKSPACE } from "../policy";
-import { CopiesSheet } from "./CopiesSheet";
+import { CopiesSheet } from "../later";
 import { runClear, type Look } from "./run";
 
 export const COPIES_KEY = "labsCopies";

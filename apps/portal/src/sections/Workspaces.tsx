@@ -374,10 +374,11 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
                         onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
                     : p.name}
                 </div>
+                {p.sharedFrom && <div class="muted ell" style={{ fontSize: "var(--fs-meta)" }}>Shared by {p.sharedFrom}</div>}
                 {standing(p).text && <div class="muted ell" style={{ fontSize: "var(--fs-meta)", color: standing(p).late ? "var(--danger-ink)" : undefined }}>{standing(p).text}</div>}
               </div>
               <Button size="sm" kind="ghost" icon="kanban" label={`Board of ${p.name}`} onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
-              <MoreMenu label={`More for ${p.name}`} items={[
+              {!p.sharedFrom && <MoreMenu label={`More for ${p.name}`} items={[
                 { label: "Members", icon: "users", onClick: () => onOpen(p) },
                 ...(editable ? [
                   { label: "Rename", icon: "edit", onClick: () => onRename(p) },
@@ -386,7 +387,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
                     await run({ done: `${p.name} deleted` }, () => api.deleteProject(bare(p.id)), async () => { await res.reload(); await onChanged(); });
                   } },
                 ] : []),
-              ]} />
+              ]} />}
             </li>
           ))}
           {!manage && <li class="hint" role="presentation">{plural(items.length, "project")}</li>}

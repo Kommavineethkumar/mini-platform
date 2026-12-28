@@ -83,7 +83,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} shortcut={jumpKey(order, w.id)} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
-                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
+                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} sub={p.sharedFrom ? `Shared by ${p.sharedFrom}` : undefined} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
                 </div>
               ))}
             </div>

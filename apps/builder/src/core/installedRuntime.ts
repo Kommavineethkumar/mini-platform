@@ -143,6 +143,7 @@ export function installedHost(): InstalledHost {
     "events.status": [],
     "shared.info": [],
     "shared.rolesOpen": [],
+    "shared.handed": [],
   };
   const pageHeard: Array<(what: "leaving" | "back") => void> = [];
   const tellPage = (what: "leaving" | "back") => {
