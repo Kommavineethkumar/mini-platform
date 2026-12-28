@@ -194,7 +194,7 @@ export function stepsView(doc: Document, tables: readonly TableSpec[], words: Re
     const holder = doc.createElement("mini-steps"), root = holder.attachShadow({ mode: "closed" }), style = doc.createElement("style"), dialog = doc.createElement("dialog");
     const came = doc.activeElement as HTMLElement | null;
     style.textContent = [
-      ":host{all:initial}",
+      ":host{all:initial;color-scheme:inherit}",
       "dialog{box-sizing:border-box;width:min(25rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);overflow:auto;padding:var(--sp-5,20px);border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font-family:var(--font,system-ui,sans-serif);font-size:var(--fs-md,calc(14px*var(--text-scale,1)));line-height:1.45}",
       "dialog::backdrop{background:var(--scrim-modal,transparent)}",
       "h2{margin:0 0 var(--sp-4,16px);font-size:var(--fs-lg,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
