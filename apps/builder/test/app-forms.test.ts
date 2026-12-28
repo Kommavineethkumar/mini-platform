@@ -146,7 +146,7 @@ describe("what a field takes", () => {
     p.type("hours", "0", false);
     p.type("rating", "6", false);
     p.save();
-    expect([p.said("what"), p.said("rating"), p.said("hours")]).toEqual(["Give the what of the visit.", "The rating must be from 1 to 5.", "The hours must be more than 0."]);
+    expect([p.said("what"), p.said("rating"), p.said("hours")]).toEqual(["Say what.", "The rating must be from 1 to 5.", "The hours must be more than 0."]);
     expect(p.win.document.activeElement).toBe(p.at("what"));
     expect(p.$(".form-error[role=alert]").textContent).toBe("Look at the 3 fields marked above.");
     p.type("what", "Garden");

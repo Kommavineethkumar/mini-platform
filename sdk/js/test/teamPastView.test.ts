@@ -199,6 +199,10 @@ it("says a value so that two of them can be told apart", () => {
   const linked = (_: string, id: unknown) => (id === "k" ? "Kim" : "");
   expect(pastValue("", { name: "a", type: "text" }, linked)).toBe("empty");
   expect(pastValue(["x", "y"], { name: "a", type: "list" }, linked)).toBe("x, y");
+  // An app that keeps a day or a time as words is read the same way.
+  expect(pastValue("2026-12-29", { name: "a", type: "text" }, linked)).toBe(pastValue("2026-12-29", { name: "a", type: "date" }, linked));
+  expect(pastValue("2026-12-29T09:00", { name: "a", type: "text" }, linked)).toBe(pastValue("2026-12-29T09:00", { name: "a", type: "datetime" }, linked));
+  expect(pastValue("2026-12-29 or later", { name: "a", type: "text" }, linked)).toBe("2026-12-29 or later");
   expect(pastValue("k", { name: "a", type: "link", table: "people" }, linked)).toBe("Kim");
   expect(pastValue("gone", { name: "a", type: "link", table: "people" }, linked)).toBe("one that was removed");
   expect(pastValue({ name: "plan.pdf" }, { name: "a", type: "file" }, linked)).toBe("plan.pdf");

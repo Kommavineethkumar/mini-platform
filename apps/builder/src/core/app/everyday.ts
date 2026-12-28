@@ -123,8 +123,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   const optionsOf = (f) => f.more.split("|").map((x) => x.trim()), first = o.sort || "", asked = known(first.replace(/^-/, ""));
   if (first === "createdAt") sorts.push([first, "Oldest first"]);
   else if (asked && !/^(files?|list|long|yesno)$/.test(asked.type) && !sorts.some((x) => x[0] === first)) {
-    const [a, z] = asked.type === "choice" ? [optionsOf(asked)[0], optionsOf(asked).pop()] : ["A", "Z"];
-    sorts.push([first, asked.label + ", " + (dated(asked) ? ["soonest first", "latest first"] : /^(number|worked)$/.test(asked.type) ? ["lowest first", "highest first"] : [a + " to " + z, z + " to " + a])[+(first[0] === "-")]]);
+    const down = first[0] === "-", a = asked.type === "choice" ? optionsOf(asked)[0] : "A", z = asked.type === "choice" ? optionsOf(asked).pop() : "Z";
+    sorts.push([first, asked.label + (dated(asked) ? down ? ", latest first" : ", soonest first" : /^(number|worked)$/.test(asked.type) ? down ? ", highest first" : ", lowest first" : asked.type === "choice" || down ? ": " + (down ? z : a) + " → " + (down ? a : z) : ", A to Z")]);
   }
   const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   let typing = false, names = null;

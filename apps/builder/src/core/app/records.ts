@@ -1008,7 +1008,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         continue;
       }
       if (!has || blank(given[f.name])) {
-        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : `Give the ${say(f)} of the ${t.one}.`));
+        if (f.required && f.type !== "choice" && f.type !== "yesno") no(f, new Error(say(f) === t.one ? `Write what the ${t.one} is.` : say(f).endsWith("?") ? `Answer “${say(f).charAt(0).toUpperCase()}${say(f).slice(1)}”` : /^(who|what|when|where|which|why|how)\b/i.test(say(f)) ? `Say ${say(f)}.` : `Give the ${say(f)} of the ${t.one}.`));
         out[f.name] = empty(f);
         continue;
       }
