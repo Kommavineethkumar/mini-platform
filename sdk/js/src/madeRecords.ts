@@ -107,10 +107,10 @@ export const besideList = (list: string, verb: "add" | "update" | "import" | "ch
 export const tableOf = (tables: readonly MadeTable[], appId: string, table: string): MadeTable | undefined => tables.find((t) => t.appId === appId && t.table === table);
 
 /** A record that a teammate may have written, as its table says it: a field that is not of its kind reads as empty. */
-export function recordName(t: MadeTable, value: unknown): string {
+export function recordName(t: Pick<MadeTable, "title" | "one"> & Partial<Pick<MadeTable, "fields">>, value: unknown): string {
   const said = isRecord(value) ? value[t.title] : "";
   // One named by a long text goes by its words, without the marks of its headings and lists.
-  return appLine(typeof said === "string" && t.fields.some((f) => f.name === t.title && f.type === "long") ? plainLong(said) : said, 120) || `${upper(t.one)} without a name`;
+  return appLine(typeof said === "string" && t.fields?.some((f) => f.name === t.title && f.type === "long") ? plainLong(said) : said, 120) || `${upper(t.one)} without a name`;
 }
 /** What any record of a table is called, where not everyone may see which one: "A request". */
 export const anyName = (t: Pick<MadeTable, "one">): string => `${/^[aeiou]/i.test(t.one) ? "An" : "A"} ${t.one}`;
