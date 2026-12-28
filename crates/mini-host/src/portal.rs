@@ -859,9 +859,14 @@ pub fn account_tree(a: &AccountRow) -> Value {
                         "portalId": w["id"],
                         "name": w["name"],
                         "role": w["role"],
-                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| json!({
-                            "id": p["id"], "name": p["name"], "role": p["role"]
-                        })).collect::<Vec<_>>(),
+                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| {
+                            let mut project = json!({ "id": p["id"], "name": p["name"], "role": p["role"] });
+                            // Another workspace's project this one takes part in, or whom its own is shared with.
+                            for key in ["sharedFrom", "sharedWith"] {
+                                if !p[key].is_null() { project[key] = p[key].clone(); }
+                            }
+                            project
+                        }).collect::<Vec<_>>(),
                     });
                     if let Some(slug) = w["slug"].as_str() { node["slug"] = json!(slug); }
                     node
