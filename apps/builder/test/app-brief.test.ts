@@ -19,7 +19,7 @@ import {
   systemPrompt,
 } from "../src/core/app/prompt";
 import { storedBrief } from "../src/core/app/plan";
-import { ACCENTS, DEFAULT_STYLE, DENSITIES, DISPLAYS, GROUNDS, LAYOUTS, parseStyle, readStyle, SHAPES, styleLine } from "../src/core/app/look";
+import { DEFAULT_STYLE, DENSITIES, LAYOUTS, parseStyle, readStyle } from "../src/core/app/look";
 import { tryLines } from "../src/core/app/planread";
 
 const BRIEF = `APP: Tally - Count things as they happen.
@@ -68,7 +68,7 @@ function turn(model: TurnRequest["model"], extra: Partial<TurnRequest> = {}) {
 }
 
 /** The look of a new app whose plan names none (vibe/styles.ts `styleFor`). */
-const NEW_STYLE = { ...DEFAULT_STYLE, ground: "plain", shape: "soft" } as const;
+const NEW_STYLE = { ...DEFAULT_STYLE, soft: true } as const;
 
 describe("the meta-prompt", () => {
   it("tells the planner what Mini offers and how to call it, and leaves sizes and budgets to code", () => {
@@ -109,14 +109,14 @@ describe("the meta-prompt", () => {
 
   it("asks the planner for one STYLE line of table values and a LOOK in plain words, and nothing else about looks", () => {
     const text = briefSystemPrompt();
-    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}> <#rrggbb|${ACCENTS.join("|")}> <${DENSITIES.join("|")}> <${DISPLAYS.join("|")}> <${GROUNDS.join("|")}> <${SHAPES.join("|")}>`);
+    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}> <#rrggbb> <${DENSITIES.join("|")}>`);
     expect(text).toContain("LOOK: <");
     // What the person named, or the house style they work in, wins over the planner's choice (vibe/styles.ts holds it in code).
-    expect(text).toContain("When the person or their house style names one, that wins.");
-    // The example lines are ones that code reads whole.
-    const lines = [...text.matchAll(/^[\w ]+: ((?:focus|list-detail|board|dashboard|canvas) #[0-9a-f]{6} .+)$/gm)].map((m) => m[1] ?? "");
-    expect(lines.length).toBeGreaterThanOrEqual(4);
-    for (const line of lines) expect(styleLine(parseStyle(line))).toBe(line);
+    expect(text).toContain("When the person or their house style asks for another look, that wins.");
+    // The colours it is offered, one for each kind of subject, are ones that code reads.
+    const colours = [...text.matchAll(/#[0-9a-f]{6}/g)].map((m) => m[0]);
+    expect(new Set(colours).size).toBeGreaterThanOrEqual(8);
+    for (const c of colours) expect(parseStyle(`focus ${c} regular`)).toMatchObject({ accent: c });
     expect(text).not.toContain("layout, colour, size or typeface, pick the closest value");
     expect(text).not.toContain("RECIPE");
     expect(text).not.toContain("art director");

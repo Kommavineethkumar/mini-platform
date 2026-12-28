@@ -1077,7 +1077,7 @@
       "key": "labsIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from your app",
-      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Advanced › Labs."
+      "description": "After each change, Builder offers up to three improvements that fit your app, read from what it keeps, what it lacks and how much is in it, and each says why. Make it does it in one press, and one you turn down is not offered for that app again. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsTrail",

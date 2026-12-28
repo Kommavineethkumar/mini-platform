@@ -75,7 +75,7 @@ prompt to hold the budget. The person sees "Checking the app against the plan…
 
 After that check, a new app gets one **design review**. The smoke run has measured what its first screen shows, at desktop width and
 at 390 px, and the model reads that outline, the file and the brief's LOOK line against a short list of questions: is the first thing
-the largest, is the signature element there, does colour mean something, does the narrow window start with content. It answers with
+the largest, is the picture of its data there, is it calm, does the narrow window start with content. It answers with
 `@@OK` or with edit blocks for the few things that would help most. How it is held to looks only is in
 [the app kit](builder-app-kit.md#the-design-review). It costs one model call on a new app and none on a change.
 

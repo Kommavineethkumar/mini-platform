@@ -73,30 +73,31 @@ A new app also gets small tested helpers its script may call instead of writing 
 `demo`, `real`, `days`, `ticks` (kit.ts `APP_HELPERS`). The sanitiser adds the ones the script calls and does not
 declare, at the end of the script, so the app stays one file.
 
-## The newer look
+## The soft look
 
-Until 28 December 2026 every new app came out as the same white page with bordered white cards and one blue. Each part was tidy, and
-nothing said what the app was about. New apps now have a look made for their subject, from five choices the planner makes on the STYLE
-line and code turns into values:
+Every new app has the same calm look, made to go with the app icons Builder draws: a light page with the app's name as its title, white
+cards, plain headings, and one colour in soft tones. What makes the icons soft is what the page takes from them:
 
-| Choice | Words | What code does with it |
-| --- | --- | --- |
-| Accent | any `#rrggbb`, or `blue`, `teal`, `rust`, `red` | Fitted to light and dark so that text on it, and it on the page, can be read |
-| Face, for headings and large numbers | `sans`, `book`, `rounded`, `mono`, `strong` | Typefaces that every Mac, Windows and Linux computer has; nothing is loaded |
-| Ground | `plain`, `tint`, `paper`, `band` | The page and card colours, and for `band` the header's full-width colour |
-| Shape | `soft`, `crisp`, `round` | `--r-panel`, `--r-control`, `--r-field` |
-| Size | `regular`, `compact` | As before |
+| In an icon | In an app |
+| --- | --- |
+| One hue in a light, middle, strong and deep tone | `--accent-light`, `--accent-mid`, `--accent-strong`, `--accent-deep`, made from the one colour on the STYLE line (`softColours` in look.ts, in OKLCH, so no hue turns muddy) |
+| Light from the top left | A faint light on the page, and the main button, row marks and bars go from a lighter tone to a stronger one |
+| Big round corners | `--r-panel` 22px on cards, `--r-control` and `--r-field` 12px |
+| Soft depth, no outlines | A faint edge and a wide shadow in the colour's deep tone, where a grey line would be |
+| A few big solid shapes | Rings, strips and bars are thick, with round ends and no tick marks |
 
-Before its STYLE line the planner names one **signature element** (a ring that empties, a strip of the week, a wall of index cards),
-drawn from the app's own data, and says on the LOOK line what is seen first and what each colour means. `core/app/design.ts` holds that
-text, and what the writer is told about rank, rows, colour, space, states and motion.
+The STYLE line is `<layout> <colour> <regular|compact> <sans|book|rounded> soft`. The planner chooses the layout, the size and the
+colour, from a short list by subject, and changes the typeface only when the person asks. Code writes every value and fits the colour to
+light and dark, so text on it, and it on the page, can be read. `core/app/design.ts` holds what the planner and the writer are told.
 
-The kit has parts for it: `.lead-panel`, `.stat-row`, `.mark-tile`, `.two-line`, `.meter-bar`, `.notice-bar`, `.wait-row`,
-`data-tone` in seven colours and three for a state (good, warn, bad) and `data-new` for a row that was just added. Each has its light and dark colours, and each stops moving for
-people who want no motion.
+The kit has parts for it: `.lead-panel` (a light fill for the one figure or picture the app is about), `.stat-row`, `.mark-tile`,
+`.two-line`, `.meter-bar`, `.notice-bar`, `.wait-row`, `data-tone` in seven colours and three for a state (good, warn, bad) and
+`data-new` for a row that was just added. Each has its light and dark colours, and each stops moving for people who want no motion.
 
-**Apps made before it keep their look.** The kit is put into a page each time it opens, so a change to it reaches every app. The newer
-rules are therefore only in the style element of an app whose STYLE line has a ground, and every new variable falls back to the old value.
+**Which apps have it.** The kit is put into a page each time it opens, so a change to it reaches every app. The soft rules are therefore
+only in the style element of an app whose STYLE line says `soft`; an app from before it keeps its look. For part of 28 December 2026 new
+apps got a look each, with coloured bands, paper backgrounds and heavy or bookish titles. That was turned down as too loud. Those apps
+carry the words `plain`, `tint`, `paper`, `band`, `crisp` or `round`, which now all read as `soft`.
 
 ## The design review
 
@@ -117,6 +118,8 @@ language, "2 more" on a full day, a list of days where there is little room; wit
 arrow for a day or a week), `chart` (bars, a line or shares of a total, on a round axis, each value
 readable by pointer, arrow keys and screen reader), `picker` (a filter) and `undoToast`. The signatures are `HELPER_SIGNATURES`
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
+
+`finder`, which searches, filters and sorts a table, also keeps what it shows under a name: [saved views](builder-app-views.md).
 
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back

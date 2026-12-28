@@ -1,4 +1,4 @@
-// How Builder designs an app (docs/design/builder-app-kit.md, "The newer look" and "The design review"): the look a plan picks is
+// How Builder designs an app (docs/design/builder-app-kit.md, "The soft look" and "The design review"): the look a plan picks is
 // one people can read in light and dark, an app from before it stays as it was, and the review looks at what is really on the
 // screen and never changes what the app does.
 import type { ModelChunk } from "@mini/sdk";
@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { lookText } from "../src/core/app/design";
 import { designFindings, designMessages, outlineText, sameWork } from "../src/core/app/designReview";
 import { type ModelOptions, PROGRESS, runTurn, type TurnRequest } from "../src/core/app/engine";
-import { TONES } from "../src/core/app/kitLook";
-import { ACCENTS, DISPLAYS, frameFor, GROUNDS, LAYOUTS, parseStyle, readStyle, SHAPES, type Style, styleCss, styleLine, surfacesFor } from "../src/core/app/look";
+import { TONE_LIGHTS, TONES } from "../src/core/app/kitLook";
+import { ACCENTS, DISPLAYS, LAYOUTS, parseStyle, readStyle, softColours, type Style, styleCss, styleLine } from "../src/core/app/look";
 import { lookOf, planForPeople } from "../src/core/app/planread";
 import { readSeen, type Seen } from "../src/core/app/seen";
 import type { PromptMessage } from "../src/core/app/prompt";
@@ -37,58 +37,67 @@ const vars = (style: Style, theme: (typeof themes)[number]) => {
   return Object.fromEntries((block ?? "").split(";").map((d) => d.split(/:(.*)/s).slice(0, 2)));
 };
 
-describe("a look of its own", () => {
-  it("can be read on every ground, in light and dark, whatever colour the plan picks", () => {
-    for (const ground of GROUNDS)
-      for (const accent of [...ACCENTS, ...HEXES])
-        for (const theme of themes) {
-          const v = vars(parseStyle(`focus ${accent} regular sans ${ground} soft`), theme), at = `${accent} on ${ground} in ${theme}`;
-          const surfaces = v["--page"] ? [v["--page"], v["--card"]] : MINI[theme];
-          for (const s of surfaces) {
-            expect(contrast(v["--accent"], s), at).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(v["--accent"], mix(v["--accent"], s, 0.12)), `${at}, on its soft fill`).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(v["--muted"] ?? MUTED[theme], s), `${at}, small text`).toBeGreaterThanOrEqual(4.5);
-          }
-          expect(contrast(v["--on-accent"], v["--accent"]), at).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(v["--on-lead"], v["--lead"]), `${at}, the lead`).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(v["--on-lead-cta"], v["--lead-cta"]), `${at}, the button on the lead`).toBeGreaterThanOrEqual(4.5);
+describe("the soft look", () => {
+  it("can be read in light and dark, whatever colour the plan picks", () => {
+    for (const accent of [...ACCENTS, ...HEXES])
+      for (const theme of themes) {
+        const v = vars(parseStyle(`focus ${accent} regular sans soft`), theme), at = `${accent} in ${theme}`;
+        for (const s of [v["--page"], v["--card"], v["--accent-soft"]]) {
+          expect(contrast(v["--accent"], s), `${at} on ${s}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(MUTED[theme], s), `${at}, small text on ${s}`).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrast(v["--on-accent"], v["--accent"]), at).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v["--on-accent"], v["--accent-lit"]), `${at}, the lit edge of the main button`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v["--accent-deep"], v["--accent-light"]), `${at}, deep on light`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v["--accent-strong"], v["--card"]), `${at}, a bar on a card`).toBeGreaterThanOrEqual(3);
+      }
+  });
+
+  it("goes from light to deep in the app's own hue, and stays grey for a grey", () => {
+    for (const accent of ["#2b7be9", "#e2603f", "#2f9e58"] as const) {
+      const day = softColours(accent, "light"), night = softColours(accent, "dark");
+      const byDay = [day.page, day.light, day.mid, day.strong, day.deep].map(lum), atNight = [night.page, night.light, night.mid, night.strong, night.deep].map(lum);
+      expect(byDay).toEqual([...byDay].sort((a, b) => b - a));
+      expect(atNight).toEqual([...atNight].sort((a, b) => a - b));
+      const top = (hex: string) => channels(hex).indexOf(Math.max(...channels(hex)));
+      expect([day.light, day.mid, day.strong].map(top)).toEqual(Array(3).fill(top(accent)));
+    }
+    const [r, g, b] = channels(softColours("#808080", "light").strong);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(3);
+  });
+
+  it("gives each tone enough contrast as text and on its fills", () => {
+    for (const [tone, pair] of Object.entries(TONES))
+      for (const accent of HEXES)
+        for (const [at, theme] of themes.entries()) {
+          const { page, card } = softColours(accent, theme), ink = pair[at], light = TONE_LIGHTS[tone as keyof typeof TONES][at];
+          for (const s of [page, card, light, mix(light, card, 0.55), mix(ink, card, 0.12), ...MINI[theme]]) expect(contrast(ink, s), `${tone} on ${s}, ${accent} ${theme}`).toBeGreaterThanOrEqual(4.5);
         }
   });
 
-  it("gives each tone enough contrast as text and on its own fill, on every ground", () => {
-    for (const [tone, [light, dark]] of Object.entries(TONES))
-      for (const ground of GROUNDS)
-        for (const accent of HEXES)
-          for (const theme of themes) {
-            const on = surfacesFor(ground, accent, theme), fill = theme === "light" ? light : dark;
-            for (const s of on ? [on.page, on.card] : MINI[theme]) {
-              expect(contrast(fill, s), `${tone} on ${ground} ${accent} ${theme}`).toBeGreaterThanOrEqual(4.5);
-              expect(contrast(fill, mix(fill, s, 0.12)), `${tone} tag on ${ground} ${accent} ${theme}`).toBeGreaterThanOrEqual(4.5);
-            }
-          }
-  });
-
   it("is kept in the app's marker, and an app from before it says and gets nothing new", () => {
-    for (const layout of LAYOUTS) for (const display of DISPLAYS) for (const ground of GROUNDS) for (const shape of SHAPES) {
-      const style = parseStyle(`${layout} #1f6f78 compact ${display} ${ground} ${shape} @mini`);
+    for (const layout of LAYOUTS) for (const display of DISPLAYS) {
+      const style = parseStyle(`${layout} #1f6f78 compact ${display} soft @mini`);
       expect(parseStyle(styleLine(style))).toEqual(style);
-      expect(style).toMatchObject({ layout, display, ground, shape });
+      expect(style).toMatchObject({ layout, display, soft: true });
     }
     const old = parseStyle("board teal compact book");
-    expect(old).not.toHaveProperty("ground");
+    expect(old).not.toHaveProperty("soft");
     expect(styleLine(old)).toBe("board teal compact book");
-    expect(styleCss(old)).not.toMatch(/--lead|--r-|--page:|\.stat-row/);
+    expect(styleCss(old)).not.toMatch(/--accent-light|--r-|--page:|\.stat-row/);
     expect(lookText(old)).toBe("");
   });
 
-  it("is told to the writer in words, with a band's header kept small", () => {
-    const text = lookText(parseStyle("focus #c8302b compact strong band round"));
-    expect(text).toContain("#c8302b");
-    expect(text).toContain("band");
-    expect(text).toContain("very round corners");
-    expect(text).toContain("tight spacing");
-    expect(frameFor(parseStyle("focus #c8302b regular strong band round")).markup).not.toContain("lead-panel");
-    expect(frameFor(parseStyle("focus #c8302b regular strong tint round")).markup).toContain("lead-panel");
+  it("is also what an app made with a band, paper or square corners gets now", () => {
+    for (const was of ["focus #c8302b regular strong band round @mini", "list-detail #b4451f regular book paper soft", "dashboard #1f5c4a compact mono plain crisp"]) {
+      expect(parseStyle(was)).toMatchObject({ soft: true });
+      expect(styleCss(parseStyle(was))).toBe(styleCss(parseStyle(was.replace(/ (strong|mono) /, " sans ").replace(/(band round|paper soft|plain crisp)/, "soft"))));
+    }
+  });
+
+  it("is told to the writer in words", () => {
+    const text = lookText(parseStyle("focus #c8302b compact rounded soft"));
+    for (const words of ["#c8302b", "soft look", "round headings", "tight spacing"]) expect(text).toContain(words);
   });
 
   it("is in the plan a person reads", () => {
