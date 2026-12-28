@@ -91,7 +91,8 @@ export function CarryApp({ request }: { request: CarryRequest }) {
         toast(`${title} has what was changed in ${place.name}. It is version ${number} here.`, { icon: "check" });
         return;
       }
-      const uses = move && how === "another" ? same : undefined, press = `${how}${uses ? "=" : ""}`, token = (pressed.current[press] ??= newMoveToken());
+      const uses = move && how === "another" ? same : undefined, way = `${how}${uses ? "=" : ""}`, token = pressed.current[way] ?? newMoveToken();
+      pressed.current[way] = token;
       const went = await carryApp(place, now.from.context, parcel, { move, token, both: how === "both", ...(onto ? { row: onto } : uses ? { there: uses } : { another: Boolean(row) }) });
       const { made, title } = went, into = projects.find((p) => p.id === project), item = { appId: BUILDER_APP, id: `app:${made}` };
       const put = !into || addToProjectOf(place.context.workspace, into.id, { ...item, kind: "item", title, addedAt: Date.now() });
