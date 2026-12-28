@@ -125,6 +125,27 @@ describe("the script it was taken with", () => {
   });
 });
 
+it("says in plain words what work that comes back cannot do without", () => {
+  const page = today("desk"), tables = readFields(page)?.tables ?? [];
+  const less = (row: (r: (typeof tables)[number]["rows"][number]) => boolean, word = "") => applyFields(page, tables.map((t) => ({ ...t, rows: t.rows.filter(row).map((r) => (word ? { ...r, options: r.options?.filter((o) => o.word !== word) } : r)) })));
+  const says = { problem: "“Repeats” needs “Due”, and a word of “Status” for one that is finished, like Done. Keep both, or hide “Repeats” too." };
+  expect(less(() => true, "Done")).toEqual(says);
+  expect(less((r) => r.id !== "due")).toEqual(says);
+  expect(less((r) => r.id !== "repeats", "Done")).toHaveProperty("html");
+});
+
+it("work comes back under another word for done", async () => {
+  const kv = new Map<string, unknown>(), page = today("desk");
+  const got = applyFields(page, (readFields(page)?.tables ?? []).map((t) => ({ ...t, rows: t.rows.map((r) => ({ ...r, options: r.options?.map((o) => (o.word === "Done" ? { ...o, word: "Sorted out" } : o)) })) })));
+  if ("problem" in got) throw new Error(got.problem);
+  expect(tablesOf(got.html).find((t) => t.name === "requests")?.repeats).toMatchObject({ done: ["Sorted out"], open: "New" });
+  await run(kv, got.html, (t) => {
+    const { id } = t("requests").add({ request: "Test the alarm", due: "2027-01-31", repeats: "Every month" });
+    t("requests").update(id, { status: "Sorted out" });
+    expect(t("requests").next(id)).toMatchObject({ request: "Test the alarm", due: "2027-02-28", status: "New" });
+  });
+});
+
 describe("what a person did to it stays", () => {
   const was = earlier("desk", DESK), tables = readFields(was)?.tables ?? [];
   const done = (r: ReturnType<typeof applyFields>) => { if ("problem" in r) throw new Error(r.problem); return r.html; };
@@ -139,6 +160,7 @@ describe("what a person did to it stays", () => {
     expect(gainedSince(was, full, name("desk"), [full])).toBeNull();
   });
   it("leaves out work that comes back when the app no longer has the date it goes by", () => {
+    // Before there was anything that comes back, the date could be hidden.
     const less = done(applyFields(was, tables.map((t) => ({ ...t, rows: t.rows.filter((r) => r.id !== "due") }))));
     expect(gainedSince(less, today("desk"), name("desk"))?.idea.ask).toBe("Keep photos with each request");
   });

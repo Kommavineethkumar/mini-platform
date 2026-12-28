@@ -94,7 +94,7 @@ describe("the panel", () => {
     const got = await open();
     expect(button("Keep").disabled).toBe(true);
     await press("Add a field");
-    await type(field("Name of field 8"), "Birthday");
+    await type(field("Name of field 9"), "Birthday");
     await type(field("Name of field 4"), "Mobile");
     expect(root.textContent).toContain("Was Phone. What people put in stays.");
     await wait(300);
@@ -153,7 +153,7 @@ describe("the panel", () => {
     const own = html.replace("keeps(table).lines(r, about.facts)", "[]");
     const got = await open({ html: own });
     await press("Add a field");
-    await type(field("Name of field 8"), "Birthday");
+    await type(field("Name of field 9"), "Birthday");
     await press("Write it");
     expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind date.");
     expect(got.show).not.toHaveBeenCalledWith(expect.any(String));

@@ -251,9 +251,17 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
   // A first web address needs the button that opens one.
   if (next.some((t) => t.rows.some((r) => r.type === "url")) && !page.includes("function website(")) page = page.replace("\n// ---- Records ", () => `\n${WEBSITE}\n\n// ---- Records `);
   const out = declare(page, defs);
-  const wrong = readTables(out).problems[0];
+  const read = readTables(out), lost = tables.find((t) => t.repeats && t.fields.some((f) => f.repeat && fieldsLeft(out, t.name).has(f.name)) && !read.tables.find((x) => x.name === t.name)?.repeats);
+  if (lost?.repeats) {
+    const called = (name?: string) => { const f = lost.fields.find((x) => x.name === name); return f?.label ?? plainName(name ?? ""); };
+    return { problem: `“${called(lost.repeats.field)}” needs “${called(lost.repeats.date)}”, and a word of “${called(lost.repeats.status)}” for one that is finished, like Done. Keep both, or hide “${called(lost.repeats.field)}” too.` };
+  }
+  const wrong = read.problems[0];
   return wrong ? { problem: wrong } : { html: JSON.stringify(defs) === JSON.stringify(raw) && page === html ? html : out };
 }
+
+/** The fields of a table that the page shows. */
+const fieldsLeft = (html: string, table: string): Set<string> => { const d = declared(html)?.[table]; return new Set(Object.keys(d?.fields ?? {}).filter((f) => !d?.hidden?.includes(f))); };
 
 const offers = (t: TableRows | undefined): boolean => t?.offer?.on !== false;
 /** Whether what other apps can use is all that changed: that is in the declaration alone, so any page can have it done here. */
