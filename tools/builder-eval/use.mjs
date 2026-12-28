@@ -24,6 +24,7 @@ const { chromePath } = await import(pathToFileURL(join(ROOT, "tools/chrome-path.
 const cacheDir = mkdtempSync(join(tmpdir(), "builder-use-"));
 const vite = await createServer({ root: BUILDER, configFile: false, cacheDir, logLevel: "error", appType: "custom", server: { middlewareMode: true, watch: null } });
 const smokeMod = await vite.ssrLoadModule("/src/core/app/smoke.ts");
+const { readTests } = await vite.ssrLoadModule("/src/core/app/jobTests.ts");
 const { everydayLine } = await vite.ssrLoadModule("/src/core/app/flows.ts");
 let apps;
 if (argv.ready) {
@@ -33,7 +34,7 @@ if (argv.ready) {
 } else apps = positionals.map((file) => ({ id: basename(file) === "app.html" ? basename(dirname(resolve(file))) : basename(file), html: readFileSync(file, "utf8") }));
 
 const browser = await chromium.launch({ executablePath: chromePath() });
-const smoke = smokeRunner(browser, smokeMod);
+const smoke = smokeRunner(browser, smokeMod, readTests);
 const out = [];
 let next = 0;
 await Promise.all(Array.from({ length: Math.max(1, Number(argv.concurrency) || 1) }, async () => {
@@ -42,10 +43,10 @@ await Promise.all(Array.from({ length: Math.max(1, Number(argv.concurrency) || 1
     const started = Date.now();
     const r = await smoke(app.html, new AbortController().signal);
     const errors = r.problems.filter((p) => p.severity !== "warn").map((p) => p.message);
-    out.push({ id: app.id, seconds: (Date.now() - started) / 1000, errors, everyday: r.everyday ?? null });
+    out.push({ id: app.id, seconds: (Date.now() - started) / 1000, errors, everyday: r.everyday ?? null, tests: r.tests ?? [] });
     if (argv.json) continue;
     const parts = (r.everyday?.findings ?? []).map((f) => `${f.step}=${f.state}${f.note && f.state !== "works" ? ` (${f.note})` : ""}`);
-    console.log(`${app.id}: ${r.everyday ? everydayLine(r.everyday) : "did not finish"}\n    ${parts.join("; ")}${r.everyday?.idle.length ? `\n    changed nothing: ${r.everyday.idle.join(", ")}` : ""}${errors.length ? `\n    errors: ${errors.join(" | ")}` : ""}`);
+    console.log(`${app.id}: ${r.everyday ? everydayLine(r.everyday) : "did not finish"}\n    ${parts.join("; ")}${r.everyday?.idle.length ? `\n    changed nothing: ${r.everyday.idle.join(", ")}` : ""}${r.tests?.length ? `\n    its own tests: ${r.tests.map((t) => `${t.job}=${t.state}${t.state === "broken" ? ` (step ${t.at + 1}${t.missing ? ", not found" : ""})` : ""}`).join("; ")}` : ""}${errors.length ? `\n    errors: ${errors.join(" | ")}` : ""}`);
   }
 }));
 if (argv.json) console.log(JSON.stringify(out, null, 2));
