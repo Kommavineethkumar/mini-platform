@@ -1217,8 +1217,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
 }
 /** `kvRecordStore` for a page or a worker. */
 export const recordStoreSource = (): string => `((h,p,q,t)=>(${kvRecordStore.toString()})(h,p,q,t,(${timesHere.toString()})))`;
+/** What makes their long texts plain, or "null" where they have none. Whoever writes `recordTools` into an app says one of the two: its own default is only for Builder. */
+export const plainSource = (tables: readonly TableSpec[]): string => (tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null");
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
-export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${tables.some((t) => t.fields.some((f) => f.type === "long")) ? `(${plainLong.toString()})` : "null"})`;
+export const recordToolsSource = (tables: readonly TableSpec[]): string => `(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},${tables.some((t) => t.repeats) ? `(${repeatRules.toString()})()` : "null"},${tables.some((t) => t.rules) ? `(${ruleTools.toString()})()` : "null"},${plainSource(tables)})`;
 
 // ---- where records are kept --------------------------------------------------------------------------
 
