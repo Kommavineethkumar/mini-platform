@@ -128,7 +128,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   let by: { f: TableField; down: boolean } | null = null;
   let form: "" | "change" | "hand" | "delete" = "";
   /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
-  let picked: { ids: string[]; all: boolean } | null = null;
+  let picked: { ids: string[]; all: boolean; /** The screen of this window that asked for them. */ back?: () => void } | null = null;
   /** What the line under the numbers says: 0 adds them up. */
   let how = 0;
   const table = (word = "", bad = false) => {
@@ -262,7 +262,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const go = mine("remove").length;
       const others = ticked.size - change;
       const problem = io.sharing()?.problem ?? (change + go === 0 ? `You can change the ${t.many} you added. ${ticked.size === 1 ? "The ticked one is not yours" : "None of the ticked ones is yours"}.` : undefined);
-      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : `${count(total, t)}${total < all ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
+      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : `${count(total, t)}${total < all && !picked?.back ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
           change > 0 && button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }),
@@ -414,7 +414,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         const plan = bulk.remove(t, ids, may);
         const n = ids.length - plan.left.length;
         const more = [
-          plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
+          // Which records those are, and what of them is empty then.
+          ...io.tables.flatMap((o) => o.fields.map((f) => {
+            const n = f.type === "link" && f.table === t.name ? plan.moves.filter((m) => m.table === o.name && m.from?.[f.name] && m.to && !m.to[f.name]).length : 0;
+            return n > 0 && `${count(n, o)} ${are(n, "stays", "stay")}, with “${label(f)}” empty.`;
+          })),
+          !!plan.still && `${num(plan.still)} ${are(plan.still, "link to them is", "links to them are")} not yours to change and ${are(plan.still, "stays", "stay")}.`,
           plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
           io.sharing() && `${io.sharing()?.readers} loses them.`,
         ].filter(Boolean).join(" ");
@@ -567,7 +572,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         find,
         bulk.marks(t).length > 0 && !picked && button(`Find the same ${t.one} twice`, () => { first = false; twice(); })),
       bar, act, sheet,
-    ], [picked ? button("Done", () => ui.close()) : button("Back", () => {
+    ], [picked?.back && button("Back", picked.back), picked ? button("Done", () => ui.close()) : button("Back", () => {
       onChange = null;
       ui.home();
     })], true);
@@ -758,8 +763,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   };
 
   return {
-    /** `some`: the app's own list as it stands, with what it searches and how it sorts. */
-    open: (some?: SomeRecords) => {
+    /** `some`: the app's own list as it stands, with what it searches and how it sorts. `back`: another screen of this window asks. */
+    open: (some?: SomeRecords, back?: () => void) => {
       // As it was left, but with nothing ticked from before, and with nothing left over from another way in.
       const spec = some && io.tables.find((o) => o.name === some.table);
       if (spec) t = spec;
@@ -767,7 +772,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         words = "";
         by = null;
       }
-      picked = spec ? { ids: some.ids, all: false } : null;
+      picked = spec ? { ids: some.ids, all: false, ...(back ? { back } : {}) } : null;
       ticked.clear();
       form = "";
       pair = [];

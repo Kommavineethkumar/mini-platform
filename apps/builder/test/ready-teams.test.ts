@@ -1272,7 +1272,16 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#say-error")).toBe("Somebody wrote it down first: Changes, Ines Roth.");
       expect(by.text("#one-stage")).toBe("Changes to make \u00b7 Round 1");
       (win.document.getElementById("say-cancel") as unknown as HTMLElement).click();
+      // The window is closed to the page, so the test keeps it as it is made.
+      const windows: ShadowRoot[] = [], page = (win as unknown as { Element: typeof Element }).Element.prototype, attach = page.attachShadow;
+      page.attachShadow = function (how) { const made = attach.call(this, how); windows.push(made); return made; };
       await by.press("Clients"); await by.press("Change Corner Cafe"); await by.press("Remove");
+      // What goes with it is said first, in Mini's own window around a record.
+      const asked = windows.map((w) => w.querySelector("dialog[open]")).find((d) => d?.textContent?.includes("Corner Cafe"));
+      expect(asked?.textContent).toContain("Removed with it.");
+      expect(counts()).toEqual([1, 1, 1, 1]);
+      ([...(asked?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Remove all 4") as unknown as HTMLElement).click();
+      await drawn();
       expect(counts().slice(1)).not.toContain(undefined);
       expect((kept.rounds?.all() as { demo?: boolean }[] | undefined)?.every((r) => r.demo)).toBe(true);
       await by.press("Undo");
