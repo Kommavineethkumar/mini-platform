@@ -87,6 +87,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of the script between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
+| `teams.ts`, `together.ts` | The apps made for a team (below): their entries, and the part that all of them share (`together.txt`, `together-look.txt`). |
 | `launcher.ts` | What Mini's launcher shows of them. |
 | `use.ts` | What the Agent can do with them: find one, and make an app from it. |
 
@@ -109,6 +110,26 @@ colour palettes, an invoice maker (it prints with `mini.print`), shared costs an
 its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`, and `test/ready-pages-use.test.ts` uses some as a person does), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.
+
+## Made for a team
+
+Most apps can be shared; four are made for several people from the first minute. Each does a job that a team has together and that no app of
+Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
+somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
+after) and **Event day** (the plan minute by minute, with what is on now and one press to move the rest).
+
+- **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
+  sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
+- **`together.ts` puts the shared part in.** A page says `/*together*/`, `<!--together-->` and `//together` where the styles, the form and the
+  script go, and gives its tables (`TABLES`), what goes with a record that is removed (`PARTS`), the fields that hold a name (`WHO`), and the fields the app
+  sets itself (`QUIET`). It gets a form for every table, Undo over several records, people with their initials, Only mine, copying as
+  text, views by keyboard, and the widget and reminders.
+- **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
+  team and from the records, and a part nobody has says so.
+- **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
+  carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
+- **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does
 
