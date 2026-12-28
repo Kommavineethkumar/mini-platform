@@ -93,6 +93,7 @@ Mini's window reads the records for Canvas and Notes, as the person who looks (`
 `shared.look` for the ones on show, `shared.find` for a search by words, and `shared.onRecords` when one changed. No app was given a new
 permission for it, and a teammate who may not read a record is told only that.
 
+- **What it is called.** The record's name, and what it is about where it has one such field: "Ben, ThinkPad" for a loan, "Team plan, Alder Books" for a renewal. Either word finds it. Schedule says it the same way.
 - **What is kept.** The link, and the name the person chose it by. Dates, status and people are never written on the board or in the note. On
   a project's board, or in a project's note, the picker writes "A record in Sales": not everyone in a project is in the workspace.
 - **When it can't be read.** Out of reach keeps what this window last knew and says so ("Was New. Can't be read now"). No longer shared

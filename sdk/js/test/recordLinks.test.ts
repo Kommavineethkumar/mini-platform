@@ -14,6 +14,8 @@ describe("the status of a record", () => {
     expect(statusFieldOf([{ name: "size", type: "choice", options: ["S", "M"] }, { name: "urgent", type: "yesno" }])).toBeNull();
     expect(saysDone("Not done")).toBe(false);
     expect(saysDone("In_Progress")).toBe(false);
+    expect(saysDone("Renewed")).toBe(true);
+    expect(saysDone("Not renewing")).toBe(false);
   });
   it("follows the task: the same name first, then finished, new and in work", () => {
     const f = statusFieldOf([status]);

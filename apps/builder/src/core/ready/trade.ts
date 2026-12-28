@@ -272,4 +272,102 @@ function cancelBy(r) {
   },
 };
 
-export const TRADE: readonly ReadySpec[] = [stock, orders, hours, contracts];
+const accounts: ReadySpec = {
+  id: "accounts", name: "Customer accounts", icon: "growth", style: STYLES.accounts,
+  description: "The customers your team looks after: how each is doing, renewals, meetings and what to do next.",
+  tables: {
+    accounts: { one: "account", many: "accounts", title: "name", fields: { name: "text!", owner: "text", health: "choice: Good | Watch | At risk | Left", why: "text", contact: "text", about: "long" }, labels: { contact: "Who to call" } },
+    renewals: { one: "renewal", many: "renewals", title: "plan", fields: { plan: "text!", account: "link!: accounts", renewsOn: "date!", yearlyValue: "number", currency: "text", status: "choice: Not started | In talks | Renewed | Not renewing", comesBack: "repeat: renewsOn", notes: "long" }, labels: { plan: "What they buy" } },
+    followups: { one: "follow-up", many: "follow-ups", title: "what", fields: { what: "text!", account: "link: accounts", meeting: "link: meetings", who: "text", due: "date", repeats: "repeat: due", done: "yesno" } },
+    meetings: { one: "meeting", many: "meetings", title: "about", fields: { about: "text!", account: "link!: accounts", date: "date!", who: "text", said: "long" }, labels: { who: "Who was there", said: "What was said" } },
+  },
+  main: "accounts",
+  views: {
+    accounts: { kind: "list", label: "Accounts", about: "every account by its health, those at risk first", table: "accounts", search: js('(r) => [r.name, r.owner, r.why, r.contact, r.about, ...linked("meetings", "account", r.id).flatMap((m) => [m.about, m.who, m.said])]'), filters: { Owner: js("(r) => r.owner"), "Last meeting": js('(r) => (stays(r) ? (quiet(r) > 30 ? "Over 30 days ago" : "Last 30 days") : "")') }, sort: js('(a, b) => HEALTH.indexOf(a.health) - HEALTH.indexOf(b.health) || byName("name")(a, b)'), group: js("(r) => r.health"), empty: ["No accounts yet", "Add a customer you look after, then when they renew."] },
+    todo: { kind: "list", label: "Follow-ups", about: "what the team still has to do for its customers, late ones first", table: "followups", keep: js("(r) => !r.done"), search: js('(r) => [r.what, r.who, nameOf("accounts", r.account)]'),
+      filters: { Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"), empty: ["Nothing to do", "Add what you promised, with who does it and by when."] },
+    renewals: { kind: "list", label: "Renewals", about: "what renews next, by date, with what it is worth", table: "renewals", keep: js("isOpen"), search: js('(r) => [r.plan, nameOf("accounts", r.account), r.notes]'),
+      filters: { Owner: js("ownerOf") }, sort: js('byDate("renewsOn")'), group: js('(r) => (daysTo(r.renewsOn) < 0 ? "Date has passed" : daysTo(r.renewsOn) <= 90 ? "Next 90 days" : "Later")'), empty: ["No renewals yet", "Add what a customer buys, with the day it renews."] },
+    meetings: { kind: "list", label: "Meetings", about: "every meeting and call, those to come first, then the newest", table: "meetings", search: js('(r) => [r.about, nameOf("accounts", r.account), r.who, r.said]'),
+      sort: js('newestFirst("date")'), group: js('(r) => (daysTo(r.date) > 0 ? "Coming up" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No meetings yet", "Write down a call or a meeting while you still remember it."] },
+  },
+  show: {
+    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
+    renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`, !r.comesBack && "only once")'),
+      due: js("(r) => r.renewsOn"), done: js("settled"), tick: js('(r) => ({ status: settled(r) ? "In talks" : "Renewed" })'), tickWord: "Renewed" },
+    followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "accounts" && nameOf("accounts", r.account), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
+    meetings: { lead: js("(r) => leaf(r.date)"), sub: js('(r, from) => { const left = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return line(from !== "accounts" && nameOf("accounts", r.account), dateWords(r.date), r.who, left > 0 && `${left} to do`); }') },
+  },
+  pages: {
+    accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [["Renews", dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
+      lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }] },
+    meetings: { sub: js('(r) => line(nameOf("accounts", r.account), dateWords(r.date))'), facts: ["who"], texts: ["said"], lists: [{ table: "followups", by: "meeting", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing agreed yet." }] },
+  },
+  tones: { "At risk": "hot", Left: "calm" },
+  hues: { Good: HUE.green, Watch: HUE.amber, "At risk": HUE.red, Left: HUE.grey },
+  headline: js(`() => {
+  const all = rows("accounts").filter(stays), risk = all.filter((r) => r.health === "At risk").length;
+  const soon = rows("renewals").filter((r) => isOpen(r) && daysTo(r.renewsOn) <= 30).length;
+  const value = total(all, worth);
+  return line(count(all.length, "account", "accounts"), value > 0 && \`\${money(value)} a year\`, risk > 0 && \`\${risk} at risk\`, soon > 0 && \`\${count(soon, "renewal", "renewals")} in 30 days\`);
+}`),
+  helpers: js(`const HEALTH = ["At risk", "Watch", "Good", "Left"];
+const stays = (r) => r.health !== "Left";
+const settled = (r) => r.status === "Renewed";
+/** One the customer said no to counts until its day. */
+const isOpen = (r) => !settled(r) && TABLES.accounts.get(r.account)?.health !== "Left" && (r.status !== "Not renewing" || daysTo(r.renewsOn) >= 0);
+const nextOf = (account) => linked("renewals", "account", account.id).filter(isOpen).sort(byDate("renewsOn"))[0];
+const worth = (account) => total(linked("renewals", "account", account.id).filter(isOpen), (r) => r.yearlyValue);
+const ownerOf = (r) => (r.account && TABLES.accounts.get(r.account)?.owner) || "";
+/** The days since the last meeting, or since the account was added. */
+const lastMet = (account) => linked("meetings", "account", account.id).filter((m) => daysTo(m.date) <= 0).sort(newestFirst("date"))[0]?.date;
+const quiet = (account) => -daysTo(lastMet(account) || dayOf(new Date(account.createdAt)));
+const spoken = (account) => { const date = lastMet(account); return date ? \`last spoken \${dateWords(date)}\` : "not spoken yet"; };`),
+  fresh: { meetings: js("() => ({ date: today() })"), followups: js("(given) => ({ account: TABLES.meetings.get(given.meeting)?.account })"), renewals: js('() => ({ comesBack: "Every year" })') },
+  check: { renewals: js('(v) => (v.yearlyValue < 0 ? "What it is worth cannot be below zero." : "")') },
+  widget: js(`(own) => {
+  const open = own("followups").filter((r) => !r.done).sort(byDate("due"));
+  return open.length
+    ? { label: "Follow-ups", caption: \`\${open.length} to do\`, items: open.map((r) => glance(r.what, nameOf("accounts", r.account), r.due, "followups", r.id)) }
+    : { label: "Follow-ups", value: "0", caption: "Nothing to do" };
+}`),
+  reminders: js(`(own) => [...own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(r.what, nameOf("accounts", r.account)) })), ...own("renewals").filter((r) => r.status === "Not started").map((r) => {
+  const early = asDate(r.renewsOn);
+  early.setDate(early.getDate() - 60);
+  return { date: dayOf(early), set: r.updatedAt, text: \`\${line(nameOf("accounts", r.account), r.plan)} renews \${dateWords(r.renewsOn)}\` };
+})]`),
+  examples: {
+    accounts: [
+      { id: "a1", name: "Birch Dental", owner: "Amara", health: "At risk", why: "Half the team stopped using it", contact: "Elif Yilmaz, 555 0142", about: "Four practices, one desk." },
+      { id: "a2", name: "Harbour Hotels", owner: "Jonas", health: "Good", why: "", contact: "Liam Byrne" },
+      { id: "a3", name: "Cedar Bakery", owner: "Amara", health: "Watch", why: "The person who knew it best has left", contact: "Sofia Rossi, 555 0177" },
+      { id: "a4", name: "Northside School", owner: "Mei", health: "Good", why: "", contact: "Kwame Mensah", about: "Closed in the school holidays." },
+    ],
+    renewals: [
+      { plan: "Team plan, 40 seats", account: "a1", renewsOn: on(38), yearlyValue: 9600, status: "In talks", comesBack: "Every year", notes: "They ask for a lower price for the two small practices." },
+      { plan: "Team plan, 120 seats", account: "a2", renewsOn: on(150), yearlyValue: 24000, status: "Not started", comesBack: "Every year" },
+      { plan: "Starter plan", account: "a3", renewsOn: on(17), yearlyValue: 1800, status: "Not started", comesBack: "Every year" },
+      { plan: "School plan", account: "a4", renewsOn: on(83), yearlyValue: 3200, status: "Not started", comesBack: "Every year" },
+    ],
+    meetings: [
+      { id: "m1", about: "Why the desk stopped using it", account: "a1", date: on(-6), who: "Elif Yilmaz, Amara", said: "The new people were never shown how it works. Elif wants a session for each practice first." },
+      { id: "m2", about: "Look back at the quarter", account: "a2", date: on(-21), who: "Liam Byrne, Jonas", said: "All six hotels are on it. Liam would like to see hours by hotel." },
+      { id: "m3", about: "First call with the new manager", account: "a3", date: on(3), who: "Sofia Rossi, Amara", said: "" },
+      { about: "Start of term", account: "a4", date: on(-47), who: "Kwame Mensah, Mei", said: "" },
+    ],
+    followups: [
+      { what: "Set up a session for each practice", account: "a1", meeting: "m1", who: "Amara", due: on(1), done: false },
+      { what: "Send the price for two small practices", account: "a1", meeting: "m1", who: "Jonas", due: on(-1), done: false },
+      { what: "Show Liam the hours by hotel", account: "a2", meeting: "m2", who: "Jonas", due: on(5), done: false },
+      { what: "Ask how the month went", account: "a4", who: "Mei", due: on(8), repeats: "Every month", done: false },
+    ],
+  },
+  plan: {
+    who: "A small team that looks after customers they already have: customer success, account managers, an agency.",
+    features: ["Add, edit and remove accounts, renewals, meetings and follow-ups, with Undo", "Search finds what was said in a meeting too", "See the accounts at risk first, with why and when somebody last spoke to them", "Write down a meeting, and add what was agreed right there with who and by when", "See what renews next with what it is worth; a renewed one comes back a year later by itself", "Filter the accounts by who looks after them, and by who nobody has spoken to for 30 days"],
+    rules: ["Last spoken is the newest meeting up to today", "An account is worth what its open renewals say; one the customer said no to counts until its day", "The line at the top counts no account that left"],
+    widget: "what to do next for customers, soonest first", doneWhen: ["Setting a renewal to Renewed adds the next one a year later, not started", "A follow-up added on a meeting is on its account's page too"],
+  },
+};
+
+export const TRADE: readonly ReadySpec[] = [stock, orders, hours, contracts, accounts];
