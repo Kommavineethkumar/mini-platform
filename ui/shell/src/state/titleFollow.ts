@@ -6,7 +6,7 @@
 // what its own view says (the item coming up, or its title changing), never because an entry changed; it does so once for each
 // title, after a while of its own, and only if the entry still has the name it had.
 import { effect } from "@preact/signals";
-import { entryOf, indexOf, retitleDiscussion } from "./itemDiscussions";
+import { entryOf, indexOf, retitleDiscussion, talkScope } from "./itemDiscussions";
 import { showOpen } from "./peopleHere";
 import { sharedRef, sharedViews, type SharedView } from "./sharedItems";
 import { keptEntry, reachable, retitleOnShelf, shelfOf } from "./teamShelf";
@@ -23,7 +23,7 @@ interface Place {
 }
 const PLACES: Record<string, Place> = {
   shelf: { name: (v) => (shelfOf(v.scope)?.status === "ready" ? keptEntry(v)?.title : undefined), write: retitleOnShelf },
-  items: { name: (v) => (indexOf(v.scope)?.status === "ready" ? entryOf(v)?.title : undefined), write: retitleDiscussion },
+  items: { name: (v) => (indexOf(talkScope(v))?.status === "ready" ? entryOf(v)?.title : undefined), write: retitleDiscussion },
 };
 
 const says = (v: SharedView): string => JSON.stringify([sharedRef(v.scope.key, v.appId, v.key), v.title]);

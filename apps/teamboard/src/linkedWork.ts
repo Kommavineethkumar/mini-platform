@@ -1,10 +1,13 @@
 // Linked work: a note, a board, a session, a web page or an event that was added to a task ("Add to a task…" in other apps). These are the
 // links a whole team can open, so Board keeps them in a room of its own beside the board and a task itself does not change; what
 // only this person can open is privateWork.ts. Notes, Canvas, Creative and Schedule open Board with small view params under one key,
-// `addWork`; every other app sends an intent (taskLinks.ts). An event is shared only that way, because Schedule then says that everyone
+// `addWork`, and so does Mini for a shared record of an app made in Builder (`made`, docs/design/made-app-links.md); every other app sends an intent (taskLinks.ts). An event is shared only that way, because Schedule then says that everyone
 // on this board sees it; one that came by the intent may be an Only me event, so it stays private. When an event is: meetingTimes.ts. Pure: what is read, how it is kept, and the words. AddWork.tsx asks,
 // WorkLinks.tsx draws, useBoardWork.ts keeps.
 import { COLLAB_LIMITS, type Context } from "@mini/types";
+import { appNameFromId } from "@mini/types/appNames";
+import { recordOfKey } from "@mini/types/recordLinks";
+import { SHARED_PARAM, parseSharedKey } from "@mini/types/sharedItem";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { SOURCE_LIMITS, sourceKey, sourceUrl } from "@mini/sdk/source";
 
@@ -29,19 +32,24 @@ export const WORK_APPS = {
   schedule: { id: "dev.mini.schedule", name: "Schedule", icon: "cal" },
 } as const;
 export type WorkApp = keyof typeof WORK_APPS;
+/** Where a thing is from: one of Mini's own apps above, or an app that somebody made in Builder. Which one that is, its way back says. */
+export type WorkFrom = WorkApp | "made";
 /** The apps that send `addWork`, and that ask by name which tasks an item is on. */
 export const ADD_WORK_APPS = ["notes", "canvas", "creative", "schedule"] as const;
+type AddWorkFrom = (typeof ADD_WORK_APPS)[number] | "made";
 
-export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string; /** One card of the session, when the link is about that card. */ card?: string } | { url: string; quote?: string } | { eventId: string; day: string };
+export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string; /** One card of the session, when the link is about that card. */ card?: string } | { url: string; quote?: string } | { eventId: string; day: string } | MadeBack;
+/** A record that a made app shares with its workspace: the app, and the key Mini knows the record by. */
+export interface MadeBack { app: string; key: string }
 /** What a sender hands over: where it is from, one line to show, and the view params that open it again there. */
-export interface Work { from: WorkApp; title: string; back: WorkBack }
+export interface Work { from: WorkFrom; title: string; back: WorkBack }
 /** One link as kept in the room, under `workKey(task, work)`. */
 export interface StoredWork extends Work { t: "work"; v: 1; task: string; at: number }
 export interface WorkLink extends StoredWork { key: string }
 
 export const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const isApp = (v: unknown): v is WorkApp => typeof v === "string" && Object.hasOwn(WORK_APPS, v);
-export const isAddWorkApp = (v: unknown): v is (typeof ADD_WORK_APPS)[number] => ADD_WORK_APPS.some((a) => a === v);
+const isFrom = (v: unknown): v is WorkFrom => typeof v === "string" && (v === "made" || Object.hasOwn(WORK_APPS, v));
+export const isAddWorkApp = (v: unknown): v is AddWorkFrom => v === "made" || ADD_WORK_APPS.some((a) => a === v);
 const matches = (v: unknown, rule: RegExp): v is string => typeof v === "string" && rule.test(v);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -69,13 +77,21 @@ const isDay = (v: unknown): v is string => {
   const at = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === v;
 };
+const APP_ID = /^(?=.{1,100}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+export const isAppId = (v: unknown): v is string => typeof v === "string" && APP_ID.test(v);
+/** The record a made app opens for this key. Null for one of Mini's own apps, whose things have their own way back, and for any other key. */
+export function madeBack(app: unknown, key: unknown): MadeBack | null {
+  const clean = parseSharedKey(key);
+  return isAppId(app) && !app.startsWith("dev.mini.") && clean !== null && recordOfKey(clean) ? { app, key: clean } : null;
+}
 /** Words to find on a page: as the Browser reads them (`{ url, quote }`). */
 const isQuote = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= SOURCE_LIMITS.quote && !CONTROL.test(v);
 
 /** The way back, exactly as that app reads it; null for anything else, an extra key too. */
-export function readBack(from: WorkApp, v: unknown): WorkBack | null {
+export function readBack(from: WorkFrom, v: unknown): WorkBack | null {
   const b = rec(v);
   if (!b) return null;
+  if (from === "made") return only(b, ["app", "key"]) ? madeBack(b.app, b.key) : null;
   if (from === "notes") return only(b, ["noteId"]) && matches(b.noteId, NOTE_ID) ? { noteId: b.noteId } : null;
   if (from === "canvas") {
     if (!only(b, ["go", "board"])) return null;
@@ -96,15 +112,15 @@ export function readBack(from: WorkApp, v: unknown): WorkBack | null {
 
 export const readWork = (v: unknown): Work | null => {
   const r = rec(v);
-  if (!r || !isApp(r.from) || !isTitle(r.title)) return null;
+  if (!r || !isFrom(r.from) || !isTitle(r.title)) return null;
   const back = readBack(r.from, r.back);
   return back && { from: r.from, title: r.title, back };
 };
 
 export type AddWorkRead = { ok: true; id: string; work: Work } | { ok: false; id?: string; message: string };
 
-const again = (from: unknown): string => (isAddWorkApp(from) ? `Try again from ${WORK_APPS[from].name}.` : "Try again from the app you came from.");
-export const usedWords = (from: WorkApp): string => `This was already sent to Board once, so nothing was added. ${again(from)}`;
+const again = (from: unknown): string => (isAddWorkApp(from) && from !== "made" ? `Try again from ${WORK_APPS[from].name}.` : "Try again from the app you came from.");
+export const usedWords = (from: WorkFrom): string => `This was already sent to Board once, so nothing was added. ${again(from)}`;
 
 /** What a sender put in the view params. Null when it is not there at all; anything not exactly as agreed is refused in words. */
 export function readAddWork(params: unknown, now: number): AddWorkRead | null {
@@ -124,7 +140,7 @@ export const withSeen = (v: unknown, id: string): string[] => [...readSeen(v).fi
 
 /**
  * What makes two links the same thing: the note, the session (whatever it is called now), one card of it, the page (whatever
- * words on it), the event (every date of one that repeats, whichever day it was added from), or the shapes in any order on that board. So one thing is one link on a task, on every device, even when two
+ * words on it), the event (every date of one that repeats, whichever day it was added from), the record (whatever it is named now), or the shapes in any order on that board. So one thing is one link on a task, on every device, even when two
  * people add it at once.
  */
 function sameThing(w: Pick<Work, "back">): string {
@@ -133,6 +149,7 @@ function sameThing(w: Pick<Work, "back">): string {
   if ("noteId" in b) return `notes ${b.noteId}`;
   if ("session" in b) return b.card === undefined ? `creative ${b.session}` : `creative ${b.session} ${b.card}`;
   if ("eventId" in b) return `schedule ${b.eventId}`;
+  if ("key" in b) return `made ${b.app} ${b.key}`;
   return `canvas ${b.board ?? ""} ${[...new Set((b.go ?? "").split(","))].sort().join(",")}`;
 }
 export const isSameWork = (a: Pick<Work, "back">, b: Pick<Work, "back">): boolean => sameThing(a) === sameThing(b);
@@ -197,4 +214,10 @@ export async function openAt(to: OpenAt, host: OpenHost): Promise<string | null>
     return null;
   } catch { return `${name} could not be opened. Try again.`; }
 }
-export const openWork = (w: Work, host: OpenHost): Promise<string | null> => openAt({ app: WORK_APPS[w.from].id, name: WORK_APPS[w.from].name, view: "main", params: { ...w.back } }, host);
+/** The app a thing is in, and the view params that open it there: for a record, the key alone, as a teammate's link to it does. */
+export function wayTo(w: Pick<Work, "from" | "back">): { id: string; name: string; icon: string; params: Record<string, unknown> } {
+  if ("key" in w.back) return { id: w.back.app, name: appNameFromId(w.back.app), icon: "box", params: { [SHARED_PARAM]: w.back.key } };
+  // Only a record has no app of Mini's own, and it is read above.
+  return { ...WORK_APPS[w.from as WorkApp], params: { ...w.back } };
+}
+export const openWork = (w: Work, host: OpenHost): Promise<string | null> => { const { id, name, params } = wayTo(w); return openAt({ app: id, name, view: "main", params }, host); };

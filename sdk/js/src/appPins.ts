@@ -9,7 +9,7 @@
 import { parseAppPinChanged, parseAppPins, NO_APP_PINS, type AppPinChanged, type AppPinsRead, type PinWhat } from "@mini/types/appPins";
 import type { Context } from "@mini/types";
 
-export type { AppPin, AppPinChanged, AppPinsRead, PinApp, PinLook, PinOffer, PinRow, PinShow, PinWhat } from "@mini/types/appPins";
+export type { AppPin, AppPinChanged, AppPinsRead, PinApp, PinOffer, PinRow, PinShow, PinWhat } from "@mini/types/appPins";
 export interface MiniAppPins {
   /** What the page of the project in `context` shows of the team's apps, now and when that changes. Returns the stop function. */
   watch(context: Context, on: (read: AppPinsRead) => void): () => void;

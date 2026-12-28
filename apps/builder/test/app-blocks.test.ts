@@ -19,7 +19,7 @@ import { unzipStored } from "../src/core/zip";
 
 type Block = (el: Element, options: Record<string, unknown>) => void;
 interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
-interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+interface Blocks { fields(el: Element, table: string, values?: unknown, skip?: string[]): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
 
 const HOSTILE = '<img src=x onerror="window.hit=1">';
 const TABLES = {
@@ -128,6 +128,23 @@ describe("fields", () => {
     form.error("");
     expect($("[role=alert]").hidden).toBe(true);
     expect($$("[aria-invalid]")).toEqual([]);
+  });
+
+  it("leaves out what the app fills in itself, but never the title a person has to give", () => {
+    const names = () => $$("#form [name]").map((el) => el.getAttribute("name"));
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).toContain("company");
+    expect(names()).not.toContain("value");
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.company = "text";
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).not.toContain("company");
+    // Hidden in the table alone, the title stays.
+    spec.Leads.hidden = ["company"];
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {});
+    expect(names()).toContain("company");
   });
 
   it("keeps several files in one field, one after another, takes each away, and stops at twelve", async () => {
@@ -787,6 +804,9 @@ describe("what the ready-made apps call", () => {
     expect(press(upTo("all", all, row))).toEqual([100, "Show 100 more of 130", "more all"]);
     expect(press(upTo("all", all, row))).toEqual([200, "Show 30 more of 30", "more all"]);
     expect(upTo("all", all, row)).toHaveLength(230);
+    // Rows of a table: the button stands in a row of its own, as wide as the table.
+    const line = () => document.createElement("tr"), last = upTo("table", all, line as unknown as typeof row).at(-1) as HTMLElement;
+    expect([last.tagName, last.firstElementChild?.tagName, last.querySelector("td > button")?.textContent]).toEqual(["TR", "TD", "Show 100 more of 130"]);
     expect(again).toHaveBeenCalledTimes(2);
   });
 });

@@ -18,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
     await Promise.resolve();
-    const at = /\/collab\/(?:workspace|project)\/([^/]+)\/(schedule(?:-replies)?)(?:\/ops)?\?.*app_id=dev\.mini\.schedule/.exec(path);
+    const at = /\/collab\/(?:workspace|project)\/([^/]+)\/(schedule(?:-replies|-which-time)?)(?:\/ops)?\?.*app_id=dev\.mini\.schedule/.exec(path);
     if (!at) return { head: 0, entries: {} };
     const name = `${decodeURIComponent(at[1]).replace(/^acc\//, "")}/${at[2]}`;
     portal.asked.push(`${method} ${name}`);
@@ -120,4 +120,22 @@ it("asks nobody who may only look, and nobody without Schedule or while others m
   expect(everyoneAsks.value).toHaveLength(1);
   act(() => { presenting.value = true; });
   expect(everyoneAsks.value).toEqual([]);
+});
+
+it("shows the times a teammate offers, sends those that work, and takes it back", async () => {
+  const asked = [soon, soon + 2 * HOUR, soon + 26 * HOUR];
+  portal.rooms["two/schedule-which-time"] = { "q~question-1~u_asha": { value: { title: "Planning evening", kind: "meeting", people: [], length: HOUR, starts: asked, name: "Asha" }, seq: 1, by: "u_asha", at: Date.now() } };
+  await start();
+  const mine = () => [...panel().querySelectorAll<HTMLElement>('section[aria-label="Which time suits?"] [data-inbox-row]')], said = () => (portal.rooms["two/schedule-which-time"]["a~question-1~u_me"]?.value as { choices: object } | undefined)?.choices;
+  expect(words(mine()[0]).slice(0, 2)).toEqual(["Asha K asks which time suits", "Planning evening"]);
+  const times = [...mine()[0].querySelectorAll<HTMLButtonElement>("button[aria-pressed]")], send = button("Send", mine()[0]) as HTMLButtonElement;
+  expect([times.length, send.disabled]).toEqual([3, true]);
+  await click(times[0]); await click(times[2]); await click(button("Send", mine()[0]));
+  expect(said()).toEqual({ [asked[0]]: "yes", [asked[1]]: "no", [asked[2]]: "yes" });
+  expect(mine()).toHaveLength(0);
+  expect(toasts.value.at(-1)?.text).toMatch(/^You said .+ and .+ work\.$/);
+  await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
+  expect([said(), mine().length]).toEqual([undefined, 1]);
+  await click(button("None works", mine()[0]));
+  expect(said()).toEqual({ [asked[0]]: "no", [asked[1]]: "no", [asked[2]]: "no" });
 });

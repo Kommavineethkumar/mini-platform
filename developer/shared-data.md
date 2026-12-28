@@ -56,7 +56,8 @@ Another app can only name your set when its maker knew your app. Say what a row 
 
 `kind` is one plain word in the singular (`customer`, `bill`, `project`), `one` is what your app calls it, and `name` is the field that
 names a row. Then give each row its own id as `_id`, so that the reader can tell one from another and come back to it. Mini drops an `_id`
-over 200 characters. A text field that holds a record of another app says so with `"ref": "customer"`; its value is
+over 200 characters. A row that took in others (two records of one customer, made one) can list their ids as `_was`, at most 60: a
+reader that kept one of those finds this row by it. A text field that holds a record of another app says so with `"ref": "customer"`; its value is
 `<app id>/<set id>/<record id>`.
 
 Offer little. Leave out notes, addresses and anything the person would not expect another app to show.

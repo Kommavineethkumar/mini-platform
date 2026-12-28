@@ -4,7 +4,7 @@
 import type { FieldType } from "./app/records";
 import { kindOf, kindWords } from "./app/recordKinds";
 import { kindFromName } from "./kindFromName";
-import { readNumber, settleWork, takes, type Work, WORK_OPS, type WorkOp } from "./app/worked";
+import { readNumber, settleWork, takes, takesNumber, takesToday, type Work, WORK_OPS, type WorkOp } from "./app/worked";
 
 /** One word a choice can be. The id stays while the word is typed over, so a new word is known from a renamed one. */
 export interface FieldWord { id: string; word: string }
@@ -149,22 +149,24 @@ function workWrong(row: FieldRow, rows: readonly FieldRow[]): string | undefined
   if (got.wrong === "sides") return "Choose a field on one side at least.";
   const other = rows.find((r) => r.id === got.at);
   if (other?.type === "worked" && givesOf(other, rows) === undefined) return `“${by}” cannot be worked out yet, so this cannot either.`;
-  return `“${by}” does not hold ${w.op === "days until" ? "a date" : w.op === "joined with" ? "words" : "a number"}. Choose another field.`;
+  // The same field on both sides of "days after" is wrong on one of them only: the one that wants a date is said.
+  const at = idIn(w.a) === got.at && idIn(w.b) !== got.at ? "a" : "b";
+  return `“${by}” does not hold ${w.op === "joined with" ? "words" : takesToday(w.op, at) ? "a date" : "a number"}. Choose another field.`;
 }
 
-/** The words that can stand after a side: what is there decides. */
+/** The words that can stand after a first side: what is there decides. */
 export function opsFor(side: RowSide, rows: readonly FieldRow[]): readonly WorkOp[] {
-  if (side && "typed" in side) return WORK_OPS.filter((o) => takes(o)[0] === "number");
-  if (side && "today" in side) return ["days until"];
+  if (side && "typed" in side) return WORK_OPS.filter((o) => takesNumber(o, "a"));
+  if (side && "today" in side) return WORK_OPS.filter((o) => takesToday(o, "a"));
   const row = rows.find((r) => r.id === idIn(side)), gives = row && givesOf(row, rows);
-  return gives ? WORK_OPS.filter((o) => takes(o).includes(gives)) : WORK_OPS;
+  return gives ? WORK_OPS.filter((o) => takes(o, "a").includes(gives)) : WORK_OPS;
 }
-/** The rows a side can be. One that would go round in a circle is there too: what is wrong with it is said. */
+/** The rows a side can be: the first one of any word, the second one of the word that is picked. One that would go round in a circle is there too: what is wrong with it is said. */
 export const sidesFor = (row: FieldRow, rows: readonly FieldRow[], op?: WorkOp): readonly FieldRow[] =>
   rows.filter((r) => {
     if (r.id === row.id || !r.label.trim()) return false;
     const gives = givesOf(r, rows) ?? "number";
-    return (op ? [op] : WORK_OPS).some((o) => takes(o).includes(gives));
+    return op ? takes(op, "b").includes(gives) : WORK_OPS.some((o) => takes(o, "a").includes(gives));
   });
 
 /** The row with another side or word: what no longer goes with it is let go. */
@@ -172,7 +174,7 @@ export function withWork(row: FieldRow, rows: readonly FieldRow[], to: Partial<R
   const w: RowWork = { ...(row.work ?? { a: null, op: "plus", b: null }), ...to };
   const ops = opsFor(w.a, rows), op = ops.includes(w.op) ? w.op : ops[0] ?? "plus";
   const b = w.b, id = idIn(b);
-  const fits = !b || ("typed" in b ? takes(op)[0] === "number" : "today" in b ? op === "days until" : id === undefined || !rows.some((r) => r.id === id) || sidesFor(row, rows, op).some((r) => r.id === id));
+  const fits = !b || ("typed" in b ? takesNumber(op, "b") : "today" in b ? takesToday(op, "b") : id === undefined || !rows.some((r) => r.id === id) || sidesFor(row, rows, op).some((r) => r.id === id));
   return { ...row, type: "worked", work: { a: w.a, op, b: fits ? b : null } };
 }
 

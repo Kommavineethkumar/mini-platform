@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { DAYS_AHEAD, ROWS, answerOps, invitesIn } from "./inboxInvitesLogic";
+import { DAYS_AHEAD, ROWS, answerOps, invitesIn, timesIn, timesOps } from "./inboxInvitesLogic";
 
 const H = 3_600_000, NOW = new Date(2027, 0, 4, 9).getTime(), at = (day: number, hour = 18): number => new Date(2027, 0, day, hour).getTime();
 const ME = { id: "u_me", name: "Tom" }, ASHA = { id: "u_asha", name: "Asha" };
@@ -55,5 +55,43 @@ describe("what an answer writes", () => {
     const e = event("a", at(7)), [i] = invitesIn([e], [], ME, NOW);
     expect(answerOps([], [], i, "yes", ME)).toBeNull();
     expect(answerOps([event("a", at(8))], [], i, "yes", ME)).toBeNull();
+  });
+});
+
+describe("which time suits", () => {
+  const Q = "question-1";
+  const asks = (more: Record<string, unknown> = {}, by = ASHA.id): CoreEntry => ({ id: `q~${Q}~${by}`, seq: ++seq, by, at: NOW, value: { title: "Planning evening", kind: "meeting", people: [], length: H, starts: [at(6), at(7), at(8)], name: "Asha", ...more } });
+  const says = (choices: Record<number, string>, by = ME.id): CoreEntry => ({ id: `a~${Q}~${by}`, seq: ++seq, by, at: NOW, value: { choices, name: "Tom" } });
+  const waits = (which: CoreEntry[], events: CoreEntry[] = []) => timesIn(which, events, ME, NOW).map((q) => q.id);
+
+  it("asks everybody, or those who are named, until every time ahead has an answer", () => {
+    expect(timesIn([asks({ where: "The hall" })], [], ME, NOW)).toMatchObject([{ id: Q, title: "Planning evening", asker: ASHA, where: "The hall", times: [{ start: at(6) }, { start: at(7) }, { start: at(8) }] }]);
+    expect(waits([asks({ people: [ME] })])).toEqual([Q]);
+    expect(waits([asks({ people: [{ id: "u_ben", name: "Ben" }] })])).toEqual([]);
+    expect(waits([asks({}, ME.id)])).toEqual([]);
+    expect(waits([asks(), says({ [at(6)]: "yes", [at(7)]: "no" })])).toEqual([Q]);
+    expect(waits([asks(), says({ [at(6)]: "yes", [at(7)]: "no", [at(8)]: "maybe" })])).toEqual([]);
+  });
+  it("is over once it became an event, and leaves out a time that passed", () => {
+    expect(waits([asks()], [event(Q, at(6))])).toEqual([]);
+    expect(timesIn([asks({ starts: [NOW - H, at(7)] })], [], ME, NOW)[0].times.map((x) => x.start)).toEqual([at(7)]);
+  });
+  it("writes the picked times as working and the others as not, and can take it back", () => {
+    const q = asks(), [t] = timesIn([q], [], ME, NOW), id = `a~${Q}~u_me`;
+    expect(timesOps([q], [], t, [at(7)], ME, NOW)).toEqual({ ops: [{ op: "set", id, ifSeq: 0, value: { choices: { [at(6)]: "no", [at(7)]: "yes", [at(8)]: "no" }, name: "Tom" } }], back: [{ op: "del", id }] });
+    const old = says({ [at(6)]: "maybe" });
+    expect(timesOps([q, old], [], t, [at(7)], ME, NOW)).toMatchObject({ ops: [{ ifSeq: old.seq, value: { choices: { [at(6)]: "maybe", [at(7)]: "yes", [at(8)]: "no" } } }], back: [{ op: "set", id, value: old.value }] });
+    expect(timesOps([q, old], [], t, [], ME, NOW)).toMatchObject({ ops: [{ value: { choices: { [at(6)]: "no", [at(7)]: "no", [at(8)]: "no" } } }] });
+  });
+  it("writes nothing once a time was chosen, it was withdrawn, or what was picked has passed", () => {
+    const q = asks(), [t] = timesIn([q], [], ME, NOW);
+    expect(timesOps([q], [event(Q, at(6))], t, [at(7)], ME, NOW)).toBeNull();
+    expect(timesOps([], [], t, [at(7)], ME, NOW)).toBeNull();
+    expect(timesOps([q], [], t, [at(6)], ME, at(6) + 1)).toBeNull();
+  });
+  it("counts as the answer to the event it becomes, but for “If need be”", () => {
+    const made = event(Q, at(7)), asked = (suit: string) => invitesIn([made], [], ME, NOW, [says({ [at(7)]: suit })]).length;
+    expect([asked("yes"), asked("no"), asked("maybe")]).toEqual([0, 0, 1]);
+    expect(invitesIn([event(Q, at(8))], [], ME, NOW, [says({ [at(7)]: "yes" })])).toHaveLength(1);
   });
 });

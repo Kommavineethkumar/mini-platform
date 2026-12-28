@@ -188,7 +188,7 @@ function drawLeft() {
   $("left-name").textContent = list.length ? `${count(list.length, "job")} to go on with` : "Nothing to go on with";
   $("tell").hidden = !open().some((j) => logsOf(j).length || j.day === today());
   $("left-none").hidden = list.length > 0;
-  $("left").replaceChildren(...list.map((j) => {
+  $("left").replaceChildren(...upTo("left", list, (j) => {
     const { left, there } = stand(j);
     return make("li", "item row log", make("div", "grow", go(j), make("p", "sub", place(j)), make("p", "note", left.left), make("p", "sub", line(left.who, whenWas(left.on), left.text && short(left.text))), shots(j, left)),
       there.length ? stateOf(j) : isMe(j.who) && j.day === today() ? make("span", "state", "Yours today") : me() && named(changer("I'll go on with it", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { who: me(), day: today() }]], `Yours today: ${short(j.what)}`, j), `on ${j.id}`), `I'll go on with it: ${j.what}`), ...(there.length && !amThere(j) ? [] : acts(j)));

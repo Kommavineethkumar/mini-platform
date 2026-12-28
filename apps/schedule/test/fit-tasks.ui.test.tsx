@@ -71,7 +71,9 @@ it("shows no trace and asks the Board nothing more with the switch off, and goes
   lab.settings = {};
   await start();
   expect(line()).toBeNull();
-  expect(lab.cap.mock.calls.filter(([c]) => c === "actions.invoke")).toEqual([]);
+  // What is installed is read once, for the dates of the team's own apps. The Board is not asked for this person's tasks.
+  expect(lab.cap.mock.calls.filter(([c]) => c === "actions.invoke")).toEqual([["actions.invoke", "list", {}]]);
+  expect(lab.call.mock.calls.filter(([, input]) => (input as { assignee?: string } | undefined)?.assignee === "me")).toEqual([]);
   await press("More");
   expect(document.body.textContent).not.toContain("Fit my tasks");
   await setLabs({ labsFitTasks: true });

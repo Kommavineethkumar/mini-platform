@@ -27,6 +27,9 @@ An app in English gets exactly what Mini's own apps get. One that is told no cou
 - `core/app/words.ts`: Mini's own words in a made app (search, sort, the form, Undo, messages, errors) in 19 languages.
   A language without a list keeps the English words. `translate` swaps whole literals in the pieces' source when the
   page is built, so the running app carries only its own language.
+  A new text in a piece goes into `KIT_WORDS` with its translations, and a new sentence of `fits` in records.ts into
+  `KIT_ERRORS`; until then it shows in English.
+- `core/app/tourWords.ts`: the short tour's buttons and the steps it writes itself. A maker's own steps stay as written.
 - `core/app/prompt.ts`: the app speaks the language of the request, gives its words to the pieces (`labels`, `one`,
   `many`), and names its currency. The person's country and its currency go along with the request when Mini knows it.
 - `core/app/flows.ts`, `smoke.ts`: Builder's own try-out presses buttons by what they say, so it knows the words for

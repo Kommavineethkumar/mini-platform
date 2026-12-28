@@ -116,7 +116,7 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
-- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence, read before installing>"}].
 - Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay well under: few comments, one function for like views, no extras.
 
 HARD RULES
@@ -141,7 +141,7 @@ ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: only localStorage, load(), save(), mini.table and the other mini calls (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat); it may await, and ends with return "what it did in a few words". Let errors through (Mini tells the person), unless a failed call is itself the answer. A job never sees the examples; its mini.notify shows once its work is saved. A run can be late (only the latest missed time is made up), so take the day or month a report is about from mini.due, a Date (now, when the person runs it), and the time of a measurement from new Date(). Save results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch, and the person can move the time there, so the page's own text never names the time or day. A changed job keeps its id.
 - Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
-- Files: <input type="file"> with FileReader to read one; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
+- Files: <input type="file"> with FileReader to read one; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 - const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
@@ -151,7 +151,7 @@ ${EVERYDAY_TEXT}
 
 THE PAGE
 - One primary button per view. Whatever is pressed is at least 28px high.
-- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views ("3 open deals") is a button that opens the other view there.
+- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). A link between views is a button that opens the other there.
 - Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
 - Everyone can use it: what is pressed is a <button> (a row that opens has one round its title), a button with only a sign has an aria-label that says which ("Delete Milk"), each field has a label, colours come from the variables, never outline:none.

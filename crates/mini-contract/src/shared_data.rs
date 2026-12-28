@@ -20,6 +20,10 @@ pub const KINDS: &str = "kinds";
 pub const KINDS_MAX: usize = 12;
 /// What a row of a set with a [`SharedRecord`] carries its record's own id under. No field id starts with `_`.
 pub const ROW_ID: &str = "_id";
+/// The ids of records that were joined into this one, for whoever still knows one of those. Missing where there are none.
+pub const ROW_WAS: &str = "_was";
+/// Most of them that a row carries.
+pub const ROW_WAS_MAX: usize = 60;
 pub const TABLE: &str = r"^[a-z][a-z0-9_]{0,31}$";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

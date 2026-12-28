@@ -54,6 +54,11 @@ function tables() {
       },
       remove: (id: string) => rows.splice(rows.findIndex((r) => r.id === id), 1)[0] ?? null,
       restore: (r: Row) => void rows.push(r),
+      total: (field: string, list: Row[]) => {
+        if (field !== "value") throw new Error("No number.");
+        const has = list.filter((r) => typeof r.value === "number");
+        return { sum: has.reduce((n, r) => n + Number(r.value), 0), count: has.length, missing: list.length - has.length };
+      },
     };
   };
   return { kept, updates, mini: { table: api } };
@@ -205,6 +210,18 @@ describe("finder", () => {
     expect(look.mock.lastCall?.[0]).toHaveLength(1);
   });
 
+  it("says what it shows and where, so that a meeting can go through just that", () => {
+    const listing = vi.fn();
+    Object.assign(t.mini, { listing });
+    const f = make();
+    const shown = names(f);
+    expect(listing).toHaveBeenLastCalledWith("Leads", expect.anything(), document.body);
+    expect(listing.mock.lastCall?.[1].map((r: { company: string }) => r.company)).toEqual(shown);
+    set(box(), "atlas");
+    names(f);
+    expect(listing.mock.lastCall?.[1].map((r: { company: string }) => r.company)).toEqual(["Atlas"]);
+  });
+
   it("says when nothing matches, with one button that shows everything again", () => {
     const f = make();
     set(box(), "nowhere");
@@ -275,6 +292,21 @@ describe("finder", () => {
     set(box(), "");
     set($<HTMLSelectElement>('#find [aria-label="Sort"]'), "customer", "change");
     expect(notes()).toEqual(["Door", "Roof", "Shed"]);
+  });
+
+  it("says what a number comes to in what is shown, when it is asked to", () => {
+    const f = make({ total: ["value", "company", "nothing"] }), sum = () => $("#find .mk-sum");
+    names(f);
+    expect(sum().textContent).toMatch(/^Total value: 1,?590( \(\d empty\))?$/);
+    set(box(), "new");
+    names(f);
+    expect(sum().textContent).toBe("Total value: 390");
+    set(box(), "nobody");
+    names(f);
+    expect(sum().hidden).toBe(true);
+    document.body.insertAdjacentHTML("beforeend", '<div id="again"></div>');
+    b.finder($("#again"), "leads", {}).apply(all());
+    expect($("#again .mk-sum")).toBeNull();
   });
 
   it("is made once, and stays out of the way of a list of one", () => {

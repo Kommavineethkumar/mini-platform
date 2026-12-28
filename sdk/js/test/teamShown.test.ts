@@ -13,7 +13,7 @@ function setup(first: Partial<TeamState> = {}) {
   const hears = new Map<string, (m: Record<string, unknown>) => void>(), info = (m: Record<string, unknown>) => hears.get("shared.info")?.(m);
   const team = { state: () => state, records: () => records, say, roles: () => roles } as unknown as TeamRecords;
   const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (t, cb) => { hears.set(t, cb); } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
-  return { state, records, sent, say, shown, handed: (key: string, to: unknown) => hears.get("shared.handed")?.({ key, to }), roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
+  return { state, records, sent, say, shown, handed: (key: string, to: unknown) => hears.get("shared.handed")?.({ key, to }), roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true, asks?: string[]) => info({ key: k, available, comments: 0, unread: 0, resolved: false, ...(asks ? { asks } : {}) }) };
 }
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -97,10 +97,23 @@ describe("handing one over", () => {
     s.info(key);
     expect(s.sent.slice(2)).toEqual([["shared.ask", { act: "handOver" }]]);
   });
+  it("opens its task, or asks for approval, once Mini has said what it does for a record", () => {
+    const s = setup(), asked = () => s.sent.filter(([t]) => t === "shared.ask");
+    s.shown.at("line", on); s.info(key, true, ["approve", "board"]);
+    s.shown.ask(on, "board");
+    // Taken off show and shown anew: Mini says that it has nothing on it before it says what it has.
+    s.info(key, false); expect(asked()).toEqual([]); expect(s.say).not.toHaveBeenCalled();
+    s.info(key, true, ["approve", "board"]); expect(asked()).toEqual([["shared.ask", { act: "board" }]]);
+    // Whoever may only look has nothing else on it, and may open its task.
+    s.shown.ask(on, "board"); s.info(key, false, ["board"]); expect(asked()).toHaveLength(2);
+    // An older Mini knows the record and not this.
+    s.shown.ask(on, "approve"); s.info(key); expect(asked()).toHaveLength(2);
+    expect(s.say).toHaveBeenCalledWith("This Mini cannot do that yet. Update Mini and try again.");
+  });
   it("says so when Mini does not answer", () => {
     const s = setup();
     s.shown.hand(on); vi.advanceTimersByTime(5000);
-    expect(s.say).toHaveBeenCalledWith("Mini did not answer. Try handing it over again.");
+    expect(s.say).toHaveBeenCalledWith("Mini did not answer. Try again.");
     s.info(key);
     expect(s.sent.some(([t]) => t === "shared.ask")).toBe(false);
   });

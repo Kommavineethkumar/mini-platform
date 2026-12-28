@@ -9,6 +9,7 @@ import { readTeamRoom, roomClosed, startersIn } from "./coreRooms";
 import { parseLeft } from "./cover";
 import { awaySheet, openAway } from "./coverStore";
 import { activeTeamScope, bareId, eventIn } from "./itemDiscussions";
+import { keepListHere, listHere } from "./listHere";
 import { STARTER_APPS } from "./starterApps";
 import { connection, eventTaps, toast } from "./store";
 import { amAway, canSay, statusClock, statusScope } from "./teamStatus";
@@ -65,14 +66,12 @@ export function openGiven(at: CollabScope, given: { from: string; to: string; wo
 // ------------------------------------------------------------------ the first day
 
 const KEY = "mini.away.days.v1", KEPT = 40;
-const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 let held: string[] = [];
-function answered(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
 function keep(key: string): void {
-  const now = answered();
+  const now = listHere(KEY, held);
   if (now.includes(key)) return;
   held = [...now, key].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(held)); } catch { /* kept for this window */ }
+  keepListHere(KEY, held);
 }
 
 const placeOf = (s: CollabScope | null): string => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : "");
@@ -101,10 +100,10 @@ async function look(scope: CollabScope, tell: boolean): Promise<void> {
   // Asked again when the Portal is back in reach.
   try { days = await readMyDays(scope, Date.now(), 0); if (days && (await saidAlready(scope, days))) days = null; } catch { if (mine === turn) askedFor = ""; return; }
   if (mine !== turn || place !== placeOf(statusScope.peek())) return;
-  if (!days || answered().includes(keyOf(place, days))) { found.value = null; return; }
+  if (!days || listHere(KEY, held).includes(keyOf(place, days))) { found.value = null; return; }
   found.value = { place, days };
   if (!begun.peek() || awaySheet.peek()) return;
-  const toldKey = `told ${keyOf(place, days)}`, known = answered().includes(toldKey);
+  const toldKey = `told ${keyOf(place, days)}`, known = listHere(KEY, held).includes(toldKey);
   keep(toldKey);
   if (tell && !known) toast(`Your days away have begun. ${begunWords(days)}.`, { icon: "users", action: askWords(days), onAction: () => sayDays(days), ttl: 10_000 });
 }

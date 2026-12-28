@@ -106,7 +106,9 @@ export function repeatRules() {
   const NEVER = "Does not repeat";
   /** Kept beside the date while a month was too short for it: the 31st comes back after 28 February. No field can be called this. */
   const DAY = "_repeatDay";
-  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", DAY];
+  /** What an import wrote on the record it brought in: the next one was made here (apps/builder/src/core/app/broughtIn.ts). */
+  const IMPORT = "broughtIn";
+  const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY];
   const two = (n: number) => String(n).padStart(2, "0");
   const parts = (v: unknown) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2})?/.exec(typeof v === "string" ? v : "");

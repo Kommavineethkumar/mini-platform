@@ -102,6 +102,7 @@ function launcherReads(ctx: WorkerCtx, org: string): LauncherReads {
     snapshots: () => optional(read(`orgs/${enc(org)}/snapshots?limit=100`)),
     projects: (workspace) => optional(read(`workspaces/${enc(workspace)}/projects`)),
     room: (place, room) => optional(read(`orgs/${enc(org)}/collab/${place.kind}/${enc(place.id)}/${CORE_APP}/${room}`)),
+    apps: async () => list(await ctx.cap("actions.invoke", "list", {}), "actions").map((a) => ({ id: a?.appId, name: a?.appName })),
   };
 }
 

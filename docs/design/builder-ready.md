@@ -106,6 +106,12 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
   link, and the helpers `money` (with a currency to pick at the foot of the app; each table with amounts has a field `currency`, so everybody who shares the app reads the same one), `total`, and `day`, `clock` and `dayGroup` for a date with a time.
+  Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
+  "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
+  `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+- **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
+  with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
+  and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
 
 ## Tools and games
 
@@ -130,6 +136,8 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
   since the words beside them say the same.
 - **People and things can be cards** (`cards` on a view), a week can show who is on each day (`weekStrip`), and a summary can show the parts of a
   whole (`mixBar`).
+- **A line is ticked off** with `tick`. `tickOn` keeps the box to one view, where the line isn't struck through either: guests are ticked off
+  under "At the door" of Guest list, and people who are here aren't done with.
 - **A wide window keeps the list** and opens a record beside it. A narrow one opens it in place of the list, with a way back.
 - **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
 - A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
@@ -138,10 +146,11 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; fourteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; sixteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
-after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
+the rest, and what went wrong and well) and **Access desk** (who asks for a system,
 who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
@@ -153,9 +162,16 @@ The tenth is **Sign-offs** (what each client asked for, what they have seen, wha
 agency or somebody who works alone.
 The eleventh is **On call** (who can be reached now and until when, the times nobody has, and what one shift hands over to the next). It rings
 nobody: it says whom to tell. What is still open can name an incident of the team's Incidents app, and goes along at every handover until it is done.
+The twelfth is **Contract desk** (who asks for a contract, each draft with its document, who said yes to which draft, what the other company
+answered, and after it is signed the last day to cancel and what was promised), for a legal team or the one person who looks after contracts.
+"Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
+
+The thirteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
+and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
+so whatever is written without a connection falls into its place later, and the last thing said holds.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
-what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
 with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
@@ -175,6 +191,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **One goes on where another stops.** New starters asks once whether it may look at the candidates of an app that keeps them
   (`mini.records("candidate")`, [made-app-records](made-app-records.md)). Whoever is hired there and is not on the list yet is offered at the
   top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
+  Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
+  and that number can be written down in the look back.
+- **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
+  date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
   eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
   Words keep their contrast: a shade behind them is pale and the words on it are darker.
@@ -197,6 +217,12 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
   "Copy where it stands" gives one client's work without a word about another. Each change
   the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
+- **A yes is for one draft.** In Contract desk who has to say yes is asked for a draft and not for the contract, so nobody agrees to words they have
+  not seen: a new draft waits for new answers, and the same people are asked again with one press. How far a contract is, is worked out from its
+  last draft and the answers to it, and is never set by hand. Answers are records of their own, so people who may only add can give them, and several
+  at once. For somebody who is not in the team whoever looks after contracts writes the answer down, and it says so. Mini signs and sends
+  nothing. The page says that everybody who can open the app reads every contract in it, and that a second copy of it, shared with fewer people, is the
+  place for the others.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both

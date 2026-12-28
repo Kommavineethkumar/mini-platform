@@ -738,6 +738,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("shared.info", (m) => shared.heard(m));
+    b.on("shared.changed", (m) => shared.changed(m));
     b.on("phone.press", (m) => phone.heard(m));
     b.on("words", (m) => words.heard(m));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });

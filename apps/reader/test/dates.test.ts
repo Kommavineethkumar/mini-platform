@@ -139,7 +139,7 @@ describe("what Schedule is given", () => {
   });
   it("is ticked off there and taken back, by an action of the Reader's own that Schedule may run", async () => {
     put(kept(1, "2027-03-31", { week: true }), kept(2, "2027-04-01"));
-    const before = await list("2026-12-01", "2027-12-31"), act = must(before.find((d) => d.day === "2027-03-31")?.done);
+    const before = await list("2026-12-01", "2027-12-31"), done = before.find((d) => d.day === "2027-03-31")?.done, act = must(done && "action" in done ? done : null);
     expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(act.action)).toBe(true);
     const { undo } = await host.run(worker, act.action as "reader.dates.done.v1", act.input as never, SCHEDULE) as { undo: { action: "reader.dates.done.v1"; input: never } };
     expect((await list("2026-12-01", "2027-12-31")).map((d) => d.day)).toEqual(["2027-04-01"]);

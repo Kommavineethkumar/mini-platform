@@ -670,7 +670,7 @@
       {
         "id": "com.acme.tasks.customers.list.v1",
         "title": "List customers in Tasks",
-        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match.",
+        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
@@ -742,7 +742,8 @@
               "email": "email",
               "since": "date",
               "stage": "choice"
-            }
+            },
+            "team": "k3y9k3y9"
           },
           "properties": {
             "items": {
@@ -782,7 +783,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: how fresh they are"
+              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
             }
           }
         },
@@ -792,7 +793,7 @@
       {
         "id": "com.acme.tasks.customers.add.v1",
         "title": "Add a customer to Tasks",
-        "description": "Keeps a new customer in Tasks. It shows there at once.",
+        "description": "Keeps a new customer in Tasks. It shows there at once. When the customers are shared with the workspace, com.acme.tasks.customers.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -869,7 +870,7 @@
       {
         "id": "com.acme.tasks.customers.update.v1",
         "title": "Change a customer in Tasks",
-        "description": "Changes the fields given and leaves the rest of the customer as it is.",
+        "description": "Changes the fields given and leaves the rest of the customer as it is. When the customers are shared with the workspace, com.acme.tasks.customers.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -1092,7 +1093,7 @@
       {
         "id": "com.acme.tasks.orders.list.v1",
         "title": "List orders in Tasks",
-        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match.",
+        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
@@ -1158,7 +1159,8 @@
               "what": "text",
               "customer": "link",
               "price": "number"
-            }
+            },
+            "team": "k3y9k3y9"
           },
           "properties": {
             "items": {
@@ -1201,7 +1203,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: how fresh they are"
+              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
             }
           }
         },
@@ -1211,7 +1213,7 @@
       {
         "id": "com.acme.tasks.orders.add.v1",
         "title": "Add an order to Tasks",
-        "description": "Keeps a new order in Tasks. It shows there at once.",
+        "description": "Keeps a new order in Tasks. It shows there at once. When the orders are shared with the workspace, com.acme.tasks.orders.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -1278,7 +1280,7 @@
       {
         "id": "com.acme.tasks.orders.update.v1",
         "title": "Change an order in Tasks",
-        "description": "Changes the fields given and leaves the rest of the order as it is.",
+        "description": "Changes the fields given and leaves the rest of the order as it is. When the orders are shared with the workspace, com.acme.tasks.orders.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -1763,6 +1765,109 @@
         "sideEffect": "destructive",
         "handler": "ui",
         "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.dates.list.v1",
+        "title": "Dates in Tasks",
+        "description": "The dates in what Tasks keeps, for the person's Schedule.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "description": "The first day, YYYY-MM-DD"
+            },
+            "to": {
+              "type": "string",
+              "description": "The last day, YYYY-MM-DD"
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The records the workspace shares, also for someone who has not opened the app since"
+            },
+            "me": {
+              "type": "object",
+              "description": "Who asks, so that a shared record that is theirs says so",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.linked.items.v1",
+        "title": "What Tasks calls its shared records",
+        "description": "The name of each shared record and how it stands, by its key or by words in its name.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "keys": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "query": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "unattended": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "live": {
+              "type": "boolean",
+              "description": "The workspace itself was read, not a copy on this device"
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
       },
       {
         "id": "com.acme.tasks.launcher.records.v1",

@@ -35,6 +35,7 @@ export function FrameUpdate({ id, app }: { id: string; app: ShellApp }) {
       <span class="ti"><Icon name="update" size={15} /></span>
       <span class="tt">
         <span class="tl">A newer version of {name} is here</span>
+        {app.nameBefore && <span class="ts">It was called {app.nameBefore} until now.</span>}
         {news.map((line) => <span key={line} class="ts">{line}</span>)}
         <span class="ts">{asks ? "It asks for more access, so you see what first." : "What everyone put in stays."}</span>
       </span>

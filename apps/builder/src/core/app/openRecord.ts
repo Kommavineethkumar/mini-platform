@@ -10,7 +10,7 @@
 // Pure: no DOM at module level, no Preact.
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
-import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { type WindowWords, windowWords } from "./windowWords";
 
@@ -19,7 +19,7 @@ export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
 
 /** The builder's line (prompt.ts, beside the other lines about records). */
 export const OPEN_RECORD_BUILD_TEXT =
-  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press on it does; return false where the app has no page for it, and Mini shows it.";
+  "- mini.onOpen((record, table) => { ... }): opened from Mini's search or a widget. Show it as a press on it does; return false without a page for it.";
 
 /** What Mini opened: names from outside the page, not checked yet. */
 export interface OpenedAt {
@@ -80,6 +80,14 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
     /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
     named: (f: TableField): string => (own ? cap(tools.say(f)) : tools.say(f).toLowerCase()),
+    /** Why an answer is missing. In another language only the sign for it: the reasons are in English. */
+    unworked: (t: TableSpec, r: AppRecord, field: string): string => (own ? tools.unworked(t, r, field) && "–" : tools.unworked(t, r, field)),
+    /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
+    totals: (t: TableSpec, list: AppRecord[]): string[] =>
+      [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
+        const got = tools.total(f.name, list);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+      }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
       const v = r[f.name];
@@ -107,7 +115,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -136,11 +144,13 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       // Opened again meanwhile: only the last press counts.
       if (mine !== turn) return;
       if (record && handler) {
+        const back = mini().front?.();
         try {
           if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
         } catch (err) {
           fail(err);
         }
+        back?.();
       }
       // Nobody deleted it: it is in the records a teammate shares, and this person uses their own. Mini's line above the app offers those.
       if (!record && mini().missing?.(t.name, at.record)) return sheet?.close();
@@ -153,6 +163,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       onOpen: (fn: unknown) => {
         if (typeof fn === "function") handler = fn as typeof handler;
       },
+      // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
+      showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
     };
   });
 }
@@ -164,6 +176,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ":host{all:initial}",
     "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
+    "dialog[open]:not(:modal){position:fixed;inset:0 0 var(--mini-dock,0px);margin:auto;max-height:calc(100vh - var(--mini-dock,0px) - 2rem);z-index:39}", // style-ok: under the bar of the meeting, over the app
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "footer{flex-wrap:wrap}",
     "footer:empty{display:none}",
@@ -249,6 +262,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The way here: a press on a linked record goes one further, Back one less. */
   let trail: Array<{ t: TableSpec; id: string }> = [];
   let editing = false;
+  /** It was opened during a meeting, so it is no modal window. */
+  let beside = false;
+  const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
   let stop: Array<() => void> = [];
   const nameOf = (table: string, id: string): string => {
     const t = tables.find((o) => o.name === table);
@@ -279,7 +295,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const put = (...parts: HTMLElement[]) => {
     dialog.replaceChildren(...parts);
     if (!holder.isConnected) doc.body.append(holder);
-    if (!dialog.open) dialog.showModal();
+    // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach and the keyboard where it is.
+    if (!dialog.open) { beside = meeting(); if (beside) dialog.open = true; else dialog.showModal(); }
+    holder.toggleAttribute("data-editing", editing);
   };
   const go = (t: TableSpec, id: string) => {
     trail.push({ t, id });
@@ -313,6 +331,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     for (const f of t.fields) {
       if (f.name === t.title) continue;
       const v = words.said(f, r, nameOf);
+      // An answer that cannot be worked out says what is in the way, where any other empty field just stays out.
+      const why = !v && f.works ? words.unworked(t, r, f.name) : "";
+      if (why) list.append(el("dt", words.label(f)), el("dd", why, "more"));
       if (!v) continue;
       if (f.type === "long") {
         const s = el("section");
@@ -342,6 +363,18 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       s.append(el("h3", words.cap(o.many)));
       for (const x of held.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
       if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
+      const sums = held.length > 1 ? words.totals(o, held) : [];
+      if (sums.length) s.append(el("span", sums.join(" · "), "more"));
+      body.append(s);
+    }
+    const where = mini().links?.(t.name, r.id);
+    if (where?.task || where?.approval) {
+      const s = el("section");
+      s.append(el("h3", say("With your team")));
+      const { task, approval: a } = where;
+      if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
+      const by = a?.by || say("Someone");
+      if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
       body.append(s);
     }
     if (!body.childElementCount) body.append(el("p", say("Nothing else is filled in yet."), "more"));
@@ -350,6 +383,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count === 1 ? say("1 comment") : said.count ? say("{0} comments", said.count) : say("Comment"), () => { close(); said.open(); }));
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
+    // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
+    if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);
@@ -622,12 +657,18 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (editing) edit(at.t, r);
     else {
       view(at.t, r);
-      root.getElementById("title")?.focus();
+      if (!meeting()) root.getElementById("title")?.focus();
     }
   }
 
   // The app's own shortcuts and "press outside to close" are for its page, not for what is typed and pressed in here.
   for (const type of ["keydown", "keyup", "keypress", "input", "change", "submit", "click", "pointerdown", "mousedown", "paste"]) dialog.addEventListener(type, (e) => e.stopPropagation());
+  // Beside a meeting it is no modal window, and Escape is then not the browser's to answer.
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || !beside) return;
+    e.preventDefault();
+    if (editing) { editing = false; draw(); } else close();
+  });
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
     if (editing) { editing = false; draw(); } else close();

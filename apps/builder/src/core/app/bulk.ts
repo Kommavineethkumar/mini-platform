@@ -1,5 +1,5 @@
 // Many records at once, without a screen (docs/design/builder-app-records-table.md): what a search looks through, a sorted column,
-// one field changed in many, many deleted, and records that are likely the same made into one. Each act comes to a list of `Move`s
+// one field changed in many, many deleted, and records that are likely the same made into one with the values the person picks. Each act comes to a list of `Move`s
 // worked out from the records as they are at that moment; the window (bulkPanel.ts) saves them and can take them back.
 //
 // One closed function, serialised with `toString()` into the file of the Records window: nothing outside its own body. No DOM.
@@ -21,12 +21,29 @@ export interface Twins {
   ids: string[];
   /** The fields that say they are the same. */
   by: TableField[];
+  /** Their names are nearly the same: another order of the words, "Ltd" or not, one letter. It is a guess. */
+  near?: true;
 }
+/** What the person chose for a field: the record whose value stays, or "+" for all of them together. */
+export type Picked = Record<string, string>;
 
-export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[]) {
+/** `joined`: where a record says which it was joined from (joined.ts). */
+export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }) {
   /** Kinds a person can set here. Any other (a file, one worked out from others, one newer than this) is only shown. */
   const CAN = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"];
-  const canSet = (f: TableField) => CAN.includes(f.type);
+  const canSet = (f: TableField) => CAN.includes(f.type) && !f.works;
+  /** Records with what works itself out filled in, for as long as each is the same one. */
+  const whole = new WeakMap<AppRecord, AppRecord>();
+  /** What a record has in a field, also in one that works itself out. */
+  const value = (t: TableSpec, r: AppRecord, f: TableField): unknown => {
+    if (!f.works) return r[f.name];
+    let full = whole.get(r);
+    if (!full) {
+      full = tools.work(t, r);
+      whole.set(r, full);
+    }
+    return full[f.name];
+  };
   /** Small letters, no accents, single spaces: how two people write one name. */
   const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const specOf = (name: string | undefined) => tables.find((t) => t.name === name);
@@ -76,7 +93,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     if (out === undefined) {
       const parts: string[] = [];
       for (const f of t.fields) {
-        const v = r[f.name];
+        const v = value(t, r, f);
         const words = show(f, v);
         if (words) parts.push(words);
         // "1200" and "2026-03" find what is shown as "1,200" and "Mar 1, 2026".
@@ -106,8 +123,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   /** Empty ones last, whichever way round. */
   const sort = (rows: AppRecord[], f: TableField, down: boolean) => {
     const order = new Map((f.options ?? []).map((o, i) => [o, i] as const));
+    const t = tables.find((x) => x.fields.includes(f));
     const key = (r: AppRecord): string | number | null => {
-      const v = r[f.name];
+      const v = t ? value(t, r, f) : r[f.name];
       if (f.type === "choice") return order.get(String(v)) ?? (tools.blank(v) ? null : order.size);
       if (typeof v === "number") return v;
       if (typeof v === "boolean") return v ? 0 : 1;
@@ -212,7 +230,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return digits.length < 6 ? "" : digits.slice(-9);
   };
   const twins = (t: TableSpec): Twins[] => {
-    const rows = rowsOf(t.name);
+    // One that comes back is there once for each time: only the newest can be the same one as another.
+    const rows = tools.newest(t, rowsOf(t.name));
     const up = rows.map((_, i) => i);
     const top = (i: number): number => {
       while (up[i] !== i) i = up[i] = up[up[i] as number] as number;
@@ -247,42 +266,142 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const out = Array.from(groups, ([i, ids]): Twins => ({ ids, by: by.filter((f) => shared.get(i)?.has(f)) }));
     // An address or a number says more than a name.
     const weak = (g: Twins) => (g.by.every((f) => f.type !== "email" && !isPhone(f)) ? 1 : 0);
-    return out.sort((a, b) => weak(a) - weak(b));
+    return [...out.sort((a, b) => weak(a) - weak(b)), ...nearly(t, rows, by, (a, b) => top(a) === top(b))];
+  };
+  /** What a company calls itself after its name. */
+  const FORMS = new Set("ltd limited inc incorporated llc llp plc pvt private corp corporation co company gmbh ag bv nv sa sas sarl srl spa oy ab as pty kg".split(" "));
+  /** One letter more, less, another one, or two that changed places. */
+  const slip = (a: string, b: string): boolean => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    const [x, y] = [a.slice(i), b.slice(i)];
+    if (x.length === y.length) return x.slice(1) === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+    return x.length > y.length ? x.slice(1) === y : y.slice(1) === x;
+  };
+  /** Names that are nearly the same. Never where a number in them is another one: "Unit 12" is not "Unit 13". */
+  const nearly = (t: TableSpec, rows: AppRecord[], by: TableField[], known: (a: number, b: number) => boolean): Twins[] => {
+    const f = by.find((o) => o.name === t.title && !isPhone(o));
+    if (!f) return [];
+    const others = by.filter((o) => o !== f);
+    /** An address and a number that are both other ones: two people with nearly the same name. */
+    const apart = (a: AppRecord, b: AppRecord) => others.length > 1 && others.every((o) => { const [x, y] = [mark(o, a[o.name]), mark(o, b[o.name])]; return x !== "" && y !== "" && x !== y; });
+    const out: Twins[] = [];
+    const taken = new Set<number>();
+    const names = rows.map((r) => (typeof r[f.name] === "string" ? fold(r[f.name] as string).replace(/[^\p{L}\p{N}]+/gu, " ").trim() : ""));
+    const same = new Map<string, number[]>();
+    names.forEach((name, i) => {
+      const all = name.split(" ");
+      const own = all.filter((w) => !FORMS.has(w));
+      const key = (own.length > 0 ? own : all).sort().join(" ");
+      if (key.length < 3) return;
+      const had = same.get(key);
+      if (had) had.push(i);
+      else same.set(key, [i]);
+    });
+    for (const is of same.values()) {
+      const first = is[0] as number;
+      const others = is.filter((i) => i === first || !apart(rows[first] as AppRecord, rows[i] as AppRecord));
+      if (others.length < 2 || others.every((i) => known(i, first))) continue;
+      for (const i of others) taken.add(i);
+      out.push({ ids: others.map((i) => (rows[i] as AppRecord).id), by: [f], near: true });
+    }
+    // Two names with one letter wrong are the same once that letter is left out of both.
+    const seen = new Map<string, number>();
+    names.forEach((name, i) => {
+      if (name.replace(/ /g, "").length < 6 || name.length > 60 || taken.has(i)) return;
+      for (let k = -1; k < name.length; k++) {
+        const c = name.charAt(k);
+        if (k >= 0 && !/\p{L}/u.test(c)) continue;
+        const key = k < 0 ? name : name.slice(0, k) + name.slice(k + 1);
+        const j = seen.get(key);
+        if (j === undefined) seen.set(key, i);
+        else if (j !== i && !taken.has(j) && !known(i, j)) {
+          const [a, b] = [name.split(" "), (names[j] as string).split(" ")];
+          const off = a.length === b.length ? a.flatMap((w, n): [string, string][] => (w === b[n] ? [] : [[w, b[n] as string]])) : [];
+          const [x, y] = off[0] ?? ["", ""];
+          if (off.length !== 1 || Math.min(x.length, y.length) < 4 || !slip(x, y) || apart(rows[i] as AppRecord, rows[j] as AppRecord)) continue;
+          taken.add(i).add(j);
+          out.push({ ids: [(rows[j] as AppRecord).id, (rows[i] as AppRecord).id], by: [f], near: true });
+          return;
+        }
+      }
+    });
+    return out;
   };
   /** The one to offer: with the most in it, then the oldest. */
   const best = (t: TableSpec, group: AppRecord[]) => {
     const full = (r: AppRecord) => t.fields.filter((f) => !tools.blank(r[f.name])).length;
     return group.reduce((a, b) => (full(b) > full(a) ? b : a));
   };
-  /** What the kept one gets from the others: the first that has something, and only where that keeps to the records' own checks. */
-  const fill = (t: TableSpec, kept: AppRecord, others: AppRecord[]): Record<string, unknown> => {
-    const out: Record<string, unknown> = {};
+  /** Whether the person can say which value of a field stays. */
+  const canPick = (f: TableField) => canSet(f) || f.type === "file" || f.type === "record";
+  /** Whether what several say in a field can stay together. */
+  const canBoth = (f: TableField) => f.type === "long" || f.type === "list" || (f.type === "file" && !!f.many);
+  /** What tells one value from another: two photos, or two linked records, can have the same name. */
+  const sign = (f: TableField, v: unknown): string => {
+    if (tools.blank(v)) return "";
+    if (f.type === "link") return String(v);
+    if (f.type === "file") return (Array.isArray(v) ? v : [v]).map((k) => (k as { id?: unknown }).id).join(" ");
+    return (f.type === "record" && (v as { ref?: string }).ref) || fold(show(f, v));
+  };
+  /** What several records say in a field, once each. */
+  const both = (f: TableField, group: AppRecord[]): unknown => {
+    const all = group.map((r) => r[f.name]).filter((v) => !tools.blank(v));
+    const once = (list: unknown[]) => list.filter((v, i) => list.findIndex((o) => fold(String(o)) === fold(String(v))) === i);
+    return f.type === "file" ? all.flat() : f.type === "list" ? once(all.flat()) : once(all).map(String).join("\n\n");
+  };
+  /**
+   * What the kept one gets from the others: what the person picked, and where it has nothing itself, the first that has something.
+   * Only what keeps to the records' own checks; `wrong` is what was picked and does not.
+   */
+  const fill = (t: TableSpec, kept: AppRecord, others: AppRecord[], picked: Picked): { filled: Record<string, unknown>; wrong: { f: TableField; message: string }[] } => {
+    const filled: Record<string, unknown> = {};
+    const wrong: { f: TableField; message: string }[] = [];
     const going = new Set(others.map((r) => r.id));
     const over = overAll();
     // The others are deleted in the same act, so what only one may have is free.
     const held = (f: TableField, v: unknown) => rowsOf(t.name).find((r) => r.id !== kept.id && !going.has(r.id) && fold(String(r[f.name] ?? "")) === fold(String(v)));
     for (const f of t.fields) {
-      if ((!canSet(f) && f.type !== "file" && f.type !== "record") || !tools.blank(kept[f.name])) continue;
-      for (const r of others) {
-        const v = r[f.name];
+      if (!canPick(f)) continue;
+      const pick = picked[f.name];
+      const one = others.find((r) => r.id === pick);
+      const own = !tools.blank(kept[f.name]);
+      if (own && !one && pick !== "+") continue;
+      for (const v of pick === "+" && canBoth(f) ? [both(f, [kept, ...others])] : one ? [one[f.name]] : own ? [] : others.map((r) => r[f.name])) {
+        // A record does not belong to itself.
         if (tools.blank(v) || (f.type === "link" && f.table === t.name && (v === kept.id || going.has(String(v))))) continue;
         try {
-          out[f.name] = tools.make([...tables], t, { ...out, [f.name]: v }, kept, over, true, held)[f.name];
+          filled[f.name] = tools.make([...tables], t, { ...filled, [f.name]: v }, kept, over, true, held)[f.name];
           break;
-        } catch {
-          // What does not fit there stays out, and is in the note of what goes (the others are on the screen).
+        } catch (err) {
+          // What was not asked for and does not fit there stays out, and is in the note of what goes (the others are on the screen).
+          if (pick) wrong.push({ f, message: err instanceof Error ? err.message : String(err) });
         }
       }
     }
-    return out;
+    // The table's checks, for what no single one of them says already: the start of one with the end of another.
+    const group = [kept, ...others];
+    const broken = () => {
+      const all = group.map((r) => { const found = new Map<string, string>(); tools.rules(t, { ...kept, ...filled }, r, (name, why) => { found.set(name, why); }); return found; });
+      return t.fields.flatMap((f) => { const message = all[0]?.get(f.name); return message && all.every((o) => o.has(f.name)) ? [{ f, message }] : []; });
+    };
+    for (let now = broken(); now.length > 0; now = broken()) {
+      // What only filled an empty field gives way; what the person picked is said.
+      const loose = now.flatMap(({ f }) => [f.name, ...(f.rules?.all ?? []).flatMap((o) => ("field" in o.to ? [o.to.field] : []))]).filter((name) => name in filled && !picked[name]);
+      for (const name of loose) delete filled[name];
+      if (loose.length > 0) continue;
+      wrong.push(...now.filter(({ f }) => !wrong.some((o) => o.f === f)));
+      break;
+    }
+    return { filled, wrong };
   };
-  /** Keeps one of them: its empty fields are filled, links to the others point at it, and the others go. */
-  const join = (t: TableSpec, keep: string, ids: string[]): BulkPlan & { filled: Record<string, unknown> } => {
+  /** Keeps one of them with the values the person picked, points what is linked to the others at it, and the others go. */
+  const join = (t: TableSpec, keep: string, ids: string[], picked: Picked = {}): BulkPlan & { filled: Record<string, unknown>; wrong: { f: TableField; message: string }[] } => {
     const now = byId(t.name);
     const kept = now.get(keep);
     const others = ids.flatMap((id) => { const r = id === keep ? undefined : now.get(id); return r ? [r] : []; });
     if (!kept || others.length === 0) throw new Error(`One of these ${t.many} is not there any more.`);
-    const filled = fill(t, kept, others);
+    const { filled, wrong } = fill(t, kept, others, picked);
     const going = new Set(others.map((r) => r.id));
     const edits = new Map<string, Move>();
     const edit = (table: string, r: AppRecord, fields: Record<string, unknown>) => {
@@ -290,17 +409,21 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       const spec = tables.find((o) => o.name === table);
       edits.set(`${table}:${r.id}`, { table, from: r, to: { ...now, ...(spec ? tools.along(spec, { ...fields }, now) : fields), updatedAt: Date.now() } });
     };
-    if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
+    // Which it was joined from, and which those were: whatever knew one of them finds this one.
+    const said = (r: AppRecord) => { const v = joined && (r as Record<string, unknown>)[joined.field]; return Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : []; };
+    if (joined) edit(t.name, kept, { ...filled, [joined.field]: Array.from(new Set([...said(kept), ...others.flatMap((r) => [...said(r), r.id])])).slice(-joined.most) });
+    else if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
     let links = 0;
     for (const { o, f } of linksTo(t))
       for (const r of rowsOf(o.name)) {
         if (!going.has(String(r[f.name] ?? "")) || (o.name === t.name && going.has(r.id))) continue;
-        // A record does not belong to itself.
+        // One of the two had this field point at the other: what was picked for it counts, and else it is emptied.
+        if (o.name === t.name && r.id === keep && f.name in filled) continue;
         edit(o.name, r, { [f.name]: o.name === t.name && r.id === keep && !f.required ? null : keep });
         links++;
       }
-    return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled };
+    return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled, wrong };
   };
 
-  return { canSet, fold, show, text, changed, search, sort, change, remove, marks, twins, best, join };
+  return { canSet, value, fold, show, text, changed, search, sort, change, remove, marks, twins, best, canPick, canBoth, sign, both, join };
 }

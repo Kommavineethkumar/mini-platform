@@ -9,6 +9,7 @@ import { HostError } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bareId, eventIn } from "./itemDiscussions";
+import { keepListHere, listHere } from "./listHere";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { randomWord } from "./starterValues";
@@ -66,16 +67,15 @@ export function wireWords(): void {
 const KEY = "mini.words.told.v1", KEPT = 200, OLD_MS = 14 * 86_400_000;
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 let held: string[] = [];
-function told(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
 /** Each question is said once to whoever could answer it, each answer once to whoever asked. */
 function tellOf(scope: CollabScope, place: string, all: readonly TeamWord[]): void {
-  const me = scope.self?.id, known = new Set(told()), key = (what: string, w: TeamWord) => JSON.stringify([place, what, w.id]);
+  const me = scope.self?.id, known = new Set(listHere(KEY, held)), key = (what: string, w: TeamWord) => JSON.stringify([place, what, w.id]);
   const fresh = (what: string, list: TeamWord[]) => list.filter((w) => Date.now() - w.at < OLD_MS && !known.has(key(what, w)));
   const asks = scope.capabilities.canWrite ? fresh("ask", all.filter((w) => !w.means && w.asked?.id !== me && w.by.id !== me)) : [];
   const answers = fresh("answer", all.filter((w) => w.means && w.asked?.id === me && w.by.id !== me));
   if (!asks.length && !answers.length) return;
   held = [...known, ...asks.map((w) => key("ask", w)), ...answers.map((w) => key("answer", w))].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(held)); } catch { /* kept for this window */ }
+  keepListHere(KEY, held);
   const say = (text: string, action: string, onAction: () => void) => { toast(text, { icon: "chat", action, onAction, ttl: 10_000 }); };
   if (answers.length === 1) say(`${answers[0].by.name} explained “${answers[0].word}”`, "Read it", () => openWords(scope, { find: answers[0].word }));
   else if (answers.length) say(`${countWords(answers.length)} you asked about are explained`, "Read them", () => openWords(scope));

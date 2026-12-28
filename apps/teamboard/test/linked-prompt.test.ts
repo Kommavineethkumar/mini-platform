@@ -48,6 +48,11 @@ describe("what the Agent is told of linked work", () => {
     expect(own([other])).not.toContain("row 7");
   });
 
+  it("says how a record of a made app is read, by its app and its key", () => {
+    const lead = shared({ from: "made", title: "Acme", back: { app: "local.leads", key: "record:leads:r1" } });
+    expect(row(lead, new Map([["local.leads", "Leads"]]))).toBe('- "Acme" (Leads): read it with platform.items.linked.v1 {"app":"local.leads","id":"record:leads:r1"}');
+  });
+
   it("leaves out the words picked on a page, which are what is in it", () => {
     expect(own([shared({ from: "browser", title: "The spec", back: { url: "https://example.com/spec", quote: "ships in May" } })])).not.toContain("ships in May");
   });

@@ -47,6 +47,8 @@ import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { LiveParts, drawPart, startTrail, type PartsView } from "../liveparts/LivePart";
 import type { LivePartsUse } from "../liveparts/useLiveParts";
+import { drawRecord, RecordCardsContext } from "../teamrecords/RecordCard";
+import { useTeamRecords } from "../teamrecords/useTeamRecords";
 import { useMoveWords } from "../movewords/useMoveWords";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
@@ -224,6 +226,8 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
   return words;
 }
 
+/** A line that Preview draws as something of its own: a record of an app the team made, or a part of another note. */
+const drawLine = (line: string, n: number) => drawRecord(line) ?? drawPart(line, n);
 /** The app a fact is from, or the very thing in it. One in another workspace of theirs opens there; Mini says so when it is nobody's they are in. */
 const openApp = ({ app, item }: Place) => {
   if (item) {
@@ -323,6 +327,7 @@ export function NoteEditor({
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, noteId: sel.kind === "note" ? sel.id : null, flush, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
+  const records = useTeamRecords({ text: previewDraft, shown: showPreview && !previewing, workspace: ctx?.workspace, taRef, blocked: locked || readOnly || !!conflict, visit, project: !personalCopy && room?.scope.kind === "project" });
   const moveWords = useMoveWords({ on: useLabSwitch("labsMoveWords") && !previewing, sel, draft, text: previewDraft, mode, notes, room, shared: team && !personalCopy && room ? `Everyone in ${scopeName(room.scope)} can read these notes.` : null, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, upsert, refresh, announce });
   const folds = useFolds({ on: noteParts, noteId: sel.kind === "note" ? sel.id : null, workspace: workspace.current, text: previewDraft, mode, looking: find?.open ? { key: `find ${find.open}`, words: () => [find.last.query] } : found ? { key: `${found.times} ${found.query}`, words: () => found.query.split(/\s+/) } : null, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
@@ -515,7 +520,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && liveMarks && <LiveMarks key={`${shown.current.visit} ${calm.type}`} taRef={taRef} notes={notes} hasNote={hasNote} />}
-              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} />}
+              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} onTeamRecord={records.start} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -528,9 +533,11 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
+                  <RecordCardsContext.Provider value={records.cards}>
                   <LiveParts.Provider value={partsView}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawPart} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawLine} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
                   </LiveParts.Provider>
+                  </RecordCardsContext.Provider>
                   </LiveWindowsContext.Provider>
                 </div>
               )}
@@ -551,6 +558,7 @@ export function NoteEditor({
             {pictures.strip}
             {parts.strip}
             {moveWords.strip}
+            {records.picker}
             </>
           )}
           {!previewing && backlinks.length > 0 && (

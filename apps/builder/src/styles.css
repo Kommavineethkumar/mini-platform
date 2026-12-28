@@ -135,6 +135,8 @@
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
 .bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
+/* The words of a plain button end where the cards and the lines do. */
+.bd-apps-head > .btn.ghost:last-child { margin-inline-end: -9px; } /* style-ok: the space inside a small button, which has no name of its own */
 .bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
 .bd-apps-search { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid transparent; box-shadow: var(--field-ring); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
 @media (max-width: 720px) { .bd-apps-search { width: 100%; max-width: none; } }

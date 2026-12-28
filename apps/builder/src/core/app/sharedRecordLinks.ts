@@ -26,7 +26,7 @@ const LINKS_CALL = /(?<![\w$.])mini\s*\.\s*records\s*\([^)]*\)\s*\.\s*(?:pick|at
 export const usesRecordLinks = (html: string, tables: readonly TableSpec[]): boolean => linkedKinds(tables).length > 0 || LINKS_CALL.test(html);
 
 /** For the models: one line, at the end of what they are told of other apps' records. */
-export const RECORD_LINK_TEXT = `- To point at a record that another of the person's apps keeps (a customer, a supplier), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) lets the person look one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button that calls mini.records("customer").show(job.customer): Mini draws the details. Copy no other field of it.`;
+export const RECORD_LINK_TEXT = `- To point at a record that another of the person's apps keeps (a customer), declare "customer": "record: customer". It holds { ref, name } or null. On a press, await mini.records("customer").pick(job.customer) looks one up: { ref, name }, null when taken off, undefined when closed. Show job.customer.name as a button that calls mini.records("customer").show(job.customer). Copy no other field of it.`;
 
 export type RecordStanding = { state: "here" | "looking" | "away" | "gone" | "asks" | "name"; name: string; appName: string; row?: SharedRecordRow; says: string };
 /** What this file adds to the handle of a kind. */
@@ -62,11 +62,14 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
       rows = now;
       info = how;
       let changed = false;
-      for (const r of rows) {
-        if (names.get(r.ref) === r.name) continue;
-        names.set(r.ref, r.name);
-        changed = true;
-      }
+      const there = new Set(rows.map((r) => r.ref));
+      // One that was joined into another goes by the other's name.
+      for (const r of rows)
+        for (const ref of [r.ref, ...(r.was ?? []).filter((x) => !there.has(x))]) {
+          if (names.get(ref) === r.name) continue;
+          names.set(ref, r.name);
+          changed = true;
+        }
       for (const fn of [...heard]) fn();
       if (changed) for (const fn of [...told]) fn();
     });
@@ -86,7 +89,7 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
     const says = (state: RecordStanding["state"], words: string, appName = "", row?: SharedRecordRow): RecordStanding => ({ state, name: row?.name || names.get(ref) || name, appName, says: words, ...(row ? { row } : {}) });
     if (!is) return says("name", "Only its name is kept here. Choose one to see its details.");
     watch();
-    const row = rows.find((r) => r.ref === ref);
+    const row = rows.find((r) => r.ref === ref) ?? rows.find((r) => r.was?.includes(ref));
     if (row) return says("here", "", row.appName, row);
     const from = info.sources.find((s) => s.app === is.app && s.set === is.set) ?? info.sources.find((s) => s.app === is.app);
     const app = from?.appName ?? "";

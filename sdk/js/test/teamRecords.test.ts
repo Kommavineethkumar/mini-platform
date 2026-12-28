@@ -135,6 +135,16 @@ describe("off until someone turns it on", () => {
     expect(await rowsOf(lee)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
+  it("somebody who joins may bring their own along: only what is not there, and nobody else's is written over", async () => {
+    const o = office(), sam = await o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
+    await sam.share({ copy: true });
+    const kim = o.person("kim", "member", { mine: { deals: [{ id: "a", value: { name: "Kim's Acme" } }, { id: "k", value: { name: "Birch" } }] } }), k = await kim.open();
+    await k.share({ copy: true }); await settle();
+    expect(k.state()).toMatchObject({ using: "team", sharedBy: "Sam" });
+    for (const t of [k, sam]) expect((await rowsOf(t)).map((r) => (r.value as { name: string }).name).sort()).toEqual(["Acme", "Birch"]);
+    expect(kim.mine.rows("deals")).toHaveLength(2);
+  });
+
   it("a viewer or guest cannot turn it on", async () => {
     for (const role of ["viewer", "guest"] as const) {
       const o = office(), t = await o.person("vi", role).open();
@@ -1127,6 +1137,17 @@ describe("what people say about a record", () => {
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
   });
 
+  it("goes along with a record that was joined into another, and back to its own when that is undone", async () => {
+    const { sam, kim } = await both();
+    await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    await kim.comment("deals", "a", "On the old one"); await sam.comment("deals", "b", "On the new one"); await settle();
+    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle();
+    for (const t of [sam, kim]) expect(t.comments("deals", "b").map((c) => c.text)).toEqual(["On the old one", "On the new one"]);
+    expect(kim.comments().map((c) => c.id)).toEqual(["b", "b"]);
+    await sam.store("deals").set("a", { name: "Acme" }); await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    expect([lines(sam, "a"), lines(sam, "b")]).toEqual([["Kim: On the old one"], ["me: On the new one"]]);
+  });
+
   it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {
     const o = office(), boss = await o.person("bo", "admin", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
     await boss.share({ copy: true }); await settle();
@@ -1196,6 +1217,55 @@ describe("what people say about a record", () => {
       await again.readNews();
       expect(again.state().news).toBe(0);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("going through the records together", () => {
+  const entry = (at: number) => ({ v: 1, name: "Deals", table: "deals", ids: ["a", "b"], at, lead: { id: "sam", name: "Sam" }, began: 1, moved: 2, seen: [0], later: [] });
+  const both = async () => {
+    const o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open();
+    await sam.share({ copy: false }); await sam.store("deals").set("a", { name: "Acme", createdAt: 1 }); await settle(); await kim.join(); await settle();
+    return { o, sam, kim };
+  };
+
+  it("what one person moves everyone hears of, and the second of two at once is told", async () => {
+    const { sam, kim } = await both(), heard = vi.fn();
+    await kim.meets.list(); kim.meets.onChange(heard);
+    await sam.meets.save("m-1", entry(0), 0); await settle();
+    expect(heard).toHaveBeenCalled();
+    expect((await kim.meets.list()).map((m) => [m.id, (m.value as { at: number }).at, m.mine])).toEqual([["m-1", 0, false]]);
+    const [seen] = await kim.meets.list();
+    await sam.meets.save("m-1", entry(1), (await sam.meets.list())[0]?.rev ?? 0);
+    await expect(kim.meets.save("m-1", entry(0), seen?.rev ?? 0)).rejects.toThrow(/someone else/i);
+  });
+
+  it("says who is in it to the others, until they leave", async () => {
+    const { sam, kim } = await both();
+    await sam.meets.list(); await kim.meets.list();
+    kim.meets.be("m-1");
+    await vi.waitFor(() => expect(sam.meets.there("m-1")).toEqual([{ id: "kim", name: "Kim" }]));
+    expect(sam.meets.there("m-2")).toEqual([]);
+    kim.meets.be(null);
+    await vi.waitFor(() => expect(sam.meets.there("m-1")).toEqual([]));
+  });
+
+  it("a decision is a comment on the record that says which meeting it came from, and goes like one", async () => {
+    const { sam, kim } = await both();
+    await sam.decide("deals", "a", "  Call them on Friday ", "m-1"); await settle();
+    expect(kim.comments("deals", "a")).toMatchObject([{ text: "Call them on Friday", by: "Sam", meet: "m-1" }]);
+    await sam.comment("deals", "a", "Done"); await settle();
+    expect(kim.comments("deals", "a").map((c) => c.meet)).toEqual(["m-1", undefined]);
+    await sam.uncomment(sam.comments("deals", "a")[0]?.key ?? ""); await settle();
+    expect(kim.comments("deals", "a").map((c) => c.text)).toEqual(["Done"]);
+  });
+
+  it("goes with the shared records when they are deleted", async () => {
+    const { o, sam } = await both();
+    await sam.meets.save("m-1", entry(0), 0); await settle();
+    await sam.stop({}); await settle();
+    const boss = await o.person("bo", "admin").open();
+    await boss.deleteKept();
+    expect(JSON.stringify(o.room("meets")?.entries ?? {})).not.toContain("Deals");
   });
 });
 
