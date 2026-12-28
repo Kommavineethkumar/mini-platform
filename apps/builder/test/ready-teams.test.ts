@@ -14,8 +14,8 @@ import { openApp } from "./smokeRun";
 const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
 /** Runs a page and hands it over; what `as` finds wrong fails the test. The run that presses everything (smokeRun.ts) stays out of it. */
 async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, string> = {}) {
-  // `mini.can` is asked of the window here, so that a test can say what somebody may do.
-  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.("), seed);
+  // `mini.can` and `mini.links` are asked of the window here, so that a test can say what somebody may do.
+  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.(").replaceAll("mini.links?.(", "window.links?.("), seed);
   try { await as(hands(win)); } finally { await close(); }
 }
 /** A page draws again a moment after its records changed. */
@@ -137,6 +137,45 @@ describe("the ready-made apps for a team", () => {
         expect(left.filter((x) => /^(Change|Take|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
+  });
+  it("puts on Schedule what is planned, not each time something was said", () => {
+    const dates = (page: Parameters<typeof composePage>[0]) => { const tables = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(page).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>; return Object.entries(tables).flatMap(([name, t]) => Object.entries(t.fields).filter(([, type]) => /^date/.test(type)).map(([field]) => `${name}.${field}`)); };
+    expect(dates(launch)).toEqual(["launches.day", "areas.due"]);
+    expect(dates(starters)).toEqual(["starters.start", "steps.due"]);
+    expect(dates(incident)).toEqual(["incidents.start", "incidents.end", "todos.due"]);
+    expect(dates(runsheet)).toEqual(["events.day", "lines.at"]);
+  });
+  it("says how long an incident took when its task on the Board was what ended it", async () => {
+    const { win, close } = await openApp(composePage(incident).html.replace("const STAGES =", "window.kept = TABLES;\nconst STAGES ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { incidents } = (win as unknown as { kept: { incidents: { add(v: object): { id: string }; update(id: string, v: object): void } } }).kept;
+      const ago = new Date(Date.now() - 90 * 60_000), two = (n: number) => String(n).padStart(2, "0");
+      const made = incidents.add({ title: "The printer is off", level: "Slow or odd", start: `${ago.toLocaleDateString("sv")}T${two(ago.getHours())}:${two(ago.getMinutes())}`, state: "Looking into it" });
+      incidents.update(made.id, { state: "Over" });
+      await drawn();
+      const by = hands(win);
+      await by.press("Past");
+      expect(by.text("#past")).toMatch(/The printer is off.*1 h 30 min/);
+      expect(by.text("#sums")).not.toMatch(/NaN|Invalid/);
+    } finally { await close(); }
+  });
+  it("adds what is open to the Board from its form, and says where its task is", async () => {
+    await use(incident, async (by) => {
+      const asked: string[] = [], tasks = new Map<string, object>();
+      (by.win as unknown as { links: unknown }).links = (table: string, id: string) => ({ task: tasks.get(id) ?? null, approval: null, board: () => { asked.push(table); tasks.set(id, { title: "x", column: "Doing", done: false }); } });
+      await by.press("To do after");
+      await by.press("Change Try a card payment before every change goes out");
+      await by.press("Add to the Board");
+      expect(asked).toEqual(["todos"]);
+      expect(by.all("#editor h2")).toEqual([]);
+      await by.press("Change Try a card payment before every change goes out");
+      expect(by.all("#editor-board")).toEqual(["Open its task"]);
+      await by.press("Cancel");
+      await by.press("Past"); await by.press("To do after");
+      await by.press("Open the task for Try a card payment before every change goes out, Doing on the Board");
+      expect(asked).toEqual(["todos", "todos"]);
+    });
+    await use(incident, async (by) => { await by.press("To do after"); await by.press("Change Try a card payment before every change goes out"); expect(by.all("#editor-board")).toEqual([]); });
   });
   it("keeps the usual list as it was changed, also before anybody was added", { timeout: 60_000 }, async () => {
     await use(starters, async (by) => {
