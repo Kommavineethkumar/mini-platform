@@ -465,6 +465,59 @@ describe("the ready-made apps for a team", () => {
       expect(names()).toEqual([["Payroll for Mina Park-Lee", day]]);
     }, { "app:me": JSON.stringify("Tom Reed") });
   });
+  it("lets a name that only an example has be used, and does not take back an answer that came while a reason was written", async () => {
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { asks } = (by.win as unknown as { kept: { asks: { all(): { id: string; state: string }[]; update(id: string, v: object): void } } }).kept;
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Shop admin", owner: "Tom Reed" });
+      expect(by.all("dialog h2, dialog .error")).toEqual([]);
+      await by.press("Ask for it");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters" });
+      await by.press("Send back: Shop admin for Mina Park");
+      asks.update(asks.all()[0]?.id ?? "", { state: "Approved", answeredBy: "Tom Reed" });
+      by.type("say-text", "Not now"); by.type("say-who", "Jonas Berg");
+      await by.send("#say-form");
+      expect(by.text("#say-error")).toBe("Tom Reed answered this first: it is approved.");
+      expect(asks.all()[0]?.state).toBe("Approved");
+    });
+  });
+
+  it("keeps one line when two people set up the same request in the same moment", async () => {
+    await use({ ...access, html: access.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      type Row = { id: string; system: string; title: string };
+      const { access: lines } = (by.win as unknown as { kept: { access: { all(): Row[]; add(v: object): Row } } }).kept;
+      await by.press("Who has what"); await by.press("Add a system");
+      await by.fill({ name: "Payroll", owner: "Tom Reed" });
+      await by.press("Ask for it");
+      await by.fill({ who: "Mina Park", askedBy: "Mina Park", why: "New starters" });
+      await by.press("Approve for Tom: Payroll for Mina Park");
+      await by.press("Approve for Tom");
+      by.type("say-who", "Jonas Berg"); await by.send("#say-form");
+      await by.press("It is set up: Payroll for Mina Park");
+      const [mine] = lines.all();
+      // The other window's lines come in: of any two, every window keeps the one whose id comes first.
+      for (let n = 0; n < 12; n++) lines.add({ title: "Payroll for Mina Park", who: "Mina Park", system: mine?.system, state: "Has it" });
+      await drawn(); await drawn();
+      const ids = lines.all().map((a) => a.id);
+      expect(ids.includes(mine?.id ?? "")).toBe(![...ids].some((id) => id < (mine?.id ?? "")));
+    });
+  });
+
+  it("says once that somebody decided a launch first", async () => {
+    await use({ ...launch, html: launch.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { launches } = (by.win as unknown as { kept: { launches: { all(): { id: string; decision: string }[]; add(v: object): { id: string }; update(id: string, v: object): void } } }).kept;
+      const { id } = launches.add({ name: "Shop", day: day(3), decision: "Open" });
+      await drawn();
+      await by.press("No go");
+      launches.update(id, { decision: "Go", decidedBy: "Tom Reed" });
+      by.type("say-text", "Payments fail");
+      await by.send("#say-form");
+      expect(by.text("#say-error")).toMatch(/^Changed since you opened this: .*Go.*Save again to use yours instead\.$/);
+      await by.send("#say-form");
+      expect(launches.all()[0]?.decision).toBe("No go");
+    });
+  });
+
   it("does not let the column of a task answer a request", () => {
     // The Board pairs a task with the choice that has an option for finished, else with a yes or no called done.
     const { asks } = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(access).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>;

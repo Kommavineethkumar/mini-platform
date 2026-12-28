@@ -89,7 +89,7 @@ const QUIET = { access: ["title", "state", "ended", "endedBy"], asks: ["title", 
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const hasIt = (r) => rows("access").find((a) => holds(a) && a.system === r.system && same(a.who, r.who));
 const CHECK = {
-  systems: (v) => (rows("systems").some((s) => s.id !== editing.id && same(s.name, v.name)) ? `${v.name.trim()} is on the list already.` : ""),
+  systems: (v) => (rows("systems").some((s) => !s.demo && s.id !== editing.id && same(s.name, v.name)) ? `${v.name.trim()} is on the list already.` : ""),
   access: (v) => (v.until && v.since && v.until < v.since ? "The last day cannot be before the first." : (hasIt(v)?.id || editing.id) !== editing.id ? `${v.who.trim()} has this already. Change that one instead.` : ""),
   asks: (v) => {
     const has = hasIt(v), other = rows("asks").some((a) => a.id !== editing.id && isOpen(a) && a.system === v.system && same(a.who, v.who));
@@ -141,8 +141,13 @@ $("say-form").addEventListener("submit", (e) => {
   $("say-error").textContent = wrong;
   if (!($("say-error").hidden = !wrong)) return (saying.reason && !text ? $("say-text") : $("say-who")).focus();
   if (!me()) save("me", who);
-  $("say").close();
-  saying.then(who, text);
+  try {
+    saying.then(who, text);
+    $("say").close();
+  } catch (err) {
+    $("say-error").textContent = err.message;
+    $("say-error").hidden = false;
+  }
 });
 onPress("say-cancel", () => $("say").close());
 
@@ -157,13 +162,27 @@ function approve(r) {
   say("Approve", false, (by) => set("asks", r, { state: "Approved", answeredBy: by, answer: "" }, `Approved: ${short(titleOf("asks", r))}`));
 }
 function sendBack(r) {
-  say("Send it back", true, (by, answer) => set("asks", r, { state: "Sent back", answeredBy: by, answer }, "Sent back"));
+  say("Send it back", true, (by, answer) => {
+    const now = TABLES.asks.get(r.id);
+    // While the reason was written, somebody else can have answered.
+    if (now && now.state !== "Waiting") throw new Error(`${said(now) || "Somebody"} answered this first: ${now.state === "Sent back" ? "it is sent back already" : "it is approved"}.`);
+    set("asks", r, { state: "Sent back", answeredBy: by, answer }, "Sent back");
+  });
+}
+/** When two set it up in the same moment, one of the two lines goes: every window picks the same one. */
+let gave = null;
+function oneLine() {
+  const mine = gave && TABLES.access.get(gave), twin = mine && rows("access").find((a) => a.id < mine.id && holds(a) && a.system === mine.system && same(a.who, mine.who));
+  if (!twin) return;
+  gave = null;
+  TABLES.access.remove(mine.id);
 }
 /** Who had it with other rights keeps one line. */
 function setUp(r) {
   say("It is set up", false, (by) => {
     const has = hasIt(r), values = { level: r.level, until: r.until, since: today() };
     const was = has && TABLES.access.get(has.id), asked = TABLES.asks.get(r.id), got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system, state: "Has it" });
+    if (!was) gave = got.id;
     const done = [["asks", asked, TABLES.asks.update(r.id, { state: "Set up", doneBy: by, done: true })], ...(was ? [["access", was, got]] : [])];
     undoToast(`${r.who} has ${systemOf(r).name}`, () => { takeBack(done); if (!was) TABLES.access.remove(got.id); });
   });
@@ -324,7 +343,7 @@ const reminders = (own) => {
     ...(r && openLines(r).some((a) => isMe(ownerIn(a))) ? [{ at: at(r.due), text: `Last day to look at your lines: ${r.name}` }] : []),
   ];
 };
-function draw() { drawAsks(); drawHas(); drawCheck(); }
+function draw() { oneLine(); drawAsks(); drawHas(); drawCheck(); }
 
 // Examples
 TABLES.systems.examples([
