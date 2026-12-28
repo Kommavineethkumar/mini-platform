@@ -4,12 +4,14 @@
 // before it, so it never takes the place of a newer one a teammate made: that part is not sent, and the person is told and picks.
 //
 // A comment waits the same way, behind the ones of its task that wait already. The comments of a task that were read before are in
-// keptTalk.ts.
+// keptTalk.ts. So does a line that Board writes for the person, like a hand-over's note or "How is this going?": it goes after the
+// change it belongs to, and is not sent when somebody else has the task by then.
 //
 // Only what is safe to say later is kept. Moving to Done where a review is asked for, deleting, approving and the board's own
 // settings need the Portal's answer at that moment, so they fail as they always did.
-import { addressParts, type TaskAssignee } from "@mini/types";
-import { moveLocal, type AssigneeIn, type BoardData, type Comment, type Milestone, type Person, type Task } from "./core";
+import { trueWhileHeldBy } from "@mini/briefs/handover";
+import { addressParts, type TaskAssignee, userAddress } from "@mini/types";
+import { assignedUserId, moveLocal, type AssigneeIn, type BoardData, type Comment, type Milestone, type Person, type Task } from "./core";
 import { keptTalk, type ReadTalk } from "./keptTalk";
 import { EMPTY, type Draft } from "./mentionPick";
 import type { KvStore } from "./personal";
@@ -34,12 +36,14 @@ export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /*
 export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; tries?: number }
 export type Op = AddOp | ChangeOp;
 /** A comment that waits. `words` is what stood in the box, to go back there. `tried`: when it first went out, so it may be there already. */
-export interface SayOp { id: string; at: number; task: string; title: string; body: string; words: Draft; parent?: string; tried?: number; tries?: number }
+export interface SayOp { id: string; at: number; task: string; title: string; body: string; words: Draft; parent?: string; tried?: number; tries?: number; /** Board wrote it for the person, in a form that it reads back: it is not theirs to edit. */ note?: true }
+/** A comment that waits, as the parts of Board read one that is there: what was asked or handed over here is not asked again. */
+export const waitingComment = (s: SayOp, me: Me): Comment => ({ id: `${WAITING}${s.id}`, taskId: s.task, author: { id: me.id, name: me.name }, via: null, body: s.body, createdAt: s.at, thread: { parentId: s.parent ?? null, reactions: [] } });
 /** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
 export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; say?: SayOp }
 interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
 interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Finished tasks left out, so that it fits. */ cut?: number }
-type Me = { id: string; name: string };
+export type Me = { id: string; name: string };
 
 export interface LastBoard { at: number; data: BoardData; milestones?: Milestone[]; me?: Me; cut: number }
 export interface OfflineBoard {
@@ -139,7 +143,8 @@ export function overlay(b: BoardData, ops: readonly Op[], me?: Me): BoardData {
     if (op.kind === "add") { if (!tasks.some((t) => t.id === op.id)) tasks = [...tasks, made(op, b, tasks, me)]; continue; }
     const was = tasks.find((t) => t.id === op.id);
     if (!was) continue;
-    const next = patched(was, op.patch, b.people);
+    const given = me && op.patch.assignee ? userAddress(me.id) : null;
+    const next = { ...patched(was, op.patch, b.people), ...(given ? { assignedBy: given } : {}) };
     tasks = tasks.map((t) => (t === was ? next : t));
     const to = op.patch.column;
     if ((to !== undefined && to !== was.column) || op.patch.index !== undefined) tasks = moveLocal(tasks, op.id, to ?? was.column, op.patch.index);
@@ -377,6 +382,9 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       await settled("The task it was written on was not sent.");
       return true;
     }
+    const holder = s.note && me ? trueWhileHeldBy(s.body, me.id) : undefined;
+    // The change it tells about goes first.
+    if (holder && kept.ops.some((op) => op.kind === "change" && op.id === s.task && op.patch.assignee !== undefined)) return false;
     const hung = saying.get(s.id), said = await hung;
     saying.delete(s.id);
     if (said) { claimed.add(said.id); await settled(); return true; }
@@ -386,7 +394,10 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       if (s.tried !== undefined) {
         const since = s.tried - SKEW_MS, there = (await inner.comments(s.task)).find((c) => !c.from && c.author.id === me?.id && c.body === s.body && (c.thread?.parentId ?? undefined) === s.parent && c.createdAt >= since && !claimed.has(c.id));
         if (there) { claimed.add(there.id); await settled(); return true; }
-      } else {
+      }
+      const task = holder ? last?.data.tasks.find((t) => t.id === s.task) : undefined;
+      if (task && assignedUserId(task) !== holder) { await settled(assignedUserId(task) || task.assignee || task.assigneeLabel ? "Somebody else has this task now." : "Nobody has this task now."); return true; }
+      if (s.tried === undefined) {
         // Written down before it goes: Mini may close before the answer is here.
         const tried = clock();
         await change((k) => ({ ...k, says: k.says?.map((x) => (x.id === s.id ? { ...x, tried } : x)) }));
@@ -539,7 +550,25 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       if (onlyHere(a[0])) return drop(a[0]);
       leave(a[0], await inner.deleteReviewedTask!(...a));
     } } : {}),
-    comments: async (...a: Parameters<BoardApi["comments"]>) => (onlyHere(a[0]) ? [] : inner.comments(...a)),
+    comments: async (task: string) => {
+      const id = sent.get(task) ?? task, who = me ?? last?.me, waits = who ? (kept.says ?? NO_SAYS).filter((s) => s.task === id).map((s) => waitingComment(s, who)) : [];
+      if (onlyHere(id)) return waits;
+      const there = await (offline ? slow(inner.comments(id)) : inner.comments(id)).catch(async (e: unknown) => {
+        const was = notReached(e) ? await talk.read(id) : null;
+        if (!was) throw e;
+        return was.rows;
+      });
+      return waits.length ? [...there, ...waits] : there;
+    },
+    /** A person's own line waits like what they type in the box. A bot's goes now or not at all. */
+    addComment: async (id: string, body: string, ...a: [via?: string, parent?: string]) => {
+      if (!known) await reload();
+      const [via, parent] = a, task = via ? undefined : await shown(sent.get(id) ?? id), who = me ?? last?.me;
+      if (!task || !who) { if (onlyHere(id)) throw later(); return inner.addComment(id, body, ...a); }
+      const text = body.replace(/@\{(?:user:)?([^{}\s]+)\}/g, (all, p: string) => { const name = last?.data.people.find((x) => x.id === p)?.name; return name ? `@${name}` : all; });
+      const said = await post(task, { text, marks: [] }, body, parent, { note: true });
+      return "waits" in said ? { ...waitingComment(said.waits, who), taskId: id } : said;
+    },
   };
   // Whatever else is asked of a task that is only here, the Portal has never heard of it.
   const rest = Object.fromEntries(Object.entries(inner).map(([k, fn]) => [k, typeof fn === "function"
@@ -580,15 +609,21 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       return was;
     }
   };
-  const say: OfflineBoard["say"] = async (t, words, body, parent) => {
+  const say: OfflineBoard["say"] = async (...a) => { const c = await post(...a); return "waits" in c ? null : c; };
+  /** Says it, or keeps it to be sent. A function that is lifted: `changed` above uses it. */
+  async function post(t: Pick<Task, "id" | "title">, words: Draft, body: string, parent?: string, as: Pick<SayOp, "note"> = {}): Promise<Comment | { waits: SayOp }> {
     if (!known) await reload();
     const task = sent.get(t.id) ?? t.id, id = newId(), at = clock();
     if (onlyHere(task) && !kept.ops.some((op) => op.id === task)) throw gone();
-    const wait = (more: Partial<SayOp>, e: unknown) => change((k) => ({ ...k, says: [...k.says ?? [], { id, at, task, title: t.title, body, words, ...(parent ? { parent } : {}), ...more }] })).catch(() => { broken = true; throw e; });
+    const wait = async (more: Partial<SayOp>, e: unknown): Promise<{ waits: SayOp }> => {
+      const op: SayOp = { id, at, task, title: t.title, body, words, ...(parent ? { parent } : {}), ...as, ...more };
+      await change((k) => ({ ...k, says: [...k.says ?? [], op] })).catch(() => { broken = true; throw e; });
+      return { waits: op };
+    };
     if (!broken && (offline || onlyHere(task) || kept.says?.some((s) => s.task === task))) {
-      await wait({}, later());
+      const waits = await wait({}, later());
       if (!offline) o.wake?.();
-      return null;
+      return waits;
     }
     const p = inner.addComment(task, body, undefined, parent);
     try { return await slow(p); }
@@ -597,10 +632,9 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       if (broken) { if ((e as { hanging?: unknown }).hanging) return p; throw e; }
       if ((e as { hanging?: unknown }).hanging) { saying.set(id, p.catch(() => null)); void p.then(() => o.wake?.(), () => {}); }
       went();
-      await wait({ tried: at }, e);
-      return null;
+      return wait({ tried: at }, e);
     }
-  };
+  }
 
   let shownLast: { s: Snapshot; ops: readonly Op[]; me: Me | undefined; is: LastBoard } | undefined;
   const lastBoard = async (): Promise<LastBoard | null> => {

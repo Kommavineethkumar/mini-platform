@@ -642,6 +642,20 @@ describe("a teammate", () => {
     expect(calendar.days).toEqual([]);
     await press("Undo");
     await until("its days there again", () => calendar.days[0] === days(0)[0]);
+    // When Schedule does not take them back, that is said, and one press tries again until it does.
+    await press("More"); await press("Edit trip…"); await press("Not sure yet"); await press("Save changes");
+    await says("Taken off your Schedule too");
+    const add = calendar.actions["schedule.event.create.v1"];
+    calendar.actions["schedule.event.create.v1"] = (() => Promise.reject(new Error("Schedule is still opening."))) as never;
+    await press("Undo");
+    await says("Its days could not be put back on your Schedule");
+    await press("Try again");
+    await says("Its days could not be put back on your Schedule");
+    expect(calendar.days).toEqual([]);
+    calendar.actions["schedule.event.create.v1"] = add;
+    await press("Try again");
+    await says("On your Schedule: Lisbon");
+    expect(calendar.days).toEqual(days(0));
     // A teammate's change moves nothing of theirs. The page says it, and one press moves them.
     await act(async () => { await worker["trips.update.v1"]({ trip: lisbon, from: at(7), to: at(10) }, asha.trips.ctx()); });
     await says("Your Schedule shows this trip as it was before.");
@@ -757,7 +771,8 @@ describe("linked to something in another app", () => {
     await says("Finish or close what is open in Trips first.");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
-  const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; detail?: string }[] }).items; };
+  // Its state and facts are a preview of their own (worker.test.ts).
+  const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; kind?: string; detail?: string }[] }).items.map(({ key, title, kind, detail }) => ({ key, title, kind, detail })); };
   it("keeps the one key of the person's own trip while it is shared, and after, and answers to the team's key only while it is", async () => {
     const mine = `mine:${lisbon}`, row = { key: mine, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" }, host = asha.host, both = { keys: [lisbon, mine] };
     expect(await named(host, both)).toEqual([row]);
