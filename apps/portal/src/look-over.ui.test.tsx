@@ -137,6 +137,23 @@ it("keeps the plain Reply for somebody else who was told, for work that moved on
   expect(names()).toEqual(["Reply", "Open thread"]);
 });
 
+it("asks whoever asked for it with a form whether it is what they needed", async () => {
+  task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "Asked with the form “Design request”." };
+  await mount();
+  expect(names()).toEqual(["This is it", "Not quite…", "Open thread"]);
+  expect(text()).toContain("Is this what you needed? Your answer tells Ben Oduya.");
+  await press("Not quite…");
+  await type("The date");
+  await press("Send it back");
+  expect(writes).toEqual([["PATCH", "doing"], ["POST", notYetBody("ben", "The date")]]);
+  await act(async () => render(null, root));
+  task = { ...task, column: "done" };
+  notices.push(told("n2", say(BEN, finishedBody(["asha"], "With the date"))));
+  await mount();
+  await press("This is it", 2);
+  expect(writes.slice(2)).toEqual([["POST", looksGoodBody("ben")]]);
+});
+
 it("offers nothing to somebody who may only read there", async () => {
   await mount(session("viewer"));
   expect(names()).toEqual(["Open thread"]);

@@ -81,6 +81,80 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(row("n1").querySelector(".inbox-done")?.classList.contains("came")).toBe(false);
 });
 
+/** The Board's word to somebody who follows a task, or who asked for it; and the task as the Portal has it. */
+const followed = (id: string, words: string): OrgNotification => ({ ...base, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "the task “Logo”", body: `@{user:u}: ${words}\nmini://open?app=dev.mini.teamboard&item=task%3At_9&ws=ws_1`, createdAt: 10 });
+const ASK = "Finished: moved from Doing to Done. Is this what you needed?";
+const asked = (o: { column?: string; by?: string } = {}) => {
+  const was = portal, t = { task: { id: "t_9", assignee: "user:ana", assigneeLabel: "Ana Diaz", assignedBy: "user:zed", column: o.column ?? "done", createdBy: { id: o.by ?? "u", name: "U" }, notes: "", updatedAt: 1 }, comments: [] as unknown[] };
+  portal = (method, path, body) => {
+    if (path.endsWith("/board")) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] } };
+    if (path === "tasks/t_9" && method === "PATCH") { t.task = { ...t.task, column: String(body?.column) }; return { task: t.task }; }
+    if (path === "tasks/t_9") return t;
+    if (path === "tasks/t_9/comments" && method === "GET") return { comments: t.comments };
+    if (path === "tasks/t_9/comments") { const comment = { id: `c${t.comments.length}`, author: { id: "u", name: "U" }, body: body?.body, createdAt: 99 }; t.comments = [...t.comments, comment]; return { comment }; }
+    return was(method, path, body);
+  };
+  return t;
+};
+
+it("answers a message about a task on the task, not in the channel it came by", async () => {
+  asked();
+  await show(followed("n1", "Moved from To do to Doing."));
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect(row("n1").querySelector(".inbox-reads")?.textContent).toBe("Ana is told. Everyone on the board can read it.");
+  await write("n1", "Nice");
+  await press(must(row("n1").querySelector("textarea")), "Enter");
+  expect(posted("/messages")).toEqual([]);
+  expect(posted("tasks/t_9/comments").map((c) => c.body)).toEqual([{ body: "@{ana} Nice" }]);
+  expect(row("n1").textContent).toContain("Replied");
+});
+
+it("takes “This is it” from whoever asked for the work, once", async () => {
+  asked();
+  await show(followed("n1", ASK));
+  expect(row("n1").textContent).toContain("Ana finishedThe task “Logo”");
+  act(() => must(button(row("n1"), "This is it")).click());
+  await settle();
+  expect(posted("tasks/t_9/comments").map((c) => c.body)).toEqual([{ body: "Looks good. @{ana}" }]);
+  expect(row("n1").textContent).toContain("Said this is it");
+  expect(row("n1").classList.contains("unread")).toBe(false);
+});
+
+it("sends the work back with what is missing, and keeps the words when it did not go", async () => {
+  const t = asked(), was = portal;
+  let down = true;
+  portal = (method, path, body) => { if (down && method === "PATCH") throw new HostError(403, { code: "forbidden", message: "No." } as never); return was(method, path, body); };
+  await show(followed("n1", ASK));
+  act(() => must(button(row("n1"), "Not quite…")).click());
+  await settle();
+  const field = () => must(row("n1").querySelector("textarea"));
+  expect(field().getAttribute("aria-label")).toBe("What is missing?");
+  expect(row("n1").querySelector(".inbox-reads")?.textContent).toBe("The task is opened again and whoever has it is told. Everyone on the board can read it.");
+  await write("n1", "A dark one");
+  await press(field(), "Enter");
+  expect([t.comments.length, field().value]).toEqual([0, "A dark one"]);
+  expect(row("n1").textContent).toContain("The task was not moved");
+  down = false;
+  await press(field(), "Enter");
+  expect(t.task.column).toBe("doing");
+  expect(t.comments).toMatchObject([{ body: "Not finished yet. @{ana}\nA dark one" }]);
+  expect(row("n1").textContent).toContain("Said what is missing");
+});
+
+it("sends no answer for work that was opened again, or that somebody else asked for", async () => {
+  asked({ column: "doing" });
+  await show(followed("n1", ASK));
+  act(() => must(button(row("n1"), "This is it")).click());
+  await settle();
+  expect(row("n1").textContent).toContain("This task was opened again since, so nothing was sent.");
+  asked({ by: "zed" });
+  act(() => must(button(row("n1"), "This is it")).click());
+  await settle();
+  expect(row("n1").textContent).toContain("This task was not asked for by you.");
+  expect(posted("tasks/t_9/comments")).toEqual([]);
+});
+
 it("long words that are answered take the keyboard while they scroll, and only then", async () => {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);

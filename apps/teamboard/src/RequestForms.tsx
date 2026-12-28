@@ -2,11 +2,11 @@
 // Opened from the board's More menu, or from "Make a request" beside the views once the board has a form. Loaded when first opened.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
 import { itemLink } from "@mini/types/itemLink";
-import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import {
   ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
@@ -15,14 +15,18 @@ import {
 } from "./forms";
 import { Incoming, type IncomingProps } from "./WhatCameIn";
 import { waitingWords } from "./incoming";
+import { useSaid } from "./handReads";
+import { NO_LINKS, type LinksByTask, type WorkLink } from "./linkedWork";
+import { MyRequest, saysMore } from "./MyRequest";
 import { OtherTeams } from "./OtherTeams";
+import type { AppNames } from "./privateWork";
 import { RefusedRow } from "./RefusedRow";
 import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
 import { AwayInstead } from "./AwayInstead";
 import { useAway } from "./useAway";
 import { onlyHere } from "./offlineBoard";
-import { APP_ID, type NewTask } from "./portal";
+import { APP_ID, type BoardApi, type NewTask } from "./portal";
 import type { FormPlace, FormStore } from "./useForms";
 import type { TakeBack } from "./useSavedViews";
 import "./requestForms.css";
@@ -40,6 +44,13 @@ export interface RequestFormsProps extends Pick<IncomingProps, "came" | "onHand"
   /** This person may add tasks here. */
   canWrite: boolean;
   tasks: readonly Task[];
+  /** The board as it is, and its calls: what this person asked for is looked over from the list. */
+  data: BoardData; api: BoardApi;
+  /** What is linked to its tasks for everyone on it. */
+  links?: LinksByTask; names: AppNames;
+  onOpenWork: (link: WorkLink) => void;
+  /** A task as the Portal has it now. */
+  onTask: (t: Task) => void;
   /** The form to open first, when a link named one. Another object is another press, also for the same form. */
   start?: { start: string | null; /** Open on what came in. */ came?: true };
   /** Makes the task. Throws, with the reason in words, when it was not made. */
@@ -73,7 +84,7 @@ export function RequestForms(p: RequestFormsProps) {
   }, [p.start]);
   const list = () => setAt({ is: "list" }), others = () => setAt({ is: "others" });
   /** The same screens for another board: its people, columns and fields, and its task when the request is sent. */
-  const over = ({ at: b, data, me }: There): RequestFormsProps => ({ ...p, ...factsOf(data), place: whereWords(b.target, p.ctx), meId: me, canWrite: true, onOpen: (task) => { p.onClose(); openThere(b.target, task, (o) => mini.ui.openView(o)); } });
+  const over = ({ at: b, data, me }: There): RequestFormsProps => ({ ...p, ...factsOf(data), data, place: whereWords(b.target, p.ctx), meId: me, canWrite: true, onOpen: (task) => { p.onClose(); openThere(b.target, task, (o) => mini.ui.openView(o)); } });
   const place: FormPlace = useMemo(() => ({ columns: p.addTo, people: p.people }), [p.addTo, p.people]);
   // A screen somebody writes in stays while the room behind it opens again, as it does when their role or the project's name changes.
   const held = useRef<At | null>(null), stays = held.current === at;
@@ -82,7 +93,7 @@ export function RequestForms(p: RequestFormsProps) {
   if (at.is === "edit" && (p.store.mayWrite || stays)) { held.current = at; return <EditForm key={at.id ?? "new"} p={p} place={place} form={form} onBack={list} />; }
   if (at.is === "sent") return at.there ? <Sent p={over(at.there)} task={at.task} form={at.form} there={at.there} onAgain={others} /> : <Sent p={p} task={p.tasks.find((t) => t.id === (p.sentAs?.(at.task.id) ?? at.task.id)) ?? at.task} form={at.form} onAgain={list} />;
   if (at.is === "came") return <Incoming came={p.came} columns={p.columns} people={p.people} meId={p.meId} place={p.place} canWrite={p.canWrite} onHand={p.onHand} find={p.find} waits={p.waits} told={p.store.told} onOpen={p.onOpen} onBack={list} onClose={p.onClose} />;
-  if (at.is === "others") return <OtherTeams ctx={p.ctx} onBack={list} onClose={p.onClose} onPick={(b, picked, data, me) => setAt({ is: "ask", form: picked, there: { at: b, data, me } })} onOpen={(r) => { p.onClose(); openThere(r.target, r.task.id, (o) => mini.ui.openView(o)); }} />;
+  if (at.is === "others") return <OtherTeams ctx={p.ctx} names={p.names} onBack={list} onClose={p.onClose} onPick={(b, picked, data, me) => setAt({ is: "ask", form: picked, there: { at: b, data, me } })} onOpen={(r) => { p.onClose(); openThere(r.target, r.task.id, (o) => mini.ui.openView(o)); }} />;
   if (at.is === "ask") {
     const { there, form: theirs } = at, now = { ...there };
     return <FillForm key={theirs.id} elsewhere form={at.gone ? undefined : theirs} onBack={others} onSent={(task, sent) => setAt({ is: "sent", task, form: sent, there: now })}
@@ -98,7 +109,7 @@ export function RequestForms(p: RequestFormsProps) {
         return made.task;
       } }} />;
   }
-  return <FormList p={p} place={place} onCame={() => setAt({ is: "came" })} onOthers={others} onFill={(id) => setAt({ is: "fill", id })} onEdit={(id) => setAt({ is: "edit", id })} />;
+  return <FormList key={p.data.board.id} p={p} place={place} onCame={() => setAt({ is: "came" })} onOthers={others} onFill={(id) => setAt({ is: "fill", id })} onEdit={(id) => setAt({ is: "edit", id })} />;
 }
 
 const isDone = (t: Task, doneColumn: string | undefined): boolean => !!doneColumn && t.column === doneColumn;
@@ -121,6 +132,7 @@ function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFo
   }, [p.tasks, store.requests, p.doneColumn]);
   const change = async (what: Promise<TakeBack | null>, words: string) => { const back = await what; if (back) store.told(words, back); };
   const then = (what: () => void) => () => { setMenu(null); what(); };
+  const said = useSaid(p.api, p.meId && `${p.ctx.account} ${p.meId}`, useMemo(() => mine.filter((r) => saysMore(r.task, Date.now())).map((r) => r.task), [mine]), true);
   const team = p.place || "this team";
   return (
     <Dialog title="Request forms" sub={list.length ? `Ask ${team} for something. Each request becomes a task on this board.` : undefined} width={560} onClose={p.onClose} first=".rf-list .mini-lr button, .btn.primary"
@@ -144,8 +156,9 @@ function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFo
         )}
         {mine.length + turned.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
           <h3 id="rf-mine-t" class="cap">Your requests</h3>
-          <ul class="rf-list">{turned.map((r) => <RefusedRow key={r.task} title={r.title} sub={`${r.form} · ${ago(r.at)}`} no={r.no} />)}{mine.map(({ task, form, at, done }) => (
-            <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
+          <ul class="rf-list">{turned.map((r) => <RefusedRow key={r.task} title={r.title} sub={`${r.form} · ${ago(r.at)}`} no={r.no} />)}{mine.map(({ task, form, at }) => (
+            <MyRequest key={task.id} task={task} data={p.data} sub={`${form} · ${ago(at)}`} meId={p.meId} api={p.api} comments={saysMore(task, Date.now()) ? said.of(task.id) ?? null : null} links={(p.links ?? NO_LINKS).get(task.id) ?? []} names={p.names}
+              onOpen={() => p.onOpen(task.id)} onOpenWork={p.onOpenWork} onRead={p.onTask} onSaid={(c: Comment) => said.add(task.id, c.author.id, c.body)} />
           ))}</ul>
         </section>}
         <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow wrap icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow wrap icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>

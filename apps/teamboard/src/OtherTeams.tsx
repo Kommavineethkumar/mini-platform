@@ -1,9 +1,15 @@
 // "Ask another team" inside Request forms: the open forms of the other boards this person may add tasks to, and what they asked those
 // boards for (otherForms.ts). Read when it is opened, and again on coming back to it after a request.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, ListRow, ago } from "@mini/kit";
-import type { BoardData, Ctx } from "./core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Empty, ErrorNote, Icon, ListRow, ago } from "@mini/kit";
+import { apiFor } from "./api";
+import { boardDoneColumn } from "./core";
+import type { BoardData, Ctx, Task } from "./core";
+import { targetContext } from "./copyTo";
 import { formWords, type RequestForm } from "./forms";
+import { useSaid } from "./handReads";
+import { MyRequest, saysMore } from "./MyRequest";
+import type { AppNames } from "./privateWork";
 import { RefusedRow } from "./RefusedRow";
 import { MOST_BOARDS, openOther, readAsked, readOthers, whereWords, type Asked, type OtherBoard, type Others } from "./otherForms";
 
@@ -13,8 +19,8 @@ const FIND_FROM = 8;
 /** What a form that says nothing of its own is about: its board is not read yet, so only the names that the form holds. */
 const ownWords = (f: RequestForm): string => formWords(f, { columns: f.column ? [f.column] : [], people: f.give ? [f.give] : [] });
 
-export function OtherTeams({ ctx, onPick, onOpen, onBack, onClose }: {
-  ctx: Ctx;
+export function OtherTeams({ ctx, names, onPick, onOpen, onBack, onClose }: {
+  ctx: Ctx; names: AppNames;
   onPick: (at: OtherBoard, form: RequestForm, data: BoardData, me: string) => void;
   onOpen: (asked: Asked) => void; onBack: () => void; onClose: () => void;
 }) {
@@ -31,6 +37,15 @@ export function OtherTeams({ ctx, onPick, onOpen, onBack, onClose }: {
     }).catch((e: unknown) => { if (still()) setError((e as Error).message); });
   }, [ctx.account, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { load(); return () => { turn.current++; }; }, [load]);
+  // Each task is read and answered on the board it is on.
+  const apis = useMemo(() => new Map(asked.flatMap((r) => (r.there ? [[r.task.id, apiFor(targetContext(r.target))] as const] : []))), [asked]);
+  const live = useRef(apis); live.current = apis;
+  const read = useMemo(() => ({ comments: async (id: string) => (await live.current.get(id)?.comments(id)) ?? [] }), []);
+  const mine = asked.flatMap((r) => (r.there && saysMore(r.there.task, Date.now()) ? [r.there.task] : [])), said = useSaid(read, others?.me ? `${ctx.account} ${others.me}` : "", mine, true);
+  /** A task that was answered here, as its board has it now. */
+  const now = (task: Task) => setAsked((all) => all.map((r) => (r.there?.task.id !== task.id ? r : {
+    ...r, task, column: r.there.data.board.columns.find((c) => c.id === task.column)?.name ?? "On the board", done: task.column === boardDoneColumn(r.there.data.board), there: { ...r.there, task },
+  })));
   const pick = async (at: OtherBoard, form: RequestForm) => {
     if (busy || !others) return;
     const now = turn.current;
@@ -61,9 +76,12 @@ export function OtherTeams({ ctx, onPick, onOpen, onBack, onClose }: {
         ); })}
         {asked.length > 0 && <section class="rf-mine" aria-labelledby="rf-asked-t">
           <h3 id="rf-asked-t" class="cap">Your requests to other teams</h3>
-          <ul class="rf-list">{asked.map((r) => r.no ? <RefusedRow key={`${r.target.key}|${r.task.id}`} title={r.task.title} sub={`${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`} no={r.no} /> : (
-            <li key={`${r.target.key}|${r.task.id}`}><ListRow icon={r.done ? "check" : "kanban"} title={r.task.title} sub={`${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`} trail={<Badge kind={r.done ? "ok" : "neutral"}>{r.column}</Badge>} onClick={() => onOpen(r)} /></li>
-          ))}</ul>
+          <ul class="rf-list">{asked.map((r) => {
+            const key = `${r.target.key}|${r.task.id}`, sub = `${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`, api = apis.get(r.task.id);
+            if (r.no) return <RefusedRow key={key} title={r.task.title} sub={sub} no={r.no} />;
+            return r.there && api && others && <MyRequest key={key} task={r.there.task} data={r.there.data} sub={sub} meId={others.me} api={api} links={r.there.links} names={names}
+              comments={saysMore(r.there.task, Date.now()) ? said.of(r.task.id) ?? null : null} onOpen={() => onOpen(r)} onRead={now} onSaid={(c) => said.add(r.task.id, c.author.id, c.body)} />;
+          })}</ul>
         </section>}
         {others && others.missed > 0 && <p class="muted rf-note">{others.missed === 1 ? "One board could not be read." : `${others.missed} boards could not be read.`} <button type="button" class="rf-link" onClick={load}>Try again</button></p>}
         {others && others.more > 0 && <p class="muted rf-note">Mini looked at the {MOST_BOARDS} nearest boards. Open another board to see its forms.</p>}

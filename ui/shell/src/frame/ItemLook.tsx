@@ -16,6 +16,7 @@ import { placeOf, type NameOf } from "./ItemOutcomes";
 import { usePeople } from "./MentionList";
 import { CoverInstead, StatusHint } from "./StatusHint";
 import { useWhoLooks } from "./useWhoLooks";
+import { tasksToTell, tellTasks, type OnTask } from "../state/lookTasks";
 
 /** What the form is opened with: nobody yet, or those a look was asked of before. */
 export interface LookAsk { people: Person[]; instead?: Asked }
@@ -62,7 +63,34 @@ export function LookLine({ t, nameOf, onGo, onAgain, onRemind }: { t: Thread; na
       {mine && (look.before.length > 0 || look.changes.length > 0
         ? <Button size="sm" kind="ghost" onClick={() => onAgain({ people: people(askedOf(on.m)), instead: on })}>Ask again…</Button>
         : look.open && look.left.length > 0 && <Button size="sm" kind="ghost" onClick={() => onRemind(people(look.left))}>{look.left.length === 1 ? `Remind ${nameOf(`user:${look.left[0]}`)}…` : `Remind ${look.left.length} people…`}</Button>)}
+      {t.canWrite && look.changes.length > 0 && <TellTask key={on.m.id} t={t} at={on.m.at} by={look.changes.filter((id) => id !== me).map((id) => nameOf(`user:${id}`))} />}
     </div>
+  );
+}
+
+/** The item is on a task of the Board and somebody asks for changes: one press writes that on the task. Nothing for an item that is on none, and once it is told. */
+function TellTask({ t, at, by }: { t: Thread; at: number; by: string[] }) {
+  const [tasks, setTasks] = useState<OnTask[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [told, setTold] = useState("");
+  const after = useRef<HTMLParagraphElement>(null), title = t.item.title ?? "";
+  useEffect(() => { let here = true; void tasksToTell(t.item, title, at).then((list) => { if (here) setTasks(list); }, () => {}); return () => { here = false; }; }, [t.ref, at]);
+  useEffect(() => { if (told && document.activeElement === document.body) after.current?.focus({ preventScroll: true }); }, [told]);
+  if (told) return <p class="idisc-quiet idisc-told" ref={after} tabIndex={-1}>{told}</p>;
+  if (!tasks.length) return null;
+  const go = async () => {
+    setBusy(true); setFailed("");
+    const r = await tellTasks(t.item, title, tasks, at, by), words = `${tasks.length === 1 ? `Written on the task “${tasks[0].title}”.` : `Written on ${tasks.length} tasks.`}${r.told.length ? ` ${new Intl.ListFormat("en").format(r.told)} ${r.told.length === 1 ? "is" : "are"} told.` : ""}`;
+    setBusy(false);
+    if (r.left.length) { setTasks(r.left); setFailed(r.error ?? "Try again."); return; }
+    setTold(words); announce(words);
+  };
+  return (
+    <>
+      <Button size="sm" kind="ghost" icon="kanban" busy={busy} disabled={busy} title={tasks.map((x) => x.title).join(", ")} onClick={() => void go()}>{tasks.length === 1 ? `Tell the task “${tasks[0].title}”` : `Tell its ${tasks.length} tasks`}</Button>
+      {failed && <ErrorNote error={`The task was not told. ${failed}`} />}
+    </>
   );
 }
 

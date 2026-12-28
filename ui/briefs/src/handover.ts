@@ -70,6 +70,9 @@ export const takeBackBody = (holder: string) => `Taking this back. ${mention(hol
 /** What was done, told to the people who wait on it. */
 export const finishedBody = (tell: readonly string[], what = "") =>
   [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
+/** The last line of "what was done" that names what is linked to the task, so that who reads it elsewhere knows there is something to open. */
+export const linkedLine = (titles: readonly string[]): string => titles.length ? `Linked: ${titles.slice(0, 3).join(", ")}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}` : "";
+export const linkedOff = (what: string): string => what.replace(/(?:^|\n)Linked: [^\n]*$/, "").trim();
 /** Work that waits for somebody's look, with what to look at. */
 export const readyBody = (reviewer: string, look = "") => [`Ready for review. ${mention(reviewer)}`, look.trim()].filter(Boolean).join("\n");
 /** The answer to `readyBody`, or to a "Finished" note, when nothing has to change. A look between teammates, not an approval: it moves nothing. */
@@ -193,6 +196,47 @@ export function finishedRound(comments: readonly HandoverComment[], holder: stri
     if (handoverOf(c) || BACK.test(c.body)) round = undefined;
     else if (what !== undefined) round = { note: { id: c.id, by: c.author, what, at: c.createdAt } };
     else if (round && said?.holder === holder) round = { note: round.note, answer: { id: c.id, by: c.author, word: said.word, missing: said.missing, at: c.createdAt } };
+  }
+  return round;
+}
+
+// ---- the same for whoever asked for the work with a request form
+
+/** The line a form's answers end with (`answersText` in apps/teamboard/src/forms.ts). */
+const WITH_FORM = /^Asked with the form “.+”\.$/m;
+/** Who asked for this task with a request form, for an app that cannot read the board's own list of requests: it was made by them. */
+export const askerIn = (task: { notes?: unknown; createdBy?: { id: string } | null }): string | undefined =>
+  typeof task.notes === "string" && WITH_FORM.test(task.notes) ? task.createdBy?.id.replace(/^user:/, "") || undefined : undefined;
+
+/** The asker's answer is written as the giver's is, and names nobody when nobody has the task. */
+export const askerGoodBody = (holder: string): string => (holder ? looksGoodBody(holder) : "Looks good.");
+export const askerNotYetBody = (holder: string, missing: string): string => (holder ? notYetBody(holder, missing) : `Not finished yet.\n${missing.trim()}`);
+/** What whoever asked for a task is asked once it is done: on its page, in their list of requests and at the end of the message that tells them. */
+export const ASKED_WORDS = "Is this what you needed?";
+const ASKER_SAID = /^(Looks good|Not finished yet)\.(?: @\{(?:user:)?[^{}:\s]+\})?$/;
+
+export interface AskedRound {
+  /** The newest "Finished" note of this round: a task may be done without one. */
+  note?: FinishedRound["note"];
+  answer?: FinishedRound["answer"];
+  /** When this round began, as far as the comments say. */
+  since: number;
+}
+/**
+ * Where the work stands for `asker`. "Looks good" holds until somebody says what is missing or the task changes hands with a note,
+ * so a "Finished" note that comes after it asks nobody again. One given to a "Ready for review" note is about that look alone.
+ */
+export function askedRound(comments: readonly HandoverComment[], asker: string, o: { holder?: string | undefined; giver?: string | undefined }): AskedRound {
+  let round: AskedRound = { since: 0 };
+  for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (c.from) continue;
+    const at = c.createdAt, theirs = c.author.id === asker, [first = "", ...more] = c.body.split("\n");
+    const word = theirs || c.author.id === o.giver ? ASKER_SAID.exec(first.trim())?.[1] : undefined;
+    const what = !theirs && (!o.holder || c.author.id === o.holder) ? finishedNote(c) : undefined;
+    if (handoverOf(c) || BACK.test(c.body)) round = { since: at };
+    else if (what !== undefined) round = { note: { id: c.id, by: c.author, what, at }, since: at, ...(round.answer?.word === "good" ? { answer: round.answer } : {}) };
+    else if (word === "Not finished yet") round = { since: at, ...(theirs ? { answer: { id: c.id, by: c.author, word: "missing", missing: more.join("\n").trim(), at } } : {}) };
+    else if (word && theirs && !comments.some((x) => x.id === c.thread?.parentId && readyNote(x) !== undefined)) round = { ...round, answer: { id: c.id, by: c.author, word: "good", missing: "", at } };
   }
   return round;
 }

@@ -6,7 +6,7 @@ import { useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { OrgNotification } from "@mini/types";
 import { answerAt, checkAnswer, setAnswer, useAnswer } from "@mini/briefs/answer-store";
-import { notYetBody } from "@mini/briefs/handover";
+import { ASKED_WORDS, askerIn, notYetBody } from "@mini/briefs/handover";
 import { dropLook, lookAt, sayLooksGood, sayNotYet, toldWords, type Look, type LookInput } from "@mini/briefs/look-over";
 import * as api from "../portal";
 import { useResource } from "../kitx";
@@ -27,8 +27,9 @@ export function LookOver({ it, n, mark, keep, reply, children }: {
   const s = useSession(), me = bare(s.me.user.id), key = answerKey(s, `look:${n.taskId}:${n.commentId}`);
   const a = useAnswer(key), { at, pressed } = useFollow(a), t = api.answersFor(s.account), asks = a.open === "missing";
   const fresh = () => api.withFreshPortalReads(() => t.read(n.taskId));
+  const lookNow = (task: Task, comments: TaskRead["comments"], done: boolean) => { const asker = askerIn(task); return { look: lookAt(task, comments, done, { me, asker }), asker }; };
   const columns = () => api.withFreshPortalReads(() => t.columns({ workspaceId: n.workspaceId ?? "", projectId: n.projectId }));
-  const read = useResource(async () => { const [{ task, comments }, board] = await Promise.all([fresh(), columns()]); return { look: lookAt(task, comments, task.column === board.doneColumn) }; },
+  const read = useResource(async () => { const [{ task, comments }, board] = await Promise.all([fresh(), columns()]); return lookNow(task, comments, task.column === board.doneColumn); },
     [key], !isWaiting(it), ["tasks"]);
   useKeep(keep, holds(a));
   useMarkRead({ it, mark }, a, "This was sent, but Mini could not mark this item as read.");
@@ -39,18 +40,18 @@ export function LookOver({ it, n, mark, keep, reply, children }: {
   if (mine?.is === "waiting" && !a.decided && a.phase === "idle") about.current = mine;
   const seen = about.current;
 
-  if (a.phase === "done") return <>{children({ actions: a.fresh || !n.readAt ? <Actions at={at}><Done>{toldWords(a.decided, seen?.holder.name ?? n.sender)}</Done></Actions> : undefined })}</>;
+  if (a.phase === "done") return <>{children({ actions: a.fresh || !n.readAt ? <Actions at={at}><Done>{toldWords(a.decided, seen?.holder.name ?? n.sender, !!seen?.asker)}</Done></Actions> : undefined })}</>;
   const going = !!a.decided || a.phase !== "idle";
   if (!isWaiting(it) && !holds(a)) return <>{children({})}</>;
   if (!seen || (!going && !asks && mine?.is !== "waiting")) {
     if (read.loading && !read.data) return <>{children({ lines: <span class="pt-need-due" role="status">Reading the task…</span> })}</>;
-    const said = a.notice || (mine?.is === "good" ? "You said that it looks good." : mine?.is === "missing" ? "You said what is missing." : "");
+    const said = a.notice || (mine?.is === "good" ? (mine.asker ? "You said that this is it." : "You said that it looks good.") : mine?.is === "missing" ? "You said what is missing." : "");
     return <>{reply((slots) => children({ ...slots, lines: <>{slots.lines}{said && <span class={a.notice ? "pt-answer-notice" : "pt-need-due"} role={a.notice ? "alert" : undefined}>{said}</span>}</> }))}</>;
   }
 
-  const { holder } = seen, input: LookInput<Task> = { meId: me, seen: { holder, note: seen.note },
+  const { holder } = seen, input: LookInput<Task> = { meId: me, asker: read.data?.asker, seen: { holder, note: seen.note },
     ports: { ...commentPorts(s.account, n.taskId), read: fresh, board: columns, move: t.move },
-    onRead: (task, comments, done) => read.set({ look: lookAt(task, comments, done) }) };
+    onRead: (task, comments, done) => read.set(lookNow(task, comments, done)) };
   const good = () => { pressed(); void sayLooksGood(key, input); };
   const missing = () => { pressed(); void sayNotYet(key, input); };
   const check = () => { pressed(); void checkAnswer(key, input.ports, me); };
@@ -61,20 +62,20 @@ export function LookOver({ it, n, mark, keep, reply, children }: {
 
   return <>{children({
     lines: <>
-      {!asks && !back && <span class="pt-need-due">Your answer tells {holder.name}.</span>}
+      {!asks && !back && <span class="pt-need-due">{seen.asker ? `${ASKED_WORDS} ` : ""}{holder.name ? `Your answer tells ${holder.name}.` : "Your answer goes on the task."}</span>}
       {!asks && a.notice && <span class="pt-answer-notice" role="alert">{a.notice}</span>}
     </>,
     actions: <Actions at={at} wide>
       {asks ? null : a.phase === "unclear" ? <Button size="sm" onClick={check}>Check again</Button> : <>
-        <Button size="sm" busy={a.phase === "sending"} disabled={a.phase !== "idle"} onClick={good}>{a.phase === "sending" ? "Sending…" : "Looks good"}</Button>
-        <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} onClick={open}>Not finished yet…</Button>
+        <Button size="sm" busy={a.phase === "sending"} disabled={a.phase !== "idle"} onClick={good}>{a.phase === "sending" ? "Sending…" : seen.asker ? "This is it" : "Looks good"}</Button>
+        <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} onClick={open}>{seen.asker ? "Not quite…" : "Not finished yet…"}</Button>
       </>}
     </Actions>,
     panel: asks && (over ? <Under label="Your answer was not sent" onClose={() => { pressed(); dropLook(key); }}>
       <p class="pt-answer-notice" role="alert">{a.notice || "This task changed since, so there is nothing to answer any more."}</p>
       {a.text.trim() && <p class="pt-answer-quote">What you wrote: “{a.text.trim()}”</p>}
       <div class="pt-answer-foot"><Button size="sm" onClick={() => { pressed(); dropLook(key); }}>Close</Button></div>
-    </Under> : <SayBox id={key} a={a} title={`Tell ${holder.name} what is missing`} label="What is missing?" send={back ? `Tell ${holder.name} again` : "Not finished yet"}
+    </Under> : <SayBox id={key} a={a} title={`Tell ${holder.name} what is missing`} label="What is missing?" send={back ? `Tell ${holder.name} again` : seen.asker ? "Send it back" : "Not finished yet"}
       problem={replyProblem(notYetBody(holder.id, a.text))}
       tells={back ? `The task is open again and still with ${holder.name}, but ${holder.name} was not told yet.` : `The task goes back to ${holder.name}, who is told what is missing. Everyone on the board can read it.`}
       onSend={missing} onCheck={check} onClose={close} />),

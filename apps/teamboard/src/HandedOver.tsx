@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { mini } from "@mini/sdk";
 import { Badge, Button, Icon, LinkButton } from "@mini/kit";
 import { userAddress } from "@mini/types";
+import { askerIn } from "@mini/briefs/handover";
 import { lookAt } from "@mini/briefs/look-over";
 import { whoAmI } from "./api";
 import { assignedUserId, assigneeName, bare, dueInfo, explain } from "./core";
@@ -111,7 +112,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack, onList }: {
   const said = useSaid(api, meId && `${ctx.account} ${meId}`, list, open, asked);
   const may = useMayWrite(ctx, list, open);
   const notes = useSaid(api, meId && `${ctx.account} ${meId}`, finished, finished.length > 0, asked);
-  const unanswered = finished.filter((t) => { const said = notes.of(t.id), look = said && lookAt(t, said, true); return look?.is === "waiting" && look.giver.id === meId; });
+  const unanswered = finished.filter((t) => { const said = notes.of(t.id), look = said && lookAt(t, said, true, { me: meId, asker: askerIn(t) }); return look?.is === "waiting" && look.giver.id === meId; });
   const mayAnswer = useMayWrite(ctx, unanswered, unanswered.length > 0);
   const toLook = unanswered.filter(mayAnswer);
   // A failed first read says nothing: the reader did not ask for this list, and My tasks above says when Portal is out of reach.

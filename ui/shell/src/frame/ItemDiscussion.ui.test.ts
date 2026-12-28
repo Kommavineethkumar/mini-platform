@@ -40,6 +40,7 @@ const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
+  onTask: [] as Record<string, unknown>[],
   picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
   /** The lists of who is in the place, by the end of their path. */ lists: {} as Record<string, { userId: string; name: string; role: string }[]>,
   /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
@@ -68,6 +69,13 @@ vi.mock("../api/client", async (orig) => {
       if (portal.noTasks === "lost") throw new m.HostError(502, { code: "upstream_error", message: "no answer" } as never);
       portal.tasks.push(json(body));
       return { task: { id: `tsk_${portal.tasks.length}` } };
+    }
+    const onTask = /^tasks\/([^/]+)(\/comments)?$/.exec(path);
+    if (onTask) {
+      if (portal.viewer) throw readOnly();
+      if (method === "GET") return json({ task: { id: onTask[1], assignee: "user:u_dev", assigneeLabel: "Dev" }, comments: portal.onTask });
+      portal.onTask.push({ id: `c${portal.onTask.length}`, author: { id: "u_me", name: "Sara" }, body: body.body, createdAt: Date.now() });
+      return json({ comment: portal.onTask.at(-1) });
     }
     if (path === "orgs/org/conversations" && method === "POST") {
       if (portal.viewer) throw readOnly();
@@ -179,7 +187,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { meetings: {}, noMeetings: false, convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { meetings: {}, noMeetings: false, convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, onTask: [], tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -1262,6 +1270,26 @@ describe("asking for a look", () => {
     expect([button("Ask again…", sheet()), button("Remind Dev…", sheet())]).toEqual([undefined, undefined]);
     await click(button("Say what to change", sheet()));
     expect([box().value, document.activeElement === box()]).toEqual(["@Priya ", true]);
+  });
+
+  it("writes what somebody asks for on the task the item is on, with one press, and says nothing about a task otherwise", async () => {
+    const invoke = vi.spyOn(api, "invoke").mockImplementation((async () => ({ status: "ok", output: { tasks: [{ id: "t1", title: "Launch page", column: "Review", assignee: "Dev", done: false }], total: 1, done: 0 } })) as never);
+    const key = "canvas.copy.launch", c = talk(key, []), q = asks(c, "user:u_me");
+    note(key, { conversation: c.id });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    apps.value = [...apps.value, { id: "dev.mini.teamboard", name: "Board", enabled: true, manifest: { actions: [{ id: "teamboard.work.tasks.v1", sideEffect: "none" }] } }] as never;
+    await show();
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key, title: "Launch plan", bound: team as never }); });
+    await open(); await flush(50);
+    const tell = () => button("Tell the task “Launch page”", sheet());
+    expect([tell(), invoke.mock.calls.length]).toEqual([undefined, 0]);
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1])); await flush(50);
+    await act(async () => { must(tell()).focus(); });
+    await click(tell()); await flush(50);
+    expect(portal.onTask.map((x) => String(x.body).split("\n")[0])).toEqual([expect.stringMatching(/^@\{u_dev\} “.+” needs changes, says Priya\.$/)]);
+    expect(tell()).toBeUndefined();
+    expect([sheet().querySelector(".idisc-told")?.textContent, document.activeElement]).toEqual(["Written on the task “Launch page”. Dev is told.", sheet().querySelector(".idisc-told")]);
+    invoke.mockRestore();
   });
 
   it("opens from the command bar, and a viewer reads how it stands with nothing to press", async () => {
