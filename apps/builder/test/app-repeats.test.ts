@@ -7,9 +7,11 @@ import { readFields } from "../src/core/fieldsEdit";
 import { withApp } from "../src/core/app/history";
 import { type AppRecord, readTables, RECORD_LIMITS, recordManifestActions, recordTools, type TableSpec, tableProblems, tablesOf } from "../src/core/app/records";
 import { draftOf } from "../src/core/blueprints";
+import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import type { AppDraft, Draft } from "../src/core/types";
 import { unzipStored } from "../src/core/zip";
+import { madeTables } from "@mini/sdk/madeRecords";
 import { repeatRules } from "@mini/types/recordRepeat";
 import { office } from "./office";
 
@@ -58,6 +60,10 @@ describe("the declaration", () => {
     const plan = (hidden: string[]) => { const r = readTables(html({ visits: { ...VISITS, hidden } })); expect(r.problems).toEqual([]); return r.tables[0]?.repeats; };
     expect(plan(["outcome"])?.clear).toEqual({ outcome: "" });
     for (const f of ["due", "repeats"]) expect(plan([f]), f).toBeUndefined();
+  });
+  it("is read back from what the app declares, so Mini goes by the same plan outside the app", () => {
+    const list = (draftToManifest(draftFor(html())) as { actions: object[] }).actions.map((x) => ({ ...x, appId: "dev.mini.made.visits", appName: "Visits" }));
+    expect(madeTables(list as never).find((t) => t.table === "visits")?.repeats).toEqual(readTables(html()).tables[0]?.repeats);
   });
   it("brings no rules into an app whose records do not come back", () => {
     const { repeats: _r, ...fields } = VISITS.fields, plain = draftFor(html({ visits: { ...VISITS, fields }, notes: NOTES }));
