@@ -107,8 +107,8 @@ export type Actions = {
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
   "spending.limit.set.v1": { input: { limit?: number | null; category?: string; carryOver?: boolean; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; carryOver?: boolean; message: string; undo: Undo } };
-  "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
-  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup; undo: Undo | null } };
+  "spending.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: CurrencyOut; undo: Undo | null } };
+  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean; expected?: Record<string, unknown> }; output: { category: CategorySetup; undo: Undo | null } };
   "spending.export.v1": { input: { month?: string; ids?: string[] }; output: { name: string; csv: string; rows: number } };
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
   "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
@@ -448,8 +448,9 @@ export default defineWorker<Actions>({
     if (!isCurrency(code)) throw refuse("currency must be a three-letter code in use today, like INR, EUR or USD.");
     return change(ctx, [], (d) => {
       const was = d.book.cash.code;
+      if (!isStill(input.expected, { currency: was })) throw refuse("The currency was changed again since, so it was left as it is.", "conflict");
       d.book = withCurrency(d.book, code);
-      return { currency: currencyOut(d.book), undo: was === code ? null : { action: "spending.currency.set.v1", input: { currency: was }, title: `Back to ${currencyOf(was).name}` } };
+      return { currency: currencyOut(d.book), undo: was === code ? null : { action: "spending.currency.set.v1", input: { currency: was, expected: { currency: code } }, title: `Back to ${currencyOf(was).name}` } };
     });
   },
 
@@ -459,6 +460,7 @@ export default defineWorker<Actions>({
     return change(ctx, [], (d) => {
       const was = input?.category === undefined ? undefined : findCategory(d.book, input.category);
       if (input?.category !== undefined && !was) throw refuse(`There is no category “${input.category}”.`, "not_found");
+      if (was && !isStill(input.expected, { name: was.name, hidden: !!was.hidden })) throw refuse(`“${was.name}” was changed again since, so it was left as it is.`, "conflict");
       const taken = name === undefined ? undefined : d.book.categories.find((c) => c.id !== was?.id && sameName(c.name, name));
       if (taken) throw refuse(taken.hidden ? `“${taken.name}” is there already, but hidden. Show it instead.` : `“${taken.name}” is there already.`, "conflict");
       if (!was && name === undefined) throw refuse("Give the new category a name.");
@@ -468,8 +470,10 @@ export default defineWorker<Actions>({
       if (input?.hidden === true) next.hidden = true;
       if (input?.hidden === false) delete next.hidden;
       d.book = { ...d.book, categories: was ? d.book.categories.map((c) => (c.id === was.id ? next : c)) : withNew(d.book.categories, [next]) };
-      const undo = !was ? { input: { category: next.name, hidden: true }, title: `Hide “${next.name}” again` } : was.name === next.name && !!was.hidden === !!next.hidden ? null
-        : { input: { category: next.name, name: was.name, hidden: !!was.hidden }, title: `Put the category “${was.name}” back as it was` };
+      const named = !!was && was.name !== next.name, hid = !!was && !!was.hidden !== !!next.hidden;
+      // Only what this changed goes back, and only while it is as this left it.
+      const undo = !was ? { input: { category: next.name, hidden: true }, title: `Hide “${next.name}” again` } : !named && !hid ? null
+        : { input: { category: next.name, ...(named ? { name: was.name } : {}), ...(hid ? { hidden: !!was.hidden } : {}), expected: { ...(named ? { name: next.name } : {}), ...(hid ? { hidden: !!next.hidden } : {}) } }, title: `Put the category “${was.name}” back as it was` };
       return { category: categorySetup(next, d.book.cash), undo: undo && { action: "spending.category.save.v1", ...undo } };
     });
   },

@@ -313,10 +313,10 @@ export function App() {
     else if (put) say(put.message, { ...(put.undo ? { undo: put.undo } : {}), of: b.id });
   }
   async function saveCurrency(currency: string) {
-    const was = list?.currency.code, r = await bills.call("bills.currency.set.v1", { currency });
+    const r = await bills.call("bills.currency.set.v1", { currency });
     setDialog(null);
     await reload();
-    say(`Amounts are now in ${r.currency.name}`, was ? { undo: { action: "bills.currency.set.v1", input: { currency: was }, title: "" } } : {});
+    say(`Amounts are now in ${r.currency.name}`, r.undo ? { undo: r.undo } : {});
   }
 
   async function savePayday(next: PaydayInput | null) {
