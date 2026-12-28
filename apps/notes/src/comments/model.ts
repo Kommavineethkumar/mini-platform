@@ -202,6 +202,17 @@ export function clearable(entries: readonly Entry[], threads: readonly Thread[],
   return entries.filter((e) => { const on = e.id.split(".")[1] ?? ""; return done.has(on) || (!known.has(on) && isTime(e.at) && e.at < old); }).map((e) => e.id);
 }
 
+/** The entries of the comments on `gone`, and on notes that are not there (`hasNote`) where nothing was said for over a month. */
+export function ofDeleted(entries: readonly Entry[], gone: string | null, hasNote: (id: string) => boolean, now: number): string[] {
+  const on = (e: Entry) => e.id.split(".")[1] ?? "", last = new Map<string, number>(), notes = new Map<string, string>();
+  for (const e of entries) {
+    last.set(on(e), Math.max(last.get(on(e)) ?? 0, isTime(e.at) ? e.at : now));
+    if (e.id.startsWith("t.")) notes.set(on(e), (e.value as ThreadValue).note);
+  }
+  const out = new Set([...notes].filter(([id, note]) => note === gone || (!hasNote(note) && (last.get(id) ?? now) < now - OLD_MS)).map(([id]) => id));
+  return entries.filter((e) => out.has(on(e))).map((e) => e.id);
+}
+
 export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 /** "3 comments, 2 suggestions, 1 for you"; `suggested` of the `open` ones are suggestions. */
 export const countWords = (open: number, mine: number, suggested = 0): string => [...(open > suggested ? [count(open - suggested, "comment")] : []), ...(suggested ? [count(suggested, "suggestion")] : []), ...(mine ? [`${mine} for you`] : [])].join(", ");

@@ -1253,6 +1253,7 @@ export function App() {
         return;
       }
       wentAway(id, ws, inRoom, gone);
+      if (originalRoom) keepsPast.current?.deleted(id, originalRoom);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
       setError(explain(e));
