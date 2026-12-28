@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { signal } from "@preact/signals";
 import { expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import type * as Questions from "@mini/types/itemQuestion";
@@ -14,7 +15,7 @@ import { usePages } from "../../../../tools/e2e/page-of";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
-const as = vi.hoisted(() => ({ call: null as Call | null, actions: [] as object[], said: [] as string[] }));
+const as = vi.hoisted(() => ({ call: null as Call | null, actions: [] as object[], said: [] as string[], settings: {} as Record<string, unknown> }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: unknown) => {
@@ -23,7 +24,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const portal = (account: string, method: string, path: string, body?: unknown) => req(method, `/portal/${account}/${path}`, body);
   const invoke = async ({ input }: { input: { text: string } }) => { as.said.push(input.text); return { status: "ok", output: {} }; };
-  return { ...m, req, api: { ...m.api, portal, invoke, actions: async () => as.actions } };
+  return { ...m, req, api: { ...m.api, portal, invoke, actions: async () => as.actions, coreSettings: async () => as.settings, saveCoreSettings: async (o: object) => { as.settings = { ...as.settings, ...o }; } } };
 });
 import type { SharedTable } from "./madeRecords";
 usePages();
@@ -180,6 +181,33 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a due date that a teamma
     await records.checked; await looks("Cleo"); await looks("Asha");
     expect(as.said).toHaveLength(2);
   } finally { as.actions = []; await end(); }
+}, 180_000);
+
+/** The team whose inbox is shown. */
+const front = signal<{ account: string; org: string; orgName: string } | null>(null);
+it.skipIf(!hasOlder).each<Version>(["newer", "older"])("somebody follows a record, with a Portal that is %s: what a teammate from before changes in it comes to their inbox, and that he removed it", async (portal) => {
+  const { be, records, end } = await desk(portal);
+  as.actions = [LIST]; as.settings = {};
+  try {
+    const { madeOf } = await import("./inboxAppsLogic"), { follow, follows, recordRows, wireFollows } = await import("./recordFollows"), { NO_FOLLOWS } = await import("./recordFollowLogic"), { wireMade } = await import("./inboxAppsAll"), { eventTaps } = await import("./store"), { readAnew } = await import("./sameRead");
+    const rows = records.store("requests"), first = { what: "New chairs", status: "New" };
+    await rows.set("r-1", first as never);
+    const scope = await be("Cleo"), news = () => { readAnew(); for (const f of eventTaps) f({ type: "apps.changed" } as never); }, item = { scope, appId: APP, key: "record:requests:r-1", title: "New chairs" };
+    news();
+    follows.value = NO_FOLLOWS;
+    wireMade(() => front.value); wireFollows(() => front.value);
+    front.value = { account: scope.account ?? "", org: scope.orgId ?? "", orgName: "Acme" };
+    await until("the choice", () => follow(item, true), 30_000);
+    expect(recordRows.value).toEqual([]);
+    const now = (await rows.load()).find((r) => r.id === "r-1")?.value as object;
+    await rows.set("r-1", { ...now, status: "Doing" } as never, now as never);
+    const said = await until("his change", () => { news(); return recordRows.value[0]; }, 30_000);
+    // A Portal from before keeps no changes: then it says who changed the record, and not what.
+    expect(said.note).toMatchObject({ sender: "Ben", body: portal === "newer" ? "Status: Doing" : "", made: { what: "changed", name: "New chairs in Desk" } });
+    await rows.remove("r-1");
+    const gone = await until("that he removed it", () => { news(); return recordRows.value.find((r) => madeOf(r.note)?.what === "removed"); }, 30_000);
+    expect(gone.note).toMatchObject({ sender: "Ben", made: { name: "New chairs in Desk" } });
+  } finally { front.value = null; as.actions = []; as.settings = {}; await end(); }
 }, 180_000);
 
 it.skipIf(!hasOlder).each<Version>(["newer", "older"])("a record and its task, with a Portal that is %s: what a teammate from before does to one of them stays, and the next change of status here brings the two together", async (portal) => {
