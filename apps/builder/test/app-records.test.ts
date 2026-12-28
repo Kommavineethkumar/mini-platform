@@ -486,6 +486,14 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
   });
 
+  it("a look-up says the times as this person's clock has them, whoever wrote them where", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 }, seq: 2, at: 9, by: "kim" } }));
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
@@ -885,4 +893,19 @@ describe("a table as large as it may be", () => {
     expect(projects.all().slice(-2).map((r) => r.name)).toEqual(["New 998", "New 999"]);
     expect(() => projects.add({ name: "One more", client: "C" })).toThrow(`This app can keep ${RECORD_LIMITS.rows} projects.`);
   }, 30_000);
+});
+
+describe("samples another open copy put in", () => {
+  it("show here at once, and go here too", async () => {
+    const mini = fakeMini();
+    const { leads } = await app(mini);
+    leads?.examples([{ company: "Example" }]);
+    const sample = { id: "s1", company: "Birch", stage: "New", createdAt: 1, updatedAt: 1 };
+    mini.kv.set("samples/v1", { v: 1, rows: { leads: [sample] }, changed: [] });
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toMatchObject([{ id: "s1", demo: true }]));
+    mini.kv.delete("samples/v1");
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toEqual([]));
+  });
 });

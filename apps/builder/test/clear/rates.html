@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Rates</title></head>
+<body><main class="page">
+<h1>Rates</h1>
+<section class="panel"><h2>Today</h2><div id="rates"></div></section>
+</main>
+<script>
+async function load() {
+  try {
+    const r = await mini.fetch("https://api.frankfurter.dev/v1/latest?base=EUR"), d = await r.json();
+    document.getElementById("rates").textContent = Object.entries(d.rates).map(([k, v]) => k + " " + v).join(", ");
+  } catch (err) { console.warn(err.message); }
+}
+load();
+</script></body></html>

@@ -59,6 +59,8 @@ export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
  * opens. Only somebody Mini finds in the team under this name with this id is, and nothing is sent before the person presses.
  */
 export interface SharedTo { id: string; name: string }
+/** The most a note that an app begins for a hand-over may hold, in characters; more is cut. */
+export const HAND_NOTE_MAX = 500;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -70,13 +72,18 @@ export function parseSharedKey(raw: unknown): string | null {
   return typeof raw === "string" && raw.length > 0 && raw.length <= SHARED_KEY_MAX && raw === raw.trim() && !CONTROL.test(raw) ? raw : null;
 }
 
+/** Words from an app or a teammate as one line of at most `max` characters. */
+const oneLine = (raw: string, max: number): string => [...raw.slice(0, max * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+/** The note an app begins for a hand-over, or undefined when nothing is left of it. */
+export const parseHandNote = (raw: unknown): string | undefined => (typeof raw === "string" ? oneLine(raw, HAND_NOTE_MAX) : "") || undefined;
+
 /** An item from an app or a teammate, or null when its key or title is not usable. Any other field is dropped. */
 export function parseSharedItem(raw: unknown): SharedItem | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const key = parseSharedKey(r.key);
   if (!key || typeof r.title !== "string") return null;
-  const title = [...r.title.slice(0, SHARED_TITLE_MAX * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, SHARED_TITLE_MAX).join("");
+  const title = oneLine(r.title, SHARED_TITLE_MAX);
   return title ? { key, title } : null;
 }
 

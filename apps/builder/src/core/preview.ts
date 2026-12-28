@@ -2,7 +2,7 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
-import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SLOW_ASK_MESSAGE, SLOW_FETCH_MESSAGE, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
 import { callIdOk, callSamples } from "./app/siteCalls";
@@ -11,6 +11,7 @@ import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
+import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
 import { calledUses } from "./app/uses";
@@ -173,6 +174,9 @@ export interface AppPreviewOptions {
    * (`__mb.memory(kv)`, which has `dump()`). The smoke run (§1.10) uses it; the preview leaves it out.
    */
   smoke?: string;
+  /** With `smoke`: how things are for the person who opens it (app/clear.ts). "slow": what the app asks of a website or the AI model waits,
+   *  then fails with the words a person gets. "look": its shared records are there to look at only. */
+  as?: "slow" | "look";
   /** Point at your app (Labs `labsPointAt`): add the pointer that outlines, pins and glows what the person points at (point.ts). */
   point?: boolean;
   /** With `point`: a picked part can be changed there by hand (Click to edit, handFrame.ts). */
@@ -254,15 +258,16 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     sites: derived.sites,
     ask: derived.caps.includes("model"),
     answers: Boolean(o.answers) && !o.smoke && !real,
-    away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
+    ...(o.smoke && o.as === "slow" ? { hold: true } : {}),
+    away: o.smoke && o.as === "slow" ? { fetch: SLOW_FETCH_MESSAGE, ask: SLOW_ASK_MESSAGE } : o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
     // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
-    samples: o.smoke && o.theme === "dark" ? [] : previewSamples(page),
+    samples: o.smoke && (o.theme === "dark" || o.as === "slow") ? [] : previewSamples(page),
     sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
   const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
-  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
+  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : o.smoke && o.as === "look" ? ", async (own) => ({ ...own, may: () => false })" : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
   const room = textRoomSource(o.textScale);
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })}${o.hand ? `, (${inScript(bootHand.toString())})(window, ${asJson({ channel, attr: SOURCE_ATTR, block: HAND_ATTR, mark: MARK_ATTR, palette: paletteOf(page).map((p) => p.name) })})` : ""});` : "";
@@ -278,7 +283,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
   const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;

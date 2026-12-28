@@ -1,6 +1,7 @@
 // Saved data: what the app on screen has saved, looked after inside Builder (docs/design/builder-saved-data.md). Two places, never
 // mixed: what was put in while trying the app here, and the records of the app in the person's Mini, which are read and changed
 // through the app's own actions (core/savedMini.ts). Each act can be taken back, and what came in meanwhile is never written over.
+import { samplesIn } from "../core/app/sampleRecords";
 import { Button, Dialog, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, SearchField, Segmented, Select, Skeleton, Checkbox } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -89,6 +90,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   const tables = here === "mini" ? miniTables : tryTables;
   const kv = useMemo(() => tried.get(), [tried.version, seat, html]);
   const own = useMemo(() => readRows(tryTables, kv), [tryTables, kv]);
+  const samples = useMemo(() => (here === "try" ? samplesIn(kv) : 0), [kv, here]);
   const values = useMemo(() => (here === "try" ? readValues(kv) : []), [kv, here]);
   const source = useMemo(() => (inMini && saved?.call ? new MiniData((a, i) => { const call = savedRef.current?.call; return call ? call(a, i) : Promise.reject(new Error("Mini is not answering. Try again.")); }, saved.id, miniTables) : null), [inMini, saved?.id, miniTables]);
   const [mini, setMini] = useState<MiniState>({ rows: new Map(), loading: null, problem: "", shared: "" });
@@ -422,6 +424,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
           : inMini ? `What was put in while trying it here. ${stays} The app in your Mini does not have it.` : `Only for trying the app. ${stays} In your Mini it starts with its own.`}</p>
       </header>
       {here === "mini" && mini.shared && <p class="bd-dv-shared"><Icon name="users" size={14} /><span>These records are shared with your workspace. You can look at them here and change them in the app. {mini.shared.replace(/^These .*? are shared with the workspace\. /, "")}</span>{saved?.onOpen && <Button size="sm" onClick={saved.onOpen}>Open {name}</Button>}</p>}
+      {samples > 0 && <p class="bd-dv-shared"><Icon name="info" size={14} /><span>The app also shows {num(samples)} sample {samples === 1 ? "record" : "records"}. They are made up and kept apart, so they are not in these lists.</span></p>}
       <div class="bd-dv-body" data-record={open ? "" : undefined}>
         {tables.length + (loose ? 1 : 0) > 1 && (
           <nav class="bd-dv-lists" aria-label="Lists">

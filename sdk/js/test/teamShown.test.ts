@@ -84,6 +84,11 @@ describe("handing one over", () => {
     s.shown.hand(on, to); s.info(key);
     expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to }]);
   });
+  it("says what the note starts with, where the app has something to say", () => {
+    const s = setup(), to = { id: "usr_b", name: "Ben Ode" };
+    s.shown.hand(on, to, "Also yours now: Birch."); s.info(key);
+    expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to, note: "Also yours now: Birch." }]);
+  });
   it("works for a record that is on show already, which then stays so", () => {
     const s = setup();
     s.shown.at("page", on); s.info(key); s.sent.length = 0;

@@ -174,6 +174,21 @@ describe("keeping step", () => {
   });
 });
 
+describe("a team in more than one time zone", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("sees one moment on each clock, and a change keeps the times nobody touched as they were", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    const raw = { name: "Printer", status: "New", at: "2026-12-29T02:30", "~at:at": "2026-12-29T02:30+05:30" };
+    h.rooms.set(ROOM, { head: 4, entries: { r1: { value: raw, seq: 4, by: "v", at: 1 } } });
+    expect((await readRecords(frame(), OF)).records[0]?.fields).toMatchObject({ at: "2026-12-28T21:00" });
+    const change = (fields: Record<string, string>, expected: Record<string, string>) => changeRecord(frame(), { ...OF, record: "r1", fields, expect: expected });
+    expect(await change({ status: "Done" }, { at: "2026-12-28T21:00" })).toEqual({ ok: true });
+    expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ ...raw, status: "Done" });
+    expect(await change({ at: "2026-12-28T22:00" }, { at: "2026-12-28T21:00" })).toEqual({ ok: true });
+    expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ ...raw, status: "Done", at: "2026-12-28T22:00", "~at:at": "2026-12-28T22:00+00:00" });
+  });
+});
+
 describe("changing one", () => {
   const set = (fields: Record<string, string>, expected?: Record<string, string>, ctx = frame()) => changeRecord(ctx, { ...OF, record: "r1", fields, ...(expected ? { expect: expected } : {}) });
   it("writes the fields given and leaves the rest of the record as it is", async () => {
