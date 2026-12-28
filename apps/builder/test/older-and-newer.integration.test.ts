@@ -338,6 +338,10 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
       const now = (await seen(b)) as Record<string, unknown>;
       await b.r.store("deals").set("acme", { ...now, visit: "2026-12-30T09:00" }, now);
       await until("his time in London", async () => (await seen(inLondon))?.visit === "2026-12-30T09:00", WAIT);
+      // And it can be changed again: nobody is asked which of the two it is.
+      const hers = (await seen(inLondon)) as Record<string, unknown>;
+      await inLondon.r.store("deals").set("acme", { ...hers, visit: "2026-12-31T10:00" }, hers);
+      await until("her new time at Ben's", async () => (await seen(b))?.visit === "2026-12-31T10:00", WAIT);
       expect([a.lost, b.lost, inLondon.lost]).toEqual([[], [], []]);
       expect(inLondon.r.clashes()).toEqual([]);
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
