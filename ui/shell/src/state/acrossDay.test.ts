@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  axisOf, blocksOf, clashWords, clashesOf, eventWords, hold, hourMarks, lanesOf, mergedRows, overlapWords, placesOf, readDay, readDue, worthShowing,
-  type Held, type Place, type Reading,
+  axisOf, blocksOf, clashWords, clashesOf, eventWords, hold, hourMarks, lanesOf, mergedRows, overlapWords, placesOf, readDay,
+  type DayEvents, type Held, type Place,
 } from "./acrossDay";
 
 // Thursday 24 December 2026, 11:20.
@@ -12,8 +12,8 @@ const ev = (title: string, from: string, to: string, more: object = {}) => ({ id
 const answer = (...events: unknown[]) => ({ events, now: "", truncated: false });
 const place = (name: string, here = false): Place => ({ key: `${name}|`, name, here, context: { workspace: name } });
 const HOME = place("Personal", true), ACME = place("Acme");
-const day = (...events: object[]): Reading => ({ events: readDay(answer(...events), NOW), tasks: 0 });
-const lanes = (mine: Reading, team: Reading, now = NOW) => lanesOf([HOME, ACME], new Map([[HOME.key, hold(undefined, mine, TODAY)], [ACME.key, hold(undefined, team, TODAY)]]), now, TODAY);
+const day = (...events: object[]) => readDay(answer(...events), NOW) as DayEvents;
+const lanes = (mine: DayEvents, team: DayEvents, now = NOW) => lanesOf([HOME, ACME], new Map([[HOME.key, hold(undefined, mine, TODAY)], [ACME.key, hold(undefined, team, TODAY)]]), now, TODAY);
 
 describe("which workspaces", () => {
   const tree = (n: number) => ({ active: { account: "a", org: "o", workspace: "a/w1", project: "p" }, local: [{ id: "local:me", name: "Personal" }], accounts: [{ id: "a", orgs: [{ id: "o", workspaces: Array.from({ length: n }, (_, i) => ({ id: `a/w${i}`, name: `Team ${i}` })) }] }] }) as never;
@@ -35,37 +35,22 @@ describe("what the apps answer", () => {
   });
   it("an answer with a problem, or that does not read, is no answer", () => {
     for (const bad of [null, "x", {}, { events: "none" }, { ...answer(), problem: "Mini is locked." }]) expect(readDay(bad, NOW)).toBe("failed");
-    expect(readDue({}, TODAY)).toBe("failed");
-  });
-  it("counts open tasks due today or late, by what Board calls done", () => {
-    const task = (due: string | null, columnId?: string) => ({ id: "t", due, columnId }), columns = [{ id: "todo" }, { id: "review" }, { id: "done" }];
-    const tasks = [task(TODAY, "todo"), task("2026-12-01", "review"), task(TODAY, "done"), task("2026-12-25", "todo"), task(null, "todo"), task(TODAY), task("soon", "todo")];
-    expect(readDue({ board: { columns }, tasks }, TODAY)).toBe(2);
-    expect(readDue({ board: { columns, doneColumn: "review" }, tasks }, TODAY)).toBe(2);
-    expect(readDue({ tasks }, TODAY)).toBe(0); // which column is done is not known, so nothing is claimed
   });
 });
 
 describe("a workspace that did not answer", () => {
-  const first = hold(undefined, { ...day(ev("Review", "15:00", "16:00")), tasks: 2 }, TODAY);
+  const first = hold(undefined, day(ev("Review", "15:00", "16:00")), TODAY);
   const lane = (h: Held) => lanesOf([ACME], new Map([[ACME.key, h]]), NOW, TODAY)[0];
   it("keeps what it last said and says so, and is never free", () => {
-    expect(lane(hold(first, { events: "failed", tasks: "failed" }, TODAY))).toMatchObject({ tasks: 2, events: [{ title: "Review" }], note: "Couldn't be read just now", sure: false });
-    expect(lane(hold(undefined, { events: "failed", tasks: "failed" }, TODAY))).toMatchObject({ events: [], note: "Couldn't be read just now", sure: false });
-    expect(lane(hold(first, { events: { events: [], partial: false }, tasks: 0 }, TODAY))).toMatchObject({ events: [], tasks: 0, note: "", sure: true });
+    expect(lane(hold(first, "failed", TODAY))).toMatchObject({ events: [{ title: "Review" }], note: "Couldn't be read just now", sure: false });
+    expect(lane(hold(undefined, "failed", TODAY))).toMatchObject({ events: [], note: "Couldn't be read just now", sure: false });
+    expect(lane(hold(first, { events: [], partial: false }, TODAY))).toMatchObject({ events: [], note: "", sure: true });
   });
-  it("does not carry yesterday into today, and a workspace with neither app has no lane", () => {
-    expect(hold({ ...first, today: "2026-12-23" }, { events: "failed", tasks: "failed" }, TODAY)).toMatchObject({ events: [], tasks: 0 });
+  it("does not carry yesterday into today, and a workspace without Schedule has no lane", () => {
+    expect(hold({ ...first, today: "2026-12-23" }, "failed", TODAY)).toMatchObject({ events: [], schedule: "failed" });
     expect(lanesOf([ACME], new Map([[ACME.key, { ...first, today: "2026-12-23" }]]), NOW, TODAY)).toEqual([]);
-    expect(lane(hold(undefined, { events: "none", tasks: "none" }, TODAY))).toBeUndefined();
+    expect(lane(hold(undefined, "none", TODAY))).toBeUndefined();
   });
-});
-
-it("is worth showing only with something left in another workspace", () => {
-  expect(worthShowing(lanes(day(ev("Dentist", "15:00", "16:00")), day()))).toBe(false);
-  expect(worthShowing(lanes(day(), day(ev("Over", "09:00", "10:00"))))).toBe(false);
-  expect(worthShowing(lanes(day(), day(ev("Review", "15:00", "16:00"))))).toBe(true);
-  expect(worthShowing(lanes(day(), { ...day(), tasks: 1 }))).toBe(true);
 });
 
 describe("the line of hours", () => {

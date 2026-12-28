@@ -21,7 +21,7 @@ export interface HomePartInfo {
 export const HOME_PARTS = [
   { id: "ideas", name: "Ideas for the Agent", line: "Three things to ask, while you are new to it.", wide: true },
   { id: "next", name: "Suggestions", line: "One card with something you could do next.", wide: true },
-  { id: "across", name: "Today across your workspaces", line: "What is left of today in each workspace.", wide: true },
+  { id: "across", name: "Your work across workspaces", line: "Your day, tasks and requests in every workspace.", wide: true },
   { id: "kept", name: "Kept on Home", line: "The things and widgets you keep here." },
   { id: "now", name: "Right now", line: "What waits on you, and what is at work.", stays: "Always here, because it holds what waits for your answer." },
   { id: "team", name: "With your team", line: "What teammates did since you last looked." },
