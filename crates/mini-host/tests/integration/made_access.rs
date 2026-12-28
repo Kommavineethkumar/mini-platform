@@ -49,7 +49,7 @@ fn says(r: &Value) -> &str {
 impl T {
     async fn start() -> T {
         let dir = tempfile::tempdir().unwrap();
-        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(mini_runtime::QuickJsExecutor::default())).build().unwrap().serve().await.unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(Arc::new(mini_caps::kv::KvCap)).worker(Arc::new(mini_runtime::QuickJsExecutor::default())).build().unwrap().serve().await.unwrap();
         let shell = host.shell_token.clone();
         let t = T { dir, host, shell };
         t.crm("1.0.0", "Client book", &["list", "add", "remove", "change-shared"]).await;
@@ -236,6 +236,33 @@ async fn a_yes_struck_and_put_back_in_the_ledger_and_the_choice_agree() {
     let (st, r) = t.go("POST", &format!("/api/v1/trust/{line}/restore"), &t.shell, json!({})).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!((t.call(ADD).await.0, t.page().await["kinds"][0]["can"].as_str().map(String::from)), (200, Some("change".into())));
+}
+
+/// The page of the app that keeps clients says that a team's are in use, as Mini's own script in it does.
+async fn uses_a_teams(t: &T, on: bool) {
+    let (st, r) = t.go("POST", &format!("/api/v1/apps/{CRM}/token"), &t.shell, json!({ "instance": "i2" })).await;
+    assert_eq!(st, 200, "{r}");
+    let (op, args) = if on { ("set", json!({ "key": "team/v1/in-use", "value": { "at": "collab/v1/t/x/" } })) } else { ("delete", json!({ "key": "team/v1/in-use" })) };
+    let (st, r) = t.go("POST", &format!("/api/v1/cap/storage.kv/{op}"), r["token"].as_str().unwrap(), args).await;
+    assert_eq!(st, 200, "{r}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_to_what_a_team_shares_is_one_question_that_says_so() {
+    let t = T::start().await;
+    t.ask(ADD, "allow_always").await;
+    uses_a_teams(&t, true).await;
+    // The yes for their own records does not reach the team's.
+    let (q, (st, r)) = t.ask(ADD, "allow_always").await;
+    assert_eq!(st, 200, "{r}");
+    assert!(q.to_string().contains("Everyone who shares it sees the change"), "{q}");
+    assert_eq!((t.call(ADD).await.0, t.call(TEAM).await.0), (200, 200), "and is not asked again on the way there");
+
+    let t = T::start().await;
+    uses_a_teams(&t, true).await;
+    t.ask(ADD, "allow_always").await;
+    uses_a_teams(&t, false).await;
+    assert_eq!(t.call(ADD).await.0, 200, "fewer people see their own than what they said yes to");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

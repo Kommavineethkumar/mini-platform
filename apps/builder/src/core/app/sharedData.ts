@@ -423,42 +423,37 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
       const setId = input && typeof input === "object" ? String((input as { set?: unknown }).set ?? "") : "";
       const spec = cfg.sets.find((s) => s.id === setId);
       if (!spec) throw Object.assign(new Error("This app has no such data."), { code: "not_found" });
-      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
-        const out: Record<string, unknown>[] = [];
-        if (cfg.teamKey && ctx.context?.account) {
-          try {
-            const live = (await ctx.cap("collab.room", "read", { room: `${cfg.teamKey}.t-${table}`, scope: "workspace" })) as {
-              live?: unknown;
-              entries?: unknown;
-            } | null;
-            if (live && live.live === true && Array.isArray(live.entries)) {
-              for (const entry of live.entries) {
-                if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-                const val = (entry as { value?: unknown; tomb?: unknown }).tomb === true ? null : (entry as { value?: unknown }).value;
-                if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-                const rec = val as Record<string, unknown>;
-                if (rec.demo === true) continue;
-                out.push(typeof rec.id === "string" ? rec : { ...rec, id: (entry as { id?: unknown }).id });
-              }
-              if (out.length > 0) return out;
-            }
-          } catch {
-            // Offline or host without collab.room: fall back to local records below.
-          }
-        }
-        const prefix = `${cfg.rec}${table}:`;
+      const isRow = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+      // The records this person uses in the app itself: the team's while its page keeps this mark (records.ts, `shared`), and otherwise
+      // their own. Never the team's for someone who kept to their own, and never their own passed off as the team's.
+      const mark = cfg.teamKey ? ((await ctx.cap("storage.kv", "get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at : "";
+      const team = typeof mark === "string" ? mark : "";
+      const entriesOf = (entries: Array<{ id: unknown; entry: unknown }>) =>
+        entries.flatMap(({ id, entry }) => {
+          const value = isRow(entry) && entry.tomb !== true ? entry.value : null;
+          return isRow(value) && value.demo !== true ? [{ updatedAt: isRow(entry) ? entry.at : 0, ...value, id: typeof value.id === "string" ? value.id : id }] : [];
+        });
+      const stored = async (prefix: string, max: number): Promise<Array<{ id: string; entry: unknown }>> => {
         const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
         const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, max) : [];
+        const out: Array<{ id: string; entry: unknown }> = [];
         for (let i = 0; i < keys.length; i += 500) {
           const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
-          for (const [key, val] of Object.entries(got?.values ?? {})) {
-            if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-            const rec = val as Record<string, unknown>;
-            if (rec.demo === true) continue;
-            out.push(typeof rec.id === "string" ? rec : { ...rec, id: key.slice(prefix.length) });
-          }
+          for (const [key, entry] of Object.entries(got?.values ?? {})) out.push({ id: key.slice(prefix.length), entry });
         }
         return out;
+      };
+      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
+        if (!team) return entriesOf((await stored(`${cfg.rec}${table}:`, max)).map(({ id, entry }) => ({ id, entry: { value: entry } })));
+        if (ctx.context?.account) {
+          try {
+            const live = (await ctx.cap("collab.room", "read", { room: `${cfg.teamKey}.t-${table}`, scope: "workspace" })) as { live?: unknown; entries?: unknown } | null;
+            if (live?.live === true && Array.isArray(live.entries)) return entriesOf(live.entries.map((entry) => ({ id: isRow(entry) ? entry.id : undefined, entry })));
+          } catch {
+            // Offline, or a Mini that cannot: the copy on this device, which the app shows then too.
+          }
+        }
+        return entriesOf(await stored(`${team}${table}/e/`, max));
       };
       let rawRows: Record<string, unknown>[] = [];
       // The names of the records other tables' rows are linked to, by table and id.

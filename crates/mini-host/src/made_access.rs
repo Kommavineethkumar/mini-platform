@@ -171,8 +171,12 @@ pub(crate) async fn pass(state: &S, actor: &Actor, ctx: &Context, reader: &Insta
 async fn ask(state: &S, actor: &Actor, ctx: &Context, reader: &InstalledApp, other: &InstalledApp, kind: &str, effect: SideEffect) -> MiniResult<()> {
     let title = title_of(&other.manifest, kind).unwrap_or_else(|| kind.to_string());
     let (name, from) = (&reader.manifest.name, &other.manifest.name);
-    let reach = reach_of(effect);
-    let same = |c: &Value| is_for(c, &other.id, kind) && c["reach"] == json!(reach);
+    let reach = match reach_of(effect) {
+        // The other app will say that a team shares these, and the change goes there next: one question, about where it ends up.
+        OWN if uses_a_teams(state, ctx, other) => TEAM,
+        r => r,
+    };
+    let same = |c: &Value| is_for(c, &other.id, kind) && (c["reach"] == json!(reach) || (reach == OWN && c["reach"] == json!(TEAM)));
     if net_ask::said_yes(state, reader, CHANGE, &same)?.is_none() {
         let no_key = (reader.id.clone(), other.id.clone(), kind.to_string(), reach);
         if refused(state).get(&no_key).is_some_and(|at| now_ms() - at < NO_MS) {
@@ -212,11 +216,16 @@ async fn ask(state: &S, actor: &Actor, ctx: &Context, reader: &InstalledApp, oth
 fn refused(state: &HostState) -> std::sync::MutexGuard<'_, HashMap<No, i64>> {
     state.made_refused.0.lock().unwrap_or_else(|e| e.into_inner())
 }
+/// While a team's records are what the person uses in `other`, that app's own page keeps this mark (sdk/js/src/teamRecords.ts).
+fn uses_a_teams(state: &HostState, ctx: &Context, other: &InstalledApp) -> bool {
+    let mark = state.store.kv_get(&format!("app:{}:{}", other.id, ctx.workspace), "team/v1/in-use").ok().flatten();
+    mark.is_some_and(|m| m["at"].as_str().is_some_and(|at| !at.is_empty()))
+}
 const OWN: &str = "own";
 const TEAM: &str = "team";
 const REMOVE: &str = "remove";
-/// How far a change goes. Each has a yes of its own: one for the person's own records says nothing about what a team sees, or about
-/// taking records away.
+/// How far a change goes. A yes for the person's own records says nothing about what a team sees, and neither about taking records away;
+/// one for what a team sees holds for their own too, which fewer people see.
 fn reach_of(effect: SideEffect) -> &'static str {
     match effect {
         SideEffect::External => TEAM,

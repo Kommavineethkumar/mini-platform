@@ -130,7 +130,7 @@ try {
 
   await check("an app that changes another's records asks the first time, and not again", async () => {
     const review = await install(made("local.desk", "Front desk", DESK));
-    assert.ok(JSON.stringify(review).includes("Add a client"), "the review does not name what it changes");
+    assert.ok(JSON.stringify(review).includes("clients add"), "the review does not name what it changes");
     const desk = await open("local.desk");
     const change = () => until("the question", async () => (await must("GET", "/requests")).find((r) => r.capability === "apps.records.change" && r.status === "pending"));
     desk.press();

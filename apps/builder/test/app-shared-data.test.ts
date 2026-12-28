@@ -264,6 +264,7 @@ describe("Builder HTML apps live shared.data", () => {
       context: { account: "acc_1", org: "org_1", workspace: "acc_1/ws_1" },
       cap: async (c: string, op: string, args: Record<string, unknown> = {}) => {
         capCalls.push([c, op, args]);
+        if (c === "storage.kv" && op === "get") return { value: args.key === "team/v1/in-use" ? { at: "collab/v1/t/w/teamkey1.t-" } : null };
         if (c === "collab.room" && op === "read") {
           expect(args).toEqual({ room: "teamkey1.t-bills", scope: "workspace" });
           return {
@@ -280,7 +281,29 @@ describe("Builder HTML apps live shared.data", () => {
     };
     const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
     expect(res.rows).toEqual([{ _id: "r1", name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
-    expect(capCalls[0]?.[0]).toBe("collab.room");
+    expect(capCalls.map((c) => c[0])).toEqual(["storage.kv", "collab.room"]);
+  });
+
+  it("offers the records the person uses in the app itself: not the team's when they kept to their own, nor their own as the team's", async () => {
+    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
+    const worker = new Function(`return ${sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1")};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<{ rows: Array<{ name: string }> }>>;
+    const at = "collab/v1/t/w/teamkey1.t-";
+    const names = async (inUse: boolean, room: () => unknown) => {
+      const kept: Record<string, unknown> = { "tb:bills:o1": { id: "o1", name: "My own" }, [`${at}bills/e/c1`]: { value: { name: "The team's, kept here" }, at: 5 }, [`${at}bills/e/c2`]: { tomb: true, at: 6 }, ...(inUse ? { "team/v1/in-use": { at } } : {}) };
+      const cap = async (c: string, op: string, args: { key?: string; prefix?: string; keys?: string[] }) => {
+        if (c === "collab.room") return room();
+        if (op === "get") return { value: kept[args.key ?? ""] ?? null };
+        if (op === "list") return { keys: Object.keys(kept).filter((k) => k.startsWith(args.prefix ?? "?")) };
+        return { values: Object.fromEntries((args.keys ?? []).map((k) => [k, kept[k]])) };
+      };
+      return (await worker["shared.data.host.v1"]!({ set: "upcoming" }, { context: { account: "acc_1" }, cap })).rows.map((r) => r.name);
+    };
+    const live = (...entries: unknown[]) => () => ({ live: true, entries });
+    expect(await names(false, live({ id: "t1", value: { name: "The team's" } }))).toEqual(["My own"]);
+    expect(await names(true, live({ id: "t1", value: { name: "The team's" } }))).toEqual(["The team's"]);
+    expect(await names(true, live())).toEqual([]);
+    expect(await names(true, () => ({ live: false }))).toEqual(["The team's, kept here"]);
+    expect(await names(true, () => { throw new Error("offline"); })).toEqual(["The team's, kept here"]);
   });
 
   it("streams live team collab updates through mini.sharedData.watch and tears down via unwatch", async () => {
