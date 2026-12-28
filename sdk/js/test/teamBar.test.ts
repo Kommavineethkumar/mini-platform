@@ -15,7 +15,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), approvals: () => [], me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], links: () => ({ task: null, approval: null }), approvals: () => [], abroad: () => false, written: () => null, me: () => ({ id: "me", name: "Kim Park" }), roles: () => null, may: () => !state.readOnly,
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -271,6 +271,11 @@ describe("what teammates changed", () => {
     expect(says({ ...on, news: 3, here: ["Asha"] })).toEqual({ text: "Shared with Design", more: "Asha has it open too.", buttons: ["3 new changes", "Manage"] });
     expect(says({ ...on, news: 1, here: ["Asha", "Ben"] })).toMatchObject({ more: "Asha and Ben have it open too.", buttons: ["1 new change", "Manage"] });
     expect(says({ ...on, here: ["Asha"], offline: true })?.more).toMatch(/^You are offline/);
+    // Somebody's times come from another time zone, so whose they are here is said once.
+    const { team } = fakeTeam();
+    const more = (s: Partial<TeamState>) => barView({ ...base, ...s }, "none", 0, Object.assign(team, { abroad: () => true }))?.more;
+    expect(more({ ...on, here: ["Asha"] })).toBe("Asha has it open too. Times are in your own time.");
+    expect(more(on)).toBe("Times are in your own time.");
     expect(namesOf(["A", "B", "C", "D"])).toBe("A, B and 2 others");
   });
   it("says each in the app's own words", () => {

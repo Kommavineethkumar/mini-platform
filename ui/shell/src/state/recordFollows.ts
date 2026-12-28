@@ -179,6 +179,18 @@ async function keep(looked: ReadonlyMap<string, Looked>, tables: ReadonlyMap<str
   next = { list, tables: told };
   if (JSON.stringify(next) !== JSON.stringify(now)) await kept.save(next);
 }
+/** Somebody taken out of the workspace in front finds themselves in their own: its team is not looked at any more, and what they chose there
+ * would wait to go on. So the choices of every team are held against where the person is now: each once for what the account holds, so that
+ * one that can't be kept is tried again when that changes, and not over and over. */
+let heldTo: typeof contexts.value = null;
+const letGo = new Set<string>();
+function endGone(): void {
+  if (contexts.peek() !== heldTo) { heldTo = contexts.peek(); letGo.clear(); }
+  const over = new Set(follows.peek().list.filter((f) => !letGo.has(followKey(f)) && placeOf(f) === OVER).map(followKey));
+  if (!over.size) return;
+  for (const k of over) { letGo.add(k); pasts.delete(k); }
+  void kept.save(withoutFollows(follows.peek(), over));
+}
 const soon = (): void => {
   if (soonSet) return;
   soonSet = true;
@@ -215,6 +227,7 @@ export function wireFollows(front: () => Team | null): void {
     sharedAsked.value = null;
     untracked(() => { if (followed(ask.view)) already(ask.view); else void follow(ask.view, true); });
   });
+  effect(() => { void contexts.value; void follows.value; untracked(endGone); });
   const chosen = computed(() => followsHere.value.map((f) => `${followKey(f)} ${f.at}`).join("\n"));
   effect(() => { void team.value; void chosen.value; untracked(() => { void look(); }); });
 }
