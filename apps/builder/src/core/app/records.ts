@@ -1551,13 +1551,14 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
  * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
+ * `code` is the language of Mini's own words (language.ts `wordsFor`).
  */
-export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = "", code = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start", together: SHARED_TOGETHER, quick: quickPlans(tables) };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()},${quickSource()});${more}})(${recordToolsSource(tables)});`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${actedSource(tables)},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource(code)},${quickSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */

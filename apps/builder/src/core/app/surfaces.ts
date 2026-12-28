@@ -24,6 +24,7 @@
 // Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
 import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
+import { pageLanguage, wordsFor } from "./language";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
@@ -371,7 +372,7 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
  * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
 export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = "", panel = ""): string {
-  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel) + longBootSource(surfaces?.tables ?? []);
+  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel, wordsFor(pageLanguage(html))) + longBootSource(surfaces?.tables ?? []);
   if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,
