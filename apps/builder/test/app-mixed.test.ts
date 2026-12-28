@@ -32,8 +32,6 @@ const wait = (what: () => void) => vi.waitFor(what, { timeout: 4000, interval: 1
 type Person = ReturnType<ReturnType<typeof office>["person"]>;
 const file = (id: string) => ({ id, name: `${id}.png`, type: "image/png", size: 3 });
 const visit = (id: string, more: object = {}): [string, unknown] => [`tb:visits:${id}`, { id, createdAt: 1, updatedAt: 1, what: id, place: null, due: "2099-01-05", status: "Planned", currency: "EUR", price: 10, amount: 2, photos: [], outcome: "", repeats: "Does not repeat", ...more }];
-const NAMES = Object.keys(FIELDS);
-const bare = (v: Rec) => Object.fromEntries(NAMES.map((k) => [k, v[k]]));
 
 /** One of Mini's own windows in the app, as a person uses it. */
 function hand(p: Person, which: "records" | "reports") {
@@ -281,7 +279,7 @@ describe("the same one twice", () => {
     expect(h.text()).toContain("Roofroof");
     // A total goes by what the one that is kept will hold.
     expect(h.text()).toContain("Total20");
-    await h.press("Keep one, delete the other");
+    await h.press("Join into one");
     await h.say("No two visits have the same what.");
     await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "Roof Planned 2099-01-05", "a Planned 2099-01-12"]));
     expect(api(p).visits.get("b")).toMatchObject({ outcome: "leaks", price: 10 });

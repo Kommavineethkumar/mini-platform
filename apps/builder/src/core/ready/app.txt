@@ -74,7 +74,7 @@ const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : written(asDate(day(at)), { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of where the person is, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
+// The money of where the person is, until the person picks another. Kept with the records (CASH), so teammates read the same amounts.
 const PLACE = placeMoney();
 let coin = "";
 const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && PLACE.all.includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
@@ -238,7 +238,7 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
-  // Its picture stands in front, or at the end where there is a box to tick.
+  // In front, or at the end where there is a box to tick.
   const lead = show.lead?.(r, from);
   if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
@@ -300,7 +300,6 @@ function drawList(name, v) {
 //#end
   const bar = $(`${name}-bar`);
   now.views.sync();
-  // Only when there is something to choose between.
   for (const [words, by] of Object.entries(v.filters || {})) {
     const select = bar.querySelector(`[data-filter="${words}"]`);
     const of = filterOf(by);
@@ -360,7 +359,12 @@ function drawBoard(name, v) {
   board(box, {
     columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
-    onMove: (id, column) => change(v.table, id, { [v.by]: column }),
+    onMove: (id, column) => {
+      const to = { [v.by]: column }, was = TABLES[v.table].get(id), back = { ...to, ...AFTER[v.table]?.(to, was) };
+      for (const f in back) back[f] = was[f] ?? null;
+      change(v.table, id, to);
+      return () => TABLES[v.table].update(id, back);
+    },
     fixed: (r) => !mini.can("edit", v.table, r.id),
     onOpen: (id) => openRecord(v.table, id),
     empty: "Nothing here",
@@ -380,10 +384,15 @@ function drawMonth(name, v) {
     records: rows(v.table).filter((r) => !v.keep || v.keep(r)), date: v.date, end: v.end, title: (r) => titleOf(v.table, r), at: monthShown,
     onOpen: (id) => openRecord(v.table, id),
     onDay: mini.can("add", v.table) && ((date) => edit(v.table, null, v.day(date))),
+    onMove: (id, values) => {
+      const wrong = CHECK[v.table]?.({ ...TABLES[v.table].get(id), ...values }, id);
+      if (wrong) undoToast(wrong);
+      return !wrong && change(v.table, id, values);
+    },
+    fixed: (r) => !mini.can("edit", v.table, r.id),
     onMonth: (m) => { monthShown = m; draw(); },
   });
   if (!v.tint) return;
-  // The month draws itself again when "2 more" is pressed.
   box.onclick = () => { for (const el of box.querySelectorAll('.mk-item[data-k^="i:"]')) tint(el, v.tint(TABLES[v.table].get(el.dataset.k.split(":").slice(2).join(":")) || {}) || ""); };
   box.onclick();
 }
@@ -511,6 +520,10 @@ function drawRecord() {
     b.hidden = !(b.onclick = said?.[name]);
   }
   $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
+  // When it is due and whom Mini reminds, while the records are shared.
+  const due = mini.reminder?.(table, id), remind = $("record-remind");
+  remind.hidden = !(remind.onclick = due?.remind);
+  $("record-due").textContent = due?.line || "";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   // What has to be done before it is finished: Mini fills this in.
   $("record-steps").setAttribute("data-mini-record", id);
@@ -582,7 +595,6 @@ function edit(table, id, given = {}, then = null) {
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
   form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
 //#money
-  // Picked once for the whole app, below.
   for (const el of $("editor-fields").querySelectorAll('[name="currency"]')) el.closest(".label").hidden = true;
 //#end
   $("editor").showModal();
@@ -663,7 +675,6 @@ function drawPage() {
   const both = beside();
   document.querySelector("main").classList.toggle("beside", both);
   $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
-  // The first one is added from the middle of the screen.
   const start = $(`${view}-empty`)?.querySelector("[data-add]");
   if (start) {
     start.hidden = !!v.quick || rows(v.table).length > 0 || !mini.can("add", v.table);

@@ -38,5 +38,27 @@
     {"id": "v14", "ask": "one line a day journal", "kind": "notes", "wants": ["add", "keep", "edit"]},
     {"id": "v15", "ask": "type in my sales each month and see a chart", "kind": "chart", "wants": ["add", "keep", "edit", "remove", "undo"]},
     {"id": "v16", "ask": "tic tac toe against the computer", "kind": "game", "wants": []}
+  ],
+  "soft": [
+    {"id": "s1", "ask": "packing list for my trips", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s2", "ask": "my house plants with a photo of each and when I last watered them", "kind": "gallery", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s3", "ask": "savings goals", "kind": "list", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s4", "ask": "daily standup notes for our team: yesterday, today, blockers", "kind": "team", "wants": ["add", "keep", "edit"]},
+    {"id": "s5", "ask": "desk booking for our office, 12 desks on two floors", "kind": "team grid", "wants": ["add", "keep"]},
+    {"id": "s6", "ask": "hiring pipeline for our team with candidates, stages, interviewer and rating", "kind": "board", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "s7", "ask": "content calendar for our blog and social posts", "kind": "calendar", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s8", "ask": "sign-up form for our summer party with who is coming, what they bring and what they can't eat", "kind": "form", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s9", "ask": "onboarding checklist for new employees, with a person and a due date on each step", "kind": "form", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s10", "ask": "customer survey results: scores, comments and trend by month", "kind": "charts", "wants": ["add", "keep", "edit", "remove", "undo"]},
+    {"id": "s11", "ask": "sales by region and product with charts and a table", "kind": "charts", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "s12", "ask": "sliding number puzzle where equal tiles join", "kind": "game", "wants": []},
+    {"id": "s13", "ask": "word guessing game with hints", "kind": "game", "wants": []},
+    {"id": "s14", "ask": "find a time for a call across time zones", "kind": "tool", "wants": ["add", "keep"]},
+    {"id": "s15", "ask": "tip and bill calculator", "kind": "tool", "wants": []},
+    {"id": "s16", "ask": "quotes for my plumbing jobs: customer, parts, hours, tax and total", "kind": "document", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "s17", "ask": "chores for the family, who does what each day of the week", "kind": "grid", "wants": ["add", "keep", "edit"]},
+    {"id": "s18", "ask": "Mitgliederverwaltung für unseren Sportverein mit Beiträgen, Trainingsgruppen und Ansprechpartnern", "kind": "other language", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "s19", "ask": "stock for our cafe: item, supplier, shelf, how many, order below, price, last delivery", "kind": "dense table", "wants": ["add", "keep", "edit", "search", "remove", "undo"]},
+    {"id": "s20", "ask": "risk list for our project with likelihood, impact, owner and what we do about it", "kind": "matrix", "wants": ["add", "keep", "edit", "search", "remove", "undo"]}
   ]
 }

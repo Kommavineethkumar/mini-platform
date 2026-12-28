@@ -1867,7 +1867,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       close();
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
-    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu,
+    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu, shared: async (appId, stem) => (await import("../state/appRecords")).sharedToAdd(appId, stem),
     steps: (job, show) => {
       const pick = { kind: "steps", ...job };
       if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the command bar there.";

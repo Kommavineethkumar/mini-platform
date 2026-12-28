@@ -99,6 +99,13 @@ only in the style element of an app whose STYLE line says `soft`; an app from be
 apps got a look each, with coloured bands, paper backgrounds and heavy or bookish titles. That was turned down as too loud. Those apps
 carry the words `plain`, `tint`, `paper`, `band`, `crisp` or `round`, which now all read as `soft`.
 
+**What twenty different apps showed.** A set of twenty requests (`tools/builder-eval`, `--set soft`: lists, forms, boards, charts, games and
+tools) was built and looked at in light, dark and a narrow window. Rules that came from it, all in `kitLook.ts`: figures of one width only
+where numbers stand under each other, since in words they make a hyphen and a colon as wide as a figure; every select has the kit's own
+arrow (`SELECT_CSS`, also in the form blocks); a big number is small enough for an amount to stay on one line in half a page; a picker is as
+wide as what is in it; in a narrow window the title goes to a second line before a button does, except beside a field; and no table or board
+pushes the page sideways.
+
 ## The design review
 
 A new app that works is looked at once before it is handed over (`core/app/designReview.ts`). A model that takes text cannot see a picture,
@@ -129,9 +136,17 @@ in `look.ts`; the `board` and `dashboard` structures show where each goes.
   scroll back. `fields` is the exception in meaning: a call starts the form again from its values, so an app calls it when the
   form opens.
 - **Moving** is one thing in both (`miniDrag`, `miniMoved`). The block says where a record went and offers Undo, unless the app
-  shows a toast of its own; Undo calls `onMove` again with the old value, or the function `onMove` gave back. Ctrl or Cmd and Z
+  shows a toast of its own; Undo calls `onMove` again with the old value, or the function `onMove` gave back. An `onMove` that gives back `false` refused the move, and says why
+  itself. Ctrl or Cmd and Z
   presses the Undo that is showing. Several key presses in a row are one move. `month` works out the new values itself: a
   time of day stays, and an `end` moves along. While something is held over the calendar's arrows, the month turns.
+- **List, board and calendar** (`core/app/ways.ts`, `recordViews`) are one list shown three ways, not three screens. An app calls
+  it after drawing its own list, with the records its finder let through; the block hides that list while a board or the calendar
+  is up. Which ways there are comes from the table when the app does not say: a choice named like a stage or a status makes the
+  board, the date that matters (due, starts, when; never a birthday or a day something was made) makes the calendar. With one way
+  left no switch shows. The one a person picked is kept under `app:way:<table>`. What has no date is named above the calendar and
+  opens from there, and when nothing falls in the month a button goes to the nearest one that has something. `mini.can` decides
+  who can move and who can add. An `end` goes along by itself where the date is a start (`startsOn` and `endsOn`).
 - **Text** from records goes in through `textContent` and attributes only. No block calls `mini` in a way that asks for anything:
   `fields` reads linked records and keeps a chosen file, which the declared table already allows.
 - **Style.** Kit classes first. The few rules a block needs of its own (`mk-…`) are put in once, after the kit and before the

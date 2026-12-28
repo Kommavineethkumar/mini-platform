@@ -45,6 +45,7 @@ import {
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
 import { rowTaker } from "./bring";
+import { ASKED_LIMITS, recordSums, recordUndo } from "./asked";
 import { teamKeyFor } from "./team";
 import { linkAnswers, linkManifestActions, linkWorkerConfig } from "./madeLinks";
 
@@ -72,6 +73,9 @@ export const SURFACE_LIMITS = {
   remindersPerRun: 5,
   /** A reminder due longer ago than this is marked done without a notification. */
   reminderStaleMs: 24 * 60 * 60 * 1000,
+  /** How far ahead the open app leaves out the reminders Mini gives itself (ms), and how many looks it waits for the shared records. */
+  reminderAheadMs: 7 * 24 * 60 * 60 * 1000,
+  reminderWaitTurns: 3,
   /** Seconds between background runs (the contract's floor is 60). Each run is a row in Activity, so this stays modest. */
   remindersEverySec: 300,
   /** How often the open app looks for due reminders and waiting lines (ms). */
@@ -349,12 +353,14 @@ interface SurfaceBootConfig {
   remindersMax: number;
   reminderText: number;
   staleMs: number;
+  aheadMs: number;
+  waitTurns: number;
   pollMs: number;
 }
 
 type CapHost = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null;
 type LocalShim = { getItem(key: string): string | null };
-type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
+type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { reminded?(): { title: string; day: string }[] | null }) => Record<string, unknown>;
 
 /**
  * The source the generated page runs after the runtime (`bootRuntime`) and before the app's script, or "" for an app that
@@ -374,6 +380,8 @@ export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "remind
     remindersMax: SURFACE_LIMITS.remindersMax,
     reminderText: SURFACE_LIMITS.reminderText,
     staleMs: SURFACE_LIMITS.reminderStaleMs,
+    aheadMs: SURFACE_LIMITS.reminderAheadMs,
+    waitTurns: SURFACE_LIMITS.reminderWaitTurns,
     pollMs: SURFACE_LIMITS.pollMs,
   };
   return `${records}\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
@@ -391,7 +399,7 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
   const { read, key, clean } = tools();
   const hidden = () => doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-frame-hidden");
 
-  mb.plug((host, local, fail) => {
+  mb.plug((host, local, fail, mini) => {
     const extra: Record<string, unknown> = {};
 
     if (cfg.inbox) {
@@ -452,6 +460,8 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
     if (cfg.reminders) {
       const shown = new Set<string>();
       let busy = false;
+      // Looks that went by while the shared records were still opening.
+      let waited = 0;
       const check = async () => {
         if (busy || !host) return;
         const saved = local.getItem(cfg.remindersKey);
@@ -459,7 +469,17 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
         busy = true;
         try {
           const now = Date.now();
-          for (const r of read(saved, cfg.remindersMax)) {
+          const list = read(saved, cfg.remindersMax);
+          // Mini itself reminds whoever a shared record is for, once. The app's own reminder of the same day is marked before its
+          // time, so the background run leaves it out too, and everybody else's does.
+          const said = mini().reminded?.();
+          if (said === null && waited++ < cfg.waitTurns) return;
+          const dayOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+          const theirs = said?.length ? list.filter((r) => r.at > now - cfg.staleMs && r.at < now + cfg.aheadMs && said.some((x) => x.day === dayOf(r.at) && r.text.toLowerCase().includes(x.title.toLowerCase()))) : [];
+          const marks = theirs.map((r) => key(cfg.remindedPrefix, r.at, r.text)).filter((mark) => !shown.has(mark));
+          if (marks.length) await host.cap("storage.kv", "setMany", { entries: Object.fromEntries(marks.map((mark) => [mark, now])) });
+          for (const mark of marks) shown.add(mark);
+          for (const r of list) {
             if (r.at > now) continue;
             const mark = key(cfg.remindedPrefix, r.at, r.text);
             if (shown.has(mark)) continue;
@@ -676,7 +696,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;
@@ -694,6 +714,7 @@ export function appWorkerTable(
   checks?: ReturnType<typeof recordTools>,
   makeStore?: typeof kvRecordStore,
   takeRows?: typeof rowTaker,
+  asked?: Parameters<typeof recordActions>[4],
 ) {
   const { read, key, clean } = tools();
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
@@ -766,7 +787,7 @@ export function appWorkerTable(
     };
   }
 
-  if (cfg.tables && recordTable && checks && makeStore && takeRows) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows));
+  if (cfg.tables && recordTable && checks && makeStore && takeRows && asked) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows, asked));
 
   return table;
 }

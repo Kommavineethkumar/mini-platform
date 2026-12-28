@@ -4,14 +4,14 @@ import { together } from "../together";
 import html from "./shifts.html?raw";
 
 const plan = `APP: Branch shifts - Who works in which branch and when, which shifts need somebody, and who can step in.
-FOR: A shop with several branches. Whoever runs a branch plans its week; everybody sees their own shifts, says when they cannot come and which ones they can take.
+FOR: A shop with several branches, or one place where people take turns, such as a front desk. Whoever runs a branch plans its week; everybody sees their own shifts, says when they cannot come and which ones they can take.
 VIEWS:
-- Week: people down, days across, for one branch or all of them, with each person's hours and how many are at work each day.
-- Needs somebody: coming shifts that nobody has, whose person cannot come, or whose person is somewhere else at the same time, with who can take them.
+- Week: people down, days across, for one branch or all of them, with each person's hours, how many are at work each day, and the hours nobody is planned for.
+- Needs somebody: coming shifts that nobody has, whose person cannot come, or whose person is somewhere else at the same time, with who can take them, and the hours nobody is planned for.
 - My shifts: one's own shifts to come.
 STYLE: ${STYLES.shifts}
 FEATURES:
-- Add branches with who runs them and how many people they need each day
+- Add branches with who runs them, how many people they need each day, and from when until when somebody has to be there
 - Plan a shift from its place in the week, and copy a week to the week after
 - Say I cannot come, or I can take it, also in return for a shift of one's own
 - Give a shift to whoever can take it, or swap two, with one press and Undo
@@ -21,6 +21,8 @@ RULES:
 - Nobody has two shifts at the same time, in any branch. When two people plan the same person at once, both shifts stand under Needs somebody.
 - What somebody says about a shift is an answer of its own, so whoever may only add can say it. The last thing a person said counts.
 - A swap changes both shifts or none: when somebody else gave one away in the same moment, the other goes back. It is offered only while the shift in return is still with who offered it.
+- With those times, a day that has shifts says which hours nobody is planned for. A day with none is a day it is closed.
+- With only one branch there is nothing to choose: it is the one on the screen.
 - A shift that ends before it starts goes on into the next day.
 STATES:
 - Week: opens with three example branches. Without a branch: Start with your branches.
