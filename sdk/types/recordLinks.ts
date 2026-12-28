@@ -94,7 +94,7 @@ export type StatusField = { name: string; kind: "choice"; options: readonly stri
 export type StatusValue = string | boolean;
 
 const plain = (s: string): string => s.replace(/[\s_-]+/g, " ").trim().toLowerCase();
-const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|over)$/;
+const DONE = /^(?:all )?(?:done|complete|completed|finished|closed|resolved|solved|fixed|shipped|delivered|released|published|paid|returned|received|sorted|won|hired|taught|over)$/;
 const STATUS = /^(?:status|state|stage|progress|step|column)$/;
 /** An option that answers a question put to somebody. */
 const ANSWER = /^(?:approved|accepted|agreed|confirmed|signed off|granted|ok|okay|yes|no|offer|offered|declined|rejected|refused|denied|turned down|not approved|sent back|needs changes|changes needed|changes requested|cancelled|canceled|withdrawn)$/;

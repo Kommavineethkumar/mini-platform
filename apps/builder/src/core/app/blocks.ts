@@ -978,7 +978,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const shown = (f, r, plain) => {
     const v = r[f], k = kind(f);
     if (k === "yesno") return v ? "Yes" : "No";
-    if (v === null || v === undefined || v === "") return "";
+    if (v === null || v === undefined || v === "" || (k === "repeat" && v === "${REPEAT_OPTIONS[0]}")) return "";
     if (k === "date" || (k === "worked" && /(day|month)s (after|before) /.test(t.fields[f]))) return say.date(v);
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });

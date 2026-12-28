@@ -6,7 +6,7 @@ const feedback: ReadySpec = {
   id: "feedback", name: "Bugs and feedback", icon: "chat", style: STYLES.feedback,
   description: "What people tell you is broken or missing, and how many asked for it.",
   tables: {
-    reports: { one: "report", many: "reports", title: "title", fields: { title: "text!", kind: "choice: Problem | Idea | Question", status: "choice: New | Looking at it | Planned | Done | Not now", timesAsked: "number", part: "text", from: "text", details: "long", photo: "file" } },
+    reports: { one: "report", many: "reports", title: "title", labels: { photo: "Photos" }, fields: { title: "text!", kind: "choice: Problem | Idea | Question", status: "choice: New | Looking at it | Planned | Done | Not now", timesAsked: "number", part: "text", from: "text", details: "long", photo: "files" } },
     notes: NOTES("report"),
   },
   main: "reports",
@@ -41,18 +41,18 @@ const mostAsked = (a, b) => (b.timesAsked || 0) - (a.timesAsked || 0) || b.creat
 }`),
   examples: {
     reports: [
-      { id: "f1", title: "The booking page forgets the date when I go back", kind: "Problem", status: "Looking at it", timesAsked: 7, part: "Booking", from: "Priya Nair", details: "On a phone. Pick a date, go on, go back: the date is empty again.", photo: null },
-      { id: "f2", title: "Pay by bank transfer", kind: "Idea", status: "Planned", timesAsked: 12, part: "Paying", from: "", details: "Mostly from people who book for a group.", photo: null },
-      { id: "f3", title: "A larger map with the bus stops", kind: "Idea", status: "New", timesAsked: 3, part: "How to find us", from: "Tomasz Nowak", details: "", photo: null },
-      { id: "f4", title: "Can I bring my own food?", kind: "Question", status: "New", timesAsked: 5, part: "House rules", from: "Several guests", details: "Put the answer on the page about the house.", photo: null },
-      { id: "f5", title: "The door code did not come by text", kind: "Problem", status: "Done", timesAsked: 2, part: "Booking", from: "Elif Yilmaz", details: "", photo: null },
-      { id: "f6", title: "A page in every language", kind: "Idea", status: "Not now", timesAsked: 1, part: "", from: "", details: "", photo: null },
+      { id: "f1", title: "The booking page forgets the date when I go back", kind: "Problem", status: "Looking at it", timesAsked: 7, part: "Booking", from: "Priya Nair", details: "On a phone. Pick a date, go on, go back: the date is empty again." },
+      { id: "f2", title: "Pay by bank transfer", kind: "Idea", status: "Planned", timesAsked: 12, part: "Paying", from: "", details: "Mostly from people who book for a group." },
+      { id: "f3", title: "A larger map with the bus stops", kind: "Idea", status: "New", timesAsked: 3, part: "How to find us", from: "Tomasz Nowak", details: "" },
+      { id: "f4", title: "Can I bring my own food?", kind: "Question", status: "New", timesAsked: 5, part: "House rules", from: "Several guests", details: "Put the answer on the page about the house." },
+      { id: "f5", title: "The door code did not come by text", kind: "Problem", status: "Done", timesAsked: 2, part: "Booking", from: "Elif Yilmaz", details: "" },
+      { id: "f6", title: "A page in every language", kind: "Idea", status: "Not now", timesAsked: 1, part: "", from: "", details: "" },
     ],
     notes: [{ report: "f1", date: on(-1), text: "It happens only when the page is opened from the email." }],
   },
   plan: {
     who: "Someone who hears what is wrong or missing in a product, a place or a service, and decides what comes first.",
-    features: ["Add, edit and remove reports, with Undo", "Press + when one more person asks for the same thing", "See what most people asked for first, and drag a report to another status", "Open a report for its details, a photo and dated notes", "Search everything, and filter by kind or part"],
+    features: ["Add, edit and remove reports, with Undo", "Press + when one more person asks for the same thing", "See what most people asked for first, and drag a report to another status", "Open a report for its details, its photos and dated notes", "Search everything, and filter by kind or part"],
     rules: ["Open means the status is not Done and not Not now", "Order: how many asked, then the newest"],
     widget: "what most people asked for", doneWhen: ["Pressing + on a report raises its number by one and moves it up when it passes another"],
   },
@@ -146,7 +146,7 @@ const plants: ReadySpec = {
   id: "plants", name: "Plant care", icon: "plant", style: STYLES.plants,
   description: "Your plants, which ones need water today, and what each one likes.",
   tables: {
-    plants: { one: "plant", many: "plants", title: "name", fields: { name: "text!", where: "text", waterEvery: "number!", lastWatered: "date", light: "choice: Bright | Some shade | Shade", care: "long", photo: "file" } },
+    plants: { one: "plant", many: "plants", title: "name", labels: { photo: "Photos" }, fields: { name: "text!", where: "text", waterEvery: "number!", lastWatered: "date", light: "choice: Bright | Some shade | Shade", care: "long", photo: "files" } },
     notes: NOTES("plant"),
   },
   main: "plants",
@@ -187,12 +187,12 @@ function waterOn(r) {
   reminders: js('(own) => own("plants").map((r) => ({ date: waterOn(r), set: r.updatedAt, text: `Water ${line(r.name, r.where)} today` }))'),
   examples: {
     plants: [
-      { id: "w1", name: "Monstera", where: "Living room", waterEvery: 7, lastWatered: on(-7), light: "Some shade", care: "Wipe the leaves once a month. Likes a pole to climb.", photo: null },
-      { id: "w2", name: "Basil", where: "Kitchen", waterEvery: 2, lastWatered: on(-3), light: "Bright", care: "Pick from the top, so it grows wide.", photo: null },
-      { id: "w3", name: "Aloe vera", where: "Kitchen", waterEvery: 21, lastWatered: on(-19), light: "Bright", care: "Better too dry than too wet.", photo: null },
-      { id: "w4", name: "Peace lily", where: "Bedroom", waterEvery: 5, lastWatered: on(-4), light: "Shade", care: "Hangs its leaves when it is thirsty.", photo: null },
-      { id: "w5", name: "Tomatoes", where: "Balcony", waterEvery: 1, lastWatered: on(-1), light: "Bright", care: "Water in the morning, at the roots.", photo: null },
-      { id: "w6", name: "Orchid from Rosa", where: "Bedroom", waterEvery: 10, lastWatered: on(-2), light: "Some shade", care: "", photo: null },
+      { id: "w1", name: "Monstera", where: "Living room", waterEvery: 7, lastWatered: on(-7), light: "Some shade", care: "Wipe the leaves once a month. Likes a pole to climb." },
+      { id: "w2", name: "Basil", where: "Kitchen", waterEvery: 2, lastWatered: on(-3), light: "Bright", care: "Pick from the top, so it grows wide." },
+      { id: "w3", name: "Aloe vera", where: "Kitchen", waterEvery: 21, lastWatered: on(-19), light: "Bright", care: "Better too dry than too wet." },
+      { id: "w4", name: "Peace lily", where: "Bedroom", waterEvery: 5, lastWatered: on(-4), light: "Shade", care: "Hangs its leaves when it is thirsty." },
+      { id: "w5", name: "Tomatoes", where: "Balcony", waterEvery: 1, lastWatered: on(-1), light: "Bright", care: "Water in the morning, at the roots." },
+      { id: "w6", name: "Orchid from Rosa", where: "Bedroom", waterEvery: 10, lastWatered: on(-2), light: "Some shade", care: "" },
     ],
     notes: [
       { plant: "w1", date: on(-20), text: "New pot, one size larger." },
@@ -201,7 +201,7 @@ function waterOn(r) {
   },
   plan: {
     who: "Someone with plants at home, on a balcony or in a garden, who sometimes forgets one.",
-    features: ["Add, edit and remove plants, with Undo", "See which plants need water now and in the next 3 days; tick one when it is watered", "Open a plant for what it likes, a photo and dated notes", "Search plants and filter them by light"],
+    features: ["Add, edit and remove plants, with Undo", "See which plants need water now and in the next 3 days; tick one when it is watered", "Open a plant for what it likes, its photos and dated notes", "Search plants and filter them by light"],
     rules: ["Next water: the day it was last watered plus the days under Water every", "A plant that was never watered needs water today"],
     widget: "which plants to water next", doneWhen: ["Ticking a plant that is watered every 7 days moves it to 7 days from now; Undo puts it back"],
   },

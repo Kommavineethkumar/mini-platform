@@ -6,7 +6,7 @@ const jobsearch: ReadySpec = {
   id: "jobsearch", name: "Job search", icon: "deal", style: STYLES.jobsearch,
   description: "Jobs you apply for, how far each one is, and what to do next.",
   tables: {
-    applications: { one: "job", many: "jobs", title: "job", fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long" } },
+    applications: { one: "job", many: "jobs", title: "job", labels: { papers: "Letter and papers" }, fields: { job: "text!", company: "text", stage: "choice: Interested | Applied | Interview | Offer | Closed", nextStep: "text", nextDate: "date", appliedOn: "date", place: "text", advert: "url", about: "long", papers: "files" } },
     notes: NOTES("application"),
   },
   main: "applications",
@@ -23,7 +23,7 @@ const jobsearch: ReadySpec = {
     notes: NOTE_LOOK,
   },
   pages: {
-    applications: { sub: js("(r) => line(r.company, r.place)"), quick: ["stage"], facts: ["nextStep", "nextDate", "appliedOn", "advert"], texts: ["about"], lists: [{ table: "notes", by: "application", sort: js('newestFirst("date")'), notes: true }] },
+    applications: { sub: js("(r) => line(r.company, r.place)"), quick: ["stage"], facts: ["nextStep", "nextDate", "appliedOn", "advert"], texts: ["about", "papers"], lists: [{ table: "notes", by: "application", sort: js('newestFirst("date")'), notes: true }] },
   },
   hues: { Interested: HUE.grey, Applied: HUE.blue, Interview: HUE.violet, Offer: HUE.green, Closed: HUE.grey },
   headline: js(`() => {
@@ -56,7 +56,7 @@ const jobsearch: ReadySpec = {
   },
   plan: {
     who: "Someone looking for a job who applies to several places and does not want to lose track of any.",
-    features: ["Add, edit and remove jobs, with Undo", "Drag a job to its next stage", "See the next step for each job, late ones first", "Open a job to read about it, open its advert and add dated notes", "Search everything, notes too, and filter by stage"],
+    features: ["Add, edit and remove jobs, with Undo", "Drag a job to its next stage", "See the next step for each job, late ones first", "Open a job to read about it, open its advert, keep the letter you sent and add dated notes", "Search everything, notes too, and filter by stage"],
     rules: ["A job that leaves Interested gets today as the day of applying, unless one is set", "Closed jobs have no next step"],
     widget: "the next steps, soonest first", doneWhen: ["Dragging a job from Interested to Applied sets Applied on to today"],
   },
@@ -148,7 +148,7 @@ const lessons: ReadySpec = {
   description: "Your students, the lessons coming up, and what each one works on.",
   tables: {
     students: { one: "student", many: "students", title: "name", fields: { name: "text!", learning: "text", level: "text", contact: "text", goal: "long" } },
-    lessons: { one: "lesson", many: "lessons", title: "topic", fields: { student: "link!: students", starts: "datetime!", minutes: "number", topic: "text", practice: "text", howItWent: "long", taught: "yesno" } },
+    lessons: { one: "lesson", many: "lessons", title: "topic", fields: { student: "link!: students", starts: "datetime!", minutes: "number", topic: "text", practice: "text", howItWent: "long", repeats: "repeat: starts | practice | howItWent", taught: "yesno" } },
   },
   main: "lessons",
   views: {
@@ -169,7 +169,7 @@ const lessons: ReadySpec = {
   pages: {
     students: { sub: js("(r) => line(r.learning, r.level)"), figures: js('(r) => { const mine = linked("lessons", "student", r.id), next = nextOf(r); return [["Next lesson", next ? nearWords(day(next.starts)) : "None", next ? clock(next.starts) : ""], ["Taught", mine.filter((l) => l.taught).length, "lessons"]]; }'),
       facts: ["contact"], texts: ["goal"], lists: [{ table: "lessons", by: "student", sort: js('(a, b) => a.taught - b.taught || (a.taught ? newestFirst("starts")(a, b) : byDate("starts")(a, b))'), empty: "No lessons yet. Plan the first one." }] },
-    lessons: { sub: js('(r) => line(dateWords(day(r.starts)), clock(r.starts), r.minutes && `${r.minutes} minutes`)'), facts: ["topic", "practice"], texts: ["howItWent"] },
+    lessons: { sub: js('(r) => line(dateWords(day(r.starts)), clock(r.starts), r.minutes && `${r.minutes} minutes`)'), facts: ["topic", "practice", "repeats"], texts: ["howItWent"] },
   },
   headline: js(`() => {
   const now = rows("lessons").filter((r) => !r.taught && day(r.starts) === today()).sort(byDate("starts"));
@@ -189,21 +189,19 @@ const lessons: ReadySpec = {
       { id: "t1", name: "Mei Tanaka", learning: "Piano", level: "Second year", contact: "Parent: Yuki, 555 0108", goal: "Play two pieces at the summer concert." },
       { id: "t2", name: "Kwame Mensah", learning: "Guitar", level: "Beginner", contact: "kwame@mail.example", goal: "Play along with friends." },
       { id: "t3", name: "Elif Yilmaz", learning: "Piano", level: "Fourth year", contact: "", goal: "Pass the grade exam in spring." },
-      { id: "t4", name: "Mateo Silva", learning: "Singing", level: "First year", contact: "555 0150", goal: "" },
     ],
     lessons: [
-      { student: "t1", starts: at(0, "16:00"), minutes: 45, topic: "Left hand of the waltz", practice: "", howItWent: "", taught: false },
+      { student: "t1", starts: at(0, "16:00"), minutes: 45, topic: "Left hand of the waltz", practice: "", howItWent: "", repeats: "Every week", taught: false },
       { student: "t2", starts: at(0, "17:00"), minutes: 30, topic: "Changing from G to C", practice: "", howItWent: "", taught: false },
       { student: "t3", starts: at(1, "15:30"), minutes: 60, topic: "Exam piece, second page", practice: "", howItWent: "", taught: false },
-      { student: "t4", starts: at(4, "18:00"), minutes: 45, topic: "Breathing", practice: "", howItWent: "", taught: false },
       { student: "t1", starts: at(-7, "16:00"), minutes: 45, topic: "Waltz, first page", practice: "the right hand, slowly", howItWent: "Counts well now. Still rushes the end.", taught: true },
       { student: "t3", starts: at(-6, "15:30"), minutes: 60, topic: "Scales", practice: "A flat major", howItWent: "", taught: true },
     ],
   },
   plan: {
     who: "Someone who teaches people one at a time or in small groups: music, a language, sport or school subjects.",
-    features: ["Add, edit and remove students and lessons, with Undo", "See the lessons coming up by day, and a month on a calendar; press a day to add one", "Tick a lesson off when it is over, and write what to practise and how it went", "Open a student to see their goal, next lesson and everything they worked on"],
-    rules: ["A lesson that is over and not ticked off stays at the top of Coming up", "The next lesson of a student is the soonest one from today that is not taught"],
+    features: ["Add, edit and remove students and lessons, with Undo", "See the lessons coming up by day, and a month on a calendar; press a day to add one", "Tick a lesson off when it is over, and write what to practise and how it went", "Let a lesson come back every week", "Open a student to see their goal, next lesson and everything they worked on"],
+    rules: ["A lesson that comes back: when it is taught, the next one is added at the same time with its next date", "A lesson that is over and not ticked off stays at the top of Coming up", "The next lesson of a student is the soonest one from today that is not taught"],
     widget: "the next lessons with their time", doneWhen: ["Ticking off a lesson moves it from Coming up to Taught; Undo brings it back"],
   },
 };

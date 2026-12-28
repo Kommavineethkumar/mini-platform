@@ -41,13 +41,16 @@ export const SHARED_WORDS: ReadonlySet<string> = new Set(["About this", "Amounts
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
-type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]>; shareData?: unknown; checks?: unknown; defaults?: unknown };
+export type Def = Record<string, unknown> & { fields: Record<string, string>; title?: string; labels?: Record<string, string>; hidden?: string[]; added?: string[]; was?: Record<string, Record<string, string>>; moved?: Record<string, string | string[]>; shareData?: unknown; checks?: unknown; defaults?: unknown };
 
 /** The declaration as it is written, by table; null when it cannot be written again safely. */
-function declared(html: string): Record<string, Def> | null {
+export function declared(html: string): Record<string, Def> | null {
   if ((html.match(new RegExp(BLOCK.source, "gi")) ?? []).length !== 1) return null;
   try { return JSON.parse(BLOCK.exec(html)?.[2] ?? "") as Record<string, Def>; } catch { return null; }
 }
+
+/** The page with its tables declared as `defs` has them; the rest stays letter for letter. */
+export const declare = (html: string, defs: Record<string, Def>): string => html.replace(BLOCK, (_m, open: string, _b, close: string) => `${open}\n${tablesText(defs)}\n${close}`);
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const plainName = (key: string) => capital(key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
@@ -247,7 +250,7 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
   }
   // A first web address needs the button that opens one.
   if (next.some((t) => t.rows.some((r) => r.type === "url")) && !page.includes("function website(")) page = page.replace("\n// ---- Records ", () => `\n${WEBSITE}\n\n// ---- Records `);
-  const out = page.replace(BLOCK, (_m, open: string, _b, close: string) => `${open}\n${tablesText(defs)}\n${close}`);
+  const out = declare(page, defs);
   const wrong = readTables(out).problems[0];
   return wrong ? { problem: wrong } : { html: JSON.stringify(defs) === JSON.stringify(raw) && page === html ? html : out };
 }
@@ -267,7 +270,7 @@ export function applyOffers(html: string, next: readonly TableRows[]): FieldsRes
     const { shareData: _s, ...said } = def;
     defs[t.name] = offers(to) ? (said as Def) : { ...said, shareData: false } as Def;
   }
-  return { html: html.replace(BLOCK, (_m, open: string, _b, close: string) => `${open}\n${tablesText(defs)}\n${close}`) };
+  return { html: declare(html, defs) };
 }
 
 /** Every field each kept version of an app has or had, for `applyFields`. */
