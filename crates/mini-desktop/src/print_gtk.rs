@@ -11,7 +11,7 @@ use mini_contract::{MiniError, MiniResult};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use webkit2gtk::{PrintOperation, PrintOperationExt as _, UserContentManagerExt as _, WebView, WebViewExt as _};
+use webkit2gtk::{PrintCustomWidget, PrintCustomWidgetExt as _, PrintOperation, PrintOperationExt as _, UserContentManagerExt as _, WebView, WebViewExt as _};
 
 /// GTK's "Unix print" part, which the gtk crate does not wrap. It lives in libgtk-3 itself.
 mod ffi {
@@ -91,6 +91,7 @@ pub fn let_pages_turn_the_paper(view: &WebView) {
         return;
     }
     view.connect_print(move |_, operation| {
+        save_landscape_whole(operation);
         // Asked for once: the next print, of another page perhaps, starts upright again.
         if sideways.take() {
             let setup = gtk::PageSetup::new();
@@ -98,6 +99,26 @@ pub fn let_pages_turn_the_paper(view: &WebView) {
             operation.set_page_setup(&setup);
         }
         false
+    });
+}
+
+/// WebKit's print window leaves out what kind of file it writes, and then every page on its side is saved empty, also when the
+/// person turned the paper there. Its settings can be completed at one moment only, by a part of the window that is made for
+/// something else ("apply" comes after Print and before the first page). Nothing of it is seen.
+fn save_landscape_whole(operation: &PrintOperation) {
+    operation.connect_create_custom_widget(|operation| {
+        let nothing = gtk::Label::new(None);
+        // The print window shows what it is given, with a tab for it.
+        nothing.connect_show(|it| it.hide());
+        let part = PrintCustomWidget::new(&nothing, "");
+        let operation = operation.downgrade();
+        part.connect_apply(move |_| {
+            let Some(settings) = operation.upgrade().and_then(|o| o.print_settings()) else { return };
+            if !settings.has_key(&gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT) {
+                settings.set(&gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
+            }
+        });
+        part
     });
 }
 

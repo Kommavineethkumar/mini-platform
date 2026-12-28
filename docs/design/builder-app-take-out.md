@@ -38,7 +38,8 @@ WebKit on Linux does less by itself: it never says the names of the columns agai
 the length of a page without the margin that the page asks for, which would cut a row at the foot of every one. So there `print.ts`
 prints a copy in which a long table is parted, one table for each page with the names on top, as long as the shortest paper takes
 (US Letter, with the margins the print window starts with). The paper is turned by Mini's own window (`print_gtk.rs`), which opens
-the print window with Landscape chosen. A Mini from before that keeps a wide list upright. Two things are left there: pages have no
+the print window with Landscape chosen. WebKit's print window saved every page on its side empty, also when a person turned it by
+hand, so that is put right in the same place. A Mini from before that keeps a wide list upright. Two things are left there: pages have no
 numbers, and a table with a cell over several rows, or one inside a grid, is printed as it stands. Someone who picks larger margins,
 smaller paper or a larger scale in the print window gets pages that break in more places.
 

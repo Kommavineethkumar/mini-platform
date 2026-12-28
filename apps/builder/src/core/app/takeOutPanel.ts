@@ -233,7 +233,11 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       if (print.turns() && (sheet.dataset.wide !== undefined || [...sheet.querySelectorAll("table")].some((t) => t.offsetWidth > 720))) scale = lay(1123, 794);
       // A record that has no room left on the page is on the next one, not half on this one.
       const end = page.getBoundingClientRect().bottom - 60 * scale;
-      for (const row of [...sheet.querySelectorAll<HTMLElement>("tbody tr,.one:not(:has(.l,img))")].slice(1)) if (row.getBoundingClientRect().bottom > end) row.style.visibility = "hidden";
+      for (const row of [...sheet.querySelectorAll<HTMLElement>("tbody tr,.one:not(:has(.l,img))")].slice(1)) if (row.getBoundingClientRect().bottom > end) {
+        row.style.visibility = "hidden";
+        // The lines of a table are its own: they would stay.
+        for (const c of row.querySelectorAll<HTMLElement>("td")) c.style.borderColor = "transparent";
+      }
     };
     redraw = () => {
       if (!desk.isConnected) redraw = null;

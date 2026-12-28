@@ -217,7 +217,12 @@ export function printer(win: Window, css: string) {
       win.addEventListener("focus", here);
     }
     try {
-      if (wide) turner()?.postMessage("landscape");
+      const turn = wide && turner();
+      if (turn) {
+        turn.postMessage("landscape");
+        // The word goes by another way than the print, which could overtake it.
+        await new Promise((r) => setTimeout(r, 100));
+      }
       win.print();
     } catch {
       // Said below: nothing began.

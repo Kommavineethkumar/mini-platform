@@ -68,7 +68,7 @@ describe("mini.print", () => {
     const { win, mini, $ } = await open();
     Object.defineProperty(win.navigator, "userAgent", { value: computer });
     const part = $("#invoice") as unknown as HTMLElement;
-    part.innerHTML = `<h2>Clients</h2><input type="radio" name="pick" checked><table id="t"><thead><tr><th>Name</th><th>City</th></tr></thead><tbody>${Array.from({ length: rows }, (_, i) => `<tr><td${i === 3 ? spec : ""}>Client ${i + 1}</td><td>Oslo</td></tr>`).join("")}</tbody><tfoot><tr><td>Sum</td><td>${rows}</td></tr></tfoot></table>${extra}`;
+    part.innerHTML = `<h2>Clients</h2><input type="radio" name="pick" aria-label="Pick" checked><table id="t"><thead><tr><th>Name</th><th>City</th></tr></thead><tbody>${Array.from({ length: rows }, (_, i) => `<tr><td${i === 3 ? spec : ""}>Client ${i + 1}</td><td>Oslo</td></tr>`).join("")}</tbody><tfoot><tr><td>Sum</td><td>${rows}</td></tr></tfoot></table>${extra}`;
     const at = (top: number, height: number, w = width) => ({ top, height, bottom: top + height, width: w });
     (win.Element.prototype as unknown as { getBoundingClientRect(this: Element): unknown }).getBoundingClientRect = function () {
       if (this.tagName === "TR" && this.parentElement?.tagName === "TBODY") return at(130 + 40 * (Number(/\d+/.exec(this.textContent ?? "")?.[0]) - 1), 40);
