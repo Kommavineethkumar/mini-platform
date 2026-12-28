@@ -289,3 +289,29 @@ fn scheduling_an_offboarding_closes_the_invites_already_out_to_that_person() {
     p.ok(p.post("/invites/accept", &ana, json!({"token": token})));
     assert_eq!(status_of(&p, &w.op, &w.org, &ana_id), "active");
 }
+
+#[test]
+fn an_open_invite_stands_while_whoever_sent_it_may_send_one() {
+    let p = start();
+    let w = world(&p);
+    let invites = format!("/orgs/{}/invites", w.org);
+    let invite = |by: &str, email: &str, role: &str| p.ok(p.post(&invites, by, json!({"email": email, "role": role})))["token"].as_str().unwrap().to_string();
+    let role = |id: &str, role: &str| p.ok(p.patch(&format!("/orgs/{}/members/{id}", w.org), &w.op, json!({"role": role})));
+    let status = |email: &str| invite_statuses(&p, &w.op, &w.org).into_iter().find(|(e, _)| e == email).unwrap().1;
+    let (boss, boss_id) = p.join(&w.op, &w.org, "boss@acme.test", "owner", &[]);
+    let (lee, lee_id) = p.join(&w.op, &w.org, "lee@acme.test", "admin", &[]);
+    invite(&boss, "owner@acme.test", "owner");
+    invite(&boss, "one@acme.test", "member");
+    invite(&lee, "two@acme.test", "member");
+    invite(&w.op, "kept@acme.test", "owner");
+
+    // An admin invites everybody but owners.
+    role(&boss_id, "admin");
+    assert_eq!((status("owner@acme.test").as_str(), status("one@acme.test").as_str()), ("revoked", "pending"));
+    role(&boss_id, "member");
+    assert_eq!((status("one@acme.test").as_str(), status("two@acme.test").as_str()), ("revoked", "pending"), "and somebody else's stays");
+    // Whoever is on the way out manages nobody.
+    let later = mini_portal::mini_contract::now_ms() + DAY;
+    p.ok(p.post(&format!("/orgs/{}/members/{lee_id}/offboard", w.org), &w.op, json!({"at": later})));
+    assert_eq!((status("two@acme.test").as_str(), status("kept@acme.test").as_str()), ("revoked", "pending"));
+}

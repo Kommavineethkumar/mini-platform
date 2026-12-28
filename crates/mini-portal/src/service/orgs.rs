@@ -392,6 +392,10 @@ pub fn set_member_role(
         }
     }
     let u = find_user(tx, member_id)?;
+    // An open invite stands while whoever sent it may still send one like it. The operator may in every organization.
+    if role != old && !u.is_operator {
+        close_invites(tx, Some(user), &org.id, |i| i.created_by == u.id && (!role.is_admin() || (role != OrgRole::Owner && i.role == OrgRole::Owner)))?;
+    }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
@@ -446,8 +450,9 @@ pub fn offboard(
     if at <= now {
         m = finalize_removal(tx, Some(user), m)?;
     } else {
-        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this.
-        close_invites(tx, Some(user), &org.id, |i| i.email == u.email)?;
+        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this. The ones they
+        // sent close now too, as in `finalize_removal`: they manage nobody from here on.
+        close_invites(tx, Some(user), &org.id, |i| i.email == u.email || (i.created_by == u.id && !u.is_operator))?;
     }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
