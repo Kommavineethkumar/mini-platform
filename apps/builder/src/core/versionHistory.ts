@@ -7,7 +7,7 @@ import { changeLines, summaryOf } from "./app/changes";
 import { calledOf, commit, goForwardTo, goTo, withApp } from "./app/history";
 import { lossesBetween } from "./app/keeps";
 import { lookOf, movedTo, namingOf, withNaming } from "./naming";
-import { splitPointed } from "./point";
+import { onOneLine, splitPointed } from "./point";
 import { liveVersion } from "./published";
 import type { AppDraft, Draft, Turn } from "./types";
 
@@ -49,7 +49,7 @@ export interface TimelineVersion {
 }
 
 const RESTORED = /^Go back to version (\d+)(?: \(“.*”\))?$/i;
-const words = (ask: string) => splitPointed(ask).said.trim().replace(/\s+/g, " ");
+const words = (ask: string) => onOneLine(splitPointed(ask).said);
 
 /** Every version, newest first. */
 export function timelineOf(d: Pick<Draft, "app" | "sent">): TimelineVersion[] {
