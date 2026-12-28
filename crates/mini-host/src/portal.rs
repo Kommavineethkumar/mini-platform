@@ -4592,6 +4592,34 @@ mod tests {
     }
 
     #[test]
+    fn the_contexts_tree_says_which_projects_two_workspaces_share_and_nothing_about_the_others() {
+        let tree = account_tree(&AccountRow {
+            id: "acc_1".into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [
+                {"id": "ws_1", "name": "Design", "role": "member", "projects": [
+                    {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                    {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                    {"id": "p_3", "name": "Hiring", "role": "member"},
+                ]},
+            ]}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        assert_eq!(
+            tree["orgs"][0]["workspaces"][0]["projects"],
+            json!([
+                {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                {"id": "p_3", "name": "Hiring", "role": "member"},
+            ])
+        );
+    }
+
+    #[test]
     fn an_unnamed_messages_call_goes_by_the_context_on_a_host_with_a_personal_portal() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).personal_portal(true).build().unwrap();

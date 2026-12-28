@@ -1000,7 +1000,7 @@ export interface HostEventMap {
 export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];
 
 // Contexts tree (GET /api/v1/contexts)
-export interface ProjectNode { id: string; name: string; role: string }
+export interface ProjectNode { id: string; name: string; role: string; /** The workspace that owns it, when this one only takes part in it (added 2026-12-28). */ sharedFrom?: string; /** The workspaces that take part in it (added 2026-12-28). */ sharedWith?: string[] }
 export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];

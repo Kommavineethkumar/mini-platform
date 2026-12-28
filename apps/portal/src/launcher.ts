@@ -100,7 +100,7 @@ function treeOf(raw: unknown, org: string): Tree | null {
       const id = idOf(p.id), name = line(p.name, 160);
       if (!id || !name) continue;
       const mine = typeof p.role === "string" && p.role !== "";
-      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || w.role === "admin" }, role);
+      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || (w.role === "admin" && !p.sharedFrom) }, role);
       projects.push({ id, name, workspaceId, workspace, mine, posts });
       known.projects.push({ id, name, slug: "", role: "" } as MeWorkspace["projects"][number]);
     }

@@ -1444,6 +1444,45 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
 requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
 
+## Projects shared between workspaces
+
+Two workspaces of one organisation can take part in one project (added 2026-12-28; `me` answers `capabilities.projectShares: 1`).
+The project stays in the workspace that owns it. The other one brings in people it chooses, and only those people open the
+project. Taking part gives nothing else of the owning workspace, and the owning side learns nothing of the other workspace but
+its name and the people it chose. Each side keeps its own admins: the owning side sets the level and may stop, the side
+taking part alone adds, changes and removes its people.
+
+A project is offered to a person, never to a workspace by name, and no answer says which workspaces they look after. They say
+yes with a workspace they look after and at least one of its people. Guests cannot offer a project, be offered one or be brought in.
+
+| Call | Who | Does |
+|---|---|---|
+| `GET /projects/{p}/shares` | anyone who can open the project | `{shares:[share], canOffer}`: the workspaces taking part. Those who manage the project also get open offers and the ones declined in the last 14 days |
+| `POST /projects/{p}/shares` `{userId, role:"member"\|"viewer", note?}` | who manages the project, not a guest | `{share}`. `note` is at most 300 characters. At most 10 at a time for a project |
+| `GET /orgs/{org}/project-shares` | any org member | `{offers:[{id,projectName,ownerWorkspaceName,offeredBy,role,note,createdAt,workspaces:[{id,name}]}], takingPart:[share]}`: offers waiting for the caller, with the workspaces they could take part with, and the shares of workspaces they look after |
+| `GET /workspaces/{ws}/project-share-people` | who manages the workspace | `{people:[{id,name,email}]}`: who may be brought in |
+| `POST /project-shares/{id}/accept` `{workspaceId, people:[{userId, role?}]}` | who it was offered to, managing that workspace | `{share}`. A role is at most the share's |
+| `POST /project-shares/{id}/decline` | who it was offered to | The offer is closed. It can be made again |
+| `PATCH /project-shares/{id}` `{role}` | who manages the project | Sets the level. Lowering it lowers everyone brought in |
+| `PUT /project-shares/{id}/people/{user}` `{role?}` | who manages the workspace taking part | Brings somebody in, or changes what they may do |
+| `DELETE /project-shares/{id}/people/{user}` | who manages the workspace taking part, and the person for themselves | Takes them out |
+| `DELETE /project-shares/{id}` | either side | Takes back an open offer, or ends the share: everyone brought in loses the project |
+
+A share is `{id, projectId, projectName, ownerWorkspaceName, workspaceName, role, status:"offered"|"active"|"declined", createdAt, decidedAt,
+people:[{id,name,email,role}], managesProject, choosesPeople}`, with `offeredBy`, `offeredTo` and `note` for the two sides that decide,
+and `workspaceId` only for the side taking part. A share the caller has no part in answers the same `404` as an unknown one.
+
+Somebody who leaves the workspace taking part, or the organisation, leaves the project too, and so does everyone brought in when
+that workspace is deleted. A person who is already a member of the project cannot be brought in. In `me`, a project taking part shows under the
+workspace that brought the person in with `sharedFrom` (the owning workspace's name); one the person's own workspace shares has
+`sharedWith` (names). A project is listed once: whoever can open the owning workspace sees it there only. Project members brought in
+carry `fromWorkspace`, and changing or removing one through the project's own member list is `409` (`shared_person`).
+What somebody wrote stays in the project after they leave. The project's board uses the columns it has in the owning workspace.
+
+Audit: `project.share_offer`, `project.share_accept`, `project.share_decline`, `project.share_withdraw`, `project.share_level`,
+`project.share_end`, and `project.members` for each person brought in or taken out.
+Apps learn of a change from `org.tree_changed`, which names nothing.
+
 ## Project access requests
 
 Someone removed from a project (they hold a project removal notice, see § Project access review) may ask to be let back
