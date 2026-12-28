@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { AppIcon, Badge, Banner, Button, Checkbox, Chip, DateField, DateTimeField, Dialog, Empty, ErrorNote, Field, Fieldset, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Radio, Select, Skeleton, TextArea, ago, useFieldId } from "@mini/kit";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import { itemLink } from "@mini/types/itemLink";
 import { recordKeyOf } from "@mini/types/recordLinks";
 import { ABOUT_MAX, LABEL_MAX, MAX_ASKS, MAX_FORMS, NAME_MAX, YES, asksWords, formOfKey, type Answers } from "@mini/types/requestForm";
@@ -135,7 +136,7 @@ function List({ scope, may, got, board, failed, first, onAgain, onChanged, onFil
           </section>
         ))}
         {board.length > 0 && <section aria-labelledby="mf-board">
-          <h3 id="mf-board" class="cap mf-app"><AppIcon src={api.iconUrl("dev.mini.teamboard")} size={16} fallback="kanban" />Board</h3>
+          <h3 id="mf-board" class="cap mf-app"><AppIcon src={api.iconUrl(MINI.teamboard)} size={16} fallback="kanban" />Board</h3>
           <ul class="team-list mf-list">{board.map((f) => <li key={f.id}><ListRow icon="doc" title={f.name} sub={f.about || asksWords(f.asks)} trail={<Icon name="right" size={14} />} onClick={() => { if (openBoardForm(f.id)) closeForms(); }} /></li>)}</ul>
         </section>}
       </div>
