@@ -261,6 +261,17 @@ describe("whose a record is", () => {
     expect(read(one({ owner: "text", done: "yesno" }), [{ name: "a", owner: "Priya", done: true }, { name: "b", owner: "Priya", done: false }])).toEqual(["rest b"]);
     expect(read(one({ owner: "text", returnedOn: "date" }), [{ name: "a", owner: "Priya", returnedOn: "2027-01-01" }, { name: "b", owner: "Priya" }])).toEqual(["rest b"]);
   });
+  it("asks whoever checks something only while it is to be checked", () => {
+    const rows = ["Draft", "To review", "Published"].map((status) => ({ name: status, reviewer: "Priya", who: "Ben", status }));
+    expect(read(one({ reviewer: "text", who: "text", status: "choice: Draft | To review | To change | Published" }), rows)).toEqual(["answer To review"]);
+    expect(read(one({ checks: "text", status: "choice: With us | To check | Done" }), [{ name: "a", checks: "Priya", status: "With us" }, { name: "b", checks: "Priya", status: "To check" }])).toEqual(["answer b"]);
+    // Without a word for that, a reviewer hears of it from the start, and whoever checks a list has it to do.
+    expect(read(one({ reviewer: "text", status: "choice: Draft | Published" }), [{ name: "a", reviewer: "Priya", status: "Draft" }])).toEqual(["answer a"]);
+    expect(read(one({ checks: "text", status: "choice: Open | Done" }), [{ name: "a", checks: "Priya", status: "Open" }])).toEqual(["rest a"]);
+  });
+  it("looks after a client or a car until it is gone, and has nothing to finish there", () => {
+    expect(read(one({ who: "text", left: "yesno" }), [{ name: "a", who: "Priya", left: false }, { name: "b", who: "Priya", left: true }])).toEqual(["own a"]);
+  });
   it("puts the day that asks for something before others, and a birthday or a start is none", () => {
     expect(read(one({ owner: "text", startedOn: "date", dueBack: "date" }), [{ name: "a", owner: "Priya", startedOn: "2026-12-01", dueBack: "2027-01-12" }, { name: "b", owner: "Priya", startedOn: "2026-12-01" }, { name: "c", owner: "Priya", dueBack: "2027-01-09" }])).toEqual(["late c", "soon a", "own b"]);
   });

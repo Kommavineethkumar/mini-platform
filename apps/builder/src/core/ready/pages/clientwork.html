@@ -64,7 +64,7 @@ h3 { font-size: 16px; }
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"clients":{"one":"client","many":"clients","title":"client","fields":{"client":"text!","kind":"choice: Company | One person | Association","who":"text","contact":"text","email":"email","phone":"text","note":"long","left":"yesno"},"labels":{"client":"name","who":"who looks after them","contact":"who to talk to","note":"good to know","left":"no longer a client"}},
- "jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","client":"link!: clients","due":"date!","ask":"date","ends":"text","comes":"choice: Only once | Every month | Every 3 months | Every year","who":"text","checks":"text","look":"choice: Somebody else checks it | Nobody else checks it","agree":"yesno","note":"long","state":"choice: With us | To check | To change | Checked | With the client | Client agrees | Sent in","asked":"text","sentOn":"text","ref":"text","sent":"files","after":"text"},"labels":{"job":"what is it?","due":"last day","ask":"papers from the client by","ends":"for the time up to","comes":"does it come back?","who":"who does it","checks":"who checks it","look":"a second look","agree":"the client has to agree first","sentOn":"sent in on","ref":"number or name of the receipt","sent":"what was sent"}},
+ "jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","client":"link!: clients","due":"date!","ask":"date","ends":"text","comes":"choice: Only once | Every month | Every 3 months | Every year","who":"text","checks":"text","look":"choice: Somebody else checks it | Nobody else checks it","agree":"yesno","note":"long","state":"choice: With us | To check | To change | Checked | With the client | Client agrees | Done","asked":"text","sentOn":"text","ref":"text","sent":"files","after":"text"},"labels":{"job":"what is it?","due":"last day","ask":"papers from the client by","ends":"for the time up to","comes":"does it come back?","who":"who does it","checks":"who checks it","look":"a second look","agree":"the client has to agree first","sentOn":"sent in on","ref":"number or name of the receipt","sent":"what was sent"}},
  "papers":{"one":"paper","many":"papers","title":"paper","fields":{"job":"link!: jobs","paper":"text!","done":"yesno","on":"text","file":"files","note":"text"},"labels":{"paper":"what do we need from the client?","done":"it is here"}},
  "steps":{"one":"step","many":"steps","title":"what","fields":{"job":"link!: jobs","what":"text!","who":"text","day":"text","said":"long"},"labels":{"said":"what has to change?"}}}
 </script>
@@ -99,17 +99,17 @@ const nameFor = (j) => clientOf(j)?.client || "A client who is gone";
 const papersOf = (j) => partsOf("papers", "job", j.id).sort((a, b) => a.done - b.done || early(a, b));
 const missing = (j) => papersOf(j).filter((p) => !p.done);
 const stepsOf = (j) => partsOf("steps", "job", j.id).sort(early);
-const isSent = (j) => j.state === "Sent in";
+const isSent = (j) => j.state === "Done";
 const STAGES = ["To change", "To check", "To send in", "To show the client", "To do", "Waits for papers", "With the client"];
 function stageOf(j) {
   if (j.state === "With us") return missing(j).length ? "Waits for papers" : "To do";
   if (j.state === "Client agrees" || (j.state === "Checked" && !j.agree)) return "To send in";
-  return j.state === "Checked" ? "To show the client" : j.state;
+  return isSent(j) ? "Sent in" : j.state === "Checked" ? "To show the client" : j.state;
 }
 /** Whose turn it is. */
 const turnOf = (j) => (j.state === "To check" ? j.checks : j.who);
 const byDay = (a, b) => a.due.localeCompare(b.due) || nameFor(a).localeCompare(nameFor(b));
-const dueWords = (j) => (isSent(j) ? `sent in ${nearly(j.sentOn)}` : `${daysTo(j.due) < 0 ? "was due" : "due"} ${nearly(j.due)}`);
+const dueWords = (j) => (isSent(j) ? (j.sentOn ? `sent in ${nearly(j.sentOn)}` : "") : `${daysTo(j.due) < 0 ? "was due" : "due"} ${nearly(j.due)}`);
 const upToWords = (j) => j.ends && `up to ${asDate(j.ends).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
 const papersWords = (j) => { const n = missing(j).length; return n && !isSent(j) && `${count(n, "paper")} missing${j.asked ? `, asked ${nearly(j.asked)}` : ""}`; };
 let find = "";
@@ -139,10 +139,11 @@ function later(date, n) {
   return dayOf(to);
 }
 let made = "";
+const nextDue = (j) => MONTHS[j.comes] && !clientOf(j)?.left && !rows("jobs").some((x) => x.after === j.id);
 /** Starts the next one with the same people and papers. */
 function next(j) {
+  if (!nextDue(j)) return null;
   const n = MONTHS[j.comes];
-  if (!n || clientOf(j)?.left || rows("jobs").some((x) => x.after === j.id)) return null;
   const { job, client, comes, who, checks, look, agree, note } = j, to = add("jobs", { job, client, comes, who, checks, look, agree, note, due: later(j.due, n), ask: later(j.ask, n), ends: later(j.ends, n), after: j.id });
   for (const p of partsOf("papers", "job", j.id).sort(early)) add("papers", { job: to.id, paper: p.paper, note: p.note });
   made = to.id;
@@ -158,7 +159,7 @@ function onlyOne() {
 // ---- One job ----
 const JOB = ["job", "client", "due", "ask", "ends", "comes", "who", "checks", "look", "agree", "note"], SENDING = ["sentOn", "ref", "sent"], CLIENT = ["client", "kind", "who", "contact", "email", "phone", "note"];
 const newClient = (then, title) => ask("clients", CLIENT, { given: { who: runs() ? me() : "" }, title, then });
-const newJob = (c) => withOwn("clients", (then) => newClient(then, "First, who is the client?"), (made) => { const id = c?.id || made, who = id && TABLES.clients.get(id)?.who; ask("jobs", JOB, { given: { ...(id && { client: id }), who: who || "" }, title: c ? `New job for ${c.client}` : "New job", why: "One that comes back starts again by itself when it is sent in.", then: open }); });
+const newJob = (c) => withOwn("clients", (then) => newClient(then, "First, who is the client?"), (made) => { const id = c?.id || made, who = id && TABLES.clients.get(id)?.who; ask("jobs", JOB, { given: { ...(id && { client: id }), who: who || "" }, title: c ? `New job for ${c.client}` : "New job", why: "One that comes back starts again by itself when it is sent in. A new client is added under Clients first.", then: open }); });
 /** Several papers in one go, each once. */
 const addPapers = (j) => ask("papers", ["paper"], { given: { job: j.id }, title: "Papers from the client", why: "Put a comma between several.", words: "Add", then: (p) => {
   const have = papersOf(j).filter((x) => x.id !== p.id).map((x) => x.paper.toLowerCase()), names = p.paper.split(",").map((x) => x.trim()).filter((x) => x && !have.includes(x.toLowerCase()) && have.push(x.toLowerCase()));
@@ -197,18 +198,19 @@ function nextStep(j, stage) {
     "To show the client": ["Now the client has to agree", "Send it as you always do, then say so here.", [on("The client has it", "primary", () => move(j, "With the client", "Sent to the client")), mail("")]],
     "With the client": [`${nameFor(j)} has it`, "", [on("They agree", "primary", () => move(j, "Client agrees", "The client agrees")), back("They want changes"), mail("quiet")]],
     "To send in": ["Ready to send in", `${j.agree ? "The client agrees. " : ""}The last day ${daysTo(j.due) < 0 ? "was" : "is"} ${nearly(j.due)}.`, [on("It is sent in", "primary", () => sendIn(j))]],
-    "Sent in": [`Sent in ${nearly(j.sentOn)}`, line(j.ref && `Receipt ${j.ref}`, j.sentOn > j.due && "after the last day"), [j.sent.length > 0 && miniFile(j.sent, true), on("Open it again", "quiet", () => move(j, "Checked", "Opened again"))]],
+    // Whoever ticks it on the Board or on Schedule gives no day, and starts no next one.
+    "Sent in": [j.sentOn ? `Sent in ${nearly(j.sentOn)}` : "It is done", line(j.ref && `Receipt ${j.ref}`, j.sentOn > j.due && "after the last day"), [j.sent.length > 0 && miniFile(j.sent, true), nextDue(j) && on("Start the next one", "", () => { const to = next(j); redraw(); undoToast(`The next one is due ${nearly(to.due)}`, () => drop(to.id)); }), on("Open it again", "quiet", () => move(j, "Checked", "Opened again"))]],
   }[stage];
 }
 const sendIn = (j) => ask("jobs", SENDING, { id: j.id, is: "sending", set: { sentOn: today() }, title: "It is sent in", why: `${nameFor(j)}: ${j.job}`, then: (now, was) => {
-  if (!move(now, "Sent in", "Sent in", { also: () => next(now) })) return;
+  if (!move(now, "Done", "Sent in", { also: () => next(now) })) return;
   save("job", j.id);
 } });
 function drawJob(j) {
   const stage = stageOf(j), papers = papersOf(j), steps = stepsOf(j), from = !papers.length && likeIt(j);
   $("job-name").textContent = j.job;
   $("job-stage").textContent = line(stage, dueWords(j));
-  $("job-where").replaceChildren(button(nameFor(j), "press", () => openClient(clientOf(j)), "its client"), ` ${line("", upToWords(j), j.comes !== "Only once" && j.comes.toLowerCase())}`);
+  $("job-where").replaceChildren(button(nameFor(j), "press", () => openClient(clientOf(j)), "its client"), [upToWords(j), j.comes !== "Only once" && j.comes.toLowerCase()].filter(Boolean).map((w) => ` · ${w}`).join(""));
   $("job-note").textContent = j.note;
   $("job-note").hidden = !j.note;
   $("job-acts").replaceChildren(taker("jobs", j.id, j.who, j.job, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(nameFor(j))}`, j), "I do it"), ...[...talk("jobs", j), changer("Change", "quiet", "jobs", j.id, () => ask("jobs", isSent(j) ? [...JOB, ...SENDING] : JOB, { id: j.id }), "change")]);
@@ -245,11 +247,12 @@ function drawLists() {
   // One that is sent in, or somebody else's, stays open until another is pressed.
   $("list-name").textContent = clients ? count(all.filter((c) => !c.left).length, "client") : all.length ? `${count(all.length, "job")} under way` : "Nothing to do";
   $("find").hidden = !any;
+  $("new").textContent = clients ? "New client" : "New job";
   $("none").hidden = all.length > 0;
   $("both").hidden = days || !(all.length || (at && !clients && !find));
   $("days").hidden = !all.length;
   $("none-name").textContent = any ? "Nothing found" : clients ? "No clients yet" : "No job is under way";
-  $("none-why").textContent = any ? (mine && !find ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "Try fewer words.") : "Press New job. The first one asks who the client is.";
+  $("none-why").textContent = any ? (mine && !find ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "Try fewer words.") : clients ? "Press New client, then give them a job." : "Press New job. The first one asks who the client is.";
   $("job").hidden = clients || !at;
   $("client").hidden = !clients || !at;
   mini.viewing?.(at && !days ? (clients ? "clients" : "jobs") : undefined, at?.id);
@@ -281,7 +284,7 @@ function openClient(c) { if (!c) return; save("client", c.id); openPane(); show(
 function openRecord(table, r) { if (table === "clients") return openClient(r); const j = table === "jobs" ? r : TABLES.jobs.get(r.job); if (j) open(j); }
 for (const el of document.querySelectorAll(".back")) el.addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector('#index [aria-current]')?.focus(); });
 $("find").addEventListener("input", (e) => { find = e.target.value.trim(); redraw(); });
-$("new").addEventListener("click", () => newJob());
+$("new").addEventListener("click", () => (view === "clients" ? newClient(openClient) : newJob()));
 
 // ---- For Mini ----
 const forWidget = (j) => !j.demo && !isSent(j) && !["Waits for papers", "With the client"].includes(stageOf(j)) && (!me() || isMe(turnOf(j)) || !turnOf(j));
@@ -315,7 +318,7 @@ TABLES.jobs.examples([
   { id: "j4", job: "Tax return", client: "c3", due: inDays(33), ask: inDays(12), comes: "Every year", who: "Ana Costa", checks: "Tom Reed", agree: true, state: "With us" },
   { id: "j5", job: "Yearly accounts", client: "c4", due: inDays(61), comes: "Every year", who: "", checks: "", agree: true, state: "With us" },
 ]);
-TABLES.papers.examples([["j1", "Bank statements", true], ["j1", "Bills we paid"], ["j1", "Card receipts"], ["j2", "Bank statements", true], ["j4", "Bank interest for the year"], ["j4", "Rent she received"]].map(([job, paper, done = false], n) => ({ id: `p${n}`, job, paper, done, on: done ? inDays(-1) : "" })));
+TABLES.papers.examples([["j1", "Bank statements", true], ["j1", "Bills we paid"], ["j1", "Card receipts"], ["j2", "Bank statements", true], ["j4", "Bank interest for the year"], ["j4", "Rent received"]].map(([job, paper, done = false], n) => ({ id: `p${n}`, job, paper, done, on: done ? inDays(-1) : "" })));
 TABLES.steps.examples([{ job: "j2", what: "Ready to check", who: "Tom Reed", day: inDays(-1) }, { job: "j3", what: "Checked", who: "Ana Costa", day: today() }]);
 redraw();
 </script>

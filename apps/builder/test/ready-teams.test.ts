@@ -1735,7 +1735,7 @@ describe("the ready-made apps for a team", () => {
       await by.press("It is right");
       await by.press("It is sent in");
       await by.fill({ ref: "HB-22" });
-      expect(work.get(j.id)).toMatchObject({ state: "Sent in", ref: "HB-22", sentOn: day(0) });
+      expect(work.get(j.id)).toMatchObject({ state: "Done", ref: "HB-22", sentOn: day(0) });
       const next = work.all().filter((x) => x.after === j.id);
       // The last day of January is followed by the last day of February.
       expect(next).toHaveLength(1);

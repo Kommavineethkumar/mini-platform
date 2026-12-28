@@ -54,6 +54,9 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   const ASKED = /\b(?:(?:asked|requested|reported|raised|submitted|ordered|suggested|proposed) by|who (?:asks|asked|needs it|wants it)|requester|reporter|requestor|submitter|asker)\b|^from\b/;
   // Who is to say yes or no.
   const ANSWERS = /\b(?:approver|reviewer|approves|reviews|approval by|to approve|to review|decides|sign ?off by|signs off|says? (?:yes|if))\b/;
+  const CHECKS = /\b(?:checker|checks|to check|checked by)\b/;
+  // Where a status says when it is their turn, nothing waits for them before or after.
+  const TURN = /^(?:to|in|for|under|needs?(?: an?)?|(?:waiting|waits) for(?: an?)?|awaiting|ready (?:for|to)) (?:check|checking|review|approve|approval|sign off|second look)$/;
   // Who only wants to hear of it, or liked it.
   const LOOKS = /\b(?:watch(?:ers?|ing)|followers?|cc|informed|seen by|read by|likes?|liked by|votes?|voters?|interested)\b/;
   // Something that already happened to it. "Taken by" and "assigned to" say who has it now.
@@ -74,6 +77,8 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   const NO = /^(?:rejected|declined|refused|denied|sent back|no go|not now|said no)$/;
   // How things simply are.
   const STAYS = /^(?:has it|active|in use|works|current|running|ongoing)$/;
+  // A box that says somebody or something is no longer there: until then it is looked after, and nothing to finish.
+  const GONE = /^(?:left|retired|sold|archived|expired)$/;
   const isDay = (f: TableField) => f.type === "date" || f.type === "datetime";
   const named = (f: TableField) => `${split(f.name)}${f.label ? ` | ${split(f.label)}` : ""}`;
 
@@ -85,7 +90,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     }
   };
 
-  type Means = { who: { name: string; as: "does" | "answers" | "asked"; from?: string }[]; due: string; event: boolean; status: string[]; ticks: string[]; days: string[] };
+  type Means = { who: { name: string; as: "does" | "answers" | "asked"; from?: string }[]; due: string; event: boolean; status: string[]; turns: boolean; ticks: string[]; days: string[] };
   /** What each table's fields mean, worked out once. */
   const known = new Map<TableSpec, Means>();
   const of = (t: TableSpec, all: TableSpec[]): Means => {
@@ -94,11 +99,13 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     const days = t.fields.filter(isDay);
     const last = days.find((f) => STRONG.test(named(f))) ?? days.find((f) => !PAST.test(named(f)) && SOON.test(named(f)));
     const due = last ?? days.find((f) => !PAST.test(named(f)) && EVENT.test(named(f)));
+    const turns = t.fields.some((f) => f.type === "choice" && STATUS.test(split(f.name)) && !!f.options?.some((o) => TURN.test(split(o))));
     const who = t.fields.flatMap((f): Means["who"] => {
       const n = named(f), to = f.type === "link" ? all.find((o) => o.name === f.table && (PEOPLE.test(split(o.one)) || PEOPLE.test(split(o.many)))) : undefined;
       if (f.works || !(to || f.type === "text" || f.type === "list" || f.type === "choice") || (f.name === t.title && !((due || reply(t, all)) && WHO.test(split(f.name))))) return [];
       const from = to ? { from: to.name } : {};
       if (ASKED.test(n)) return [{ name: f.name, as: "asked", ...from }];
+      if (turns && CHECKS.test(n)) return [{ name: f.name, as: "answers", ...from }];
       if (HAPPENED.test(n) || LOOKS.test(n)) return [];
       return [{ name: f.name, as: ANSWERS.test(n) ? "answers" : "does", ...from }];
     });
@@ -109,6 +116,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       due: due?.name ?? "",
       event: !last,
       status: said.map((f) => f.name),
+      turns,
       // "Paid" is not the end of an order that has a status of its own.
       ticks: said.length ? [] : t.fields.filter((f) => f.type === "yesno" && OVER.test(split(f.name))).map((f) => f.name),
       days: said.length ? [] : t.fields.filter((f) => { const n = split(f.name), day = n.replace(/ (?:date|day|on|at)$/, ""); return isDay(f) ? OVER.test(day) : f.type === "text" && (n === "stopped" || (n !== day && (day === "signed" || OVER.test(day)))); }).map((f) => f.name),
@@ -174,7 +182,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     };
     for (const t of io.tables) {
       const k = of(t, io.tables);
-      const names = (m: Means, r: AppRecord) => m.who.filter((f) => isMe(f.from ? titled(f.from, r[f.name]) : r[f.name])).map((f) => f.as);
+      const names = (m: Means, r: AppRecord) => m.who.filter((f) => f.as !== "answers" || !m.turns || m.status.some((s) => TURN.test(split(String(r[s] ?? ""))))).filter((f) => isMe(f.from ? titled(f.from, r[f.name]) : r[f.name])).map((f) => f.as);
       const link = t.fields.find((f) => f.type === "link" && f.table && !k.who.some((w) => w.name === f.name));
       const over = tableOf(link?.table), above = over ? of(over, io.tables) : null;
       const said = k.who.some((f) => f.as === "answers") ? reply(t, io.tables) : undefined;
@@ -208,7 +216,8 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
           if (/\b(?:starts?|begins?)\b/.test(split(k.due))) due = "";
         }
         const stays = k.status.some((f) => STAYS.test(split(String(r[f] ?? ""))));
-        const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (ends && !stays) ? "rest" : "own";
+        const task = ends && !(k.ticks.length > 0 && !k.days.length && k.ticks.every((f) => GONE.test(split(f))));
+        const group = asks || answers ? "answer" : !own ? "asked" : due && n < 0 ? "late" : due && n < 7 ? "soon" : due || (task && !stays) ? "rest" : "own";
         const parent = up && over ? tools.title(over, up) : "";
         const name = tools.title(t, r), mine = parent && isMe(name), about = said && mine && topOf && whole ? tools.title(topOf, whole) : "";
         const state = k.status.map((f) => r[f]).find((s) => typeof s === "string" && s);
