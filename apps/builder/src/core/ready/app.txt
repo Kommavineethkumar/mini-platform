@@ -112,6 +112,13 @@ function remove(table, id) {
   if (page && page.id === id) page = null;
   undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
+/** Finished work out of the way: a search still finds it, and Mini brings it back. */
+function archive(table, id) {
+  if (TABLES[table].archivedAt(id)) return void TABLES[table].unarchive(id);
+  if (page?.id === id) page = null;
+  const name = short(titleOf(table, TABLES[table].archive(id)));
+  undoToast(`Archived ${name}`, () => TABLES[table].unarchive(id));
+}
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
   if (!was) ticked(table, done, short(titleOf(table, r))/*#often*/ + nextWords(table, r)/*#end*/);
@@ -574,7 +581,8 @@ function edit(table, id, given = {}, then = null) {
   const mine = !id || mini.can("edit", table, id);
   $("editor-name").textContent = `${!opened ? "New" : mine ? "Edit" : "About this"} ${WORDS[table].one}`;
   $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
-  $("editor-remove").hidden = !opened || !mine;
+  $("editor-remove").hidden = $("editor-archive").hidden = !opened || !mine;
+  $("editor-archive").textContent = id && TABLES[table].archivedAt(id) ? "Bring back" : "Archive";
   $("editor-save").hidden = $("editor-fields").disabled = !mine;
   $("editor-cancel").textContent = mine ? "Cancel" : "Close";
   form = fields($("editor-fields"), table, opened || { /*#money*/currency: currency(), /*#end*/...FRESH[table]?.(given), ...given }/*#own*/, OWN[table]/*#end*/);
@@ -602,6 +610,7 @@ $("editor-form").addEventListener("submit", (e) => {
 });
 $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+$("editor-archive").addEventListener("click", () => { $("editor").close(); archive(editing.table, editing.id); });
 
 //#quick
 // ---- Adding by typing ----

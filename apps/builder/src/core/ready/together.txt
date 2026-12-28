@@ -76,6 +76,11 @@ function remove(table, id) {
   take(table, id);
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
+/** Finished work out of the way: a search still finds it, and Mini brings it back. */
+function archive(table, id) {
+  if (TABLES[table].archivedAt(id)) return void TABLES[table].unarchive(id);
+  undoToast(`Archived ${short(titleOf(table, TABLES[table].archive(id)))}`, () => TABLES[table].unarchive(id));
+}
 /** Several changes, one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said, opened) {
   const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values, opened)]);
@@ -179,7 +184,8 @@ function edit(table, { id, given = {}, title, why = "", then } = {}) {
   editing = { table, id, opened, given, then };
   $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
   $("editor-why").textContent = why;
-  $("editor-remove").hidden = !opened;
+  $("editor-remove").hidden = $("editor-archive").hidden = !opened;
+  $("editor-archive").textContent = id && TABLES[table].archivedAt(id) ? "Bring back" : "Archive";
   const at = opened && mini.links?.(table, id), board = $("editor-board");
   board.hidden = !at?.board;
   board.textContent = at?.task ? "Open its task" : "Add to the Board";
@@ -210,6 +216,7 @@ $("editor-form").addEventListener("submit", (e) => {
 });
 $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+$("editor-archive").addEventListener("click", () => { $("editor").close(); archive(editing.table, editing.id); });
 
 // ---- Copying as text ----
 function copyText(name, text) {

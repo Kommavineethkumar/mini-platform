@@ -73,6 +73,19 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       } catch (err) { form.error(err.message); }
     });
     bar.append(off);
+    if (table.archive) {
+      const was = table.archivedAt(id), away = miniEl("button", "button quiet", was ? "Bring back" : "Archive", { type: "button" });
+      away.addEventListener("click", () => {
+        try {
+          const r = was ? table.unarchive(id) : table.archive(id);
+          d.close();
+          if (!was) undoToast("Archived" + ": " + name(r), () => { table.unarchive(id); if (o.onDone) o.onDone(table.get(id)); });
+          if (!was && o.onRemove) o.onRemove(r);
+          else if (o.onDone) o.onDone(r);
+        } catch (err) { form.error(err.message); }
+      });
+      bar.append(away);
+    }
   }
   bar.append(cancel, save);
   cancel.addEventListener("click", () => leave(false));
