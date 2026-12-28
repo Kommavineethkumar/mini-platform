@@ -34,7 +34,7 @@ const page = (title, script, tables = "") => `<!doctype html><html lang="en"><he
 const CLIENTS = page("Clients", `
   const clients = mini.table("clients");
   document.getElementById("go").addEventListener("click", function () { clients.add({ company: "Acme", city: "Rome", email: "a@example.org", notes: "Private" }); });
-  clients.watch(function (rows) { document.getElementById("list").textContent = rows.map(function (r) { return r.company; }).join("|"); });`,
+  clients.onChange(function () { document.getElementById("list").textContent = clients.all().map(function (r) { return r.company; }).join("|"); });`,
 `<script type="application/json" data-mini-tables>{"clients":{"one":"client","many":"clients","title":"company","fields":{"company":"text!","city":"text","email":"email","notes":"long"}}}</script>`);
 const VISITS = page("Visits", `
   const customers = mini.records("customers");
@@ -59,6 +59,7 @@ const install = async (draft) => {
   const path = join(tmp, `${draft.id}.minipkg`);
   writeFileSync(path, installPackage(draft));
   const r = await must("POST", "/apps/install", { source: { kind: "file", path } });
+  if (r.status === "installed") return null; // It asks for nothing, so there is nothing to review: what it offers is asked about when an app wants it.
   assert.equal(r.status, "review", JSON.stringify(r).slice(0, 300));
   await must("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   return r.review;
@@ -74,10 +75,11 @@ const open = async (appId) => {
   const scripts = [...html.matchAll(/<script\b(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   win.document.write(html.replace(/<script\b(?![^>]*type="application\/json")[^>]*>[\s\S]*?<\/script>/g, ""));
   const shell = { postMessage() {} };
-  const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, WebSocket };
+  const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, WebSocket, MutationObserver: win.MutationObserver };
   new Function(...Object.keys(env), scripts[0])(...Object.values(env));
-  new Function("window", "document", "__mb", scripts[1])(win, win.document, win.__mb);
+  const started = new Function("window", "document", "__mb", `return ${scripts[1]}`)(win, win.document, win.__mb);
   win.dispatchEvent(new win.MessageEvent("message", { source: shell, data: { mini: 1, type: "init", hostUrl: host.url, token: entry.token, theme: "light", context: { workspace: host.workspaceId } } }));
+  await started; // Nothing a person presses does anything until what the app kept is here.
   return { win, text: (id) => win.document.getElementById(id)?.textContent ?? "", press: () => win.document.getElementById("go").click() };
 };
 const question = () => until("the question", async () => (await must("GET", "/requests")).find((r) => r.capability === "shared.data.set" && r.status === "pending"));
