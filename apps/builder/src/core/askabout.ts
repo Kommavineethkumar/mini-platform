@@ -28,6 +28,8 @@ export interface Asked {
   say: string;
   /** A change the answer suggests, in the person's words, ready for the box. */
   change?: string;
+  /** Said and done at once, not a question: "fill it with sample data" (core/sampleAsk.ts). */
+  told?: true;
 }
 
 const SYSTEM = `You help a person who is making a small app in Mini's Builder without code. They ask a question about their app.

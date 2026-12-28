@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Leads</title></head>
+<body><main class="page">
+<div class="bar"><h1>Leads</h1><button class="button primary" id="new">New lead</button></div>
+<ul class="list" id="list"></ul>
+<div class="empty" id="empty" hidden><h2>No leads yet</h2><p>Add the first person who asked.</p></div>
+<dialog class="dialog" id="d" aria-labelledby="t"><h2 id="t">New lead</h2><form id="f"><label class="label">Name <input class="field" name="name" required></label><button class="button primary">Save</button></form></dialog>
+</main>
+<script type="application/json" data-mini-tables>{"leads":{"one":"lead","title":"name","fields":{"name":"text!"}}}</script>
+<script>
+const $ = (s) => document.querySelector(s), leads = mini.table("leads");
+function draw() {
+  const all = leads.all();
+  $("#list").replaceChildren(...all.map((l) => { const li = document.createElement("li"); li.className = "item"; li.textContent = l.name; return li; }));
+  $("#empty").hidden = all.length > 0;
+}
+$("#new").onclick = () => $("#d").showModal();
+$("#f").onsubmit = (e) => { e.preventDefault(); leads.add({ name: new FormData(e.target).get("name") }); $("#d").close(); draw(); };
+draw();
+</script></body></html>

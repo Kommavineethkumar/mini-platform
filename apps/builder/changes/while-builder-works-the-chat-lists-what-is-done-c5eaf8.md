@@ -1,0 +1,1 @@
+minor: While Builder works, the chat lists what is done above what it is doing now. When the AI model stops answering, you press Stop or Mini closes, Builder says what happened and what it kept, and Go on picks the work up where it stopped. An app that already works is kept when the model stops answering during the last checks.

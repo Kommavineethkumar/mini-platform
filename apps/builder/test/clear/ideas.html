@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ideas</title></head>
+<body><main class="page">
+<h1>Ideas</h1>
+<form id="f" class="panel"><label class="label">What about? <input class="field" id="about" required></label><button class="button primary" id="go">Get ideas</button></form>
+<p id="wait" hidden>Thinking…</p><div id="out"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+$("#f").onsubmit = async (e) => {
+  e.preventDefault(); $("#wait").hidden = false;
+  try { $("#out").textContent = await mini.ask("Ideas about " + $("#about").value); $("#wait").hidden = true; }
+  catch (err) { $("#out").textContent = err.message; }
+};
+</script></body></html>

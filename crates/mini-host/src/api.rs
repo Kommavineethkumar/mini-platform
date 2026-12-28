@@ -78,7 +78,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts/{id}/password", post(change_account_password))
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
-        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action))
+        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action).delete(collab_action))
         .route("/messages/conversations", get(messages_conversations).post(messages_conversations))
         .route("/messages/conversations/{id}", get(messages_conversation))
         .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
@@ -703,7 +703,9 @@ async fn collab_action(
         && method == Method::POST
         && action == "notes-brief-initialize-v1";
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
+    // What the shared records of an app made in Builder were before. The portal says who may read it and who may have it forgotten.
+    let past = kind == "workspace" && action == "past" && matches!(method, Method::GET | Method::DELETE);
+    if !generic && !past && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
@@ -755,6 +757,13 @@ async fn collab_forward(
                 _ => return Err(err(ErrorCode::InvalidInput, "Use a walkthrough share operation id or a capability probe, not both.")),
             }
         }
+        Some(a) if a == "past" => {
+            let mut ask = Vec::new();
+            if let Some(id) = text("id") { ask.push(format!("id={}", enc(id))); }
+            if text("gone") == Some("1") { ask.push("gone=1".to_string()); }
+            if let Some(before) = text("before").and_then(|v| v.parse::<u64>().ok()) { ask.push(format!("before={before}")); }
+            path.push_str(&format!("/{a}?{}", ask.join("&")));
+        }
         Some(a) => path.push_str(&format!("/{a}")),
         None => {
             if let Some(since) = text("since").and_then(|v| v.parse::<u64>().ok()).filter(|_| method == Method::GET) {
@@ -784,7 +793,7 @@ async fn collab_forward(
         crate::collab_cap::on_collab_ops(s, &app_id, &acct.id, &org, &kind, &raw, &room, head);
     }
     let mut response = passthrough(r);
-    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt")) {
+    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt" | "past")) {
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
     Ok(response)

@@ -33,6 +33,10 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // What an app keeps, for Notes alone (`isNotesActor`): anyone else gets an empty list. The other apps' kept actions answer everybody.
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
+  // One thing to another workspace, by the person's hand in Mini's window (sdk/types/moveWork.ts).
+  "canvas.move.back.v1", "canvas.move.give.v1", "canvas.move.leave.v1", "canvas.move.take.v1", "canvas.move.untake.v1",
+  "notes.move.back.v1", "notes.move.give.v1", "notes.move.leave.v1", "notes.move.take.v1", "notes.move.untake.v1",
+  "teamboard.move.back.v1", "teamboard.move.give.v1", "teamboard.move.leave.v1", "teamboard.move.take.v1", "teamboard.move.untake.v1",
   // One app asking another.
   "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
@@ -51,7 +55,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
   "browser.tabs.readGroupLater.v1", "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1", "browser.tabs.recent.v1",
   "browser.tabs.reopenAll.v1", "browser.table.keep.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",
-  "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.parcel.v1",
+  "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.move.v1", "builder.app.parcel.v1",
   "builder.app.take.v1", "checkin.check.approve.v1", "checkin.check.remove.v1", "checkin.check.save.v1",
   "creative.idea.add.v1", "creative.idea.undo.v1", "editor.write.undo.v1", "files.text.read.v1",
   "flashcards.cards.restore.v1", "flashcards.review.answer.v1", "flashcards.review.undo.v1", "flashcards.suggested.keep.v1",

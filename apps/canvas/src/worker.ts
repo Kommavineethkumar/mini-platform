@@ -16,6 +16,7 @@ import { chatRooms, goneKey } from "./chatGone";
 import { copiesWhere, type CopiesWhere } from "./copiesWhere";
 import { type BrokenKit, type KitStore, listKits, mayRemoveKit, removeKit, saveKit, useKit } from "./kits";
 import { linkedBoards } from "./linkedBoards";
+import { type MoveActions, moveActions } from "./move/steps";
 import { placeOf } from "./links";
 import { docOf, timelineDates } from "./timelineDates";
 import type { KeptActions } from "@mini/sdk/kept";
@@ -134,7 +135,8 @@ async function datesHere(ctx: WorkerCtx): Promise<DateItem[]> {
   return all.flat();
 }
 
-export default defineWorker<CanvasActions & OffersData>({
+export default defineWorker<CanvasActions & MoveActions & OffersData>({
+  ...moveActions,
   async "canvas.widget.boards.v1"(_input, ctx) {
     return boardsWidget(await readBoards(ctx));
   },

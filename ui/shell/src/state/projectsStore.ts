@@ -377,6 +377,8 @@ export function addToProjectOf(ws: string, projectId: string, item: ProjectItem)
     return r.state;
   }) && inside;
 }
+/** And out again, when an Undo took the thing away there. */
+export const takeFromProjectOf = (ws: string, projectId: string, item: Pick<ProjectItem, "appId" | "id">): boolean => changeOf(ws, (s) => removeItems(s, projectId, new Set([itemKey(item)])));
 /** The project that is being copied to another workspace (frame/CarryProject.tsx). */
 export const carrySheet = signal<string | null>(null);
 /** There is another workspace to copy a project to, and nobody else looking. */

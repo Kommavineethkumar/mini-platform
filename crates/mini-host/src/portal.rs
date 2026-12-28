@@ -239,17 +239,14 @@ fn blocking_request(
         .and_then(parse_retry_after);
     let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_vec()
-        .map_err(|e| {
-            MiniError::new(
-                ErrorCode::UpstreamError,
-                format!("Portal answer was cut off: {e}"),
-            )
-        })?;
+    let cut = |e: String| MiniError::new(ErrorCode::UpstreamError, format!("Portal answer was cut off: {e}"));
+    // The client's own limit counts what arrives. A packed answer is held to the same size once unpacked.
+    let mut body = Vec::new();
+    let answer = resp.body_mut().with_config().limit(MAX_BODY).reader();
+    std::io::Read::read_to_end(&mut std::io::Read::take(answer, MAX_BODY + 1), &mut body).map_err(|e| cut(e.to_string()))?;
+    if body.len() as u64 > MAX_BODY {
+        return Err(cut("it is too large".into()));
+    }
     Ok(PortalResponse {
         status,
         content_type,
@@ -859,9 +856,14 @@ pub fn account_tree(a: &AccountRow) -> Value {
                         "portalId": w["id"],
                         "name": w["name"],
                         "role": w["role"],
-                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| json!({
-                            "id": p["id"], "name": p["name"], "role": p["role"]
-                        })).collect::<Vec<_>>(),
+                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| {
+                            let mut project = json!({ "id": p["id"], "name": p["name"], "role": p["role"] });
+                            // Another workspace's project this one takes part in, or whom its own is shared with.
+                            for key in ["sharedFrom", "sharedWith"] {
+                                if !p[key].is_null() { project[key] = p[key].clone(); }
+                            }
+                            project
+                        }).collect::<Vec<_>>(),
                     });
                     if let Some(slug) = w["slug"].as_str() { node["slug"] = json!(slug); }
                     node
@@ -2112,6 +2114,34 @@ impl OrgEvent {
         })
     }
 
+    /// Names the workspace this person has the project in. A project two workspaces share is in the tree of the workspace
+    /// that takes part (`account_tree`), but its events say the one that owns it, and every reader compares both ids: without
+    /// this, people of the second workspace never hear who is here or what changed. The project id stays, and decides alone.
+    fn seen_from(mut self, me: &Value, org: &str) -> OrgEvent {
+        let Some(project) = self.project_id.as_deref() else {
+            return self;
+        };
+        let mut other = None;
+        for w in me["orgs"].as_array().into_iter().flatten()
+            .filter(|o| o["id"].as_str() == Some(org))
+            .flat_map(|o| o["workspaces"].as_array().into_iter().flatten())
+        {
+            let holds = w["projects"].as_array().into_iter().flatten()
+                .any(|p| p["id"].as_str() == Some(project));
+            if !holds {
+                continue;
+            }
+            if w["id"].as_str() == self.workspace_id.as_deref() {
+                return self;
+            }
+            other = other.or(w["id"].as_str());
+        }
+        if let Some(w) = other {
+            self.workspace_id = Some(w.into());
+        }
+        self
+    }
+
     /// The payload of the host event `portal.event`.
     pub fn host_payload(&self, account: &str, org: &str, me: Option<&str>) -> Value {
         // A message body travels only on `portal.message.created`, which needs `collab.messages`; first-party apps get this
@@ -2956,6 +2986,9 @@ async fn handle_sse_frame(
     ready_epoch: &mut Option<i64>,
 ) -> MiniResult<()> {
     let me_id = acct.user["id"].as_str();
+    // The stream outlives changes to the tree (a project shared since it opened), so each event goes by the newest one kept.
+    let accounts = state.cached_accounts().unwrap_or_default();
+    let tree = accounts.iter().find(|a| a.id == acct.id).map_or(&acct.me, |a| &a.me);
     // Fast path for ephemeral collab.presence: never touches SQLite cursor/live_apps on the async SSE loop.
     if frame.event == "collab.presence" {
         if let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) {
@@ -2964,7 +2997,7 @@ async fn handle_sse_frame(
                     object.insert("type".into(), json!("collab.presence"));
                 }
                 if let Some(event) = OrgEvent::parse(&payload) {
-                    emit_collab(state, &event, &acct.id, org, me_id);
+                    emit_collab(state, &event.seen_from(tree, org), &acct.id, org, me_id);
                 }
             }
         }
@@ -3014,7 +3047,7 @@ async fn handle_sse_frame(
             if !object.contains_key("type") && !object.contains_key("action") {
                 object.insert("type".into(), json!(event_type));
             }
-            let Some(mut event) = OrgEvent::parse(&payload) else {
+            let Some(mut event) = OrgEvent::parse(&payload).map(|e| e.seen_from(tree, org)) else {
                 return Ok(());
             };
             if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) {
@@ -3449,6 +3482,7 @@ pub async fn poll_org_events(
             .events
             .into_iter()
             .filter(|e| out.since.is_none() || e.seq > out.cursor)
+            .map(|e| e.seen_from(&acct.me, org_id))
             .collect();
         let top = fresh
             .last()
@@ -4249,6 +4283,32 @@ mod tests {
     }
 
     #[test]
+    fn an_event_of_a_shared_project_names_the_workspace_the_person_has_it_in() {
+        let event = |ws: Value, project: Value| OrgEvent::parse(&json!({"seq": 7, "type": "collab.presence", "actorId": "u_ben",
+            "scope": {"kind": "project", "workspaceId": ws, "projectId": project}, "target": {"kind": "collab", "id": "core/people"}, "data": {}})).unwrap();
+        let me = json!({"orgs": [
+            {"id": "org_2", "workspaces": [{"id": "ws_far", "projects": [{"id": "p_far"}]}]},
+            {"id": "org_1", "workspaces": [
+                {"id": "ws_north", "projects": [{"id": "p_own"}, {"id": "p_launch", "sharedFrom": "Studio"}]},
+                {"id": "ws_east", "projects": []},
+            ]},
+        ]});
+        let seen = |ws: Value, project: Value| event(ws, project).seen_from(&me, "org_1").workspace_id;
+        // Studio's project, which North takes part in: the person has it in North.
+        assert_eq!(seen(json!("ws_studio"), json!("p_launch")).as_deref(), Some("ws_north"));
+        // Their own project, a workspace's own event, another organisation's and an unknown project stay as the Portal said them.
+        assert_eq!(seen(json!("ws_north"), json!("p_own")).as_deref(), Some("ws_north"));
+        assert_eq!(seen(json!("ws_studio"), Value::Null).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_far")).as_deref(), Some("ws_studio"));
+        assert_eq!(seen(json!("ws_studio"), json!("p_other")).as_deref(), Some("ws_studio"));
+        // Whoever has the project in the workspace that owns it reads the event as before.
+        let both = json!({"orgs": [{"id": "org_1", "workspaces": [{"id": "ws_north", "projects": [{"id": "p_launch"}]}, {"id": "ws_studio", "projects": [{"id": "p_launch"}]}]}]});
+        assert_eq!(event(json!("ws_studio"), json!("p_launch")).seen_from(&both, "org_1").workspace_id.as_deref(), Some("ws_studio"));
+        let heard = event(json!("ws_studio"), json!("p_launch")).seen_from(&me, "org_1").collab_payload("acc", "org_1", None);
+        assert_eq!(heard["scope"], json!({"kind": "project", "workspaceId": "ws_north", "projectId": "p_launch"}));
+    }
+
+    #[test]
     fn who_is_here_is_remembered_for_the_place_a_worker_asks_about() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
@@ -4587,6 +4647,34 @@ mod tests {
     }
 
     #[test]
+    fn the_contexts_tree_says_which_projects_two_workspaces_share_and_nothing_about_the_others() {
+        let tree = account_tree(&AccountRow {
+            id: "acc_1".into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [
+                {"id": "ws_1", "name": "Design", "role": "member", "projects": [
+                    {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                    {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                    {"id": "p_3", "name": "Hiring", "role": "member"},
+                ]},
+            ]}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        assert_eq!(
+            tree["orgs"][0]["workspaces"][0]["projects"],
+            json!([
+                {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                {"id": "p_3", "name": "Hiring", "role": "member"},
+            ])
+        );
+    }
+
+    #[test]
     fn an_unnamed_messages_call_goes_by_the_context_on_a_host_with_a_personal_portal() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).personal_portal(true).build().unwrap();
@@ -4744,6 +4832,31 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         url
+    }
+
+    #[tokio::test]
+    async fn a_packed_answer_reads_the_same_and_is_held_to_the_same_size() {
+        use axum::{routing::get, Router};
+        use std::io::Write as _;
+        fn packed(bytes: &[u8]) -> impl axum::response::IntoResponse {
+            let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            to.write_all(bytes).unwrap();
+            ([("content-type", "application/json"), ("content-encoding", "gzip")], to.finish().unwrap())
+        }
+        let router = Router::new()
+            .route("/board", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["accept-encoding"], "gzip");
+                packed(br#"{"tasks":[1,2,3]}"#)
+            }))
+            .route("/endless", get(|| async { packed(&vec![b' '; MAX_BODY as usize + 1]) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let answer = request("GET", format!("{url}/board"), None, None).await.unwrap();
+        assert_eq!(answer.body, br#"{"tasks":[1,2,3]}"#);
+        let refused = request("GET", format!("{url}/endless"), None, None).await.err().unwrap();
+        assert_eq!(refused.message, "Portal answer was cut off: it is too large");
     }
 
     fn sync_host() -> (tempfile::TempDir, crate::Host) {

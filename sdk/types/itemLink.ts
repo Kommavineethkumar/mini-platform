@@ -20,8 +20,11 @@ export const LINK_APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
 export const LINK_VIEW_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** The param that makes a Mini link one to an item. */
 export const ITEM_LINK_PARAM = "item";
-/** The only params that may stand beside it, with `app` and `view`: where the item is, as the Portal's own ids. */
-export const ITEM_LINK_PLACE: Readonly<Record<"ws" | "prj", RegExp>> = { ws: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/, prj: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/ };
+/**
+ * The only params that may stand beside it, with `app` and `view`: where the item is, as the Portal's own ids. `local:` stands in front of a
+ * personal workspace, which is on one computer alone: such a link is for the person's own use, and anybody else's Mini knows no such place.
+ */
+export const ITEM_LINK_PLACE: Readonly<Record<"ws" | "prj", RegExp>> = { ws: /^(?:local:)?[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/, prj: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/ };
 /** The one thing said about a link for somewhere the reader is not: the same whether or not that place exists. */
 export const LINK_NOT_YOURS = "That link is for a workspace you are not in.";
 
@@ -45,8 +48,12 @@ export const parseLinkKey = (raw: unknown): string | null => { const key = parse
 /** Encoded so that nothing in a key can end the link early where it stands in a sentence. */
 const enc = (v: string): string => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** The link as text, or null when an item cannot be named in one. Ids of Mini's own (`<account>/<workspace>`) are cut to the Portal's. */
-export function itemLink(l: ItemLink): string | null {
+/**
+ * The link as text, or null when an item cannot be named in one. Ids of Mini's own (`<account>/<workspace>`) are cut to the Portal's.
+ * One to a personal workspace leads nowhere for anybody else, so it is made only when asked for: `own`, for what the person alone reads.
+ */
+export function itemLink(l: ItemLink, own = false): string | null {
+  if (!own && l.workspace?.startsWith("local:")) return null;
   let key: string;
   try { key = enc(l.key); } catch { return null; }
   const ws = l.workspace && bare(l.workspace), prj = l.project && bare(l.project);
@@ -113,8 +120,8 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
   return out;
 }
 
-/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`): the same word for everyone, whoever may open it. */
-const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message" };
+/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`, and `record:` in an app made in Builder): the same word for everyone, whoever may open it. */
+const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message", record: "record" };
 const kindOf = (key: string | undefined): string => { const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
 
 /**

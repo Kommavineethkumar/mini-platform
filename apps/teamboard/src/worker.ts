@@ -50,6 +50,7 @@ import { commentsOf, type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
 import { dayStamp, fileTitle } from "@mini/bring/text";
+import { type MoveActions, moveActions } from "./moveSteps";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -436,6 +437,8 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
       try {
         const d = await needIn(ctx, id).board(query);
         if (!d.board.workspace || bare(d.board.workspace.id) === bare(ctx.context.workspace)) return await draw(d, c);
+        // a project of another workspace that this one takes part in is in its list all the same
+        if ((await workspaceProjects(capClient(ctx), ctx.context as Ctx).catch(() => [])).some((p) => p.id === id)) return await draw(d, c);
         gone = true;
       } catch (e) {
         // Only when the workspace's own list says so; a portal that does not answer is a failure like any other.
@@ -489,7 +492,9 @@ async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[
   return got === "none" ? null : got;
 }
 
-export default defineWorker<Actions>({
+export default defineWorker<Actions & MoveActions>({
+  ...moveActions({ isPersonal, portal: capClient, store: boardStore }),
+
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, input, async (d, c) => {
       const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c }, mine = await onItsProjects(ctx, d, c);

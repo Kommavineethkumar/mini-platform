@@ -27,8 +27,10 @@ export interface TeamShown {
   look(): void;
   /** Whether this person can hand this record to somebody now. */
   can(on: RecordAt): boolean;
-  /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already, and can be changed. */
-  hand(on: RecordAt, to?: SharedTo): void;
+  /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already and `note` stands there, and both can be changed. */
+  hand(on: RecordAt, to?: SharedTo, note?: string): void;
+  /** This person handed one of the records on, by any of Mini's ways (`to`: the teammate's id), or took it back (null). */
+  onHanded(cb: (on: RecordAt, to: string | null) => void): void;
 }
 
 export function teamShown(
@@ -38,7 +40,7 @@ export function teamShown(
   titleOf: (table: string, value: Record<string, unknown> | null) => string,
 ): TeamShown {
   const places = new Map<ShownBy, RecordAt>();
-  let sent: ShownItem | null = null, asked: { on: RecordAt; to?: SharedTo; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  let sent: ShownItem | null = null, asked: { on: RecordAt; to?: SharedTo; note?: string; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   const itemOf = (on: RecordAt | undefined): ShownItem | null => {
     if (!on || team.state().using !== "team") return null;
     const r = team.records().find((x) => x.table === on.table && x.id === on.id);
@@ -55,18 +57,24 @@ export function teamShown(
   const settle = () => { if (asked) clearTimeout(asked.timer); asked = null; look(); };
   mini.on("shared.info", (m) => {
     if (!asked || m.key !== asked.key || !parseSharedInfo(m).available) return;
-    mini.post("shared.ask", { act: "handOver", ...(asked.to ? { to: asked.to } : {}) });
+    mini.post("shared.ask", { act: "handOver", ...(asked.to ? { to: asked.to } : {}), ...(asked.note ? { note: asked.note } : {}) });
     settle();
   });
   const can = (on: RecordAt) => { const s = team.state(); return !s.readOnly && !s.offline && !s.opening && !!itemOf(on); };
+  const hands = new Set<(on: RecordAt, to: string | null) => void>();
+  mini.on("shared.handed", (m) => {
+    const r = team.state().using === "team" ? team.records().find((x) => recordKey(x) === m.key) : undefined;
+    if (r && (m.to === null || typeof m.to === "string")) for (const cb of hands) cb({ table: r.table, id: r.id }, m.to);
+  });
   return {
+    onHanded(cb) { hands.add(cb); },
     look,
     can,
     at(by, on) { if (on) places.set(by, on); else places.delete(by); look(); },
-    hand(on, to) {
+    hand(on, to, note) {
       if (!can(on)) { if (team.state().offline) team.say("You are offline. It can be handed over when you are connected again."); return; }
       if (asked) clearTimeout(asked.timer);
-      asked = { on, ...(to ? { to } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
+      asked = { on, ...(to ? { to } : {}), ...(note ? { note } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
       // Mini says what it knows of an item once, when it comes on show: it is shown anew to hear it now.
       if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
       look();

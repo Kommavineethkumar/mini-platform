@@ -37,6 +37,8 @@ Effective permissions (subset enforced in v1):
 
 Single objects are wrapped under their name and lists under the plural name; there is no bare array. Mutations return the changed object in the same wrapper. Errors are CONTRACT § 8.
 
+A JSON answer to a `GET` of 4 KB or more leaves gzip-packed when the caller sends `Accept-Encoding: gzip`, which Mini always does. Event streams, downloads and `no-store` answers leave as they are.
+
 | Endpoint | Response |
 | --- | --- |
 | `GET /health` · `GET /ready` | Unauthenticated process liveness and database write readiness. `/ready` returns `{ok: true}` on success or `503` with `{ok: false}` if the write probe cannot complete within one second. A full database queue returns `429 rate_limited` with `detail.code: "database_busy"` and `Retry-After`. |
@@ -604,6 +606,7 @@ After a cold restore, the portal no longer has anything written after the backup
 * **A person's own entry.** In the core room `rules`, `off-<userId>` is that person's switch for the team's rules. An op on it from anybody else is rejected with `not_yours`, and the rest of the request goes through. In the core room `asked`, `poll:`, `pick:`, `made:`, `look:`, `note:`, `too:` and `next:` entries name their person after the second colon, and the same holds for them. Somebody else may only delete one that nobody reads any more: 30 days after the poll ended, or the look back once eight newer ones are over too, or 30 days after it was written where the poll or look back was taken out. Whoever asked need not wait once the list is full, and may delete an answer that never counted: an empty one, or one from after the end. In the core room `picks`, `pick:<message>:<userId>` is that person's and `ask:<message>` is of whoever wrote the message. Somebody else may delete one whose message is gone or that counts for nothing, one 30 days after both it and the message were written, and in a room of more than 400 entries all of a question that was closed 7 days ago. Whoever asked may delete an empty answer and one from after the end. The `until` of an `ask:` entry is ahead when it is set: one in the past is `invalid`, unless it is the one that stands.
 * **A person's own entry in an app's room.** The table in `crates/mini-portal/src/service/collab_own.rs` says which ids of which rooms are one person's: a vote, a check-in, days away, a read mark. Such an id names its person by their user id, or the entry is of whoever wrote it. A `set` from anybody else is rejected with `not_yours`, except where a Creative card comes back with the votes that went with it. So is a `del`, except from whoever manages the place, and where the app tidies up: an old entry, one whose dinner, chore or card is gone, one that is not from the person it names. The rest of the request goes through. An id that names nobody, or is in no such room, is everybody's. An app that adds an entry of this kind adds its line to the table.
 * **Who can do what in a made app.** The workspace rooms of an app Builder made (`local.*`: `<key>.sharing`, `<key>.t-<table>`, `<key>.comments`, `<key>.links`) follow the levels kept in its `<key>.sharing` room: `none`, `view`, `add`, `edit`, `manage` ([builder-team-data.md](design/builder-team-data.md), "Who can do what"). `GET` answers `made: {can}` with the caller's own level, or `403 collab_forbidden` at `none`. An op past the caller's level is rejected with `not_yours`, a level that is not one with `invalid`, and the rest of the request goes through. While levels are set, live events of these rooms carry no `ops`: clients read the room again. Older portals send no `made` and keep no levels.
+* **What a made app's record was before.** `GET …/{room}/past?id=&gone=1&before=` on a workspace room `<key>.t-<table>` of a made app answers `{changes: [{id, seq, kind, by, began, at, before?, after?}], names, days, before?}`, the newest first, at most 60 at once; ask again with `before` for older ones. `kind` is `add`, `edit`, `gone` or `back`. `id` is one record; `gone=1` is what was removed and is still gone, and empty for someone who may not add records. `DELETE …/{room}/past?id=` deletes what one record was before; it needs the `manage` level. A `set` with `back: true` is told as put back. `made.past: true` in a room's answer says that this portal keeps it, for 90 days.
 * **Local recovery.** If generations differ, the SDK keeps the missing edits as unsent drafts with code `room_changed`. If either side lacks a generation, it uses `room_unverified`. The app can inspect `room.unsent()` and let the person copy, send or discard each draft. A failed draft save leaves recovery pending for the next open. Older portals reject the distinct `restore` op if a server change occurs between GET and POST.
 
 Deploy the updated portal and SDK together. Legacy clients omit the ordinary write condition, and older portals ignore that condition. A database backup predating a deletion also predates its marker. Recovery cannot infer that deletion from the backup alone. REST writes such as tasks, comments and invites, room messages, writes outside the retention window, and writes on lost devices have no automatic recovery through this protocol.
@@ -1443,6 +1446,47 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 
 A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
 requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
+
+## Projects shared between workspaces
+
+Two workspaces of one organisation can take part in one project (added 2026-12-28; `me` answers `capabilities.projectShares: 1`).
+The project stays in the workspace that owns it. The other one brings in people it chooses, and only those people open the
+project. Taking part gives nothing else of the owning workspace, and the owning side learns nothing of the other workspace but
+its name and the people it chose. Each side keeps its own admins: the owning side sets the level and may stop, the side
+taking part alone adds, changes and removes its people.
+
+A project is offered to a person, never to a workspace by name, and no answer says which workspaces they look after. They say
+yes with a workspace they look after and at least one of its people. Guests cannot offer a project, be offered one or be brought in.
+
+| Call | Who | Does |
+|---|---|---|
+| `GET /projects/{p}/shares` | anyone who can open the project | `{shares:[share], canOffer}`: the workspaces taking part. Those who manage the project also get open offers and the ones declined in the last 14 days |
+| `POST /projects/{p}/shares` `{userId, role:"member"\|"viewer", note?}` | who manages the project, not a guest | `{share}`. `note` is at most 300 characters. At most 10 at a time for a project |
+| `GET /orgs/{org}/project-shares` | any org member | `{offers:[{id,projectName,ownerWorkspaceName,offeredBy,role,note,createdAt,workspaces:[{id,name}]}], takingPart:[share]}`: offers waiting for the caller, with the workspaces they could take part with, and the shares of workspaces they look after |
+| `GET /workspaces/{ws}/project-share-people` | who manages the workspace | `{people:[{id,name,email}]}`: who may be brought in |
+| `POST /project-shares/{id}/accept` `{workspaceId, people:[{userId, role?}]}` | who it was offered to, managing that workspace | `{share}`. A role is at most the share's |
+| `POST /project-shares/{id}/decline` | who it was offered to | The offer is closed. It can be made again |
+| `PATCH /project-shares/{id}` `{role}` | who manages the project | Sets the level. Lowering it lowers everyone brought in |
+| `PUT /project-shares/{id}/people/{user}` `{role?}` | who manages the workspace taking part | Brings somebody in, or changes what they may do |
+| `DELETE /project-shares/{id}/people/{user}` | who manages the workspace taking part, and the person for themselves | Takes them out |
+| `DELETE /project-shares/{id}` | either side | Takes back an open offer, or ends the share: everyone brought in loses the project |
+
+A share is `{id, projectId, projectName, ownerWorkspaceName, workspaceName, role, status:"offered"|"active"|"declined", createdAt, decidedAt,
+people:[{id,name,email,role}], managesProject, choosesPeople}`, with `offeredBy`, `offeredTo` and `note` for the two sides that decide,
+and `workspaceId` only for the side taking part. A share the caller has no part in answers the same `404` as an unknown one.
+
+Somebody who leaves the workspace taking part, or the organisation, leaves the project too, and so does everyone brought in when
+that workspace is deleted. A person who is already a member of the project cannot be brought in. In `me`, a project taking part shows under the
+workspace that brought the person in with `sharedFrom` (the owning workspace's name); one the person's own workspace shares has
+`sharedWith` (names). A project is listed once: whoever can open the owning workspace sees it there only. Project members brought in
+carry `fromWorkspace`, and changing or removing one through the project's own member list is `409` (`shared_person`).
+What somebody wrote stays in the project after they leave. The project's board uses the columns it has in the owning workspace.
+
+Audit: `project.share_offer`, `project.share_accept`, `project.share_decline`, `project.share_withdraw`, `project.share_level`,
+`project.share_end`, and `project.members` for each person brought in or taken out.
+Apps learn of a change from `org.tree_changed`, which names nothing. An open offer is also a row of the inbox of whoever it was made to, for
+those who ask with `GET /orgs/{org}/notifications?shares=1`: `{kind:"project_share", id, title, body, sender, createdAt}` with the project's
+name and the note. It goes when it is answered or taken back.
 
 ## Project access requests
 

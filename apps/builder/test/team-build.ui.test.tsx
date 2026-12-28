@@ -61,7 +61,10 @@ async function two() {
   await press(await row("Show to the team…"));
   await until("the dialog", () => dialog());
   await press(asha.button("Show it", document));
-  await press(await until("the way to build it together", () => asha.button("Build it together…", document)));
+  const build = await until("the way to build it together", () => asha.button("Build it together…", document));
+  // The button that was pressed is gone: the keyboard is on the window, and not on whatever took the button's place.
+  expect(document.activeElement).toBe(dialog());
+  await press(build);
   expect(dialog()?.textContent).toContain("before it is in the app");
   await press(asha.button("Build it together", document));
   await until("Asha's bar", () => asha.bar().includes("You have the newest version."));
@@ -149,7 +152,7 @@ describe("building one app together", () => {
     await press(asha.button("Stop building it together…", document));
     await press(asha.button("Stop for everyone", document));
     await until("Ben to hear", () => ben.bar().includes("This app isn't built together any more."));
-    expect(asha.root.querySelector(".bd-mates")).toBeNull();
+    await until("Asha's own bar to go", () => !asha.root.querySelector(".bd-mates"));
     expect([...team.rooms].find(([n]) => n.startsWith("team-build-"))?.[1].size).toBe(0);
     await press(ben.button("OK"));
     expect(ben.root.querySelector(".bd-mates")).toBeNull();

@@ -10,10 +10,10 @@ function setup(first: Partial<TeamState> = {}) {
   const records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "" }, at: 1 }];
   const sent: [string, unknown][] = [], say = vi.fn();
   let roles: TeamRoles | null = null;
-  let info: (m: Record<string, unknown>) => void = () => {};
+  const hears = new Map<string, (m: Record<string, unknown>) => void>(), info = (m: Record<string, unknown>) => hears.get("shared.info")?.(m);
   const team = { state: () => state, records: () => records, say, roles: () => roles } as unknown as TeamRecords;
-  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (_t, cb) => { info = cb; } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
-  return { state, records, sent, say, shown, roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
+  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (t, cb) => { hears.set(t, cb); } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
+  return { state, records, sent, say, shown, handed: (key: string, to: unknown) => hears.get("shared.handed")?.({ key, to }), roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
 }
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -84,6 +84,11 @@ describe("handing one over", () => {
     s.shown.hand(on, to); s.info(key);
     expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to }]);
   });
+  it("says what the note starts with, where the app has something to say", () => {
+    const s = setup(), to = { id: "usr_b", name: "Ben Ode" };
+    s.shown.hand(on, to, "Also yours now: Birch."); s.info(key);
+    expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to, note: "Also yours now: Birch." }]);
+  });
   it("works for a record that is on show already, which then stays so", () => {
     const s = setup();
     s.shown.at("page", on); s.info(key); s.sent.length = 0;
@@ -105,5 +110,14 @@ describe("handing one over", () => {
     s.state.offline = true; expect(s.shown.can(on)).toBe(false);
     s.shown.hand(on); expect(s.say).toHaveBeenCalledWith("You are offline. It can be handed over when you are connected again.");
     s.state.offline = false; s.state.readOnly = true; expect(s.shown.can(on)).toBe(false);
+  });
+  it("says to the app which record went to whom, or was taken back, and nothing of what it does not know", () => {
+    const s = setup(), heard = vi.fn();
+    s.shown.onHanded(heard);
+    s.handed(key, "u_priya"); s.handed(key, null);
+    expect(heard.mock.calls).toEqual([[on, "u_priya"], [on, null]]);
+    s.handed("record:deals:gone", "u_priya"); s.handed("task:a", "u_priya"); s.handed(key, 7);
+    s.state.using = "mine" as never; s.handed(key, "u_priya");
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

@@ -28,6 +28,7 @@ import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
 import type { AppFieldValue, AppRecordChanged, AppRecordKind, AppRecordsRead } from "./appRecords";
+import type { WorkAsk } from "./moveWork";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
@@ -1000,7 +1001,7 @@ export interface HostEventMap {
 export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];
 
 // Contexts tree (GET /api/v1/contexts)
-export interface ProjectNode { id: string; name: string; role: string }
+export interface ProjectNode { id: string; name: string; role: string; /** The workspace that owns it, when this one only takes part in it (added 2026-12-28). */ sharedFrom?: string; /** The workspaces that take part in it (added 2026-12-28). */ sharedWith?: string[] }
 export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
@@ -1112,6 +1113,9 @@ export type BridgeMessage =
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
+  // `work.move` (`mini.places.canMove`, `move` and `follow`): one thing of the app's to another workspace, in the shell's own window.
+  | ({ mini: 1; type: "work.move"; id: string } & WorkAsk)
+  | { mini: 1; type: "work.move.result"; re: string; ok: boolean }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
@@ -1232,11 +1236,13 @@ export type BridgeMessage =
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
   // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
-  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo; /** What the hand-over's note starts with: the person reads and changes it. */ note?: string }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
   | { mini: 1; type: "shared.roles"; key: string }
   | { mini: 1; type: "shared.rolesOpen"; key: string }
+  /** The person handed this item to a teammate (`to`: their id), or took it back (null). */
+  | { mini: 1; type: "shared.handed"; key: string; to: string | null }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
   | { mini: 1; type: "typing"; on: boolean }

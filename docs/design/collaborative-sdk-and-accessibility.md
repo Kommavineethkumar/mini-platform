@@ -105,6 +105,8 @@ Rules, in order (first match wins), mirroring collab doc § 1.1 implications:
 7. Otherwise the org role if it is `developer` or `approver`; else `member`.
 8. Unknown strings → `viewer` (fail closed).
 
+A project that another workspace shares (`sharedFrom`, 2026-12-28) counts no workspace role: `rolesInPlace(org, workspace, project)` leaves it out, so an admin of the workspace that takes part is a `viewer` there when that is what they were given. The Portal's events name the owning workspace; Mini's host puts the one the person has the project in (`OrgEvent::seen_from`), so apps compare ids as anywhere else.
+
 | Role | canRead | canWrite | canArrange |
 | --- | --- | --- | --- |
 | owner, admin, manager | yes | yes | yes |
@@ -402,7 +404,7 @@ interface InitInfo { /* … */ collab?: CollabScope }
 | shell → app | `collab.scope` | `{scope: CollabScope}` | On context switch, role change, personal/team toggle. SDK emits `access` on every open room, or closes rooms whose `scope.key` changed. |
 | app → shell (request) | `collab.scope.get` | `{}` → reply `{scope}` | For SDKs whose `init` had no `collab`. |
 | app ↔ shell | `collab.local` | `{room, scopeKey, payload: WireLocal}` | § 4.3 relay. |
-| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes and when the account is back online. |
+| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes, when the account is back online, and when the place is taken from its person (the changes stay on the device and go out if they get it back). |
 | app → shell | `collab.mode` | `{mode: "personal" \| "team"}` | App asks to switch its view to the personal copy; shell answers with `collab.scope`. |
 | app → shell | `announce` | `{text, priority?: "polite" \| "assertive"}` | Lets a sandboxed app speak through the shell's live region (§ 6.3). ≤ 200 chars, rate-limited 1 per 500 ms per frame. |
 | shell → app | `arrange` | `{action: ArrangeAction, slot, rect}` | Informs the app after a move so it can restore inner focus. |

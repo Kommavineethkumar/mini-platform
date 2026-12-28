@@ -1,6 +1,6 @@
 // Design § 8, specs 1-3: roles, capabilities, room policy.
 import { describe, expect, it } from "vitest";
-import { COLLAB_ROLES, COLLAB_SCOPE_KINDS, capabilitiesFor, collabScopeKey, effectiveRole, narrowCapabilities, personalCollabScope, type CollabRole } from "@mini/types";
+import { COLLAB_ROLES, COLLAB_SCOPE_KINDS, capabilitiesFor, collabScopeKey, effectiveRole, narrowCapabilities, personalCollabScope, rolesInPlace, type CollabRole } from "@mini/types";
 
 describe("effectiveRole (§ 2.1)", () => {
   it.each([
@@ -28,6 +28,19 @@ describe("effectiveRole (§ 2.1)", () => {
     ["no role at all fails closed", {}, "project", "viewer"],
   ] as const)("%s", (_n, roles, kind, want) => {
     expect(effectiveRole(roles, kind)).toBe(want);
+  });
+});
+
+describe("rolesInPlace", () => {
+  const role = (ws: string, project: { role?: string | null; sharedFrom?: string }) => effectiveRole(rolesInPlace("member", ws, project), "project");
+  it("goes by the project's own role alone where another workspace owns the project", () => {
+    expect(role("admin", { role: "viewer", sharedFrom: "Studio" })).toBe("viewer");
+    expect(role("viewer", { role: "member", sharedFrom: "Studio" })).toBe("member");
+    expect(effectiveRole(rolesInPlace("admin", "member", { role: "viewer", sharedFrom: "Studio" }), "project")).toBe("admin");
+  });
+  it("counts the workspace's role in its own projects, and takes no role in the project for none", () => {
+    expect(role("admin", { role: "viewer" })).toBe("manager");
+    expect(role("member", { role: null })).toBe("member");
   });
 });
 

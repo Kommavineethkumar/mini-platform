@@ -65,6 +65,8 @@ export interface EventDialogProps {
   audienceOf: (v: Visibility) => string;
   /** Whether there is a choice to make. In a personal workspace everything is only yours already, so there is none. */
   chooseVisibility: boolean;
+  /** The person may only look at the shared schedule: what they make is theirs alone, so sharing it is not offered. */
+  onlyOwn?: boolean | undefined;
   readOnly: boolean;
   hour12: boolean;
   /** Offer to move a day or time typed in the title to the fields (TitleTime.tsx): the week's first day, by which it is read. Left out where the person does not read English. */
@@ -226,7 +228,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, onlyOwn = false, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -650,7 +652,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const repeatRoom = useRef<HTMLDivElement>(null);
   useParts(form, {
     [`which/${which}`]: canOnly && ".which-dates > .when-said", [`question/${question}`]: !!question && "[data-asks]",
-    onlyMe: chooseVisibility && draft.visibility === "me" && ".who-sees > .mini-seg ~ *",
+    onlyMe: chooseVisibility && draft.visibility === "me" && ".who-sees > :not(.lbl) ~ *",
   });
   useParts(repeatRoom, { days: draft.repeat === "weekly" && ".on-days", every: !!everyUnit && ".every", ends: repeats && ".ends" });
 
@@ -784,7 +786,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {chooseVisibility && !oneDate && !later && (
             <div class="kind-row who-sees">
               <span class="lbl">Who can see it</span>
-              {readOnly
+              {/* Taken to view only while the form was open on Everyone here: the choice stays, to choose Only me. */}
+              {readOnly || (onlyOwn && draft.visibility === "me")
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
                 : <Segmented kind="choice" label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
               {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
@@ -831,7 +834,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             }} />}
             {travel && !allDay && (!!draft.where?.trim() || isWay(wayOf(draft))) && <TravelFields way={wayOf(draft)} at={value && !clockError && !wayUp ? seenAt(value) : null} shared={!audience.startsWith("Only")} hour12={hour12} onChange={setWay} />}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
-            <div class="live-row">
+            {!(onlyOwn && liveBlocked) && <div class="live-row">
               <Checkbox
                 checked={draft.live && !liveBlocked}
                 onChange={(live) => patch({ live })}
@@ -841,7 +844,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
                   ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
                   : "People join from Schedule with one button. Needs the Creative app."}
               />
-            </div>
+            </div>}
             {showSharedNotes ? <div>
               <span class="lbl" id={notesId}>Notes</span>
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a viewer must be able to focus and scroll long notes by keyboard. */}

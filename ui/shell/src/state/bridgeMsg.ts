@@ -28,8 +28,9 @@ import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@m
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
+import { parseWorkAsk, type WorkAsk } from "@mini/types/moveWork";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseHandNote, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -82,7 +83,7 @@ export type AppMessage =
   /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
   | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
-  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
+  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo; /** What the hand-over's note starts with. */ note?: string }
   /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
   | { type: "shared.roles"; key: string }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -279,6 +280,9 @@ export type AppMessage =
   | { type: "appRecords.kinds"; id: string }
   | { type: "appRecords.read"; id: string; app: string; table: string }
   | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  // One thing of the app's own to another workspace (frame/moveWorkFrames.ts checks the app and the frame). Answered with
+  // `work.move.result {re, ok}`.
+  | ({ type: "work.move"; id: string } & WorkAsk)
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -514,7 +518,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
       const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
-      return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
+      const note = act === "handOver" ? parseHandNote(d.note) : undefined;
+      return act ? { type: "shared.ask", act, ...(to ? { to } : {}), ...(note ? { note } : {}) } : null;
     }
     case "shared.roles": return typeof d.key === "string" && /^[a-z0-9]{2,16}$/.test(d.key) ? { type: "shared.roles", key: d.key } : null;
     case "shared.open": {
@@ -913,6 +918,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.withWords === undefined) return { type: "places.take", id, view, params, carries: d.carries, what };
       const withWords = d.carries === "shape" ? plainParams(d.withWords, TAKE_NAMED_BYTES_MAX) : null;
       return withWords ? { type: "places.take", id, view, params, carries: d.carries, withWords, what } : null;
+    }
+    case "work.move": {
+      const ask = parseWorkAsk(d);
+      return id && ask ? { type: "work.move", id, ...ask } : null;
     }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };

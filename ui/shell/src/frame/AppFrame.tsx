@@ -64,7 +64,8 @@ import { openWhoCanDo } from "../state/appRolesStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
-import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, handTaps, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { LINK_NOT_YOURS, linkContext } from "../state/openLink";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
@@ -790,7 +791,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act, msg.to);
+          if (!hid) askShared(it.id, msg.act, msg.to, msg.note);
           break;
         case "shared.roles": { // the app says which of its own records; the workspace and the app are the ones this frame is
           const scope = hid ? null : scopePayload()?.scope;
@@ -801,7 +802,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (hid) break;
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
           // app's first view, and says why not in words. The key is all the item's app is given.
-          const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
+          // One read from a link has the Portal's own ids in it and no account (`linkContext`): when that is nowhere of theirs, nothing opens.
+          const named = msg.context && (linkContext(contexts.peek(), activeContext.peek(), msg.context) ?? (msg.context.account ? msg.context : null));
+          if (msg.context && !named) { failToast(new Error(LINK_NOT_YOURS)); break; }
+          const context = named ?? otherPaneOf(layout.peek(), it.id)?.other.context;
           void asApp((token) => api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) })).catch((e) => failToast(e));
           break;
         }
@@ -1139,6 +1143,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       sharedSent = wire;
       post(reg.ctx, { type: "shared.info", ...info });
     });
+    // Handed on by this person: an app made in Builder keeps who does what in its own records, and puts the name there too. It knows
+    // the people of its shared records already; only the id goes, and no other app hears of it.
+    const onHand = (of: { appId: string; key: string; scope: { key: string } }, to: string | null) => {
+      if (of.appId === app.id && of.key.startsWith("record:") && scopePayload()?.scope.key === of.scope.key) post(reg.ctx, { type: "shared.handed", key: of.key, to });
+    };
+    handTaps.add(onHand);
     // The team's words, for an app that marks them where people write to each other.
     const stopWords = effect(() => {
       if (!wantsWords.value) return;
@@ -1224,7 +1234,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false); setTyping(item.id, false);
-      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); handTaps.delete(onHand); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (sendsTo) unsentClosed(app.id, sendsTo);
       if (!layered) {

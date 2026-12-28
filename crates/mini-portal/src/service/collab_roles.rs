@@ -67,6 +67,11 @@ fn parts(p: &RoomPath) -> Option<(&str, &str)> {
     (plain && (2..=16).contains(&key.len()) && !what.is_empty()).then_some((key, what))
 }
 
+/// A table of shared records, `<key>.t-<table>`: the Portal keeps what they were before (collab_past.rs).
+pub fn is_table(p: &RoomPath) -> bool {
+    parts(p).is_some_and(|(_, what)| what.starts_with("t-"))
+}
+
 /// What the app's `sharing` room says, for one person.
 pub struct Made {
     what: String,
@@ -135,7 +140,15 @@ impl Made {
     }
 
     pub fn answer(&self) -> Value {
-        json!({"can": self.can.name()})
+        json!({"can": self.can.name(), "past": true})
+    }
+
+    pub fn adds_records(&self) -> bool {
+        self.can >= Can::Add
+    }
+
+    pub fn manages(&self) -> bool {
+        self.can == Can::Manage
     }
 
     fn on(&self) -> bool {

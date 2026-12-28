@@ -96,7 +96,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -150,7 +150,7 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
 function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api) {
   const CSS = [
     ":host{all:initial}",
-    "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,13px)/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
+    "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "footer{flex-wrap:wrap}",
@@ -160,8 +160,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "header>div{flex:1;min-width:0}",
     "footer{justify-content:flex-end;border-top:1px solid var(--border,var(--hair))}",
     ".kind,dt,label,.more{color:var(--muted)}",
-    ".kind,h3,label{font-size:var(--fs-sm,12px)}",
-    "h2{margin:0;font-size:var(--fs-lg,16px);font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
+    ".kind,h3,label{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+    "h2{margin:0;font-size:var(--fs-lg,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
     "h3{margin:0;font-weight:500;color:var(--muted)}",
     ".body{flex:0 1 auto;min-height:0;overflow:auto;display:grid;gap:var(--sp-4,16px);padding:var(--sp-1,4px) var(--sp-4,16px) var(--sp-4,16px)}",
     "dl{display:grid;grid-template-columns:minmax(5rem,auto) minmax(0,1fr);gap:var(--sp-2,8px) var(--sp-4,16px);margin:0}",
@@ -325,6 +325,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
     if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
+    if (said?.history) foot.append(button("History", () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };
