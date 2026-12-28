@@ -715,6 +715,15 @@ describe("one own-network address, or one saved key to one server (net.fetch)", 
     expect(isNetAsk({ capability: "vault.send", action: "cap:vault.fill" })).toBe(false);
   });
 
+  it("keeps the host's Always for a change one app makes in another, and says it in the record", () => {
+    const r = ask("apps.records.change", "capability", offers);
+    expect(isNetAsk(r)).toBe(true);
+    expect(isNetAsk({ capability: "apps.records.change", action: "local.crm.clients.add.v1" })).toBe(false);
+    const line = { decision: "allow" as const, who: "Invoices", kind: "other" as const, action: "cap:apps.records.change" };
+    expect(sentenceFor({ ...line, whereLabel: "CRM (“Clients”)" })).toBe("Let Invoices change “Clients” in CRM");
+    expect(sentenceFor({ ...line, decision: "deny", whereLabel: "Anywhere" })).toMatch(/Invoices .*change what another app keeps/);
+  });
+
   it("shows the full card where the lasting yes leads, and not Allow once in place", () => {
     const card = (always: boolean) => ({ ...cardFor(ask("net.fetch.local", "capability", offers)), risk: "medium" as const, offers: offers.map((o) => ({ id: o.id, decision: o.decision, label: o.label, ...(o.id === (always ? "always" : "once") ? { primary: true } : {}) })) }) as ReturnType<typeof cardFor>;
     expect([inPlace(card(true)), inPlace(card(false))]).toEqual([false, true]);

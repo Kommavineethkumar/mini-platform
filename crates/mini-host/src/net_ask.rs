@@ -6,9 +6,10 @@
 //! * **a website API** (`web.api`, `webapi.rs`): reading with it once for each app and API, and each call that changes something every time,
 //!   unless the person says "always" to that one call.
 //!
-//! * **one set of data another app shares** (`shared.data`, `shareddata.rs`): once for each app, set and the fields it has.
+//! * **one set of data another app shares** (`shared.data`, `shareddata.rs`): once for each app, set and the fields it has;
+//! * **changing one kind of record in another app made here** (`made_access.rs`): once for each app, other app and kind.
 //!
-//! A lasting yes is a grant of its own capability name ([`LOCAL`], [`SEND`], [`SOURCE`], [`API_READ`], [`API_CHANGE`], [`SHARED`]) whose constraints name that one thing. The names
+//! A lasting yes is a grant of its own capability name ([`LOCAL`], [`SEND`], [`SOURCE`], [`API_READ`], [`API_CHANGE`], [`SHARED`], [`CHANGE`]) whose constraints name that one thing. The names
 //! are not in `CAPABILITIES`: no app can declare or call them, `grants_for(app, "vault")` and `grants_for(app, "net.fetch")`
 //! never return them, and they never return for each other. So a yes to list or fill saved items says nothing about sending
 //! one, and the other way round. They are listed, struck and put back in the Trust ledger and on the app's page like any other
@@ -40,12 +41,14 @@ pub const API_READ: &str = "web.api.read";
 pub const API_CHANGE: &str = "web.api.change";
 /// Read one set of data another app shares (`shareddata.rs`).
 pub const SHARED: &str = "shared.data.set";
+/// Change one kind of record in another app made here (`made_access.rs`).
+pub const CHANGE: &str = "apps.records.change";
 
 const WAIT_MS: u64 = 120_000;
 
 /// Is this one of this module's grants or requests?
 pub fn is_ours(capability: &str) -> bool {
-    matches!(capability, LOCAL | SEND | SOURCE | API_READ | API_CHANGE | SHARED)
+    matches!(capability, LOCAL | SEND | SOURCE | API_READ | API_CHANGE | SHARED | CHANGE)
 }
 pub fn asked_here(r: &ApprovalRequest) -> bool {
     r.capability.as_deref().is_some_and(is_ours)
@@ -57,7 +60,7 @@ pub fn kept_by_update(g: &Grant, next: &mini_contract::Manifest) -> bool {
     let asks_local = next.declares("net.fetch").is_some_and(|c| c.constraints.get("askLocal").and_then(Value::as_bool) == Some(true));
     let sends = next.declares("net.fetch").is_some() && next.declares("vault").is_some();
     // An old "always allow" for one kind of vault use (caps.rs `vault_yes_op`) is kept beside the install's answer, never as it.
-    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == SOURCE && next.declares("web.data").is_some()) || (g.capability == SHARED && next.declares("shared.data").is_some()) || (matches!(g.capability.as_str(), API_READ | API_CHANGE) && next.declares("web.api").is_some()) || (g.capability == "vault" && next.declares("vault").is_some()))
+    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == SOURCE && next.declares("web.data").is_some()) || (g.capability == SHARED && next.declares("shared.data").is_some()) || (g.capability == CHANGE && next.declares("actions.invoke").is_some()) || (matches!(g.capability.as_str(), API_READ | API_CHANGE) && next.declares("web.api").is_some()) || (g.capability == "vault" && next.declares("vault").is_some()))
 }
 
 /// The place a grant is for, as a person reads it: `10.0.0.5:8080`, `api.stripe.com (“Stripe test”)`.
@@ -72,7 +75,7 @@ pub fn place_of(g: &Grant) -> Option<String> {
                 None => origin_words(origin),
             })
         }
-        SHARED => Some(format!("{} (“{}”)", text("appName")?, text("title")?)),
+        SHARED | CHANGE => Some(format!("{} (“{}”)", text("appName")?, text("title")?)),
         SOURCE | API_READ | API_CHANGE => {
             let site = text("site")?;
             Some(match text("name") {
@@ -268,6 +271,10 @@ fn shape(c: &mut ApprovalCard, q: &Question) {
     // One app reads another's rows: nothing is changed and nothing leaves this computer.
     if q.capability == SHARED {
         (c.kind, c.risk_class) = (mini_contract::ActionKind::Share, Some("read".into()));
+    }
+    if q.capability == CHANGE {
+        c.kind = mini_contract::ActionKind::Edit;
+        c.undo.text = "What it changes stays".into();
     }
     let offer = |id, decision, label: &str, primary: bool| Offer { id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None };
     // An address on their own network and a source of data are asked about once, so the lasting yes leads there; a key and a change on a site lead with once.

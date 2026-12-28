@@ -415,6 +415,12 @@ export function sourceGate(cfg: SourceConfig, makes: Record<string, () => AppRul
       // Something that is not a choice is still not "everything".
       out.set(row.key.slice(cfg.prefix.length), v && typeof v === "object" && typeof v.how === "string" ? v : { how: "" });
     }
+    // A choice about an app made here was once kept for one of its tables, or for all such apps: it still holds back what it did.
+    for (const { ns } of cfg.apps) {
+      if (!ns.startsWith("local.") || out.has(ns)) continue;
+      const old = Array.from(out).find(([key, c]) => (key === "local" || key.startsWith(`${ns}.`)) && c.how !== "all");
+      if (old) out.set(ns, old[1]);
+    }
     return out;
   };
   const ruleFor = (app: SourceApp, how: string, action: string): ReadRule | null => {
@@ -462,12 +468,13 @@ export type SourceGate = ReturnType<typeof sourceGate>;
 
 /** Mini's own apps whose name is not the first part of their actions' ids. */
 const NAMES: Readonly<Record<string, string>> = { teamboard: "Board", checkin: "Check-ins", keepintouch: "Keep in touch", platform: "Platform tools", sharedcosts: "Shared costs", sysmon: "System Monitor", testing: "Tests" };
-/** Mini's own apps: theirs is the first part, however many parts follow. Another app's is its id, like `com.example.shop`. */
-const DOMAIN = /^(?:[a-z]{2,3}|info|local)$/;
+/** Mini's own apps: theirs is the first part, however many parts follow. Another app's is its id, like `com.example.shop`, or `local.shop` when it was made here. */
+const DOMAIN = /^(?:[a-z]{2,3}|info)$/;
 
 /** Which app an action belongs to, from its id alone, so that a choice finds its app whatever Builder knew when it was packaged. */
 export function sourceOf(action: string): string {
   const parts = action.split(".");
+  if (parts[0] === "local" && parts.length >= 4) return parts.slice(0, 2).join(".");
   return parts.length >= 5 && DOMAIN.test(parts[0] ?? "") ? parts.slice(0, 3).join(".") : (parts[0] ?? action);
 }
 
