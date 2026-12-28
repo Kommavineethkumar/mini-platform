@@ -76,7 +76,7 @@ function changeAll(table, changes, said) {
   const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
   if (said) undoToast(said, () => takeBack(done));
 }
-/** Undo of changes, [[table, record before, record after], ...]. What somebody else changed since stays as they have it. */
+/** Undo of changes, [[table, before, after], ...]. What somebody else changed since stays. */
 function takeBack(done) {
   if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
@@ -116,7 +116,7 @@ function ticker(table, r, words, press) {
   box.addEventListener("change", press || (() => changeAll(table, [[r.id, { done: !r.done }]], !r.done && `Done: ${short(words)}`)));
   return box;
 }
-/** Who has a part. One that nobody has can be taken with one press, once it is known who is here. */
+/** Who has a part. One that nobody has can be taken with one press. */
 function taker(table, id, name, what, take, words = "Take it", none, key = id) {
   if (name || !me() || !may("edit", table, id)) return person(name, none);
   const el = named(button("", "press", take, `take ${key}`), `${words}: ${what}. Nobody has it yet`);
@@ -243,11 +243,11 @@ function redraw() {
   draw();
   tellMini();
   if (!held || document.activeElement?.dataset?.key === held) return;
-  // Something that was taken has no button any more: the keyboard stays with its record.
+  // What was taken has no button any more: the keyboard stays with its record.
   const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
   if (at) at.focus({ preventScroll: true });
 }
-/** The widget and the reminders, from the person's own records and never from the examples. */
+/** The widget and the reminders, from the person's own records, never the examples. */
 function tellMini() {
   const own = (table) => rows(table).filter((r) => !r.demo);
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
@@ -255,7 +255,7 @@ function tellMini() {
   const now = Date.now();
   save("reminders", reminders(own).filter((x) => x.at > now).sort((a, b) => a.at - b.at).slice(0, 100));
 }
-/** Pressed in Mini's search, the widget or a teammate's link. While a form is open here, Mini shows the record itself. */
+/** Pressed in Mini's search, the widget or a teammate's link. With a form open here, Mini shows the record. */
 mini.onOpen((r, table) => {
   if (document.querySelector("dialog[open]")) return false;
   openRecord(table, r);

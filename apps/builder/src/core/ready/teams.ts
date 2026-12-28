@@ -19,7 +19,7 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "The plan of an event minute by minute for everybody who helps: what is on now and next with the time left, who does it and where, move everything that is still to come when it runs late, tick off what is done, print it and copy it.",
     has: ["What is on now and next, with the time left", "One press moves the rest when it runs late", "Your own parts, with a reminder before each"],
     next: ["Add a phone number to each person", "Show the plan of each place side by side", "Add a list of what to bring"] },
-  { id: "support", name: "Support", group: "Team", find: "customer service helpdesk tickets inbox complaints questions answers replies faq knowledge base canned response", icon: "headset",
+  { id: "support", name: "Support", group: "Team", find: "customer service helpdesk tickets inbox complaints questions answers replies faq knowledge base canned response", icon: "support",
     text: "For a few people who answer customers together: each request with who asks, what they wrote and who answers, the longest wait first, all that was said with a box to reply in, saved answers that everybody can use in a reply, and a page with how many came in each week, what they were about and how soon the first reply went out.",
     has: ["Who waits for an answer, the longest first", "Saved answers that fit, one press from a reply", "How many each week, and what they are about"],
     next: ["Add the product each request is about", "Let me attach a picture to a reply", "Show which hours of the day are the busiest"] },
