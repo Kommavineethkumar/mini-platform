@@ -15,6 +15,14 @@ as a file.
 | The next version | The app people have stays as it is while the next one is made | Builder did not say which version they have, or what is new since |
 | An update | The app keeps its id and its records, asks again for new access, and people it is shared with are offered it | A field that was renamed or taken away took what people had put in it out of sight, with no word before. Files kept in it were deleted a day later |
 | Going back | Undo, then publish | After Undo and another change the published version was gone |
+
+And on 2026-12-28, as five people on one shared app:
+
+| | Already worked | Did not |
+| --- | --- | --- |
+| A field that got another name, or became another kind | Nothing in it was lost | The new version showed the field empty, and an earlier version put back showed the values empty that people had put in since |
+| Being offered the update | A small mark beside the app's name, and Updates | Nobody at work in the app saw it. The maker's words about the version were shown only after it was taken |
+| A new version while someone types in the app | A change that Mini could not save yet was waited for | Half a form was cleared |
 | The Agent | It could make a new app | It could not ask for a change to one that exists |
 
 ## The way it goes
@@ -25,9 +33,10 @@ as a file.
    people have, and the chat marks that one **Published**. Nothing changes for anyone until Publish or Share.
 3. **Publish says what is new since then**, in the words the person asked in.
 4. **What people would stop seeing is said first.** When a list or a field that people may have put something in is not in the new
-   version, or changes its kind (words to a number), Publish and Share name it and offer **Ask Builder to keep it**, which writes the ask in the chat box. **Update anyway** goes on.
-5. **People are offered the update** as before: Mini asks again only for access that is new, and the times they gave its daily work,
-   and whether it is on, stay as they set them.
+   version, or becomes a kind that some of its values do not fit (words to a number), Publish and Share name it. **Show it in Mobile** puts what is
+   there in the field that took its place, in one press. **Ask Builder to keep it** writes the ask in the chat box. **Update anyway** goes on.
+5. **People are offered the update.** Mini asks again only for access that is new, and the times they gave its daily work, and whether it is on,
+   stay as they set them. See "Getting the new version" below.
 6. **What people are told.** Share asks what is new before the next version goes to people who have an earlier one. The box starts with what
    the app keeps now that it did not, or what is new on its page, and shows only to its maker what they asked for since. The words go in the
    package (`core/app/news.ts`). Someone who used an earlier version reads them once, in one line at the top of the app, until they press
@@ -39,6 +48,35 @@ as a file.
 7. **Earlier versions**, in Publish, lists the last eight that went out, with when and where. **Put back** puts one on screen as a new
    version, whatever the chat did since; Undo takes it back. It still has to be published, and goes out as the newest version, so
    everyone who has the app is offered it.
+
+## Getting the new version
+
+- **Over the app, once it is open** (`ui/shell/src/frame/FrameUpdate.tsx`): "A newer version of Leads is here", what its maker says is new, and
+  **Update**. **Later** puts it away until a newer one comes or Mini starts again. A version that wants more access says so and offers **Review**.
+  Only for apps made in Builder: people use one of those together, so two versions side by side matter more than they do for Mini's own
+  apps, which offer an update beside their name. Someone who was offline sees it when they are back.
+- **The maker's words travel in `listing/listing.json`** of the package too (`core/package.ts`), so Mini can show them before the update is taken. A
+  version nobody wrote words for has no such file.
+- **Someone who is typing is not interrupted.** The page tells Mini when a form or a dialog holds something that was not there before, or when
+  words are being typed outside of one, and when that is over (`core/app/saving.ts`, the `typing` message, CONTRACT § 5). A new version
+  that arrives meanwhile, by their own press or by itself, waits: "It opens when you finish what you are writing." **Open it now** goes on without
+  the words. Before the page goes it saves once more. A search box does not count, and nothing of what is typed leaves the page.
+- **Two versions at once** work on the same records. Each shows what it knows and leaves the rest of a record as it is.
+
+## When a field changes
+
+A version says what a field was before, beside its fields: `"moved": {"mobile": "phone: text"}`, new name, then the old name and its kind. Builder is
+told to when it renames one, and **Show it in …** writes it (`core/app/moved.ts`). Nothing in the records is rewritten when the app updates.
+
+- **Read:** the new field shows the old one's value as long as nobody put anything in the new one. A value that does not fit the new kind is
+  not made up and not lost: a choice shows the word that was said, a number field stays empty and the words stay in the record.
+- **Write:** a value put in the new field is written to the old one too, as the old kind, so people on the earlier version, and an earlier
+  version put back, see it.
+- **What was put in later wins.** Someone on the earlier version changes the phone after the new one set the mobile: the new version shows
+  the change. The record keeps, beside the old field, what the new version last wrote there (`~name`), which is how the two are told apart.
+- **Another kind under the same name** goes the same way: what does not fit is kept aside, and shows again when the field is that kind again.
+- A list (table) that is renamed is not carried over; Publish names it as something people would stop seeing.
+- `carryMoved` keeps a line about a move in the versions after it, also when the page is written anew and leaves it out.
 
 ## What is kept, and where
 

@@ -120,7 +120,7 @@ export function ShareButton(p: ShareButtonProps) {
           <div class="bd-share-next">
             {losses.length > 0 && <LossNote losses={losses} onMove={p.draft.app && p.onMove && !p.busy ? (l, to) => { if (p.onMove && p.draft.app) moveInto(p.draft.app.html, l, to, p.onMove); } : undefined} />}
             <TextArea label="What is new in it? (optional)" value={text} rows={3} maxLength={MAX_NEWS} onInput={(v) => { wrote.current = { project: p.draft.projectId, text: v }; setText(v); }} placeholder="For example: you can give each task a due date"
-              hint="People who have the app read this once at its top, after they update." />
+              hint="People who have the app see this with the offer to update, and once at its top after it." />
             {next.asked.length > 0 && <div class="muted small"><p>What you asked for since the version they have. Only you see this:</p><ul>{next.asked.map((a, i) => <li key={i}>{a}</li>)}</ul></div>}
           </div>
         </Dialog>

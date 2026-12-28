@@ -111,7 +111,7 @@ await run(async () => {
   });
 
   await check("Ravi is offered the update, sees what more it asks for, and keeps his records", async () => {
-    await toBuilder(); await asha.share(); await asha.says("They have an earlier version."); await asha.press("Send this version"); await asha.says("New version sent"); await asha.press("Done");
+    await toBuilder(); await builder().getByRole("button", { name: "Share", exact: true }).click(); await builder().getByRole("dialog", { name: "Share this version?" }).getByRole("button", { name: "Share", exact: true }).click(); await asha.says("They have an earlier version."); await asha.press("Send this version"); await asha.says("New version sent"); await asha.press("Done");
     await ravi.view.getByRole("button", { name: /Needs review.*Sales leads|Sales leads.*more access/i }).first().click({ timeout: 20000 });
     await ravi.says("needs more");
     await ravi.picture("3-other-person-update");

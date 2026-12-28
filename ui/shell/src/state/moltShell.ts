@@ -78,7 +78,7 @@ const appName = (appId: string) => appById.peek().get(appId)?.manifest.name ?? a
 /** An update of an app with open panes: the handle swaps once the host says it is in, or null when there is no molt. A pane in which
  * someone is typing changes only when they are done (AppFrame), so there is nothing to show in place. */
 export function moltForUpdate(appId: string, info: Omit<MoltInfo, "kind">): MoltHandle | null {
-  if (typingViews.peek().size > 0) return null;
+  if (layout.peek().items.some((i) => i.appId === appId && typingViews.peek().has(i.id))) return null;
   return beginMolt(appId, { ...info, kind: "update" }, shellMoltDeps);
 }
 
