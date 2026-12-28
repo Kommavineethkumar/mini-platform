@@ -182,7 +182,8 @@ two moments, so a shared record also says which one was meant.
 - **What is written.** A time that nobody changed goes back exactly as it came, so saving a record never looks like a change to its times.
   A new or changed one is this device's.
 - **Before this.** A time without the words beside it is shown as it was written, as before. A Mini from before this ignores them, and when it
-  changes the field they no longer match it and count for nothing.
+  changes the field they no longer match it and count for nothing. They still go along with every save as they are, because the Portal
+  compares the whole record: the time can be changed again, and the next one who does puts their own words there.
 - A `date` is a day and not a moment: it reads the same everywhere. Private records keep no zone.
 
 ## Files
