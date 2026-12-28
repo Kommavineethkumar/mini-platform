@@ -463,7 +463,7 @@ it("renames a workspace without sending the short name it was opened with", asyn
   if (!field || !save) throw new Error("Missing rename controls");
   await act(() => { field.value = "Product team"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { save.click(); });
-  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ name: "Product team" });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ name: "Product team", base: { name: "Product" } });
 });
 
 it("saves a team description only after composition finishes", async () => {

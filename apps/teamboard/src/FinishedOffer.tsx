@@ -18,8 +18,10 @@ const SWAP_MS = 400;
 
 type Kind = "finished" | "review";
 interface Offer { kind: Kind; /** Where the task was moved: the offer goes when it leaves. */ column: string; /** A review: the people it could be. */ choices: Teller[]; api: TellApi; taskId: string; title: string; tell: Teller[]; at: number; swapped: boolean }
-type Sending = { kind: "idle"; error?: string } | { kind: "sending" } | { kind: "unsure"; error: string; body: string; since: number } | { kind: "told"; names: string };
+type Sending = { kind: "idle"; error?: string } | { kind: "sending" } | { kind: "unsure"; error: string; body: string; since: number } | { kind: "told"; names: string; /** Kept here: it is sent when the connection is back. */ waits?: boolean };
 const IDLE: Sending = { kind: "idle" };
+/** What was sent, or waits here to be sent. */
+const toldWords = (names: string, waits?: boolean) => (waits ? `This goes to ${names} once you are online` : `Told ${names}`);
 const draftKey = (o: Pick<Offer, "kind" | "taskId">) => `${o.kind}:${o.taskId}`;
 /** What the line says for each of the two. */
 const WORDS = {
@@ -104,8 +106,8 @@ export function useFinishedOffer(p: {
       setSending({ kind: "sending" });
       const told = await tellOnce(o.api, { taskId: o.taskId, body, meId: p.meId, since, check: !!retry });
       if (told.ok) { drafts.current.delete(draftKey(o)); latest.current.onTold(); }
-      if (now.current.offer !== o) { if (told.ok && latest.current.api === o.api) latest.current.say(`Told ${names} that ${o.title} ${WORDS[o.kind].about}.`); return; }
-      if (told.ok) { setText(""); setSending({ kind: "told", names }); latest.current.say(`Told ${names}.`); }
+      if (now.current.offer !== o) { if (told.ok && latest.current.api === o.api) latest.current.say(told.waits ? `${names} will be told that ${o.title} ${WORDS[o.kind].about} once you are online.` : `Told ${names} that ${o.title} ${WORDS[o.kind].about}.`); return; }
+      if (told.ok) { setText(""); setSending({ kind: "told", names, waits: told.waits }); latest.current.say(`${toldWords(names, told.waits)}.`); }
       else setSending(told.unsure ? { kind: "unsure", error: told.error, body, since } : { kind: "idle", error: told.error });
     },
     close() { const o = now.current.offer; if (o) drafts.current.delete(draftKey(o)); show(null); },
@@ -139,9 +141,9 @@ export function FinishedBar({ finished: f }: { finished: FinishedOffer }) {
   useEffect(() => { if (told && document.activeElement === document.body && hadFocus.current) root.current?.focus({ preventScroll: true }); }, [told]);
   if (!offer) return null;
   if (sending.kind === "told") return (
-    <section ref={root} class="done-tell" data-undo={offer.taskId} aria-label="People told" tabIndex={-1}>
+    <section ref={root} class="done-tell" data-undo={offer.taskId} aria-label={sending.waits ? "Waits to be sent" : "People told"} tabIndex={-1}>
       <div class="done-tell-line">
-        <span class="done-tell-words">Told {sending.names}<span class="muted"> · {offer.title}</span></span>
+        <span class="done-tell-words">{toldWords(sending.names, sending.waits)}<span class="muted"> · {offer.title}</span></span>
         <IconButton icon="x" label="Dismiss" size={12} onClick={f.close} />
       </div>
     </section>
