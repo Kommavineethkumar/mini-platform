@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CollabRoom, ConversationHandle, MessageSendReceipt, MiniCollab, MiniMessages } from "@mini/sdk";
 import { userAddress, type Address, type ChatMessage, type CollabScope, type Conversation } from "@mini/types";
+import { mergeOlder, oldestSeq, olderPage } from "@mini/sdk/conversations";
 import { isChatReadOnly, openCanvasChannel, upsert } from "./chat";
 import type { CanvasRoom } from "./collab";
 import { FEEDBACK_ROOM, validNote, type Note } from "./feedback";
@@ -31,7 +32,11 @@ export interface CanvasChat {
   readSendReceipt(attemptId: string, conversation: string, author: Address): Promise<MessageSendReceipt | undefined>;
   markRead(): void;
   retryHistory?: () => void;
+  /** Reads further back until what is held goes back to this moment, for an answer to something asked then. A few pages at the most. */
+  reach?(at: number): void;
 }
+/** How far back an answer is looked for: enough for weeks of a busy chat, and an end to the reading. */
+const REACH_PAGES = 8;
 
 export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope | undefined, room: string, peers: readonly Peer[], online = true): CanvasChat {
   const [status, setStatus] = useState<CanvasChat["status"]>("off");
@@ -48,6 +53,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
   const scopedApi = useMemo(() => api && account ? api.at({ account, org }) : undefined, [api, account, org]);
   const session = useMemo(() => ({
     handle: null as ConversationHandle | null, asked: new Set<string>(), marking: new Set<number>(), refusalRead: 0,
+    reached: Infinity, reaching: false,
     retryHistory: undefined as (() => void) | undefined,
   }), [scopedApi, identity, attempt]);
   const active = useRef(session);
@@ -190,6 +196,23 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
         // A promise that already returned a queued/uncertain send never reaches this branch on a later refusal.
         if (refused) return "read_only";
       }
+    },
+    reach(at) {
+      const h = session.handle, from = () => Math.min(...items.map((m) => (m.pending ? Infinity : m.at)));
+      if (!h || active.current !== session || status !== "ready" || session.reaching || at >= session.reached || from() <= at) return;
+      session.reaching = true;
+      void (async () => {
+        let list: readonly ChatMessage[] = items, more = true;
+        for (let n = 0; n < REACH_PAGES && more; n++) {
+          const oldest = oldestSeq(list), page = olderPage(oldest);
+          if (!page || Math.min(...list.map((m) => (m.pending ? Infinity : m.at))) <= at) break;
+          const got = await h.history(page.since, page.limit), next = mergeOlder(list, got, oldest);
+          if (active.current !== session) return;
+          ({ list, more } = next);
+          setItems((l) => next.list.reduce(upsert, l));
+        }
+        session.reached = Math.min(session.reached, at);
+      })().catch(() => { /* asked again with the next look */ }).finally(() => { session.reaching = false; });
     },
     markRead() {
       const h = session.handle;

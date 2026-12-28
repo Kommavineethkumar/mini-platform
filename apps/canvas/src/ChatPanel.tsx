@@ -45,8 +45,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
-  /** What a line opens: the comment it told someone of (useAsks.ts). */
-  opens?: ((clientId: string | undefined) => (() => void) | null) | undefined;
+  /** What a line opens: the comment it told someone of (useAsks.ts), or the frame somebody was asked to look at (useFrameLooks.tsx). */
+  opens?: ((clientId: string | undefined) => { label: string; act: () => void } | null) | undefined;
   /** Toolbar dismissal goes through the same draft review as the header. */
   closeRequest?: { current?: (() => void) | undefined };
 }) {
@@ -498,7 +498,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
                         : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
-                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment}>Open the comment</Button>}
+                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment.act}>{comment.label}</Button>}
                   </li>
                 );
               })}

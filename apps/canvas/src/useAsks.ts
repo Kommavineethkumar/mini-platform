@@ -160,6 +160,10 @@ export function useAsks(o: {
     }
   });
 
+  // An answer from the inbox is a line of the chat, which may be further back than what was read of it when the board opened.
+  const since = Math.min(...o.views.filter((v) => { const s = askState(v); return s === "waiting" || s === "on"; }).map((v) => v.value.ask?.at ?? Infinity));
+  useEffect(() => { if (chat.status === "ready" && Number.isFinite(since)) chat.reach?.(since); }, [chat.status, since]);
+
   const open = (id: ThreadId, reply?: boolean) => {
     const v = live.current.views.find((x) => x.id === id);
     if (!v) return;

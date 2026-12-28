@@ -7,6 +7,7 @@ import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, 
 import { doorwayLab, frameHidden, keepTrail, mayWriteHere, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { chatRoomOf, conversationIn, mentionIn, wantsChat } from "./chat";
+import { withReplies } from "./asks";
 import { useAsks } from "./useAsks";
 import { namesHere, useBoardSince } from "./useBoardSince";
 import type { WorkshopEntry } from "./workshop";
@@ -211,7 +212,7 @@ import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPi
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
-import { useFrameStates } from "./FrameState";
+import { type LandedMore, useFrameStates } from "./FrameState";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
 import { pageCards, PAGES_MAX, pagesWords } from "./pages/page";
 import type { PagesNow } from "./pages/pageDraw";
@@ -709,14 +710,16 @@ export function App() {
     copy: ownBoard && roomRef.current && roomRef.current.status !== "loading" ? { board: ownBoard, doc: store.current.doc } : null,
     mark: (frame, name, board, sketched) => madeActs.current(frame, name, board, sketched),
   }));
-  const views = useMemo(
+  const threadViews = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
     [fs.entries, rs.entries],
   );
+  const views = useMemo(() => withReplies(threadViews, chat.items), [threadViews, chat.items]);
   // Review round (Labs, off by default): with the switch off, none of it renders and markers stay on frames.
   const reviewOn = useReviewRoundSwitch(mini);
   const shapeExists = (id: ShapeId) => store.current.doc.has(id);
   const pins = useMemo(() => (reviewOn ? pinTally(views, shapeExists) : tally(views)), [views, reviewOn]);
+  const openTally = useMemo(() => tally(views), [views]);
   const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
@@ -3495,6 +3498,8 @@ export function App() {
   const tasks = useBoardTasks({
     collab, room: team && !ownBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
+    threads: views, frameName: (id) => frameTitle(store.current.doc.get(id), frameName(id)),
+    moved: (text, undo) => { setDeleted(null); setLanded({ text, sub: "On the Board", from: "canvas", icon: "kanban", at: Date.now(), undo }); },
   });
   // A meeting from Schedule has a frame here, made on the first "Open its board" (MeetingBoard.tsx): on the place's own board only.
   const meetings = useMeetingBoard({
@@ -3527,7 +3532,18 @@ export function App() {
       return counted + (c && isBox(f) ? checkedWidth(f.w * vp.zoom, (nameWide(checkedWords(c)) * CHECKED_SIZE) / FRAME_LABEL.size, counted) : 0);
     },
     nameOf: (id) => frameTitle(store.current.doc.get(id), frameName(id)), say: (text) => sayDone(text, false), did: frameDid,
-    landed: (text, icon, undo) => { setDeleted(null); setLanded({ text, sub: "", from: "canvas", icon, at: Date.now(), undo }); },
+    landed: (text, icon, undo, more) => {
+      const put = (m?: LandedMore) => ({ text, sub: m?.sub ?? "", from: "canvas" as const, icon, undo, ...(m?.open ? { open: { label: m.open.label, act: () => { setLanded(null); m.open?.act(); } } } : {}) });
+      const first = { ...put(more), at: Date.now() };
+      setDeleted(null); setLanded(first);
+      return (m) => setLanded((l) => (l === first ? { ...first, ...put(m) } : l));
+    },
+    // Asking teammates to look at a frame, on the boards of a team (useFrameLooks.tsx).
+    ...(team && !ownBoard ? { looks: {
+      chat, asks, board: teamBoardTitle() ?? room?.scope.label.project ?? room?.scope.label.workspace ?? "team", where: room?.scope.label.project ?? room?.scope.label.workspace ?? "this workspace", arrival,
+      comments: (id: ShapeId) => openTally.get(id)?.open ?? 0, openComments: (id: ShapeId) => { showFrame(id); setFeedbackOpen(true); }, tell: (text: string) => sayDone(text, true),
+    } } : {}),
+    taskStep: (id) => tasks.step(id),
     go: (id) => { const b = store.current.bounds(id), s = stageRef.current; if (b && s?.clientWidth && s.clientHeight) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS }); },
     openList: () => { setSelection([]); setFeedbackOpen(true); }, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
