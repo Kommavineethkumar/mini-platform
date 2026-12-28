@@ -25,3 +25,5 @@
 .keep-gone li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: var(--fs-body); }
 /* The button is taller than the row: it takes no height of its own, so the words stay on the row's line. */
 .keep-who .btn { margin-block: calc(-1 * var(--sp-15)); }
+/* Two buttons under the words, on one line in a narrow window too, and clear of the edge below them. */
+.mini-banner.sha-taken > .mini-banner-actions { max-width: none; padding-block-end: var(--sp-15); }

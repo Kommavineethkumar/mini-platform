@@ -47,20 +47,28 @@ export function ShareButton(p: ShareButtonProps) {
   const wrote = useRef<{ project?: string; text: string } | null>(null);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
+  const tellTour = useRef(false), tour = useRef(p.onTour);
+  tour.current = p.onTour;
   // The check reads one version of one app: when that changes, what it was going to share is no longer what is on screen.
-  useEffect(() => { run.current?.abort(); setWorking(false); setNext(null); }, [p.draft.projectId, p.draft.app?.html]);
+  useEffect(() => { run.current?.abort(); setWorking(false); setNext(null); tellTour.current = false; }, [p.draft.projectId, p.draft.app?.html]);
 
   // Mini's window takes the keyboard out of this frame, and WebKit then forgets which button had it. When the frame has it
   // again and nothing here does, it goes back to Share.
   const button = useRef<HTMLButtonElement | null>(null);
   const away = useRef(false);
-  const tellTour = useRef(false), tour = useRef(p.onTour);
-  tour.current = p.onTour;
+  // Only once it went: whoever turned back in Mini's window, to give it another name for one, has nobody to tell this about.
+  const went = Boolean(givenVersion(p.draft)), tell = useRef(() => {});
+  tell.current = () => {
+    if (!tellTour.current || !went || away.current) return;
+    tellTour.current = false;
+    setToast({ id: "share-tour", icon: "map", text: "People who open it for the first time get a short tour.", sub: "You can change what it says.", duration: 12000, actions: [{ label: "See the tour", run: () => { setToast(null); tour.current?.(); } }] });
+  };
+  useEffect(() => tell.current(), [went]);
   useEffect(() => {
     const back = () => {
       if (!away.current) return;
       away.current = false;
-      if (tellTour.current) { tellTour.current = false; setToast({ id: "share-tour", icon: "map", text: "People who open it for the first time get a short tour.", sub: "You can change what it says.", duration: 12000, actions: [{ label: "See the tour", run: () => { setToast(null); tour.current?.(); } }] }); }
+      tell.current();
       const at = document.activeElement;
       if (!at || at === document.body) button.current?.focus({ preventScroll: true });
     };

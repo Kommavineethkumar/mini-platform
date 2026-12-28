@@ -79,15 +79,12 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   if (opened) {
     const off = miniEl("button", "button quiet danger", "Remove", { type: "button" });
     off.addEventListener("click", () => {
-      const held = [];
-      for (const other of Object.keys(s.all)) for (const x of miniSpec(other).fields)
-        if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...mini.table(other).all().filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
-      if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + (held.length === 1 ? " still belongs to this. Move or remove it first." : " still belong to this. Move or remove them first."));
       try {
-        const gone = table.remove(id);
-        d.close();
-        undoToast(name(gone) + " removed", () => { table.restore(gone); if (o.onDone) o.onDone(gone); });
-        if (o.onRemove) o.onRemove(gone);
+        mini.removeRecord(s.key, id, (undo, gone) => {
+          d.close();
+          undoToast(name(gone) + " removed", () => { undo(); if (o.onDone) o.onDone(gone); });
+          if (o.onRemove) o.onRemove(gone);
+        });
       } catch (err) { form.error(err.message); }
     });
     bar.append(off);

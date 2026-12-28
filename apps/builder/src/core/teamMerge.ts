@@ -49,7 +49,11 @@ const alike = (a: readonly string[], b: readonly string[]) => a.length === b.len
 
 /** Where the changes of both touch, by the same line or lines beside each other, they are one place. It is settled where both made the same of it. */
 function meet(base: string, mine: string, theirs: string): Met {
-  const from = base.split("\n"), all = [changes(from, mine.split("\n")), changes(from, theirs.split("\n"))].flatMap((list, by) => list.map((c) => ({ c, by }))).sort((x, y) => x.c.from - y.c.from || x.c.to - y.c.to);
+  const from = base.split("\n");
+  return meetIn(from, changes(from, mine.split("\n")), changes(from, theirs.split("\n")));
+}
+function meetIn(from: readonly string[], mine: readonly Change[], theirs: readonly Change[]): Met {
+  const all = [mine, theirs].flatMap((list, by) => list.map((c) => ({ c, by }))).sort((x, y) => x.c.from - y.c.from || x.c.to - y.c.to);
   const out: Met = [];
   let at = 0;
   for (let i = 0; i < all.length;) {
@@ -77,6 +81,22 @@ export function mergeText(base: string, mine: string, theirs: string): string | 
   return met.some(isPlace) ? null : settled(met, []);
 }
 
+/**
+ * The same for one person's page and a newer one of Mini's: there is always an answer, and the person's own stays. What both added in one
+ * place is all there. In lines that both changed, words that only the person changed go into the newer lines.
+ */
+export function mergeMine(base: string, mine: string, theirs: string): string {
+  const words = (lines: readonly string[]) => lines.join("\n").split(/(\W)/).filter(Boolean);
+  return meet(base, mine, theirs).flatMap((x) => {
+    if (!isPlace(x)) return x;
+    if (fitsBoth(x)) return [...x.mine, ...x.theirs];
+    // The person's as one change, from the first word that differs to the last: words put together from here and there say nothing.
+    const was = words(x.was), own = changes(was, words(x.mine)), from = own[0]?.from ?? 0, to = own[own.length - 1]?.to ?? 0;
+    const met = x.mine.length ? meetIn(was, [{ from, to, lines: made(was, own, from, to) }], changes(was, words(x.theirs))) : [x];
+    return met.some(isPlace) ? x.mine : [(met as string[][]).flat().join("")];
+  }).join("\n");
+}
+
 /** How often each name is given in a page: an element's id, or something its script declares. */
 function names(html: string): Map<string, number> {
   const out = new Map<string, number>();
@@ -101,7 +121,7 @@ function mergeAsks<T extends { id: string; hosts?: string[] }>(base: readonly T[
     return [{ ...m, ...(hosts.length ? { hosts } : {}) }];
   });
 }
-const mergeHeader = (base: AppHeader, mine: AppHeader, theirs: AppHeader): AppHeader => {
+export const mergeHeader = (base: AppHeader, mine: AppHeader, theirs: AppHeader): AppHeader => {
   const { uses: _mine, ...rest } = mine, uses = mergeAsks(base.uses, mine.uses, theirs.uses);
   const ids = (h: AppHeader) => h.permissions.map((id) => ({ id }));
   return { ...rest, permissions: mergeAsks<{ id: AppPermission }>(ids(base), ids(mine), ids(theirs)).map((p) => p.id), ...(uses.length ? { uses } : {}) };

@@ -315,7 +315,7 @@ describe("the table in the window", () => {
     expect(h.names()).toBe("Ann,Bo");
     (h.dialog().querySelector(".head input") as HTMLInputElement).click();
     await h.press("Delete");
-    expect(h.text()).toContain("Delete 1 person? 1 link to them is emptied. 1 person stays, because bills must have one.");
+    expect(h.text()).toContain("Delete 1 person? 1 deal stays, with “Who” empty. 1 person stays, because bills must have one.");
     await h.press("Delete 1 person");
     await h.says("1 person was deleted. 1 stays, because other records must have it.");
     expect([h.stored("people").map((r) => r.id), h.api().deals.get("a")?.who]).toEqual([["q"], null]);

@@ -22,6 +22,7 @@ import { resnooze, snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoo
 import { discussedIn, noteWords, openDiscussed } from "./itemDiscussions";
 import { openShared, viewsOnShow } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { tapPeople } from "./earlyPeople";
 import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
@@ -309,10 +310,9 @@ export function wireInbox(): void {
     } else if (ev.type === "inbox.read") {
       // A conversation was read in an app, and its rows with it.
       if (inboxTeam.peek()?.account === ev.account) soon();
-    } else if (ev.type === "portal.collab.presence") {
-      book.value = applyPresence(book.peek(), ev as unknown as PresenceEvent, Date.now());
     }
   });
+  tapPeople((ev) => { if (ev.type === "portal.collab.presence") book.value = applyPresence(book.peek(), ev as unknown as PresenceEvent, Date.now()); });
   // A different team (or none): start from a clean inbox, then read.
   effect(() => {
     const team = inboxTeam.value;

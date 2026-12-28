@@ -1,0 +1,11 @@
+/* What is new in a ready-made app, before it goes into a copy (RenewDialog.tsx): two pictures, and what comes and stays. */
+.bd-renew { display: flex; flex-direction: column; gap: var(--sp-5); }
+.bd-renew-pics, .bd-renew-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.bd-renew-pic { min-width: 0; margin: 0; }
+.bd-renew-pic > figcaption { margin-bottom: var(--sp-2); font-weight: var(--fw-medium); }
+.bd-renew-look { position: relative; display: block; min-height: var(--sp-8); }
+.bd-renew-wait { position: absolute; inset: 0; display: grid; place-items: center; }
+.bd-renew-words h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bd-renew-words ul { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-3); padding: 0; list-style: none; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .bd-renew-pics, .bd-renew-words { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .bd-renew-look { border: 1px solid CanvasText; } }

@@ -4,6 +4,7 @@
 //
 // `reportTools` is serialised into the page with `toString()`: it may not reference anything outside its own body. Pure: no DOM.
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import type { Say } from "./say";
 
 export const REPORT_LIMITS = { reports: 40, parts: 12, title: 80, /** Bars in one chart; the rest is "Other". */ groups: 8, /** The same for shares of a whole. */ shares: 6, /** Points on one time line. */ bins: 60 } as const;
 
@@ -63,6 +64,8 @@ export interface ReportResult {
   /** What it is split by, for the first column. "" for one figure. */
   split: string;
   look: ReportLook;
+  /** Split by a stretch of time, so it is drawn along one. */
+  time?: true;
   /** Everything, for the table and the file. */
   rows: ReportRow[];
   /** The same with the small ones as one, for a chart. */
@@ -76,17 +79,18 @@ export interface ReportResult {
   notes: string[];
 }
 
-export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeof REPORT_LIMITS, tables: readonly TableSpec[]) {
+/** `say`: how it says things in the app's language (say.ts). Without it, in English. */
+export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeof REPORT_LIMITS, tables: readonly TableSpec[], say = ((text, ...put) => text.replace(/\{(\d)\}/g, (_, i) => String(put[Number(i)] ?? ""))) as Say) {
   const ADDED = "@added";
   const WHO = "@who";
   const LOOKS: readonly ReportLook[] = ["figure", "bars", "split", "line", "table"];
   const SPANS: readonly { span: ReportSpan; label: string }[] = [
-    { span: "all", label: "All time" },
-    { span: "week", label: "Last 7 days" },
-    { span: "days", label: "Last 30 days" },
-    { span: "month", label: "This month" },
-    { span: "last", label: "Last month" },
-    { span: "year", label: "This year" },
+    { span: "all", label: say("All time") },
+    { span: "week", label: say("Last 7 days") },
+    { span: "days", label: say("Last 30 days") },
+    { span: "month", label: say("This month") },
+    { span: "last", label: say("Last month") },
+    { span: "year", label: say("This year") },
   ];
   const PERS: readonly ReportPer[] = ["day", "week", "month", "year"];
   const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -124,29 +128,32 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const y = now.getFullYear();
     const m = now.getMonth();
     const first = (back: number) => dayKey(new Date(y, m - back, 1, 12));
-    if (span === "week") return { from: plus(today, -6), to: today, was: { from: plus(today, -13), to: plus(today, -7), words: "the 7 days before" } };
-    if (span === "days") return { from: plus(today, -29), to: today, was: { from: plus(today, -59), to: plus(today, -30), words: "the 30 days before" } };
+    if (span === "week") return { from: plus(today, -6), to: today, was: { from: plus(today, -13), to: plus(today, -7), words: say("the 7 days before") } };
+    if (span === "days") return { from: plus(today, -29), to: today, was: { from: plus(today, -59), to: plus(today, -30), words: say("the 30 days before") } };
     if (span === "month") return { from: first(0), to: plus(first(-1), -1) };
-    if (span === "last") return { from: first(1), to: plus(first(0), -1), was: { from: first(2), to: plus(first(1), -1), words: "the month before" } };
+    if (span === "last") return { from: first(1), to: plus(first(0), -1), was: { from: first(2), to: plus(first(1), -1), words: say("the month before") } };
     return span === "year" ? { from: `${y}-01-01`, to: `${y}-12-31` } : null;
   };
 
   // ---- what can be chosen
 
   /** All of a number together. A field called "total" says so itself. */
-  const summed = (f: TableField) => (/^total\b/i.test(tools.say(f)) ? tools.say(f) : `total ${tools.say(f)}`);
+  const summed = (f: TableField) => {
+    const name = tools.say(f), total = say("total {0}", "").replace(/^[\sの]+/, "").split(/[\s:：]/)[0]?.toLowerCase() ?? "";
+    return (say.other ? name.toLowerCase().includes(total) : /^total\b/i.test(name)) ? name : say("total {0}", name);
+  };
   const measures = (t: TableSpec): { label: string; of?: string; average?: true }[] => [
-    { label: `How many ${t.many}` },
+    { label: say("How many {0}", t.many) },
     ...t.fields.filter((f) => f.type === "number").flatMap((f) => [
       { label: capital(summed(f)), of: f.name },
-      { label: `Average ${tools.say(f)}`, of: f.name, average: true as const },
+      { label: say("Average {0}", tools.say(f)), of: f.name, average: true as const },
     ]),
   ];
   const splits = (t: TableSpec, shared: boolean): { label: string; by?: string }[] => [
-    { label: "Nothing, one figure" },
+    { label: say("Nothing, one figure") },
     ...t.fields.filter((f) => (groupable(f) || isDay(t, f.name))).map((f) => ({ label: capital(tools.say(f)), by: f.name })),
-    { label: "Day it was added", by: ADDED },
-    ...(shared ? [{ label: "Who added it", by: WHO }] : []),
+    { label: say("Day it was added"), by: ADDED },
+    ...(shared ? [{ label: say("Who added it"), by: WHO }] : []),
   ];
   /** The ways a part can be drawn, the best one first. */
   const looks = (part: Pick<ReportPart, "table" | "by" | "average">): ReportLook[] => {
@@ -197,7 +204,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       part.look = LOOKS.includes(g.look as ReportLook) && can.includes(g.look as ReportLook) ? (g.look as ReportLook) : (can[0] as ReportLook);
       parts.push(part);
     }
-    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || "Report", span: SPANS.some((s) => s.span === v.span) ? (v.span as ReportSpan) : "all", parts };
+    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || say("Report"), span: SPANS.some((s) => s.span === v.span) ? (v.span as ReportSpan) : "all", parts };
   };
 
   // ---- working it out
@@ -208,18 +215,18 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const f = fieldOf(t, by);
     const to = f?.type === "link" ? byName(f.table) : undefined;
     const names = new Map(to ? rowsOf(to.name).map((r): [string, string] => [r.id, tools.title(to, r)]) : []);
-    const none = by === WHO ? "Not known" : `No ${f ? tools.say(f) : "answer"}`;
+    const none = by === WHO ? say("Not known") : f ? say("No {0}", tools.say(f)) : say("No answer");
     return {
       none,
       of: (r: AppRecord): { key: string; label: string }[] => {
         let v = by === WHO ? (r as Record<string, unknown>).addedBy : (r as Record<string, unknown>)[by];
         // A record of another app goes by the name kept with it: the app it is in may not be here.
         if (f?.type === "record") v = (v as { name?: unknown } | null)?.name;
-        if (f?.type === "yesno") return [{ key: v === true ? "yes" : "no", label: v === true ? "Yes" : "No" }];
+        if (f?.type === "yesno") return [{ key: v === true ? "yes" : "no", label: say(v === true ? "Yes" : "No") }];
         const list = (Array.isArray(v) ? [...new Set(v.map(String))] : [v === null || v === undefined ? "" : String(v)]).map((s) => s.trim()).filter((s, _i, all) => s || all.length === 1);
         if (list.length === 0) list.push("");
         return list.map((s) => {
-          if (to) return names.has(s) ? { key: s, label: names.get(s) || "Without a name" } : { key: "", label: none };
+          if (to) return names.has(s) ? { key: s, label: names.get(s) || say("Without a name") } : { key: "", label: none };
           // The same word in other letters is the same group.
           return s ? { key: s.toLowerCase(), label: s } : { key: "", label: none };
         });
@@ -229,24 +236,29 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   const what = (t: TableSpec, part: ReportPart) => {
     const f = part.of ? fieldOf(t, part.of) : undefined;
-    return !f ? t.many : part.average ? `average ${tools.say(f)}` : summed(f);
+    return !f ? t.many : part.average ? say("average {0}", tools.say(f)) : summed(f);
   };
   const onlyWords = (t: TableSpec, part: ReportPart, rowsOf: RowsOf): string => {
     if (!part.only) return "";
     const f = fieldOf(t, part.only.field);
     const is = part.only.is;
-    if (f?.type === "yesno") return `, ${is === "yes" ? "" : "not "}${tools.say(f)}`;
+    if (f?.type === "yesno") return is === "yes" ? tools.say(f) : say("not {0}", tools.say(f));
     const g = grouper(t, part.only.field, rowsOf);
-    if (!is) return `, ${g.none.toLowerCase()}`;
-    for (const r of rowsOf(t.name)) for (const x of g.of(r)) if (x.key === is) return `, ${x.label}`;
-    return `, ${f?.options?.find((o) => o.toLowerCase() === is) ?? (f?.type === "link" ? "one that was removed" : is)}`;
+    if (!is) return say.other ? g.none : g.none.toLowerCase();
+    for (const r of rowsOf(t.name)) for (const x of g.of(r)) if (x.key === is) return x.label;
+    return f?.options?.find((o) => o.toLowerCase() === is) ?? (f?.type === "link" ? say("one that was removed") : is);
   };
   const titleOf = (part: ReportPart, rowsOf: RowsOf, per?: ReportPer): string => {
     const t = byName(part.table);
     if (!t) return "";
     const f = part.by ? fieldOf(t, part.by) : undefined;
-    const by = !part.by ? "" : part.by === WHO ? " by who added it" : isDay(t, part.by) ? ` by ${per ?? part.per ?? (f ? tools.say(f) : "day added")}` : f?.type === "yesno" ? `, ${tools.say(f)} or not` : ` by ${f ? tools.say(f) : ""}`;
-    return capital(`${what(t, part)}${by}${onlyWords(t, part, rowsOf)}`);
+    const main = what(t, part), step = part.by && isDay(t, part.by) ? per ?? part.per : undefined, only = onlyWords(t, part, rowsOf);
+    const whole = !part.by ? main
+      : part.by === WHO ? say("{0} by who added it", main)
+      : step ? say(step === "day" ? "{0} by day" : step === "week" ? "{0} by week" : step === "month" ? "{0} by month" : "{0} by year", main)
+      : !f ? say("{0} by day added", main)
+      : f.type === "yesno" ? say("{0}, {1} or not", main, tools.say(f)) : say("{0} by {1}", main, tools.say(f));
+    return capital(only ? say("{0}, {1}", whole, only) : whole);
   };
 
   const measureOf = (part: ReportPart, rows: AppRecord[]): { value: number | null; many: number } => {
@@ -279,7 +291,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     if (per === "year") return { label: bin, long: bin };
     const d = dateOf(bin);
     if (per === "month") return { label: MONTH.format(d), long: MONTH.format(d) };
-    return { label: DAY.format(d), long: per === "week" ? `Week of ${LONG.format(d)}` : LONG.format(d) };
+    return { label: DAY.format(d), long: per === "week" ? say("Week of {0}", LONG.format(d)) : LONG.format(d) };
   };
 
   const result = (part: ReportPart, span: ReportSpan, rowsOf: RowsOf, now = new Date()): ReportResult => {
@@ -297,17 +309,18 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const within = (at: { from: string; to: string }) => all.filter((r) => { const d = dayIn(r, day); return d >= at.from && d <= at.to; });
     const rows = when ? within(when) : all;
     const dayField = fieldOf(t, day);
+    const left = (n: number) => void notes.push(say(n === 1 ? "{0} without a {1} is left out." : "{0} without a {1} are left out.", num(n), dayField ? tools.say(dayField) : say("date")));
     if (when) {
       const without = day === ADDED ? 0 : all.filter((r) => !dayIn(r, day)).length;
-      if (without > 0) notes.push(`${num(without)} without a ${dayField ? tools.say(dayField) : "date"} ${without === 1 ? "is" : "are"} left out.`);
+      if (without > 0) left(without);
     }
     const whole = measureOf(part, rows);
-    if (part.of && whole.many < rows.length) notes.push(`${num(rows.length - whole.many)} of ${num(rows.length)} ${rows.length === 1 ? t.one : t.many} ${rows.length - whole.many === 1 ? "has" : "have"} no ${tools.say(fieldOf(t, part.of) as TableField)}.`);
+    if (part.of && whole.many < rows.length) notes.push(say(rows.length - whole.many === 1 ? "{0} of {1} {2} has no {3}." : "{0} of {1} {2} have no {3}.", num(rows.length - whole.many), num(rows.length), rows.length === 1 ? t.one : t.many, tools.say(fieldOf(t, part.of) as TableField)));
     // Euros and rupees make no sum: whoever reads one has to know.
     const money = tools.moneyIn(t), amount = part.of ? fieldOf(t, part.of) : undefined;
     if (money && amount && tools.isMoney(t, amount) && part.by !== money.name) {
       const kinds = grouper(t, money.name, rowsOf), used = new Map(rows.filter((r) => typeof (r as Record<string, unknown>)[amount.name] === "number").flatMap((r) => kinds.of(r)).filter((x) => x.key).map((x) => [x.key, x.label] as const));
-      if (used.size > 1) notes.push(`These are in ${num(used.size)} currencies (${[...used.values()].sort().slice(0, 4).join(", ")}${used.size > 4 ? " and more" : ""}) and are added up as they are. Split them by ${tools.say(money)} to see each.`);
+      if (used.size > 1) notes.push(say(used.size > 4 ? "These are in {0} currencies ({1} and more) and are added up as they are. Split them by {2} to see each." : "These are in {0} currencies ({1}) and are added up as they are. Split them by {2} to see each.", num(used.size), [...used.values()].sort().slice(0, 4).join(", "), tools.say(money)));
     }
     const out: ReportResult = { title: "", measure: capital(what(t, part)), split: "", look: part.look, rows: [], chart: [], total: whole.value, many: rows.length, notes };
 
@@ -315,8 +328,10 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const before = measureOf(part, within(when.was));
       if (whole.value !== null && before.value !== null) {
         const by = Math.round((whole.value - before.value) * 100) / 100;
-        const more = part.average ? ["higher", "lower"] : part.of ? ["more", "less"] : ["more", "fewer"];
-        out.change = by === 0 ? `The same as ${when.was.words}` : `${num(Math.abs(by))} ${by > 0 ? more[0] : more[1]} than ${when.was.words}`;
+        const n = num(Math.abs(by)), then = when.was.words;
+        out.change = by === 0 ? say("The same as {0}", then)
+          : by > 0 ? say(part.average ? "{0} higher than {1}" : "{0} more than {1}", n, then)
+          : say(part.average ? "{0} lower than {1}" : part.of ? "{0} less than {1}" : "{0} fewer than {1}", n, then);
       }
     }
     if (!part.by) {
@@ -327,7 +342,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
     if (isDay(t, part.by)) {
       const dated = rows.map((r): [string, AppRecord] => [dayIn(r, day), r]).filter(([d]) => d);
-      if (!when && dated.length < rows.length) notes.push(`${num(rows.length - dated.length)} without a ${dayField ? tools.say(dayField) : "date"} ${rows.length - dated.length === 1 ? "is" : "are"} left out.`);
+      if (!when && dated.length < rows.length) left(rows.length - dated.length);
       const days = dated.map(([d]) => d).sort();
       const today = dayKey(now);
       const last = days[days.length - 1] ?? today;
@@ -340,10 +355,11 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       for (let b = binOf(from, per), n = 0, end = binOf(to, per); b <= end && n < 5000; b = nextBin(b, per), n++) bins.set(b, []);
       for (const [d, r] of dated) bins.get(binOf(d, per))?.push(r);
       out.title = titleOf(part, rowsOf, per);
-      out.split = capital(per);
+      out.split = say(per === "day" ? "Day" : per === "week" ? "Week" : per === "month" ? "Month" : "Year");
+      out.time = true;
       out.rows = [...bins].map(([b, list]) => ({ ...binWords(b, per), ...measureOf(part, list) }));
       out.chart = out.rows.slice(-limits.bins);
-      if (out.chart.length < out.rows.length) notes.push(`The last ${num(limits.bins)} ${per}s are drawn. The table has all of them.`);
+      if (out.chart.length < out.rows.length) notes.push(say(per === "day" ? "The last {0} days are drawn. The table has all of them." : per === "week" ? "The last {0} weeks are drawn. The table has all of them." : per === "month" ? "The last {0} months are drawn. The table has all of them." : "The last {0} years are drawn. The table has all of them.", num(limits.bins)));
       return out;
     }
 
@@ -364,16 +380,16 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     // None comes last, whatever its size.
     const list = [...kept.filter((x) => x.key !== ""), ...kept.filter((x) => x.key === "")];
     out.title = titleOf(part, rowsOf);
-    out.split = part.by === WHO ? "Person" : capital(f ? tools.say(f) : "");
+    out.split = part.by === WHO ? say("Person") : capital(f ? tools.say(f) : "");
     out.rows = list.map(({ label, value, many }) => ({ label, value, many }));
-    if (f?.type === "list" && rows.some((r) => g.of(r).length > 1)) notes.push(`${capital(t.one)} with several counts in each.`);
+    if (f?.type === "list" && rows.some((r) => g.of(r).length > 1)) notes.push(say("{0} with several counts in each.", capital(t.one)));
     if (list.length <= most) out.chart = out.rows;
     else {
       const top = list.filter((x) => x.key !== "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).slice(0, most - 1);
       const rest = list.filter((x) => !top.includes(x));
       out.chart = top.map(({ label, value, many }) => ({ label, value, many }));
-      if (part.average) notes.push(`The ${num(top.length)} highest are drawn. The table has all of them.`);
-      else out.chart.push({ label: `Other (${num(rest.length)})`, value: rest.reduce((n, x) => n + (x.value ?? 0), 0), many: rest.reduce((n, x) => n + x.many, 0) });
+      if (part.average) notes.push(say("The {0} highest are drawn. The table has all of them.", num(top.length)));
+      else out.chart.push({ label: say("Other ({0})", num(rest.length)), value: rest.reduce((n, x) => n + (x.value ?? 0), 0), many: rest.reduce((n, x) => n + x.many, 0) });
     }
     return out;
   };
@@ -381,7 +397,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   /** What a condition can be: the values there are, most used first. */
   const valuesOf = (t: TableSpec, field: string, rowsOf: RowsOf): { label: string; is: string }[] => {
     const f = fieldOf(t, field);
-    if (f?.type === "yesno") return [{ label: "Yes", is: "yes" }, { label: "No", is: "no" }];
+    if (f?.type === "yesno") return [{ label: say("Yes"), is: "yes" }, { label: say("No"), is: "no" }];
     const g = grouper(t, field, rowsOf);
     const count = new Map<string, { label: string; n: number }>((f?.options ?? []).map((o) => [o.toLowerCase(), { label: o, n: 0 }]));
     for (const r of rowsOf(t.name)) for (const x of g.of(r)) { const c = count.get(x.key); if (c) c.n++; else count.set(x.key, { label: x.label, n: 1 }); }
@@ -427,7 +443,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       if (link && i === 0) charts.push({ table, ...(apart ? {} : sum), by: link.name, look: "bars" });
       if (shared && i === 0) charts.push({ table, by: WHO, look: "bars" });
     });
-    return { title: "Overview", span: "all", parts: [...figures.slice(0, 4), ...charts.slice(0, 6)] };
+    return { title: say("Overview"), span: "all", parts: [...figures.slice(0, 4), ...charts.slice(0, 6)] };
   };
 
   /** One result as lines of cells, for the file and the table on the screen. */

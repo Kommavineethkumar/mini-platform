@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Courses</title>
+<style>
+/*together*/
+
+/* What one is signed up for, before everything else. */
+.yours { display: grid; gap: 6px; padding: 20px; border-color: color-mix(in srgb, var(--accent) 18%, transparent); background: linear-gradient(color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--card))); }
+.yours h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.yours .when { font-size: 15px; font-weight: 600; }
+.yours .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.yours .list { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--border); }
+.yours .item { padding: 8px 0; }
+.yours .toolbar { margin-top: 6px; }
+
+.date { margin-bottom: -8px; font-size: 15px; font-weight: 600; }
+.days { padding: 2px 20px; }
+.date-row { padding: 16px 0; }
+.date-row + .date-row { border-top: 1px solid var(--border); }
+.date-row > .top { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; }
+.when-at { font-variant-numeric: tabular-nums; line-height: 28px; white-space: nowrap; }
+.when-at .sub { display: block; line-height: 1.4; }
+.date-row .press { font-weight: 600; }
+/* A place for each person who is needed: somebody's letters, or an empty ring. */
+.places { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
+.places .state { margin-inline-start: 6px; }
+.places .face[data-none] { color: transparent; }
+.need { color: var(--wait); }
+.changed { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.changed p { margin: 0; }
+.more { display: grid; gap: 12px; margin: 12px 0 2px 106px; }
+.more .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; }
+.names .press { font-weight: 400; }
+.names .off { text-decoration: line-through; color: var(--muted); }
+#ask-box > h2, #due-box > h2 { margin-bottom: 14px; }
+.group { display: grid; gap: 10px; }
+.group > h3 { font-size: 14px; }
+.who-came .item, #due .item { flex-wrap: wrap; }
+.who-came .button { min-height: 32px; }
+.facts { display: grid; gap: 4px; margin: 8px 0 0; }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.course { display: grid; gap: 14px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 560px) {
+  .date-row > .top { grid-template-columns: minmax(0, 1fr); }
+  .when-at .sub { display: inline; margin-inline-start: 6px; }
+  .more { margin-inline-start: 0; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Courses</h1><p class="sub">The next dates, who comes, and what they thought</p></div><button class="button primary" type="button" id="new" data-mini-needs="add sessions">New date</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a course of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="dates">Dates</button>
+    <button type="button" role="tab" data-view="after">After</button>
+    <button type="button" role="tab" data-view="courses">All courses</button>
+    <button type="button" role="tab" data-view="people">People</button>
+  </nav>
+
+  <section class="view" data-tab="dates">
+    <section class="panel yours" id="yours" aria-label="What you are signed up for" hidden></section>
+    <div class="head" id="tools"><div class="grow"><h2 id="left"></h2></div><select class="field" id="which" aria-label="Which course"></select><button class="button quiet" type="button" id="tell">Copy as text</button></div>
+    <div class="view" id="days"></div>
+    <div class="panel empty" id="none"><h2>No dates yet</h2><p>Plan the first one with its day, its place and how many can come. Then everybody can sign up.</p><button class="button primary" type="button" id="first" data-mini-needs="add sessions">Plan a date</button></div>
+  </section>
+
+  <section class="view" data-tab="after" hidden>
+    <section class="panel" id="ask-box"><h2>What did you think?</h2><ul class="list" id="ask"></ul></section>
+    <div class="head" id="over-tools"><h2 class="grow">Dates that are over</h2><div class="whose" id="whose"></div></div>
+    <div class="view" id="over"></div>
+    <div class="panel empty" id="over-none"><h2>Nothing is over yet</h2><p>Once a date is over, say here who came. Everybody who did can say what they thought.</p></div>
+  </section>
+
+  <section class="view" data-tab="courses" hidden>
+    <div class="head"><h2 class="grow" id="courses-name"></h2><button class="button" type="button" id="new-course" data-mini-needs="add courses">Add a course</button></div>
+    <div class="view" id="courses"></div>
+  </section>
+
+  <section class="view" data-tab="people" hidden>
+    <section class="panel" id="due-box"><h2>Time to do it again</h2><ul class="list" id="due"></ul></section>
+    <input class="field" id="find" type="search" aria-label="Search people" placeholder="Search by person or course">
+    <section class="panel"><ul class="list" id="people-list"></ul><p class="sub" id="people-none"></p></section>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"courses":{"one":"course","many":"courses","title":"course","fields":{"course":"text!","about":"long","lead":"text","before":"long","months":"number"},"labels":{"about":"what people learn","lead":"who looks after it","before":"what to bring or do before","months":"good for how many months"}},
+ "sessions":{"one":"date","many":"dates","title":"title","fields":{"title":"text","course":"link!: courses","at":"datetime!","until":"text","places":"number!","where":"text","trainer":"text","note":"long","off":"yesno"},"labels":{"at":"starts","until":"ends","places":"how many can come","where":"where, or the link to join","trainer":"who teaches","note":"good to know","off":"called off"}},
+ "signups":{"one":"sign-up","many":"sign-ups","title":"title","fields":{"title":"text","session":"link!: sessions","who":"text!","note":"text","state":"choice: Coming | Can't come","came":"choice: Not said | Came | Not there","since":"text","agreed":"text","enough":"yesno"},"labels":{"agreed":"what they said yes to","who":"who comes","note":"anything to add","state":"are they coming","came":"were they there","enough":"does not need it again"}},
+ "feedback":{"one":"answer","many":"answers","title":"title","fields":{"title":"text","session":"link!: sessions","who":"text!","useful":"choice: Very useful | Useful | Partly | Not useful","good":"long","better":"long","done":"yesno"},"labels":{"who":"your name","useful":"how useful was it?","good":"what was good","better":"what should change","done":"looked at"}},
+ "wishes":{"one":"wish","many":"wishes","title":"title","fields":{"title":"text","course":"link!: courses","who":"text!"},"labels":{"who":"who waits for a date"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { courses: mini.table("courses"), sessions: mini.table("sessions"), signups: mini.table("signups"), feedback: mini.table("feedback"), wishes: mini.table("wishes") };
+const PARTS = { courses: [["sessions", "course"], ["wishes", "course"]], sessions: [["signups", "session"], ["feedback", "session"]] };
+const WHO = { courses: ["lead"], sessions: ["trainer"], signups: ["who"], feedback: ["who"], wishes: ["who"] };
+const HOLDS = { courses: "lead", sessions: "trainer" };
+// "since" is when somebody signed up: whoever was first has the place. "agreed" is the time and the place they signed up for: when the
+// date moves, they are asked again.
+const QUIET = { sessions: ["title", "off"], signups: ["title", "session", "since", "agreed", "came", "enough"], feedback: ["title", "session", "done"], wishes: ["title", "course"] };
+const MOMENTS = { sessions: { until: "time" } };
+const low = (words) => (words || "").trim().toLowerCase();
+const same = (a, b) => low(a) === low(b);
+const CHECK = {
+  courses: (v) => (v.months !== null && v.months !== "" && !(v.months > 0 && v.months <= 240) ? "Say for how many months it is good, or leave it empty." : rows("courses").some((c) => !c.demo && c.id !== editing.id && same(c.course, v.course)) ? "There is a course with this name already." : ""),
+  sessions: (v) => (!(v.places >= 1 && v.places <= 500) || v.places % 1 ? "Say how many can come, from 1 to 500." : v.until && v.until <= v.at.slice(11) ? "It ends before it starts." : ""),
+  signups: (v) => (onIt((editing.opened || editing.given).session, v.who, editing.id) ? `${v.who.trim()} is on the list already.` : ""),
+};
+
+//together
+
+// ---- One date of a course ----
+const ms = (at) => +new Date(at);
+const dayIn = (s) => s.at.slice(0, 10);
+/** Without an end it is taken to be over after two hours. */
+const endOf = (s) => (s.until ? ms(`${dayIn(s)}T${s.until}`) : ms(s.at) + 7200000);
+const isOver = (s) => endOf(s) < Date.now();
+const times = (s) => `${clock(s.at)}${s.until ? ` to ${clock(`${dayIn(s)}T${s.until}`)}` : ""}`;
+const inTime = (a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt;
+const courseOf = (s) => get("courses", s.course);
+const called = (s) => courseOf(s)?.course || s.title || "Removed course";
+const dated = (s) => `${called(s)}, ${dateWords(dayIn(s))}`;
+const given = () => once("given", () => rows("sessions").filter((s) => !s.off).sort(inTime));
+const coming = () => once("coming", () => given().filter((s) => !isOver(s)));
+/** Who has a place, who gets one when somebody can't come, and how many are free. Nobody counts twice: the last word of a person counts,
+ * and whoever signed up first has the place. */
+const placesOf = (s) => once(`places ${s.id}`, () => {
+  const people = new Map();
+  for (const n of partsOf("signups", "session", s.id).sort((a, b) => (a.since || "").localeCompare(b.since || "") || a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
+    const was = people.get(low(n.who)), yes = n.state === "Coming";
+    people.set(low(n.who), { n, yes, from: was?.yes && yes ? was.from : n.since || "" });
+  }
+  const all = [...people.values()].sort((a, b) => a.from.localeCompare(b.from)), yes = all.filter((p) => p.yes).map((p) => p.n);
+  return { in: yes.slice(0, s.places), waits: yes.slice(s.places), off: all.filter((p) => !p.yes).map((p) => p.n), left: Math.max(0, s.places - yes.length) };
+});
+const goes = (s) => { const p = placesOf(s); return [...p.in, ...p.waits]; };
+const onIt = (session, who, but) => { const s = TABLES.sessions.get(session); return !!s && goes(s).some((n) => n.id !== but && same(n.who, who)); };
+const said = (s) => goes(s).some((n) => isMe(n.who));
+const asked = (s) => [s.at, s.until || "", (s.where || "").trim()].join("|");
+const moved = (n, s) => !!n && n.state === "Coming" && !!n.agreed && n.agreed !== asked(s) && !isOver(s) && !s.off;
+const askAgain = (s) => goes(s).filter((n) => moved(n, s));
+const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const fewer = (names, most = 6) => list(names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names);
+const meets = (a, b) => ms(a.at) < endOf(b) && ms(b.at) < endOf(a);
+/** The same person or the same room twice at one time. */
+function twice(s) {
+  const other = coming().find((x) => x.id !== s.id && meets(x, s) && ((s.trainer && same(x.trainer, s.trainer)) || (s.where && same(x.where, s.where))));
+  return other && (s.trainer && same(other.trainer, s.trainer) ? `${isMe(s.trainer) ? "You teach" : `${s.trainer} teaches`} ${called(other)} at that time` : `${s.where} is taken at that time: ${called(other)}`);
+}
+
+// ---- Who waits for a date ----
+const wants = (c) => once(`wants ${c.id}`, () => {
+  const people = new Map(), dates = partsOf("sessions", "course", c.id);
+  const add = (who, from, wish) => { if (!people.has(low(who)) || (wish && !people.get(low(who)).wish)) people.set(low(who), { who, from, wish }); };
+  for (const w of partsOf("wishes", "course", c.id)) add(w.who, w.createdAt, w);
+  // Whoever was signed up for a date that was called off waits for the next one.
+  for (const s of dates.filter((x) => x.off && daysTo(dayIn(x)) > -90)) for (const n of goes(s)) add(n.who, ms(s.at) - 90 * 86400000);
+  for (const s of dates.filter((x) => !x.off)) for (const n of goes(s)) { const p = people.get(low(n.who)); if (p && (!isOver(s) || (n.came === "Came" && ms(s.at) > p.from))) people.delete(low(n.who)); }
+  return [...people.values()].sort((a, b) => a.from - b.from);
+});
+const nextOf = (course) => coming().filter((s) => s.course === course);
+function wish(c) {
+  if (!me()) return edit("wishes", { given: { course: c.id, title: c.course }, title: `Wait for a date of ${short(c.course)}`, why: "Everybody who uses this app can see the names.", then: (w) => { save("me", w.who); redraw(); } });
+  const w = add("wishes", { course: c.id, title: c.course, who: me() });
+  undoToast(`You wait for a date of ${short(c.course)}`, () => TABLES.wishes.remove(w.id));
+}
+/** Puts several people on the list of a date, with one Undo. */
+function putOn(s, names) {
+  const now = Date.now(), made = names.filter((who) => !onIt(s.id, who)).map((who, i) => add("signups", { session: s.id, title: called(s), who, state: "Coming", came: "Not said", since: new Date(now + i).toISOString(), agreed: asked(s) }));
+  undoToast(`${made.length === 1 ? `${made[0].who} is` : `${made.length} people are`} on the list of ${short(dated(s))}`, () => { for (const n of made) TABLES.signups.remove(n.id); });
+}
+
+// ---- Signing up ----
+function join(s) {
+  const since = new Date().toISOString(), agreed = asked(s), blank = { session: s.id, title: called(s), state: "Coming", came: "Not said", since, agreed };
+  if (!me()) return signUp({ given: blank, title: `Sign up for ${short(called(s))}`, why: "Everybody who uses this app can see the names.", then: (n) => { save("me", n.who); redraw(); } });
+  // Beside a line that somebody else wrote, each word of yours is a new one, so that the order of who came first holds.
+  const all = partsOf("signups", "session", s.id).filter((n) => isMe(n.who)), was = all.every((n) => may("edit", "signups", n.id)) && all[0];
+  const n = was ? null : add("signups", { ...blank, who: all[0]?.who || me() }), words = () => (placesOf(TABLES.sessions.get(s.id)).waits.some((x) => isMe(x.who)) ? "It is full. You are on the waiting list" : `Your name is on the list of ${short(dated(s))}`);
+  if (was) return changeAll("signups", all.map((x) => [x.id, { state: "Coming", since, agreed }]), words());
+  undoToast(words(), () => TABLES.signups.remove(n.id));
+}
+/** Somebody else may have put your name there. When you can't change that line, your own word goes beside it. */
+function cannot(s) {
+  const words = `You can't come: ${short(dated(s))}`, since = new Date().toISOString(), mine = partsOf("signups", "session", s.id).filter((n) => n.state === "Coming" && isMe(n.who)), can = mine.filter((n) => may("edit", "signups", n.id));
+  if (can.length === mine.length) return changeAll("signups", can.map((n) => [n.id, { state: "Can't come", since }]), words);
+  const n = add("signups", { session: s.id, title: called(s), who: mine[0].who, state: "Can't come", came: "Not said", since });
+  undoToast(words, () => TABLES.signups.remove(n.id));
+}
+/** The new time suits them too, and the place stays theirs. A line that you can't change gets your own word beside it. */
+function stillFine(n, s) {
+  const words = isMe(n.who) ? `You still come to ${short(dated(s))}` : `${n.who} still comes`, agreed = asked(s);
+  if (may("edit", "signups", n.id)) return changeAll("signups", [[n.id, { agreed }]], words);
+  const own = add("signups", { session: s.id, title: called(s), who: n.who, state: "Coming", came: "Not said", since: new Date().toISOString(), agreed });
+  undoToast(words, () => TABLES.signups.remove(own.id));
+}
+const signUp = (options) => { edit("signups", options); $("editor-fields").querySelector('[name="state"]').closest(".label").hidden = true; };
+const addName = (s, came = "Not said") => signUp({ given: { session: s.id, title: called(s), state: "Coming", came, since: new Date().toISOString(), agreed: asked(s) }, title: came === "Came" ? "Who else came?" : `Who comes to ${short(called(s))}?`, why: "Also somebody who does not use this app. Everybody who does can see the name." });
+/** Whoever comes after all is behind the ones who signed up meanwhile. */
+const comesAgain = (n, was) => { if (was && was.state !== n.state) TABLES.signups.update(n.id, { since: new Date().toISOString(), agreed: asked(TABLES.sessions.get(n.session)) }); };
+/** A date is called what its course is called now, also on what belongs to it. */
+function nameDate(s) {
+  const title = called(s);
+  if (s.title !== title) TABLES.sessions.update(s.id, { title });
+  for (const t of ["signups", "feedback"]) for (const n of partsOf(t, "session", s.id)) if (n.title !== title && may("edit", t, n.id)) TABLES[t].update(n.id, { title });
+}
+const renamed = (c, was) => { if (was && was.course !== c.course) for (const s of rows("sessions").filter((x) => x.course === c.id)) if (may("edit", "sessions", s.id)) nameDate(s); };
+/** Whoever moves a date has said that the new time suits them. */
+const planned = (s, was) => { nameDate(s); if (was) for (const n of goes(s)) if (isMe(n.who) && n.agreed === asked(was) && moved(n, s) && may("edit", "signups", n.id)) TABLES.signups.update(n.id, { agreed: asked(s) }); if (isOver(s)) { open.after = s.id; show("after"); } else showDate(s); };
+const newCourse = (then) => edit("courses", { given: { lead: me() }, then });
+function newDate(course) {
+  withOwn("courses", newCourse, (made) => {
+    const id = made || course, last = rows("sessions").filter((s) => !s.demo && (!id || s.course === id)).sort((a, b) => b.at.localeCompare(a.at))[0];
+    edit("sessions", { given: { course: id, at: `${inDays(14)}${last ? last.at.slice(10) : "T09:00"}`, until: last?.until, places: last?.places || 10, where: last?.where, trainer: last?.trainer || get("courses", id)?.lead || me(), off: false }, then: planned });
+  });
+}
+const sameAgain = (s) => edit("sessions", { given: { course: s.course, at: `${addDays(isOver(s) && daysTo(dayIn(s)) < -6 ? today() : dayIn(s), 7)}${s.at.slice(10)}`, until: s.until, places: s.places, where: s.where, trainer: s.trainer, note: s.note, off: false }, title: "The same on another day", why: "The same course, with nobody on the list yet.", then: planned });
+
+// ---- What you are signed up for ----
+const open = { dates: "", after: "" };
+let which = load("which", "");
+const leave = (s) => (may("add", "signups") || may("edit", "signups", goes(s).find((n) => isMe(n.who))?.id)) && named(button("I can't come", "", () => cannot(s), `off ${s.id}`), `I can't come: ${dated(s)}`);
+const inWords = (s) => line(nearWords(dayIn(s)), times(s), s.where);
+const mineOf = (s) => goes(s).find((n) => isMe(n.who));
+const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at, until, where }); };
+const changed = (s) => { const n = mineOf(s); return moved(n, s) && make("div", "changed", make("p", "", `This has moved. You signed up for ${atFirst(n)}.`), (may("add", "signups") || may("edit", "signups", n.id)) && named(button("That suits me too", "", () => stillFine(n, s), `fine ${s.id}`), `That suits me too: ${dated(s)}`)); };
+const newTime = (s) => `${called(s)} has moved. It is now ${inWords(s)}. Can you still come? Please say so in Courses${s.trainer ? `, or tell ${s.trainer}` : ""}.\n\nFor: ${list(askAgain(s).map((n) => n.who))}`;
+function drawYours() {
+  const waits = (s) => placesOf(s).waits.some((n) => isMe(n.who)), all = [...coming().filter(said)].sort((a, b) => waits(a) - waits(b)), box = $("yours");
+  // Called off, and one is on no other date yet.
+  const lost = rows("sessions").filter((s) => s.off && !isOver(s) && said(s) && courseOf(s) && wants(courseOf(s)).some((p) => isMe(p.who))).sort(inTime), s = lost[0] || all[0], rest = lost[0] ? [...lost.slice(1), ...all] : all.slice(1);
+  box.hidden = !s;
+  if (!s) return box.replaceChildren();
+  const p = placesOf(s), c = courseOf(s), full = waits(s), ahead = p.waits.findIndex((n) => isMe(n.who)), other = s.off && nextOf(s.course)[0], others = p.in.filter((n) => !isMe(n.who)).map((n) => n.who);
+  box.replaceChildren(...[make("span", "sub", s.off ? "Called off" : full ? "You are on the waiting list for" : "You are signed up for"), make("h2", "", called(s)), make("p", "when", inWords(s)), !s.off && changed(s),
+    make("p", "", s.off ? (other ? "There is another date." : "There is no other date yet. You wait for the next one.") : full ? `${ahead ? `${count(ahead, "person is", "people are")} before you.` : "You are the first."} When somebody can't come, the place is yours.` : others.length ? `With ${fewer(others)}.` : "Nobody else is on the list yet."),
+    !s.off && s.trainer && make("p", "sub", isMe(s.trainer) ? "You teach it." : `${s.trainer} teaches it.`), !s.off && c?.before && make("div", "note", make("span", "sub", "Before you come: "), mini.long(c.before)), !s.off && s.note && make("div", "note", mini.long(s.note)),
+    make("div", "toolbar", s.off ? other && adder(`Sign up for ${dateWords(dayIn(other))}`, "primary", "signups", () => join(other), `join ${other.id}`) : leave(s)),
+    rest.length > 0 && make("ul", "list", ...rest.map((x) => make("li", "item", make("div", "grow", make("strong", "", called(x)), make("p", "sub", line(inWords(x), x.off ? "called off" : waits(x) && "on the waiting list")), !x.off && changed(x)), !x.off && leave(x))))].filter(Boolean));
+}
+
+// ---- Dates ----
+function showDate(s) { open.dates = s.id; if (which && which !== s.course) which = ""; show("dates"); document.querySelector(`[data-key="date ${CSS.escape(s.id)}"]`)?.focus(); }
+function placeRow(s, p) {
+  const shown = p.in.slice(0, 12);
+  return make("div", "places", ...shown.map((n) => { const f = face(n.who); f.title = n.who; return f; }), ...Array.from({ length: Math.min(p.left, 12 - shown.length) }, () => face("")),
+    make("span", `state ${s.off ? "bad" : p.left ? "good" : "need"}`, s.off ? "Called off" : p.left ? `${count(p.left, "place")} free` : "Full"), askAgain(s).length > 0 && make("span", "sub need", `${askAgain(s).length} to ask again`), p.waits.length > 0 && !s.off && make("span", "sub", `${p.waits.length} on the waiting list`));
+}
+function nameLine(n, off) {
+  const words = make("span", off ? "off" : "", n.who);
+  if (off) named(words, `${n.who} can't come`);
+  return make("li", "person", face(n.who), may("edit", "signups", n.id) ? named(button(n.who, "press", () => edit("signups", { id: n.id, then: comesAgain }), `name ${n.id}`), `Change ${n.who}${off ? ", who can't come" : ""}`) : words, (n.note || off) && make("span", "sub", line(off && "can't come", n.note)));
+}
+const doorList = (s) => { const p = placesOf(s); return [line(called(s), dateWords(dayIn(s)), times(s), s.where), s.trainer && `With ${s.trainer}`, "", ...p.in.map((n) => `- ${line(n.who, n.note)}`), ...(p.waits.length ? ["", "On the waiting list", ...p.waits.map((n) => `- ${line(n.who, n.note)}`)] : [])].filter((x) => x !== false && x !== undefined && x !== null).join("\n"); };
+const offText = (s) => { const next = nextOf(s.course)[0]; return `${dated(s)}, ${clock(s.at)} is called off. We are sorry. ${next ? `The next date is ${dateWords(dayIn(next))}, ${clock(next.at)}.` : "We will tell you when there is another date."}\n\nFor: ${list(goes(s).map((n) => n.who))}`; };
+function callOff(s) {
+  const people = goes(s).length;
+  changeAll("sessions", [[s.id, { off: true }]], `Called off: ${short(dated(s))}`);
+  if (people) { open.dates = s.id; redraw(); }
+}
+function dateRow(s) {
+  const p = placesOf(s), on = said(s), isOpen = open.dates === s.id, c = courseOf(s), waiting = c && !s.off ? wants(c) : [], clash = !s.off && twice(s), teach = isMe(s.trainer), busy = !teach && !s.off && coming().find((x) => x.id !== s.id && (said(x) || isMe(x.trainer)) && meets(x, s));
+  const title = button(called(s), "press", () => { open.dates = isOpen ? "" : s.id; redraw(); }, `date ${s.id}`);
+  title.setAttribute("aria-expanded", String(isOpen));
+  const act = s.off ? "" : on ? (p.waits.some((n) => isMe(n.who)) ? make("span", "state need", "You are waiting") : make("span", "state good", "You are in"))
+    : !teach && named(adder(p.left ? "Sign me up" : "Put me on the waiting list", p.left ? "" : "quiet", "signups", () => join(s), `join ${s.id}`), `${p.left ? "Sign me up" : "Put me on the waiting list"}: ${dated(s)}`);
+  return make("li", "date-row", make("div", "top", make("time", "when-at", clock(s.at), s.until && make("span", "sub", `to ${clock(`${dayIn(s)}T${s.until}`)}`)),
+      make("div", "", title, make("p", "sub", line(s.where, s.trainer && `with ${teach ? "you" : s.trainer}`)), clash && make("p", "sub bad", clash), busy && make("p", "sub need", `You ${isMe(busy.trainer) ? "teach" : "are at"} ${called(busy)} then`), placeRow(s, p)), act),
+    isOpen && make("div", "more", c?.about && make("div", "note", mini.long(c.about)), c?.before && make("div", "note", make("span", "sub", "Before: "), mini.long(c.before)), s.note && make("div", "note", mini.long(s.note)),
+      s.off && goes(s).length > 0 && make("p", "", `Tell ${fewer(goes(s).map((n) => n.who))}. They wait for the next date.`),
+      p.in.length + p.off.length > 0 && make("ul", "names", ...p.in.map((n) => nameLine(n)), ...p.off.map((n) => nameLine(n, true))),
+      p.waits.length > 0 && make("div", "", make("p", "sub", "On the waiting list, in this order"), make("ul", "names", ...p.waits.map((n) => nameLine(n)))),
+      askAgain(s).length > 0 && make("div", "changed", make("p", "", `${list(askAgain(s).map((n) => (isMe(n.who) ? "You" : n.who)))} signed up before this moved.`), make("p", "sub", "They see it when they open this app. To tell them now, write @ and their name in a comment, or send them a message."),
+        make("div", "acts", button("Copy a message", "", () => copyText("Tell them", newTime(s)), `again-text ${s.id}`), ...askAgain(s).filter((n) => !isMe(n.who) && may("edit", "signups", n.id)).slice(0, 12).map((n) => button(`${n.who} still comes`, "quiet", () => stillFine(n, s), `still ${n.id}`)))),
+      waiting.length > 0 && make("div", "acts", make("span", "", `${fewer(waiting.map((w) => w.who))} ${waiting.length === 1 ? "waits" : "wait"} for a date.`), adder(waiting.length === 1 ? "Put on the list" : "Put them on the list", "", "signups", () => putOn(s, waiting.map((w) => w.who)), `waiting ${s.id}`)),
+      make("div", "acts", !s.off && adder("Add a name", "", "signups", () => addName(s), `add ${s.id}`), goes(s).length > 0 && button(s.off ? "Copy a message" : "Copy the list", s.off ? "" : "quiet", () => (s.off ? copyText("Called off", offText(s)) : copyText("Who comes", doorList(s))), `list ${s.id}`), changer("Change", "quiet", "sessions", s.id, () => edit("sessions", { id: s.id, then: planned }), `change ${s.id}`), adder("Another day", "quiet", "sessions", () => sameAgain(s), `again ${s.id}`),
+        changer(s.off ? "It takes place" : "Call it off", "quiet", "sessions", s.id, () => (s.off ? changeAll("sessions", [[s.id, { off: false }]], `It takes place: ${short(dated(s))}`) : callOff(s)), `call ${s.id}`), ...talk("sessions", s))));
+}
+const shownDates = () => rows("sessions").filter((s) => !isOver(s) && (!which || s.course === which)).sort(inTime);
+function drawDates() {
+  const all = rows("sessions").filter((s) => !isOver(s)), courses = rows("courses").filter((c) => all.some((s) => s.course === c.id)).sort((a, b) => a.course.localeCompare(b.course));
+  if (which && !courses.some((c) => c.id === which)) which = "";
+  drawYours();
+  $("tools").hidden = !all.length;
+  $("none").hidden = all.length > 0;
+  const left = coming().filter((s) => !which || s.course === which).length;
+  $("left").textContent = `${left ? count(left, "date") : "No dates"} to come`;
+  $("which").hidden = courses.length < 2;
+  $("which").replaceChildren(new Option("Every course", ""), ...courses.map((c) => new Option(c.course, c.id)));
+  $("which").value = which;
+  const [now, more] = firstOf("days", shownDates());
+  $("days").replaceChildren(...[...partsBy(now, dayIn)].flatMap(([day, dates]) => [make("h3", "date", nearWords(day)), make("ul", "panel list days", ...dates.map(dateRow))]), ...more);
+}
+/** For people who do not use this app. */
+function asText() {
+  const free = shownDates().filter((s) => !s.off);
+  return ["The next courses", ...free.map((s) => { const p = placesOf(s); return `- ${line(called(s), dateWords(dayIn(s)), times(s), s.where, p.left ? `${count(p.left, "place")} free` : "full, with a waiting list")}`; })].join("\n");
+}
+$("which").addEventListener("change", (e) => { which = e.target.value; save("which", which); redraw(); });
+$("tell").addEventListener("click", () => copyText("Copy as text", asText()));
+$("new").addEventListener("click", () => newDate(which || undefined));
+$("first").addEventListener("click", () => newDate());
+
+// ---- After ----
+const over = () => once("over", () => given().filter(isOver).reverse());
+const cameTo = (s) => placesOf(s).in.concat(placesOf(s).waits).filter((n) => n.came === "Came");
+const unsaid = (s) => placesOf(s).in.filter((n) => n.came !== "Came" && n.came !== "Not there");
+const answersOf = (s) => [...new Map(partsOf("feedback", "session", s.id).sort((a, b) => a.createdAt - b.createdAt).map((f) => [low(f.who), f])).values()];
+const isUseful = (f) => f.useful === "Very useful" || f.useful === "Useful";
+const usefulWords = (all) => all.length > 0 && `useful to ${all.filter(isUseful).length} of ${all.length}`;
+const answered = (s) => answersOf(s).find((f) => isMe(f.who));
+/** One answer a person: the second time it is changed. */
+function answer(s) {
+  const was = answered(s);
+  if (was && may("edit", "feedback", was.id)) return edit("feedback", { id: was.id, title: `What did you think of ${short(called(s))}?` });
+  edit("feedback", { given: { session: s.id, title: called(s), who: me(), done: false }, title: `What did you think of ${short(called(s))}?`, why: "Everybody who uses this app can read it, with your name.", then: (f) => { if (!me()) save("me", f.who); redraw(); } });
+}
+function cameLine(n, s) {
+  const mark = (words, value) => { const el = named(changer(words, "", "signups", n.id, () => changeAll("signups", [[n.id, { came: n.came === value ? "Not said" : value }]]), `${value} ${n.id}`), `${words}: ${n.who}`); el.setAttribute("aria-pressed", String(n.came === value)); return el; };
+  return make("li", "item", face(n.who), make("div", "grow", make("strong", "", n.who), make("p", "sub", line(placesOf(s).waits.includes(n) && "was on the waiting list", n.note))),
+    may("edit", "signups", n.id) ? make("div", "acts", mark("Came", "Came"), mark("Not there", "Not there")) : make("span", `state ${n.came === "Came" ? "good" : "none"}`, n.came === "Came" || n.came === "Not there" ? n.came : "Not said yet"));
+}
+const thought = (f) => make("li", "item", face(f.who), make("div", "grow", make("p", "", make("strong", "", f.who), ` ${low(f.useful) && `\u00b7 ${low(f.useful)}`}`), f.good && make("div", "words", mini.long(f.good)), f.better && make("div", "words", make("span", "sub", "To change: "), mini.long(f.better))));
+function overPanel(s) {
+  const left = unsaid(s), all = goes(s), isOpen = open.after === s.id, came = cameTo(s), answers = answersOf(s), title = button(called(s), "press", () => { open.after = isOpen ? "" : s.id; redraw(); }, `over ${s.id}`);
+  title.setAttribute("aria-expanded", String(isOpen));
+  return make("section", "panel course", make("div", "head", make("div", "grow", make("h2", "", title), make("p", "sub", line(dateWords(dayIn(s)), s.trainer && `with ${s.trainer}`, came.length > 0 && `${count(came.length, "person", "people")} came`, usefulWords(answers)))),
+      left.length > 0 && make("span", "state need", left.length === all.length ? "Who came?" : `${left.length} still to say`)),
+    isOpen && make("div", "group", all.length ? make("ul", "list who-came", ...all.map((n) => cameLine(n, s))) : make("p", "sub", "Nobody was on the list."),
+      make("div", "acts", left.length > 1 && left.every((n) => may("edit", "signups", n.id)) && button(left.length === placesOf(s).in.length ? "Everybody came" : "All the others came", "", () => changeAll("signups", left.map((n) => [n.id, { came: "Came" }]), `${count(left.length, "person", "people")} came`), `all ${s.id}`), adder("Somebody else came", "quiet", "signups", () => addName(s, "Came"), `else ${s.id}`), changer("Change", "quiet", "sessions", s.id, () => edit("sessions", { id: s.id, then: planned }), `change ${s.id}`), adder("Another day", "quiet", "sessions", () => sameAgain(s), `again ${s.id}`), ...talk("sessions", s))),
+    isOpen && answers.length > 0 && make("div", "group", make("h3", "", "What they thought"), make("ul", "list", ...answers.map(thought))));
+}
+const toAnswer = () => over().filter((s) => daysTo(dayIn(s)) > -31 && cameTo(s).some((n) => isMe(n.who)) && !answered(s));
+function drawAfter() {
+  const every = over(), all = every.filter((s) => forMe(s.trainer) || said(s)), ask = toAnswer();
+  drawWhose($("whose"));
+  $("over-tools").hidden = !every.length;
+  $("ask-box").hidden = !ask.length;
+  $("ask").replaceChildren(...ask.map((s) => make("li", "item", make("div", "grow", make("strong", "", called(s)), make("p", "sub", line(dateWords(dayIn(s)), s.trainer && `with ${s.trainer}`))), named(adder("Say it", "primary", "feedback", () => answer(s), `answer ${s.id}`), `Say what you thought of ${dated(s)}`))));
+  $("over-none").hidden = every.length > 0;
+  $("over").replaceChildren(...(all.length || !every.length ? upTo("over", all, overPanel) : [make("p", "sub", "You taught none of these and were at none of them.")]));
+}
+
+// ---- All courses ----
+function coursePanel(c) {
+  const next = nextOf(c.id), past = over().filter((s) => s.course === c.id), waiting = wants(c), mineIs = waiting.find((w) => isMe(w.who)), answers = past.flatMap(answersOf), change = answers.filter((f) => f.better && !f.done), came = past.reduce((n, s) => n + cameTo(s).length, 0), onNext = next.some(said);
+  return make("section", "panel course", make("div", "", make("h2", "", nameOf("courses", c, c.course, renamed)), c.about && make("div", "words", mini.long(c.about)),
+      make("div", "facts", next.length > 0 ? make("p", "", "Next: ", ...next.slice(0, 3).flatMap((s, i) => [i ? ", " : "", button(dateWords(dayIn(s)), "press", () => showDate(s), `next ${s.id}`)]), ` \u00b7 ${placesOf(next[0]).left ? `${count(placesOf(next[0]).left, "place")} free` : "full"}`) : make("p", "need", "No date planned"),
+        waiting.length > 0 && make("p", "", `${fewer(waiting.map((w) => w.who))} ${waiting.length === 1 ? "waits" : "wait"} for a date`),
+        make("p", "sub", line(past.length > 0 && `given ${count(past.length, "time")}`, came > 0 && `${count(came, "person", "people")} came`, usefulWords(answers), c.months > 0 && `good for ${count(c.months, "month")}`, c.lead && `${isMe(c.lead) ? "you look" : `${c.lead} looks`} after it`).replace(/^./, (x) => x.toUpperCase())))),
+    change.length > 0 && make("div", "group", make("h3", "", "What should change"), make("ul", "list", ...change.slice(0, 8).map((f) => make("li", "item", ticker("feedback", f, f.better), make("div", "grow", make("div", "words", mini.long(f.better)), make("p", "sub", f.who)))))),
+    make("div", "acts", named(adder("Plan a date", next.length ? "quiet" : "", "sessions", () => newDate(c.id), `plan ${c.id}`), `Plan a date of ${c.course}`),
+      mineIs?.wish && may("edit", "wishes", mineIs.wish.id) ? named(button("Stop waiting", "quiet", () => remove("wishes", mineIs.wish.id), `wish ${c.id}`), `Stop waiting for ${c.course}`) : !mineIs && !onNext && !next.some((s) => placesOf(s).left) && named(adder("I want to come", "quiet", "wishes", () => wish(c), `wish ${c.id}`), `I want to come to ${c.course}`), ...talk("courses", c)));
+}
+function drawCourses() {
+  const all = rows("courses").sort((a, b) => a.course.localeCompare(b.course));
+  $("courses-name").textContent = all.length ? count(all.length, "course") : "No courses yet";
+  $("courses").replaceChildren(...upTo("courses", all, coursePanel));
+}
+$("new-course").addEventListener("click", () => newCourse());
+
+// ---- People ----
+/** The same day some months later, or the last one of that month. */
+function later(date, months) {
+  const [y, m, d] = date.split("-").map(Number), to = new Date(y, m - 1 + months, 1, 12);
+  return dayOf(new Date(to.getFullYear(), to.getMonth(), Math.min(d, new Date(to.getFullYear(), to.getMonth() + 1, 0).getDate()), 12));
+}
+/** Everybody who came to something: the last time of each course, and until when it is good. */
+const learned = () => once("learned", () => {
+  const people = new Map();
+  for (const s of over()) for (const n of cameTo(s)) {
+    const p = people.get(low(n.who)) || { name: n.who.trim(), did: new Map() }, c = courseOf(s);
+    if (!p.did.has(s.course)) p.did.set(s.course, { n, s, name: called(s), until: c?.months > 0 ? later(dayIn(s), c.months) : "" });
+    people.set(low(n.who), p);
+  }
+  return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+});
+const runsOut = () => once("runs out", () => learned().flatMap((p) => [...p.did.values()].filter((x) => x.until && !x.n.enough && daysTo(x.until) <= 60 && !nextOf(x.s.course).some((s) => onIt(s.id, p.name))).map((x) => ({ ...x, who: p.name }))).sort((a, b) => a.until.localeCompare(b.until)));
+const untilWords = (date) => (date ? `${daysTo(date) < 0 ? "ran out" : "good until"} ${dateWords(date)}` : "");
+function dueLine(x) {
+  const next = nextOf(x.s.course), free = next.find((s) => placesOf(s).left) || next[0], c = courseOf(x.s), waits = wants(c).some((w) => same(w.who, x.who));
+  return make("li", "item", face(x.who), make("div", "grow", make("strong", "", x.who), make("p", daysTo(x.until) < 0 ? "sub bad" : "sub", line(x.name, untilWords(x.until)))),
+    free ? named(adder(`${placesOf(free).left ? "Sign up" : "Waiting list"} for ${dateWords(dayIn(free))}`, "", "signups", () => putOn(free, [x.who]), `due ${x.n.id}`), `${placesOf(free).left ? `Sign ${x.who} up` : `Put ${x.who} on the waiting list`} for ${dated(free)}`)
+      : waits ? make("span", "sub", "Waits for a date") : named(adder("Wait for a date", "", "wishes", () => { const w = add("wishes", { course: c.id, title: c.course, who: x.who }); undoToast(`${x.who} waits for a date`, () => TABLES.wishes.remove(w.id)); }, `due ${x.n.id}`), `${x.who} waits for a date of ${x.name}`),
+    named(changer("Not needed", "quiet", "signups", x.n.id, () => changeAll("signups", [[x.n.id, { enough: true }]], `${x.who} does not need ${short(x.name)} again`), `enough ${x.n.id}`), `${x.who} does not need ${x.name} again`));
+}
+function drawPeople() {
+  const due = runsOut(), find = low($("find").value), all = learned(), shown = all.filter((p) => !find || low([p.name, ...[...p.did.values()].map((x) => x.name)].join(" ")).includes(find));
+  $("due-box").hidden = !due.length;
+  $("due").replaceChildren(...upTo("due", due, dueLine));
+  $("find").hidden = all.length < 6;
+  $("people-list").replaceChildren(...upTo("people", shown, (p) => make("li", "item", face(p.name), make("div", "grow", make("strong", "", p.name), ...[...p.did.values()].map((x) => make("p", "sub", line(x.name, dateWords(dayIn(x.s)), !x.n.enough && untilWords(x.until))))))));
+  $("people-none").textContent = shown.length ? "" : all.length ? "Nobody fits what you typed." : "Everybody who came to a course stands here, with what they did and until when it is good.";
+}
+$("find").addEventListener("input", redraw);
+
+// ---- Opening, the widget and the reminders ----
+function openRecord(table, r) {
+  const s = table === "sessions" ? r : r.session && TABLES.sessions.get(r.session);
+  if (!s) return show("courses");
+  if (!isOver(s)) return showDate(s);
+  open.after = s.id;
+  show("after");
+}
+const widget = (own) => {
+  const all = own("sessions").filter((s) => !isOver(s) && !s.off).sort(inTime), yours = all.filter((s) => said(s) || isMe(s.trainer));
+  const item = (s, sub) => ({ title: called(s), subtitle: sub, time: ms(s.at), table: "sessions", record: s.id });
+  if (yours.length) return { label: "Your courses", items: yours.slice(0, 4).map((s) => item(s, isMe(s.trainer) ? `You teach ${count(placesOf(s).in.length, "person", "people")}` : s.where)) };
+  return all.length ? { label: "Next courses", items: all.slice(0, 4).map((s) => item(s, placesOf(s).left ? `${count(placesOf(s).left, "place")} free` : "Full")) } : { label: "Courses", value: "0", caption: "No dates to come" };
+};
+/** The evening before; for whoever teaches also after it, to say who came; and the morning after for whoever was there. */
+const reminders = (own) => own("sessions").filter((s) => !s.off && daysTo(dayIn(s)) >= -1).flatMap((s) => {
+  const p = placesOf(s), eve = ms(`${addDays(dayIn(s), -1)}T18:00`), next = ms(`${addDays(dayIn(s), 1)}T09:30`), teach = isMe(s.trainer);
+  return [teach ? { at: eve, text: `Tomorrow you teach ${called(s)}, ${clock(s.at)}: ${count(p.in.length, "person", "people")}` } : p.in.some((n) => isMe(n.who)) && { at: eve, text: `Tomorrow: ${line(called(s), clock(s.at), s.where)}` },
+    teach && unsaid(s).length > 0 && { at: endOf(s) + 600000, text: `Who came to ${called(s)}?` }, !teach && p.in.some((n) => isMe(n.who) && n.came !== "Not there") && !answered(s) && { at: next, text: `What did you think of ${called(s)}?` }].filter(Boolean);
+}).concat(learned().filter((p) => isMe(p.name)).flatMap((p) => [...p.did.values()].filter((x) => x.until && !x.n.enough && !x.n.demo).map((x) => ({ at: ms(`${addDays(x.until, -30)}T09:00`), text: `${x.name} is good until ${dateWords(x.until)}` }))));
+function draw() {
+  const s = open[view] && TABLES.sessions.get(open[view]);
+  mini.viewing?.(s ? "sessions" : undefined, s ? s.id : undefined);
+  ({ dates: drawDates, after: drawAfter, courses: drawCourses, people: drawPeople })[view]();
+}
+// What is over goes to the other side by itself.
+let wasOver = rows("sessions").filter(isOver).length;
+setInterval(() => { const n = rows("sessions").filter(isOver).length; if (n !== wasOver && !document.querySelector("dialog[open]")) redraw(); wasOver = n; }, 60000);
+
+// ---- Examples ----
+TABLES.courses.examples([
+  { id: "c1", course: "First aid", about: "What to do in the first minutes, with a lot of trying it out.", lead: "Mira Olsen", before: "Wear something you can kneel in.", months: 24 },
+  { id: "c2", course: "Running a good meeting", about: "A clear question, the right people, and an end on time.", lead: "Tom Reed", before: "Bring one meeting of yours that could be better." },
+  { id: "c3", course: "Spreadsheets for beginners", about: "Sums, sorting and a first chart.", lead: "Tom Reed" },
+]);
+TABLES.sessions.examples([
+  { id: "s1", course: "c1", title: "First aid", at: `${inDays(6)}T09:00`, until: "12:30", places: 6, where: "Big room", trainer: "Mira Olsen", off: false },
+  { id: "s2", course: "c2", title: "Running a good meeting", at: `${inDays(8)}T14:00`, until: "16:00", places: 4, where: "Room 2", trainer: "Tom Reed", off: false },
+  { id: "s3", course: "c1", title: "First aid", at: `${inDays(-700)}T09:00`, until: "12:30", places: 6, where: "Big room", trainer: "Mira Olsen", off: false },
+  { id: "s4", course: "c2", title: "Running a good meeting", at: `${inDays(-5)}T14:00`, until: "16:00", places: 6, where: "Room 2", trainer: "Tom Reed", off: false },
+]);
+TABLES.signups.examples([["s1", "Priya Nair"], ["s1", "Sam Okoro"], ["s1", "Leo Martins", "Comes at half past nine"], ["s2", "Noor Haddad"], ["s2", "Ana Costa"], ["s2", "Jonas Berg"], ["s2", "Mina Park"], ["s2", "Leo Martins"], ["s3", "Ana Costa", "", "Came"], ["s3", "Noor Haddad", "", "Came"], ["s4", "Priya Nair", "", "Came"], ["s4", "Sam Okoro", "", "Came"], ["s4", "Mira Olsen"]]
+  .map(([session, who, note = "", came = "Not said"], i) => ({ session, who, note, came, title: TABLES.sessions.get(session)?.title || "", state: "Coming", since: `2026-01-01T09:${two(i)}`, enough: false })));
+TABLES.feedback.examples([
+  { session: "s4", title: "Running a good meeting", who: "Priya Nair", useful: "Very useful", good: "Trying it on a real meeting of mine.", better: "", done: false },
+  { session: "s4", title: "Running a good meeting", who: "Sam Okoro", useful: "Useful", good: "", better: "More time for the exercise at the end.", done: false },
+]);
+TABLES.wishes.examples([{ course: "c3", title: "Spreadsheets for beginners", who: "Jonas Berg" }, { course: "c3", title: "Spreadsheets for beginners", who: "Mina Park" }]);
+redraw();
+</script>
+</body>
+</html>

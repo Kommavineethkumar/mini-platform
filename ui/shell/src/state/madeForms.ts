@@ -45,7 +45,7 @@ export const mayAdd = (a: Pick<AppForms, "can"> | undefined): boolean => !a?.can
 export const mayChange = (a: Pick<AppForms, "can">, f: MadeForm, me: string | undefined): boolean => !a.can || atLeast(a.can, "edit") || (a.can === "add" && f.by.id === me);
 export interface FormsHere { apps: AppForms[]; /** Every app that was read, also one that shows nothing now. */ heard: string[]; mine: MyRequest[]; /** Some of it could not be read. */ missed: boolean }
 
-const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promise<R[]> => {
+export const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promise<R[]> => {
   const out: R[] = [];
   for (let i = 0; i < all.length; i += AT_ONCE) out.push(...(await Promise.all(all.slice(i, i + AT_ONCE).map(each))));
   return out;
@@ -54,7 +54,7 @@ const some = async <T, R>(all: readonly T[], each: (x: T) => Promise<R>): Promis
 const seen = (scope: CollabScope, app: string, room: string): Promise<CoreEntry[] | null> => readTeamRoom(scope, app, room).catch((e) => { if (roomClosed(e)) return null; throw e; });
 
 /** Whether an app shares its records now, and how far this person goes with them. Null when they may not see it. */
-async function sharingOf(scope: CollabScope, app: string, key: string): Promise<{ on: boolean; can?: TeamLevel } | null> {
+export async function sharingOf(scope: CollabScope, app: string, key: string): Promise<{ on: boolean; can?: TeamLevel } | null> {
   const path = teamRoomPath(scope, app, `${key}.sharing`);
   if (!path) return null;
   try {

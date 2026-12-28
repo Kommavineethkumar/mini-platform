@@ -208,6 +208,12 @@ export function oneKind<T extends { n: number; unit?: UnitId; size?: string }>(p
   });
 }
 
+/** How many times as much `a` is as `b`: 1 kg is 2 times 500 g, and a cup 1.2 times 200 ml. Nothing when they measure different things. */
+export function timesOf(a: { n: number; unit?: UnitId }, b: { n: number; unit?: UnitId }): number | undefined {
+  const [x, y] = oneKind([a, b]).map((p) => ({ unit: p.unit, n: p.n * (p.unit ? UNITS[p.unit].factor : 1) }));
+  return x && y && y.n > 0 && sameFamily(x.unit, y.unit) ? x.n / y.n : undefined;
+}
+
 /** Several amounts of one family as one to buy: never less than asked, and only whole things of what is counted. */
 export function addUp(parts: readonly { n: number; unit?: UnitId }[]): { n: number; unit?: UnitId } {
   const first = parts[0]?.unit;
