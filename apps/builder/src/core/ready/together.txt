@@ -29,17 +29,17 @@ const addDays = (date, n) => { const d = asDate(date); d.setDate(d.getDate() + n
 const today = () => dayOf(new Date());
 const inDays = (n) => addDays(today(), n);
 const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
-const dateWords = (date) => (date ? asDate(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
+const dateWords = (date) => (date ? written(asDate(date), { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
 /** "Today", "Friday", or a date further away. */
 function nearWords(date) {
   if (!date) return "";
   const n = daysTo(date);
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
-  return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
+  return n > 1 && n < 7 ? written(asDate(date), { weekday: "long" }) : dateWords(date);
 }
 /** The same inside a sentence: "today". */
 const nearly = (date) => nearWords(date).replace(/^(Yesterday|Today|Tomorrow)$/, (w) => w.toLowerCase());
-const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-digit" }) : "");
 /** "45 min", "2 h 5 min", "3 days". */
 function lasts(minutes) {
   const m = Math.max(0, Math.round(minutes));
@@ -50,9 +50,11 @@ function lasts(minutes) {
 
 // ---- Records ----
 const SAID = JSON.parse(document.querySelector("script[data-mini-tables]").textContent);
-const rows = (table) => TABLES[table].all();
+/** While the page is drawn, a table is read once. */
+const { once, whileRead } = readsOnce();
+const rows = (table) => [...once(table, () => TABLES[table].all())];
 /** The records that belong to one: partsOf("areas", "launch", id). */
-const partsOf = (table, field, id) => rows(table).filter((r) => r[field] === id);
+const partsOf = (table, field, id) => (once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || []).slice();
 const titleOf = (table, r) => r[SAID[table].title] || `Untitled ${SAID[table].one}`;
 
 /** Adds a record. What belongs to an example is an example too. */
@@ -74,7 +76,7 @@ function remove(table, id) {
   take(table, id);
   undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
 }
-/** Changes several records with one Undo: [[id, values], ...]. */
+/** Several changes, one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said, opened) {
   const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values, opened)]);
   if (!said) return;
@@ -91,22 +93,17 @@ function takeBack(done) {
   if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
 
+/** A long list, a hundred at a time. */
+const upTo = inParts(() => redraw());
+
 // ---- People ----
 /** The teammates as Mini knows them, and everyone who is named here (WHO). */
 const teammates = () => (mini.people ? mini.people() : []);
-const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort((a, b) => a.localeCompare(b));
-const me = () => teammates().find((p) => p.me)?.name || load("me", "");
+const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort(new Intl.Collator().compare);
+const me = () => once("me", () => teammates().find((p) => p.me)?.name || load("me", ""));
 /** "Priya" and "Priya Nair" are the same person. */
 const isMe = (name) => { const [a, b] = [name, me()].map((x) => (x || "").trim().toLowerCase()); return !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)); };
-function face(name) {
-  const el = make("span", "face", name ? name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "?");
-  el.setAttribute("aria-hidden", "true");
-  el.toggleAttribute("data-me", isMe(name));
-  el.toggleAttribute("data-none", !name);
-  // Everyone keeps one colour, also when only their first name was typed.
-  el.style.setProperty("--hue", [...(name || "").trim().toLowerCase().split(/\s/)[0]].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
-  return el;
-}
+const face = (name) => faceOf(name, isMe(name));
 const person = (name, none = "Nobody yet") => make("span", "person", face(name), make("span", name ? "" : "sub", name || none));
 /** Some teammates may only look, or only add. */
 const may = (what, table, id) => mini.can?.(what, table, id) !== false;
@@ -207,14 +204,8 @@ $("editor-form").addEventListener("submit", (e) => {
     form.error(err.message);
   }
 });
-$("editor-cancel").addEventListener("click", () => $("editor").close());
+$("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
-// Escape does not throw away what was typed.
-$("editor").addEventListener("cancel", (e) => {
-  if (!form?.dirty()) return;
-  e.preventDefault();
-  form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
-});
 
 // ---- Copying as text ----
 function copyText(name, text) {
@@ -240,18 +231,10 @@ $("copy-close").addEventListener("click", () => $("copy").close());
 const TABS = [...document.querySelectorAll('[role="tab"]')];
 let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", "") : TABS[0].dataset.view;
 function show(name) { view = name; save("view", name); redraw(); }
-TABS.forEach((tab, i) => {
-  tab.addEventListener("click", () => show(tab.dataset.view));
-  tab.addEventListener("keydown", (e) => {
-    const step = { ArrowLeft: TABS.length - 1, ArrowRight: 1 }[e.key];
-    if (!step) return;
-    const next = TABS[(i + step) % TABS.length];
-    show(next.dataset.view);
-    next.focus();
-  });
-});
+tabsBy(TABS, show);
 /** Everything on screen, after every change by anybody. */
-function redraw() {
+function redraw() { whileRead(redrawAll); }
+function redrawAll() {
   const held = document.activeElement?.dataset?.key;
   for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
   for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;

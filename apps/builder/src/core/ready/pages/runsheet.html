@@ -196,7 +196,7 @@ function openEvent(id) { save("open", id); show("day"); scrollTo(0, 0); }
 function openRecord(table, r) { openEvent(table === "events" ? r.id : r.event); }
 function drawEvents() {
   const all = inOrder();
-  $("events").replaceChildren(...all.map((e) => { const n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place))), make("span", "sub", n ? count(n, "part") : "No plan yet")); }));
+  $("events").replaceChildren(...upTo("events", all, (e) => { const n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place))), make("span", "sub", n ? count(n, "part") : "No plan yet")); }));
   $("events-none").hidden = all.length > 0;
 }
 $("new").addEventListener("click", newEvent);

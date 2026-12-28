@@ -110,14 +110,15 @@ const made = (c) => (c.decision === "Open" ? "" : c.decision || "");
 // ---- Jobs and candidates ----
 const candidatesOf = (j) => partsOf("candidates", "job", j.id);
 const hiredFor = (j) => candidatesOf(j).filter((c) => made(c) === "Hired").length;
-const jobState = (j) => (j.closed ? "Closed" : hiredFor(j) >= (j.places || 1) ? "Filled" : "Open");
+const jobState = (j) => once(`job ${j.id}`, () => (j.closed ? "Closed" : hiredFor(j) >= (j.places || 1) ? "Filled" : "Open"));
 const jobsInOrder = () => rows("jobs").sort((a, b) => (jobState(a) !== "Open") - (jobState(b) !== "Open") || (a.by || "9").localeCompare(b.by || "9") || a.createdAt - b.createdAt);
 const job = () => TABLES.jobs.get(load("job", "")) || jobsInOrder()[0];
 const talksOf = (c) => partsOf("talks", "candidate", c.id).sort((a, b) => (a.at || "9").localeCompare(b.at || "9") || a.createdAt - b.createdAt);
 const nameFor = (t) => TABLES.candidates.get(t.candidate)?.name || "somebody";
 const isOver = (t) => !!t.at && +new Date(t.at) + LONG * 60000 < Date.now();
 const toneOf = (t) => (!said(t) ? "none" : SAYS.indexOf(said(t)) < 2 ? "good" : "bad");
-function answers(c) {
+function answers(c) { return once(`answers ${c.id}`, () => answersOf(c)); }
+function answersOf(c) {
   const tones = talksOf(c).map(toneOf), [yes, no, left] = ["good", "bad", "none"].map((x) => tones.filter((y) => y === x).length);
   return { all: tones.length, yes, no, left, words: line(yes && `${yes} yes`, no && `${no} no`, left && `${left} to come`) || "No interview yet" };
 }
@@ -153,7 +154,7 @@ function drawPeople() {
   $("nobody").hidden = !!c;
   $("one").hidden = !c;
   let part = "";
-  $("everybody").replaceChildren(...inOrder().flatMap((x) => {
+  $("everybody").replaceChildren(...upTo("everybody", inOrder(), (x) => {
     const shut = isClosed(x), stage = stageOf(x), head = stage !== part && make("li", "part", stage);
     part = stage;
     const el = button("", "", () => openCandidate(x), `open ${x.id}`);
@@ -266,7 +267,7 @@ function drawTodo() {
   const list = todo().filter((x) => forMe(x.who));
   $("todo-name").textContent = list.length ? `${count(list.length, "thing")} to do` : "Nothing to do";
   $("todo").replaceChildren(...(list.length
-    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", some.map((x) => {
+    ? GROUPS.map((g) => list.filter((x) => x.group === g)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", some[0].group), make("ul", "list", upTo(some[0].group, some, (x) => {
       const { group, c, t } = x, j = TABLES.jobs.get(c.job);
       return make("li", "item todo", make("div", "grow", button(titleFor(x), "press", () => openCandidate(c), `go ${(t || c).id}`), t ? whenWords(t) : make("p", "sub", line(j?.job, group === "Decide" && answers(c).words))), t ? takeTalk(t) : person(x.who, "Nobody decides yet"),
         group === GROUPS[0] ? sayButton(t, "answer") : group === "Needs a time" ? changer("Set a time", "", "talks", t.id, () => edit("talks", { id: t.id }), `time ${t.id}`) : group === "Tell them" && knowsIt(c));
@@ -276,7 +277,7 @@ function drawTodo() {
 
 // ---- Jobs, adding and opening ----
 function drawJobs() {
-  $("jobs").replaceChildren(...jobsInOrder().map((j) => {
+  $("jobs").replaceChildren(...upTo("jobs", jobsInOrder(), (j) => {
     const all = candidatesOf(j).map(stageOf);
     return make("section", "panel", make("h3", "", nameOf("jobs", j, j.job)), leadOf(j), make("p", "sub", jobWords(j)), j.looks && make("p", "note", j.looks),
       make("p", "", line(...STAGES.map((s) => [all.filter((x) => x === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s.toLowerCase().replace("int", "in int")}`)) || "Nobody yet"),

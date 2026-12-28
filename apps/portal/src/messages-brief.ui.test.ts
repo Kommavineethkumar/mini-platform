@@ -4,7 +4,7 @@
 // words back, putting aside, and what only Portal has: its own "not delivered" line, a bot's via, and a link to one message.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { forgetUnsent } from "./unsent";
 import type { Session } from "./session";
 
@@ -76,6 +76,9 @@ async function mount(params: Record<string, string> = {}) {
 
 // The screen is large: loading it is not part of any one test's time.
 beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
+// The messages ask about 28 December: the clock starts before it, so that day is ahead whenever this runs.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 12), shouldAdvanceTime: true }); });
+afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
   forgetUnsent();
   const now = Date.now(), day = 864e5;

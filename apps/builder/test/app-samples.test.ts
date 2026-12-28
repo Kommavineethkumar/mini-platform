@@ -149,6 +149,16 @@ describe("making them up", () => {
   const make = (tables: ReturnType<typeof tablesOf>, starts: Record<string, unknown[]> = {}, own: Record<string, AppRecord[]> = {}) => sampleMaker(tools)([...tables], (t) => starts[t] ?? [], (t) => own[t] ?? []);
   const declared = (t: object) => tablesOf(`<!doctype html><html><body><script type="application/json" data-mini-tables>${JSON.stringify(t)}</script></body></html>`);
 
+  it("numbers it makes up fit what the app says fits", () => {
+    const t = { people: { one: "person", title: "name", fields: { name: "text!", level: "number", seats: "number", left: "number" }, checks: { level: "1 to 4", seats: "more than 20", left: "at most 3" } } };
+    const people = make(declared(t)).people ?? [];
+    expect(people.length).toBeGreaterThan(8);
+    const of = (n: string) => people.map((r) => r[n] as number);
+    expect([...new Set(of("level"))].sort()).toEqual([1, 2, 3, 4]);
+    expect(Math.min(...of("seats"))).toBeGreaterThan(20);
+    expect(Math.max(...of("left"))).toBeLessThanOrEqual(3);
+  });
+
   it("keeps to what the app is about: names are made up for people and companies, not for plants", () => {
     const plants = declared({ plants: { one: "plant", title: "name", fields: { name: "text!", room: "text", every: "number" } }, people: { one: "person", many: "people", title: "name", fields: { name: "text!", email: "email" } } });
     const out = make(plants, { plants: [{ name: "Fern", room: "Hall", every: 3 }, { name: "Aloe", room: "Kitchen", every: 14 }] });

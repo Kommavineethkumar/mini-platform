@@ -10,7 +10,7 @@ import type { MarkdownTable } from "../markdown";
 import { rowsNow, type TableRecord, type TableRow } from "./index";
 import { keepTable } from "./keep";
 import { isReadingTable, readingTableIn } from "./model";
-import { ReadingTableCard } from "./ReadingTableCard";
+import { ReadingTableCard } from "../later";
 
 export interface ReadingTableArgs {
   on: boolean;

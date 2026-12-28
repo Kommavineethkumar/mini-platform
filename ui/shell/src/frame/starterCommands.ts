@@ -23,6 +23,7 @@ import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, pl
 import { guestsScope, openGuests } from "../state/guestsStore";
 import { canKick, openKick } from "../state/kickOffStore";
 import { canAskAbout, openAppAsks } from "../state/appAsksOpen";
+import { hasTour, showAround, TOUR_LABEL } from "../state/appTour";
 import { openPolls, shownPolls } from "../state/pollsStore";
 import { openLooks, shownLooks } from "../state/lookBackStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
@@ -46,6 +47,7 @@ STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite();
 STARTER_COMMANDS.weekRecap = () => { paletteOpen.value = false; openWeek(); };
 STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
 STARTER_COMMANDS.appAsks = () => { paletteOpen.value = false; const id = focused.peek()?.appId; if (id) openAppAsks(id); };
+STARTER_COMMANDS.appTour = () => { paletteOpen.value = false; const id = focused.peek()?.appId; if (id) showAround(id); };
 STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 // The offer after an update is a message that goes by itself: until the note is put away, it can still be opened from here.
@@ -53,6 +55,9 @@ STARTER_COMMANDS.whatsNew = () => { paletteOpen.value = false; openWhatsNew(); }
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "appAsks", title: "Report a problem or ask for a change in this app…", sub: "It goes to whoever made the app in front. See what was asked already, too",
   keywords: ["report", "problem", "bug", "wrong", "broken", "fix", "change", "suggest", "suggestion", "feedback", "request", "ask", "app", "maker", "idea"], icon: "chat", available: () => canAskAbout(appById.value.get(focused.value?.appId ?? "")),
+}, {
+  name: "appTour", title: TOUR_LABEL, sub: "A short tour of the app in front, with what you can use in it",
+  keywords: ["show me around", "tour", "guide", "help", "learn", "how", "first", "new", "start", "teach", "explain", "again", "app"], icon: "map", available: () => hasTour(appById.value.get(focused.value?.appId ?? "")),
 }, {
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,

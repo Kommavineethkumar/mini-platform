@@ -9,7 +9,7 @@ import type { CollabPeer, CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { snapshotSha } from "./app/history";
 import type { TableSpec } from "./app/records";
-import { isRecord, line, readPart, type TeamPart } from "./teamText";
+import { clearRoom, isRecord, line, readPart, slugOf, type TeamPart } from "./teamText";
 
 /** Enough to try an app with, and small beside what a room holds. */
 export const TRY_LIMITS = { records: 300, bytes: 8 * 1024, writes: 40, everyMs: 10_000 };
@@ -54,9 +54,8 @@ const size = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v))
 const flat = (v: TryValue): string => JSON.stringify(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)));
 const problem = (id: string, v: unknown): string | null => (ID.test(id) && isRecord(v) && size(v) <= TRY_LIMITS.bytes ? null : "not a trial record");
 
-const slug = (key: string): string => (key.split("~")[1] ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "app";
 /** By app and maker, so that the records stay when the maker shows a newer version. */
-const roomOf = async (key: string): Promise<string> => `team-try-${slug(key)}-${(await snapshotSha(key)).slice(0, 12)}`;
+const roomOf = async (key: string): Promise<string> => `team-try-${slugOf(key)}-${(await snapshotSha(key)).slice(0, 12)}`;
 
 type Collab = Pick<MiniCollab, "scope" | "room">;
 type Room = CollabRoom<TryValue, never>;
@@ -66,9 +65,8 @@ const open = async (collab: Collab, key: string, presence: boolean): Promise<Roo
 /** Takes the trial records of an app away with the app. */
 export async function dropTry(collab: Collab, key: string, wait: (room: Room) => Promise<void>): Promise<void> {
   const room = await open(collab, key, false);
-  try { await wait(room); await clear(room); } finally { room.close(); }
+  try { await wait(room); await clearRoom(room); } finally { room.close(); }
 }
-const clear = async (room: Room): Promise<void> => { const all = room.entries(); if (all.length) await room.batch(all.map((e) => ({ op: "del" as const, id: e.id }))); };
 
 const said = (e: unknown): Error => {
   const { collabCode, code: base } = (e ?? {}) as { collabCode?: unknown; code?: unknown }, code = String(collabCode ?? base ?? "");
@@ -161,7 +159,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
       given.delete(at);
       try { await room.remove(at); } catch (e) { throw said(e); }
     },
-    async clear() { try { await clear(room); } catch (e) { throw said(e); } },
+    async clear() { try { await clearRoom(room); } catch (e) { throw said(e); } },
     onChange(f) {
       hearing.add(f);
       return () => { hearing.delete(f); };

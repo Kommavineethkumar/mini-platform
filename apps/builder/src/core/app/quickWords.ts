@@ -337,7 +337,8 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
       values,
       name: words ? name : "",
       said: said.map(({ label, value }) => ({ label, value })),
-      missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !Object.hasOwn(values, f.name)),
+      // What a new record starts with by itself is not asked for (fieldRules.ts `startsItself`).
+      missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && (f.start === undefined || f.start === "last" || (f.type === "text" && f.start === "me")) && !Object.hasOwn(values, f.name)),
       named,
       fits: more > 0 && (own > 0 || (left === 0 && matched > 1)),
       matched,

@@ -4,7 +4,7 @@
 // and text from a record that looks like markup.
 import source from "./fixtures/blocks-app.html?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BLOCKS } from "../src/core/app/blocks";
+import { BLOCKS, COMPOSED } from "../src/core/app/blocks";
 import { checkApp } from "../src/core/app/check";
 import { blocksFor } from "../src/core/app/kit";
 import { applyStyle, DEFAULT_STYLE } from "../src/core/app/look";
@@ -356,6 +356,22 @@ describe("board", () => {
     expect($(".mk-ghost")).toBeNull();
   });
 
+  it("draws fifty cards of a long lane and a button for the next, counts them all, and shows a card moved there", () => {
+    records = Array.from({ length: 130 }, (_, i) => ({ id: `n${i}`, name: `Card ${i}`, stage: "Talking" }));
+    records.push({ id: "z", name: "Last", stage: "New" });
+    draw();
+    const talking = () => $$('[data-lane="Talking"] .mk-open').map((n) => n.textContent);
+    const more = () => $$('[data-lane="Talking"] button').find((n) => /^Show/.test(n.textContent ?? ""));
+    expect(texts(".lane .tag")).toEqual(["1", "130", "0"]);
+    expect(talking()).toHaveLength(50);
+    expect(more()?.textContent).toBe("Show 50 more of 80");
+    more()?.click();
+    expect(talking()).toHaveLength(100);
+    set('[data-id="z"] select', "Talking");
+    expect(talking()).toContain("Last");
+    expect(texts(".lane .tag")).toEqual(["0", "131", "0"]);
+  });
+
   it("shows a record whose value is no column in a lane of its own, never as moved", () => {
     records.push({ id: "3", name: "Odd", stage: "Lost" }, { id: "4", name: "Bare", stage: "" });
     draw();
@@ -393,6 +409,15 @@ describe("month", () => {
     expect(cell("24").querySelector(".mk-now")?.textContent).toBe("24, today");
     draw({ onDay: () => undefined });
     expect(cell("24").querySelector("button")?.getAttribute("aria-label")).toBe("Thursday, December 24, today, 5");
+  });
+
+  it("draws the shown month alone out of many, with what began before it and is not over", () => {
+    const many = Array.from({ length: 2000 }, (_, i) => ({ id: `o${i}`, name: `Old ${i}`, due: `2025-${String((i % 12) + 1).padStart(2, "0")}-10` }));
+    draw({ records: [...many, { id: "long", name: "Long one", due: "2025-06-10", until: "2026-12-03" }, { id: "in", name: "In it", due: "2026-12-24" }], end: "until" });
+    expect(cell("24").textContent).toContain("In it");
+    expect(cell("3").textContent).toContain("Long one");
+    expect(cell("4").textContent).not.toContain("Long one");
+    expect(host.textContent).not.toContain("Old ");
   });
 
   it("shows three on a full day and the rest behind a button that opens the day", () => {
@@ -488,6 +513,17 @@ describe("month", () => {
       expect(document.activeElement).toBe(item("i:2026-12-10:h"));
       key(document.activeElement as Element, "[");
       expect(jobs.at(-1)?.due).toBe("2026-12-09T14:30");
+    });
+
+    it("says why where the day does not fit what the table takes, and moves nothing", () => {
+      draw({ records: jobs, onMove: () => { throw Object.assign(new Error("The due cannot be before today."), { check: "due" }); } });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(texts("[data-mini-toast] span")).toEqual(["The due cannot be before today."]);
+      expect($("[data-mini-toast] button")).toBeNull();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
     });
 
     it("goes along into the next month and the next year, and back with Undo", () => {
@@ -705,6 +741,53 @@ describe("undoToast", () => {
     $("[data-mini-toast] button").focus();
     key(document.activeElement as Element, "Escape");
     expect(document.activeElement).toBe($("#save"));
+  });
+});
+
+describe("what the ready-made apps call", () => {
+  const c = () => new Function(`${COMPOSED.written}\n${COMPOSED.readsOnce}\n${COMPOSED.partsBy}\nreturn { written, readsOnce, partsBy };`)() as {
+    written(v: Date | number, how: Record<string, unknown>): string;
+    readsOnce(): { once<T>(key: string, read: () => T): T; whileRead(work: () => void): void };
+    partsBy<T>(records: T[], of: (r: T) => string): Map<string, T[]>;
+  };
+  it("writes dates and numbers as the computer does", () => {
+    const { written } = c();
+    expect(written(new Date(2026, 11, 24), { month: "long", day: "numeric" })).toBe("December 24");
+    expect([1234.5, 2, 3].map((n) => written(n, { maximumFractionDigits: 2 }))).toEqual(["1,234.5", "2", "3"]);
+    expect(written(5, { minimumFractionDigits: 2 })).toBe("5.00");
+    // What is no date is shown as before, and does not stop the page from being drawn.
+    expect(written(new Date("soon"), { month: "long" })).toBe("Invalid Date");
+  });
+  it("reads a table once while the page is drawn, and again for the next drawing, also after one that failed", () => {
+    const { once, whileRead } = c().readsOnce(), read = vi.fn(() => ["a"]);
+    whileRead(() => { once("t", read); once("t", read); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(() => whileRead(() => { once("t", read); throw new Error("no"); })).toThrow("no");
+    once("t", read);
+    once("t", read);
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+  it("puts records under what is said of them, in the order they come", () => {
+    expect([...c().partsBy(["bee", "ant", "bat"], (w) => w.charAt(0))]).toEqual([["b", ["bee", "bat"]], ["a", ["ant"]]]);
+  });
+  it("marks a person with their initials, in one colour for the first name and the whole name", () => {
+    const faceOf = new Function(`${blocksFor("faceOf();")}\nreturn faceOf;`)() as (name: string, mine?: boolean) => HTMLElement;
+    const [ana, whole, none] = [faceOf("Ana"), faceOf(" Ana  Costa Lima", true), faceOf("")];
+    expect([ana, whole, none].map((el) => el.textContent)).toEqual(["A", "AC", "?"]);
+    expect(whole.style.getPropertyValue("--hue")).toBe(ana.style.getPropertyValue("--hue"));
+    expect([ana, whole, none].map((el) => [el.hasAttribute("data-me"), el.hasAttribute("data-none")])).toEqual([[false, false], [true, false], [false, true]]);
+  });
+  it("draws a long list a hundred at a time, with a button for more at its end that keeps its key", () => {
+    const again = vi.fn();
+    const upTo = (new Function(`${blocksFor("inParts();")}\nreturn inParts;`)() as (again: () => void) => (key: string, all: number[], draw: (n: number) => HTMLElement) => HTMLElement[])(again);
+    const row = (n: number) => Object.assign(document.createElement("li"), { textContent: String(n) }), all = Array.from({ length: 230 }, (_, i) => i);
+    expect(upTo("few", all.slice(0, 100), row)).toHaveLength(100);
+    expect(upTo("few", [], row)).toEqual([]);
+    const press = (parts: HTMLElement[]) => { const more = parts.at(-1)?.querySelector("button"); more?.click(); return [parts.length - 1, more?.textContent, more?.dataset.key]; };
+    expect(press(upTo("all", all, row))).toEqual([100, "Show 100 more of 130", "more all"]);
+    expect(press(upTo("all", all, row))).toEqual([200, "Show 30 more of 30", "more all"]);
+    expect(upTo("all", all, row)).toHaveLength(230);
+    expect(again).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -25,6 +25,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`, `file`, `files`, or `worked: price times amount`, which works itself out and is never kept (`builder-worked-out.md`). `!` means it must be given. A choice left out is its first option.
+- `checks` and `defaults` (optional) say what a number, a date or a text has to fit and what a new record starts with: `builder-app-forms.md`.
 - `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
   serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
   The page, the actions, tools and jobs all refuse a second one with a sentence that names the field and the value. Two people who

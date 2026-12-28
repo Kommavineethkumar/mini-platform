@@ -71,7 +71,7 @@ const visits: ReadySpec = {
     fixes: { kind: "list", label: "To fix", about: "what still has to be fixed at every place, late ones first", table: "fixes", keep: js("(r) => !r.fixed"), search: js('(r) => [r.what, r.who, nameOf("places", r.place)]'),
       filters: { Place: js('(r) => nameOf("places", r.place)'), Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"), empty: ["Nothing to fix", "Add what you find on a visit, with who fixes it and by when."] },
     visits: { kind: "list", label: "Visits", about: "every visit, the newest first, with its result", table: "visits", search: js('(r) => [nameOf("places", r.place), r.by, r.whatISaw]'),
-      filters: { Result: js("(r) => r.result"), Place: js('(r) => nameOf("places", r.place)') }, sort: js('newestFirst("date")'), group: js('(r) => asDate(r.date).toLocaleDateString(undefined, { month: "long", year: "numeric" })'), empty: ["No visits yet", "Add one while you are there. You can take a photo with it."] },
+      filters: { Result: js("(r) => r.result"), Place: js('(r) => nameOf("places", r.place)') }, sort: js('newestFirst("date")'), group: js('(r) => written(asDate(r.date), { month: "long", year: "numeric" })'), empty: ["No visits yet", "Add one while you are there. You can take a photo with it."] },
     places: { kind: "list", label: "Places", cards: true, about: "each place with its last visit, and when the next one is due", table: "places", search: js("(r) => [r.place, r.address, r.contact]"), sort: js('byName("place")'), empty: ["No places yet", "Add a building, a garden, a machine or a shop you look after."] },
   },
   show: {
