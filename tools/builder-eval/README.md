@@ -48,6 +48,8 @@ node tools/builder-eval/use.mjs app.html           # add, reopen, change, search
 node tools/builder-eval/use.mjs --ready            # the same for every ready-made app Builder ships
 node tools/builder-eval/ease.mjs app.html          # with a keyboard and a screen reader in mind, and its colours (--ready, --fix)
 node tools/builder-eval/ease.mjs --clear app.html  # with nothing in it, a search without a result, a slow website, and for a person who may only look
+node tools/builder-eval/big.mjs app.html           # how long opening, searching, filtering and changing take with 5,000 records in every table
+node tools/builder-eval/big.mjs --ready desk rota  # the same for these ready-made apps, or for all of them with no names
 node tools/builder-eval/compare.mjs base-1 try-x   # two labels side by side, with their scores
 ```
 
