@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Made apps in a small window and with larger text (docs/design/builder-room.md).
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { appKitCss } from "../src/core/app/kit";
 import { ROOM_CSS } from "../src/core/app/kitRoom";
@@ -95,5 +96,15 @@ describe("with larger text the breakpoints come sooner", () => {
     root.style.setProperty("--text-scale", "0.9");
     await settle();
     expect(queries()[0]).toContain("700px");
+  });
+});
+
+describe("what Mini adds to a made app", () => {
+  // These carry their own styles into the page, and an app may not have Mini's type sizes.
+  const app = "../src/core/app/", sdk = "../../../sdk/js/src/";
+  it.each([`${sdk}teamBar.ts`, `${sdk}teamPastView.ts`, ...["saving", "press", "fileView", "sampleRecords", "sharedRecords", "sharedRecordLinks", "openRecord", "news", "reach"].map((f) => `${app}${f}.ts`)])("%s writes every text size as a multiple of the text size", (file) => {
+    const sizes = readFileSync(new URL(file, import.meta.url), "utf8").match(/font(?:-size)?:\s*[^;"'}]*\dpx[^;"'}]*/g) ?? [];
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(sizes.filter((size) => !size.includes("--text-scale"))).toEqual([]);
   });
 });
