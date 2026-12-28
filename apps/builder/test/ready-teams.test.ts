@@ -540,4 +540,22 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#hired")).toBe("");
     });
   });
+  it("does not go on saying that something is yours when somebody else was first", async () => {
+    const { win, close } = await openApp(composePage(support).html.replace("const WAITS =", "window.kept = TABLES;\nconst WAITS ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      type Kept = { add(v: object): { id: string }; update(id: string, v: object): void };
+      const { requests } = (win as unknown as { kept: Record<string, Kept> }).kept, by = hands(win);
+      const made = requests.add({ title: "The login loops", from: "Ana Costa", came: `${day(0)}T09:00` });
+      const line = () => win.document.querySelector("[data-mini-toast]")?.textContent ?? "";
+      await drawn();
+      (win.document.querySelector("#asks button") as unknown as HTMLElement).click(); await drawn();
+      await by.press("Take it: The login loops. Nobody has it yet"); await drawn(); await drawn();
+      expect(line()).toContain("Yours: The login loops");
+      requests.update(made.id, { urgent: true }); await drawn();
+      expect(line()).toContain("Yours: The login loops");
+      requests.update(made.id, { who: "Ben Hall" }); await drawn();
+      expect(line()).toBe("");
+      expect(by.text("#one-line")).toContain("Ben Hall");
+    } finally { await close(); }
+  });
 });
