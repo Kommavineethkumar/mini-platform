@@ -19,7 +19,7 @@ import { beforeText, KEEP_MAX_TOKENS, keepText, lostText } from "./keepPrompt";
 import { type Lost, lostBetween, lostForPeople } from "./kept";
 import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
-import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, parseStyle, readStyle, type Style } from "./look";
+import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, parseStyle, readStyle, type Style, styleWritten } from "./look";
 import { QUIET_MS, triesMade } from "./noAnswer";
 import { appSites, deriveCaps } from "./permissions";
 import {
@@ -464,6 +464,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const draws = read.candidate.draws ?? [];
     // A new look keeps the layout: another one needs another page, which only a plan brings (`pageText`).
     if (previous && style && read.candidate.look) style = { ...parseStyle(read.candidate.look, style), layout: style.layout };
+    else if (previous && style && !newPage) style = { ...styleWritten(read.candidate.html, style), layout: style.layout };
     if (passed && (await passed)) triesOf.set(request, tryLines(brief ?? ""));
 
     // Sanitise, check and smoke-run; errors get up to two repair turns.

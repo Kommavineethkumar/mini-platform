@@ -328,9 +328,9 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
       )}
       {/* A change that took away more than it was asked to says so, once it is there to be seen. */}
       {turn.gone?.length && !undone ? (
-        <p class="bd-turn-where muted small">
+        <p class="bd-turn-where bd-turn-gone muted small">
           <span>This change also took away {andList(turn.gone)}.</span>
-          {onPutBack && <Button kind="ghost" size="sm" onClick={onPutBack} disabled={running} title="Writes the ask in the box for you to send">Put it back</Button>}
+          {onPutBack && <Button kind="ghost" size="sm" onClick={onPutBack} disabled={running} title="Writes the ask in the box for you to send">{turn.gone.length > 1 ? "Put them back" : "Put it back"}</Button>}
         </p>
       ) : null}
       <PlanView plan={turn.plan} />
