@@ -244,7 +244,7 @@ function drawNow() {
 function drawHelps(i) {
   const all = partsOf("helps", "incident", i.id), join = () => edit("helps", { given: { incident: i.id, who: me() }, title: "I can help", why: "Say what you look at, so that nobody does it twice." });
   $("helps").replaceChildren(...[all.length && make("span", "sub", "Also on it"), ...all.map((h) => make("span", "person", face(h.who), nameOf("helps", h, line(h.who, h.doing)))),
-    !isOver(i) && !isMe(i.lead) && !all.some((h) => isMe(h.who)) && adder("I can help", "quiet", "helps", join, "help")].filter(Boolean));
+    !isOver(i) && !isMe(i.lead) && !all.some((h) => isMe(h.who)) && adder("I can help", "", "helps", join, "help")].filter(Boolean));
 }
 
 /** What was learned, once it is over. What is decided there goes under To do after. */
