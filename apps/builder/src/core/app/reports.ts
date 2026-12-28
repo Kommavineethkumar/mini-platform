@@ -409,7 +409,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const main_ = numbers.find((f) => f.works && !mean(f)) ?? numbers.find((f) => !mean(f)) ?? numbers[0];
       const sum: Pick<ReportPart, "of" | "average"> = main_ ? { of: main_.name, ...(mean(main_) ? { average: true as const } : {}) } : {};
       // Amounts of more than one currency: a figure for each of the most used, and what is split otherwise is counted.
-      const money = main_ && isMoney(main_) && !mean(main_) ? moneyIn(t) : undefined;
+      const coin = moneyIn(t);
+      const money = main_ && isMoney(main_) && !mean(main_) ? coin : undefined;
       const used = money ? valuesOf(t, money.name, rowsOf).filter((x) => x.is && rows.some((r) => String(r[money.name] ?? "").trim().toLowerCase() === x.is && typeof r[main_?.name ?? ""] === "number")) : [];
       const apart = used.length > 1 ? money : undefined;
       if (apart) for (const x of used.slice(0, 3)) figures.push({ table, ...sum, look: "figure", only: { field: apart.name, is: x.is } });
@@ -418,7 +419,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       // How often a record comes back is no kind of it.
       const kinds = t.fields.filter((f) => f.type === "choice" && !f.repeat);
       const kind = kinds.find((f) => /status|stage|state/i.test(f.name)) ?? kinds[0];
-      const other = apart && apart !== kind ? apart : kinds.find((f) => f !== kind) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
+      const other = apart && apart !== kind ? apart : kinds.find((f) => f !== kind && f !== coin) ?? (kind ? undefined : t.fields.find((f) => ["yesno", "list"].includes(f.type)));
       const link = t.fields.find((f) => ["link", "record"].includes(f.type) && rows.some((r) => r[f.name]));
       const day = ownDay(t, rows as unknown as AppRecord[]);
       const days = new Set(rows.map((r) => dayIn(r as unknown as AppRecord, day)).filter(Boolean));
