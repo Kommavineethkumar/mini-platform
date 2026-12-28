@@ -670,7 +670,7 @@
       {
         "id": "com.acme.tasks.customers.list.v1",
         "title": "List customers in Tasks",
-        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match.",
+        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
@@ -793,7 +793,7 @@
       {
         "id": "com.acme.tasks.customers.add.v1",
         "title": "Add a customer to Tasks",
-        "description": "Keeps a new customer in Tasks. It shows there at once.",
+        "description": "Keeps a new customer in Tasks. It shows there at once. When the customers are shared with the workspace, com.acme.tasks.customers.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -870,7 +870,7 @@
       {
         "id": "com.acme.tasks.customers.update.v1",
         "title": "Change a customer in Tasks",
-        "description": "Changes the fields given and leaves the rest of the customer as it is.",
+        "description": "Changes the fields given and leaves the rest of the customer as it is. When the customers are shared with the workspace, com.acme.tasks.customers.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -1093,7 +1093,7 @@
       {
         "id": "com.acme.tasks.orders.list.v1",
         "title": "List orders in Tasks",
-        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match.",
+        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match. When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.",
         "input": {
           "type": "object",
           "properties": {
@@ -1213,7 +1213,7 @@
       {
         "id": "com.acme.tasks.orders.add.v1",
         "title": "Add an order to Tasks",
-        "description": "Keeps a new order in Tasks. It shows there at once.",
+        "description": "Keeps a new order in Tasks. It shows there at once. When the orders are shared with the workspace, com.acme.tasks.orders.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
@@ -1280,7 +1280,7 @@
       {
         "id": "com.acme.tasks.orders.update.v1",
         "title": "Change an order in Tasks",
-        "description": "Changes the fields given and leaves the rest of the order as it is.",
+        "description": "Changes the fields given and leaves the rest of the order as it is. When the orders are shared with the workspace, com.acme.tasks.orders.change-shared.v1 does it.",
         "input": {
           "type": "object",
           "properties": {
