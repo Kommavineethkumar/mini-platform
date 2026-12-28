@@ -715,9 +715,11 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
-        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts): five of those in a row
-        // would have Mini pause the app's other jobs too.
-        if ((held || (err as { chosen?: unknown } | null)?.chosen === true) && why) return { ok: false, text };
+        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts, or Mini's own page), nor another
+        // app they turned off or removed: five of those in a row would have Mini pause the app's other jobs too.
+        const said = err as { chosen?: unknown; detail?: { reason?: unknown } | null } | null;
+        const theirs = said?.chosen === true || ["not_let", "said_no", "not_allowed_yet", "app_off", "app_missing"].includes(String(said?.detail?.reason));
+        if ((held || theirs) && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };

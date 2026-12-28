@@ -49,7 +49,7 @@ function typed<F extends SharedFields>(set: SharedSet<F>, a: Raw): SharedDataAns
 }
 const why = (e: unknown): SharedProblem => {
   const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason, code = (e as { code?: unknown } | null)?.code;
-  return reason === "not_offered" ? "not_offered" : reason === "said_no" || reason === "not_allowed_yet" || code === "request_denied" ? "said_no" : "failed";
+  return ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(String(reason)) ? "not_offered" : reason === "said_no" || reason === "not_let" || reason === "not_allowed_yet" || code === "request_denied" ? "said_no" : "failed";
 };
 const words = (e: unknown): string => (e instanceof Error && e.message ? e.message : "The data could not be read.");
 

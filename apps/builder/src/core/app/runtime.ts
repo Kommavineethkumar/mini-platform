@@ -610,7 +610,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                   if (over) return;
                   const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
                   const code = (e as { code?: unknown } | null)?.code;
-                  onProblem?.(msg, code === "request_denied" ? "said_no" : fallbackWhy);
+                  const reason = String((e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason);
+                  onProblem?.(msg, code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : reason === "not_offered" ? reason : fallbackWhy);
                 };
                 const refresh = async () => {
                   const mine = ++turn;

@@ -616,7 +616,8 @@ function bootSharedData(win: Window & { __mb?: unknown }, cfg: { maxWatch: numbe
         if (over) return;
         const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
         const code = (e as { code?: unknown } | null)?.code;
-        const why = code === "request_denied" ? "said_no" : fallbackWhy;
+        const reason = String((e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason);
+        const why = code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(reason) ? "not_offered" : fallbackWhy;
         onProblem?.(msg, why);
       };
       const refresh = async () => {
