@@ -312,9 +312,24 @@ function redactForApp(ev: MiniEvent): MiniEvent {
   return out;
 }
 
+/** `<key>.t-<table>`: the room a made app shares the records of one table in (sdk/types/recordLinks.ts). */
+const RECORDS_ROOM = /^([a-z0-9][a-z0-9.-]{1,99})\/[a-z0-9]{2,16}\.t-([a-z][a-z0-9_]{0,39})$/;
+/**
+ * `records.changed`, for Mini's own apps that show what a made app shares: which app and which table, so that they read it again the way
+ * they read it before. Never what changed or who changed it.
+ */
+function tellRecordsChanged(ev: MiniEvent) {
+  if (ev.type !== "portal.collab.ops") return;
+  const at = RECORDS_ROOM.exec(String((ev.target as { id?: unknown } | undefined)?.id ?? ""));
+  if (!at) return;
+  const event = { type: "records.changed", at: ev.at, app: at[1], table: at[2] };
+  for (const c of frames.values()) if (c.ready && c.appId.startsWith("dev.mini.") && c.eventSubs.has(event.type)) post(c, { type: "host.event", event });
+}
+
 /** Forward a host event from the shell's single WebSocket to every subscribed, authorised app frame. */
 export function forwardHostEvent(ev: MiniEvent) {
   notePageOwner(ev);
+  tellRecordsChanged(ev);
   let redacted: MiniEvent | null = null;
   for (const c of frames.values()) {
     if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;
