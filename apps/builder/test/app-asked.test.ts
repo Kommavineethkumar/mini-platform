@@ -140,7 +140,7 @@ describe("taking back what an action changed", () => {
     const old = await m.run("deals.update", { id: "A", value: 3 });
     vi.advanceTimersByTime(ASKED_LIMITS.keep + 1000);
     await expect(m.undo(old)).rejects.toThrow("cannot be taken back any more");
-    for (const name of ["nobodysaid1", "../tb:deals:x", "", 5]) await expect(m.run("records.undo", { change: name })).rejects.toThrow("cannot be taken back any more");
+    for (const name of ["nobodysaid1", "../tb:deals:x", "", 5]) await expect(m.run("records.undo", { changeId: name })).rejects.toThrow("cannot be taken back any more");
     expect(m.records("deals").find((r) => r.name === "A")).toMatchObject({ value: 3 });
   });
 

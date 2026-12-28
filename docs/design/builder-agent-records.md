@@ -41,6 +41,7 @@ answer has an **Undo**, a notice has one, and "put that back" works a day later.
 - A record that was changed since is left as it is, and the answer says how many were.
 - Shared records have no such button: their history is with the Portal. Their actions answer `before`, the fields as they were, so the
   Agent can offer to set them back, which asks like any other change.
+- The question before a change says "Can be undone, for a day" (`card.undo` in the manifest), and for shared records that the old values can be set again.
 - It took the place of `<app>.launcher.undo.v1`, which only took back an add from the launcher.
 
 ## The question Mini asks

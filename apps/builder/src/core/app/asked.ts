@@ -64,7 +64,7 @@ export function undoManifestAction(ns: string, app: string): Record<string, unkn
     id: recordUndoId(ns),
     title: `Undo a change to the records of ${app}`,
     description: `Use this when the person wants a change taken back that was just made to the records of ${app}. The add, change, remove and bring-in actions answer with the input, as "undo". For a day, and never over a later change.`,
-    input: { type: "object", properties: { change: { type: "string", pattern: "^[a-z0-9]{8,40}$", description: "Which change, from the \"undo\" of its answer" } }, required: ["change"], additionalProperties: false },
+    input: { type: "object", properties: { changeId: { type: "string", pattern: "^[a-z0-9]{8,40}$", description: "Which change, from the \"undo\" of its answer" } }, required: ["changeId"], additionalProperties: false },
     output: { type: "object", properties: { restored: { type: "integer", description: "Records that are as they were before" }, leftCount: { type: "integer", description: "Records left alone, because they were changed since" }, message: { type: "string" } } },
     sideEffect: "local",
     handler: "worker",
@@ -167,13 +167,13 @@ export function recordUndo(cfg: RecordWorkerConfig, tools: Tools, makeStore: typ
         const kept = ((await ctx.cap("storage.kv", "list", { prefix: cfg.undone })) as { keys?: string[] } | null)?.keys ?? [];
         const old = kept.map((k) => k.slice(cfg.undone.length)).sort((a, b) => madeAt(b) - madeAt(a)).filter((k, i) => i >= limits.changes || Date.now() - madeAt(k) > limits.keep);
         if (old.length) await ctx.cap("storage.kv", "deleteMany", { keys: old.map((k) => cfg.undone + k) });
-        return { undo: { action: cfg.undo, input: { change: id }, title: tools.text(title, 80, false) } };
+        return { undo: { action: cfg.undo, input: { changeId: id }, title: tools.text(title, 80, false) } };
       } catch {
         return {};
       }
     },
     async run(input: unknown, ctx: WorkerCtx): Promise<unknown> {
-      const change = String((input && typeof input === "object" ? (input as { change?: unknown }).change : "") ?? "");
+      const change = String((input && typeof input === "object" ? (input as { changeId?: unknown }).changeId : "") ?? "");
       const key = `${cfg.undone}${change}`;
       const kept = (/^[a-z0-9]{8,40}$/.test(change) ? await get(ctx, key) : null) as { table?: unknown; parts?: Part[] } | null;
       const t = cfg.tables.find((o) => o.name === kept?.table);

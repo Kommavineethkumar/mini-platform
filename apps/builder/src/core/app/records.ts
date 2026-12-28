@@ -2409,6 +2409,11 @@ function listInput(tables: readonly TableSpec[], t: TableSpec, shares: boolean):
   return { type: "object", properties: { ...askedInput(t, shares), ...properties }, additionalProperties: false };
 }
 
+/** What the question before a change says about taking it back (`ActionDef.card`): for the person's own records Undo does it, for a day. */
+const UNDOABLE = { card: { undo: { state: "undoable", note: "For a day", windowMs: 86_400_000 } } };
+/** For shared ones the answer has the old values, so that they can be set again. It costs nothing, which Mini can't see by itself. */
+const SETS_BACK = { card: { undo: { state: "partly", note: "The old values can be set again" }, cost: { free: true } } };
+
 /** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
 export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[], team?: string): Record<string, unknown>[] {
   return [...tables.flatMap((t) => {
@@ -2437,6 +2442,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         output: { type: "object", properties: { item: record, undo: undoOutput } },
         // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
         sideEffect: "local",
+        ...UNDOABLE,
         handler: "worker",
       },
       {
@@ -2446,6 +2452,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record, undo: undoOutput } },
         sideEffect: "local",
+        ...UNDOABLE,
         handler: "worker",
       },
       {
@@ -2455,6 +2462,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         input: { type: "object", properties: { id: which }, required: ["id"], additionalProperties: false },
         output: { type: "object", properties: { removed: record, undo: undoOutput } },
         sideEffect: "destructive",
+        ...UNDOABLE,
         handler: "worker",
       },
       {
@@ -2474,6 +2482,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         },
         output: { type: "object", properties: { added: { type: "integer" }, updated: { type: "integer" }, skipped: { type: "integer", description: "Already here with the same values" }, problems: { type: "array", items: { type: "object", properties: { row: { type: "integer", description: "Its place in the list, from 1" }, message: { type: "string" } } } }, undo: undoOutput } },
         sideEffect: "local",
+        ...UNDOABLE,
         handler: "worker",
       },
     ];
@@ -2502,6 +2511,7 @@ export function sharedManifestActions(ns: string, app: string, tables: readonly 
         // `x-shared`: the key of the app's shared rooms. Mini's own views over several apps find its records by it (CONTRACT § 5).
         output: { type: "object", "x-shared": key, properties: { item: record, before: beforeOutput } },
         sideEffect: "external",
+        ...SETS_BACK,
         handler: "ui",
         view: "main",
       },
@@ -2517,6 +2527,7 @@ export function sharedManifestActions(ns: string, app: string, tables: readonly 
         },
         output: { type: "object", "x-shared": key, properties: { changed: { type: "integer" }, added: { type: "integer" }, leftCount: { type: "integer", description: "Left as they were" }, problems: { type: "array", items: { type: "object", properties: { row: { type: "integer", description: "Its place in the list, from 1" }, message: { type: "string" } } } }, before: { type: "array", items: beforeOutput }, addedIds: { type: "array", items: { type: "string" } } } },
         sideEffect: "external",
+        ...SETS_BACK,
         handler: "ui",
         view: "main",
       },
