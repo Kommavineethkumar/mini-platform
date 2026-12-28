@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { addFront, addSheet, closeAdd, placesHere } from "../../state/addOpen";
-import type { AddPlace } from "../../state/addPlacesModel";
+import { placeKey, type AddPlace } from "../../state/addPlacesModel";
 import { apps, contexts, paletteOpen, paletteSeed } from "../../state/store";
 import { paletteSession } from "../../state/desktopBridge";
 import { launcherSettings } from "../../state/launcherSettings";
@@ -38,7 +38,7 @@ beforeEach(async () => {
   launcherSettings.value = NO_LAUNCHER_SETTINGS; paletteSession.value = { shown: false, locked: false, seq: 0 };
   apps.value = [{ id: ID, scope: { kind: "user", id: "u" }, version: "1.0.0", enabled: true, manifest: M }] as never;
   contexts.value = { active: { account: "acc", org: "org", workspace: "ws" }, local: [], accounts: [{ id: "acc", status: "online", user: { id: "u", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "ws", name: "Studio", role: "member", projects: [] }] }] }] } as never;
-  placesHere.value = { id: addFront().id, places: [LOANS], missed: false, kept: new Set() } as never;
+  placesHere.value = { id: addFront()?.id ?? "", places: [LOANS], missed: false, kept: new Set() };
   root = document.createElement("div"); document.body.appendChild(root);
   paletteOpen.value = true; await act(async () => { render(h(Palette, {}), root); }); await flush();
 });
@@ -59,4 +59,8 @@ it("the app's own row opens that form where the workspace keeps the list", async
 it("and the app's own form where the list is the person's", async () => {
   kept.byTeam = false; await type("a loan"); await enter();
   expect(root.querySelector('[data-place="form"] input')).toBeTruthy(); expect(addSheet.value).toBeNull();
+});
+it("leaves the app's own row out for somebody who may not add there", async () => {
+  await act(async () => { placesHere.value = { id: addFront()?.id ?? "", places: [], missed: false, kept: new Set([placeKey(ID, "loans")]) }; });
+  await type("add a loan"); expect(rows().filter((r) => r.includes("Add a loan"))).toEqual([]);
 });

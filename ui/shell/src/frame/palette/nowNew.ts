@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from "preact/hooks";
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
-import type { PaletteItem } from "../../state/rank";
+import { titleMatch, type PaletteItem } from "../../state/rank";
 import { activeWorkspaceId, apps, appById, contexts, isRuntimeWindow, phoneMode } from "../../state/store";
 import type { RowAction } from "../picker/Actions";
 import type { Place } from "../picker/Place";
@@ -13,7 +13,7 @@ import { mayMake, newLabel } from "../../state/teamWrites";
 import { openAdd, placesNow, placesTurn, wantPlaces } from "../../state/addOpen";
 import { activeTeamScope } from "../../state/itemDiscussions";
 import { MAKE_MORE_ID, NOTES, makeItems, makeOf, makeVerb, newPath, placeMake, wantsPlaces, type MakePick } from "./make";
-import { whereLine } from "../../state/addPlacesModel";
+import { isAddRow, rowKept, whereLine } from "../../state/addPlacesModel";
 import { goTo, openRowActions, openViews } from "./openNowLive";
 import { openNowItems, openOf, placeOpenNow, type OpenView } from "./openNow";
 import { quickOf } from "./quickAdd";
@@ -36,7 +36,7 @@ export function useNowNew(o: { on: boolean; standalone: boolean; q: string; acti
   const mine = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value), folder = !mine || !!mine.folder;
   const all = moreFor.value === o.q, here = apps.value, phone = phoneMode.value;
   // Where the person may add to the list of an app somebody made: asked for once the line could be about one.
-  const wants = o.on && wantsPlaces(o.q), turn = placesTurn.value, places = wants ? placesNow() : null, team = activeTeamScope.value?.label.workspace;
+  const wants = o.on && (wantsPlaces(o.q) || (o.q.trim().length > 1 && o.all.some((i) => isAddRow(i.id) && titleMatch(o.q, i.title) > 1))), turn = placesTurn.value, places = placesNow(), team = activeTeamScope.value?.label.workspace;
   useEffect(() => { if (wants) void wantPlaces(); }, [wants, turn]);
   const made = useMemo(() => makeItems(o.on ? o.q : "", {
     actions: o.actions, app, now: Date.now(), usage: o.usage, folder, workspace: !isRuntimeWindow, newNote: mayMake(NOTES),
@@ -44,7 +44,9 @@ export function useNowNew(o: { on: boolean; standalone: boolean; q: string; acti
     row: (id) => o.all.find((i) => i.id === id),
     others: here.flatMap((a) => { const label = app(a.id) ? newLabel(a) : null; return label ? [{ appId: a.id, app: a.manifest.name, label }] : []; }),
   }, o.quick.map((i) => quickOf(i)?.quick.kind ?? ""), all), [o.on, o.q, o.actions, o.all, o.usage, o.quick, all, here, phone, folder, places, team]);
-  return useCallback((groups) => placeMake(placeOpenNow(groups, made.items.length ? [] : open, o.q), made, o.q), [open, made, o.q]);
+  // An app's own "Add a loan" is no offer to somebody who may not add there.
+  const kept = places?.kept, addable = useCallback((groups: PaletteGroup[]) => (kept?.size ? groups.map((g) => ({ ...g, items: g.items.filter((i) => !rowKept(kept, i.id)) })).filter((g) => g.items.length) : groups), [kept]);
+  return useCallback((groups) => placeMake(placeOpenNow(addable(groups), made.items.length ? [] : open, o.q), made, o.q), [open, made, o.q, addable]);
 }
 
 /** What Return does with one of these rows, for the foot; null for any other row. */

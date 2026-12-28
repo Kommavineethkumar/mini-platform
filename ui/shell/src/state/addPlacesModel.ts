@@ -19,6 +19,11 @@ export const placeKey = (app: string, table: string): string => `${app} ${table}
 export const keyOf = (p: Pick<AddPlace, "table">): string => placeKey(p.table.appId, p.table.table);
 export const findPlace = (places: readonly AddPlace[], app: string, table: string): AddPlace | undefined => places.find((p) => p.table.appId === app && p.table.table === table);
 
+/** An app's own command that adds to one list, by its row in the launcher. The app was packaged for everyone and cannot know who may add there. */
+const ADD_ROW = /(?:^|:)launch:([^/]+)\/add-(.+)$/;
+export const isAddRow = (row: string): boolean => ADD_ROW.test(row);
+export const rowKept = (kept: ReadonlySet<string>, row: string): boolean => { const m = kept.size ? ADD_ROW.exec(row) : null; return !!m && kept.has(placeKey(m[1] ?? "", m[2] ?? "")); };
+
 /** A field that only the app's own page can fill is not asked for here. */
 const formable = (t: MadeTable, team: string): SharedTable => ({ ...t, team, fields: t.fields.filter((f) => !f.fixed) });
 const OWN = "own";
@@ -55,5 +60,8 @@ export function addForm(p: AddPlace, all: boolean): { form: MadeForm; more: bool
 }
 /** What the app's own add action takes for these answers: a field with nothing in it is left out. `who`: whoever adds it. */
 export const addInput = (form: MadeForm, answers: Answers, who: string): Record<string, unknown> => Object.fromEntries(Object.entries(answerFields(form, answers, who)).filter(([, v]) => v !== ""));
-/** The answers a form begins with: the name that was typed. */
-export const begun = (p: AddPlace, name: string | undefined): Answers => (name?.trim() ? { [p.table.title]: oneLine(name, 500) } : {});
+/** The answers a form begins with: the name that was typed, and for a choice nobody has to make the first one, which the app gives a new record too. */
+export const begun = (p: AddPlace, name: string | undefined): Answers => ({
+  ...Object.fromEntries(p.table.fields.flatMap((f) => (f.type === "choice" && f.options?.[0] && f.name !== p.table.title && !p.table.required?.includes(f.name) ? [[f.name, f.options[0]]] : []))),
+  ...(name?.trim() ? { [p.table.title]: oneLine(name, 500) } : {}),
+});

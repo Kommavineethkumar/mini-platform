@@ -56,6 +56,8 @@ export async function lookQuick(): Promise<void> {
   if (!front) return;
   if (known?.id === front.id && !known.missed) { await readHere(); return; }
   const tables = await tablesHere();
+  // Somebody who may not write here has only the lists that are their own, and only the workspace can say which those are.
+  if (!front.personal && !front.scope?.capabilities.canWrite && mayHavePlaces(tables, null)) { await readHere(); return; }
   if (same(addFront(), front)) mayAddHere.value = mayHavePlaces(tables, front.scope, front.personal);
 }
 /** Whether the workspace in front keeps this list: the app's own form would only say that it does. No answer counts as yes, so that the dialog says why. */

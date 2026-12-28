@@ -193,6 +193,9 @@ const NOTHING: Made = { items: [], named: false, twins: new Set() };
 export function makeItems(typed: string, here: MakeHere, quick: readonly string[], all: boolean): Made {
   const fresh = readNew(typed), rest = fresh ?? readAdd(typed);
   if (rest === null) return NOTHING;
+  // "Add to an app": the command says exactly that, and stands below rows that take any words otherwise.
+  const any = fresh === null && /^to\s+(?:an?\s+)?app$/i.test(rest) ? here.row("command:made.add") : undefined;
+  if (any) return { items: [any], named: false, twins: new Set([any.id]) };
   const makers = fresh === null ? placesOf(here) : [...MAKERS, ...othersOf(here), ...placesOf(here)];
   const of = (m: Maker, name: string) => { const item = m.item(name, here); return item ? [{ m, item }] : []; };
   let found: { m: Maker; item: PaletteItem }[], named = false;

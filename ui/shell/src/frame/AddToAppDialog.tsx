@@ -74,6 +74,8 @@ function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; n
     (name?.trim() ? at[1] ?? at[0] : at[0])?.focus();
     return () => { live.current = false; };
   }, []);
+  const says = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (away || error) says.current?.scrollIntoView?.({ block: "nearest" }); }, [away, error]);
   const wrong = madeAnswerProblems(form, answers, dayOf(Date.now()));
   const add = async () => {
     if (busy) return;
@@ -86,16 +88,22 @@ function Fill({ it, place, name, many, onBack }: { it: AddAt; place: AddPlace; n
     setBusy(false);
     if (r.away) setAway(true); else setError(r.why);
   };
+  // Return adds it from a line of text, and with Mod held from anywhere: a quick add should not need the mouse.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.isComposing || e.defaultPrevented || !((e.metaKey || e.ctrlKey) || (e.target instanceof HTMLInputElement && ["text", "number", "email", "url", "tel"].includes(e.target.type)))) return;
+    e.preventDefault(); if (!e.repeat) void add();
+  };
   const typed = Object.values(answers).some((v) => v.trim()) && JSON.stringify(answers) !== JSON.stringify(start.current) ? answers : undefined;
   return (
     <Dialog title={`Add ${aOne(t.one)}`} width={520} onClose={closeAdd} typed={busy ? undefined : typed}
       footer={<>{many && <Button disabled={busy} onClick={onBack}>Back</Button>}<span class="grow" /><Button kind="primary" busy={busy} onClick={() => void add()}>Add to {t.app}</Button></>}>
-      <div ref={box} class="mf">
+      <div ref={box} class="mf" onKeyDown={onKey}>
         <p class="mf-seen" data-tells><Icon name={team ? "users" : "lock"} size={14} /><span>{team ? `Goes to ${t.app} in ${workspace ?? "your workspace"}. Everyone who can see the ${t.many} there sees it, with your name.` : `Goes to ${t.app}${workspace ? ` in ${workspace}` : ""}. Only you see it.`}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><Ask scope={scope} form={form} ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} disabled={busy} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} {...(team ? {} : { picks: (q) => ownPicks(place, q) })} /></div>)}
         {more && !all && <div><Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => setAll(true)}>More to fill in</Button></div>}
-        {away && <Banner tone="warn" icon="cloudoff" action={<Button size="sm" onClick={() => void add()}>Try again</Button>}>Mini could not reach your team, so nothing was added yet. What you wrote is still here.</Banner>}
-        <ErrorNote error={error} />
+        {/* The button is under a form that scrolls: what it answers is brought to the eye. */}
+        <div ref={says}>{away && <Banner tone="warn" icon="cloudoff" action={<Button size="sm" onClick={() => void add()}>Try again</Button>}>Mini could not reach your team, so nothing was added yet. What you wrote is still here.</Banner>}
+        <ErrorNote error={error} /></div>
       </div>
     </Dialog>
   );

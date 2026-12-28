@@ -176,6 +176,12 @@ describe("adding to a list the workspace keeps", () => {
     await open(); expect(dialog()).toBeTruthy();
     await at("u_priya", { ws: "ws" }); expect(addSheet.value).toBeNull();
   });
+  it("adds it with Return from a line of text, and only once while the key is held", async () => {
+    await fill(); await type("Borrower", "Sam");
+    const press = (repeat: boolean) => act(async () => { input("Borrower").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat })); });
+    await press(true); await flush(); expect(loans()).toEqual([]);
+    await press(false); await flush(); expect(loans()).toHaveLength(1);
+  });
   it("asks for what every record needs, and for the rest only when it is wanted", async () => {
     await at("u_priya"); await open({ app: APP, table: "loans" });
     expect(words()).not.toContain("Status"); await click(button("Add to Equipment"));
@@ -231,6 +237,11 @@ describe("the ways in", () => {
     expect(madePaletteCommands().map((c) => c.title)).toEqual(["Made in Studio", "Add to an app…"]);
     await act(async () => { expect(runMadeCommand("made.add")).toBe(true); }); await flush();
     expect(rows()).toHaveLength(3);
+  });
+  it("offers it to a viewer only while there is a list of their own", async () => {
+    await at("u_priya", { role: "viewer", only: [APP] }); expect(mayAddHere.value).toBe(false);
+    shared(false); await at("u_priya", { role: "viewer", only: [APP] }); expect(mayAddHere.value).toBe(true);
+    await open(); expect(rows()).toEqual(["Add a loanIn Equipment, only you see it", "Add a pieceIn Equipment, only you see it"]);
   });
   it("the app's own row opens it only where the workspace keeps the list", async () => {
     await at("u_asha"); const close = vi.fn(), send = vi.fn();

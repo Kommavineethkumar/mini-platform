@@ -163,6 +163,11 @@ describe("something for the list of an app made in Builder", () => {
     expect(titles("add note Groceries", h)).toEqual([]); expect(titles("add", h)).toEqual([]); expect(titles("add loan Projector")).toEqual([]);
     expect(rows("new", h).map((i) => i.title)).toEqual(rows("new").map((i) => i.title));
   });
+  it("puts the command for all of them first for its own words, where it is there", () => {
+    const any: PaletteItem = { id: "command:made.add", kind: "view", title: "Add to an app…", data: {} }, has = { ...h, row: (id: string) => (id === any.id ? any : undefined) };
+    expect(titles("add to an app", has)).toEqual(["Add to an app…"]); expect(titles("add to app", has)).toEqual(["Add to an app…"]);
+    expect(titles("add to an app", h)).toEqual([]); expect(titles("add to an apple list", has)).toEqual([]);
+  });
   it("asks about places only for such a line", () => {
     expect([readAdd("add a loan X "), readAdd("address book"), readAdd("add")]).toEqual(["loan X", null, null]);
     expect(["new loan", "add loan", "loan", "added"].map(wantsPlaces)).toEqual([true, true, false, false]);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CollabScope } from "@mini/types";
 import type { MadeField } from "@mini/sdk/madeRecords";
-import { addForm, addInput, begun, mayHavePlaces, placeKey, placesOf, whereLine, type AddPlace, type Sharing } from "./addPlacesModel";
+import { addForm, addInput, begun, mayHavePlaces, placeKey, placesOf, isAddRow, rowKept, whereLine, type AddPlace, type Sharing } from "./addPlacesModel";
 import type { SharedTable } from "./madeRecords";
 
 const f = (name: string, type: MadeField["type"] = "text", more: Partial<MadeField> = {}): MadeField => ({ name, words: name, type, ...more });
@@ -27,6 +27,11 @@ describe("where a person can add something", () => {
   });
   it("offers nothing of an app it could not ask about, and says that one is missing", () => {
     expect(placesOf([LOANS, DESKS], says({ desk: { on: false, may: true } }), scope())).toMatchObject({ places: [{ home: "own" }], missed: true });
+  });
+  it("knows an app's own row for a list that is not the person's to add to", () => {
+    const { kept } = placesOf([LOANS, DESKS], says({ gear: { on: true, may: false }, desk: { on: true, may: true } }), scope());
+    expect(["launch:local.gear/add-loans", "typed:launch:local.gear/add-loans", "launch:local.gear/find-loans", "launch:local.desk/add-desks", "action:gear.loans.add.v1"].map((r) => rowKept(kept, r))).toEqual([true, true, false, false, false]);
+    expect(isAddRow("launch:dev.mini.teamboard/add")).toBe(false);
   });
   it("asks nobody in a personal workspace, or about an app that shares nothing", () => {
     expect(placesOf([LOANS], new Map(), null).places[0]?.home).toBe("own");
@@ -55,6 +60,8 @@ describe("the form", () => {
   });
   it("begins with the name that was typed, and leaves out what is empty", () => {
     expect(begun(place, "  Projector ")).toEqual({ item: "Projector" }); expect(begun(place, " ")).toEqual({});
+    const desk = table("Desk", "asks", [f("what"), f("state", "choice", { options: ["New", "Done"] }), f("kind", "choice", { options: ["A", "B"] })], { required: ["kind"] });
+    expect(begun({ home: "own", table: desk, all: [desk] }, "Key")).toEqual({ what: "Key", state: "New" });
     expect(addInput(addForm(place, true).form, { item: "Projector", borrower: "Sam", notes: "" }, "Asha")).toEqual({ item: "Projector", borrower: "Sam" });
   });
 });
