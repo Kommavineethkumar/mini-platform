@@ -84,7 +84,7 @@ const stop = mini.sharedData.watch(BILLS, (d) => show(d.rows), {        // d.row
 | `watch(set, onRows, { onProblem })` | The rows now and each time they change, while the view is on screen. Answers the function that ends it |
 | `read(set)` | The rows once |
 | `list()` | The sets this app may read |
-| `find()` | The sets that hold records of the `kinds` this app named, allowed or not |
+| `find({ known })` | The sets that hold records of the `kinds` this app named, allowed or not. `known` is optional: sets read before, to be told why one is away |
 
 ### Find apps by what they keep
 

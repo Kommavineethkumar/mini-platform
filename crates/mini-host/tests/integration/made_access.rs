@@ -94,14 +94,14 @@ impl T {
         actions.push(table("notes", "note", "notes", "list"));
         let mut m = json!({ "id": CRM, "name": name, "version": version, "actions": actions, "capabilities": [{ "id": "storage.kv", "reason": "test" }] });
         if !verbs.is_empty() {
-            m["sharedData"] = json!([{ "id": "clients", "title": "Clients", "description": "Who we work for.", "fields": [{ "id": "name", "name": "Name", "kind": "text" }] }]);
+            m["sharedData"] = json!([{ "id": "clients", "title": "Clients", "description": "Who we work for.", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": { "kind": "customer", "one": "client", "name": "name" } }]);
         }
         let mut body: String = m["actions"].as_array().unwrap().iter().map(|a| format!("{}(i, c) {{ return {{ did: true }}; }},\n async ", a["id"])).collect();
-        body.push_str(r#""shared.data.host.v1"() { return { rows: [{ name: "Ada" }] }; }"#);
+        body.push_str(r#""shared.data.host.v1"() { return { rows: [{ _id: "c1", name: "Ada" }] }; }"#);
         self.install(m, format!("export default {{ async {body} }};")).await;
     }
     async fn jobs(&self, actions: &[&str]) {
-        let m = json!({ "id": JOBS, "name": "Job sheet", "version": "1.0.0", "capabilities": [{ "id": "actions.invoke", "reason": "test", "actions": actions }, { "id": "shared.data", "reason": "test" }],
+        let m = json!({ "id": JOBS, "name": "Job sheet", "version": "1.0.0", "capabilities": [{ "id": "actions.invoke", "reason": "test", "actions": actions }, { "id": "shared.data", "reason": "test", "kinds": ["customer"] }],
             "actions": [{ "id": "local.jobs.go.v1", "title": "Go", "handler": "worker", "sideEffect": "none", "input": { "type": "object", "additionalProperties": true }, "output": { "type": "object" }, "agents": { "expose": true } }] });
         let worker = r#"export default { async "local.jobs.go.v1"(input, ctx) { try { return { ok: await ctx.invoke(input.action, {}) }; } catch (e) { return { no: e.message, detail: e.detail ?? null }; } } };"#;
         self.install(m, worker.into()).await;
@@ -117,6 +117,10 @@ impl T {
     }
     async fn read(&self) -> (u16, Value) {
         self.go("POST", "/api/v1/cap/shared.data/read", &self.token().await, json!({ "app": CRM, "set": "clients" })).await
+    }
+    /// The records of customers it can find, with the ones it read before.
+    async fn find(&self) -> Value {
+        self.go("POST", "/api/v1/cap/shared.data/find", &self.token().await, json!({ "known": [{ "app": CRM, "set": "clients" }, { "app": "local.never", "set": "x" }] })).await.1
     }
     /// Make a call, answer the question that comes, and give the question and what came of the call.
     async fn answered(&self, path: &str, body: Value, decision: &str) -> (Value, (u16, Value)) {
@@ -189,7 +193,7 @@ async fn the_choice_holds_for_pages_agents_and_shared_data_and_only_the_person_m
     let t = T::start().await;
     t.ask(ADD, "allow_always").await;
     t.answered("/api/v1/cap/shared.data/read", json!({ "app": CRM, "set": "clients" }), "allow_always").await;
-    assert_eq!(t.read().await.1["rows"], json!([{ "name": "Ada" }]));
+    assert_eq!(t.read().await.1["rows"], json!([{ "_id": "c1", "name": "Ada" }]));
 
     // Neither app can see or make the choice.
     let mine = t.token().await;
@@ -204,6 +208,8 @@ async fn the_choice_holds_for_pages_agents_and_shared_data_and_only_the_person_m
     assert_eq!(t.choose("clients", "off").await.0, 200);
     let ((a, r), (b, s)) = (t.call(LIST).await, t.read().await);
     assert_eq!((a, why(&r), b, why(&s), t.asked().await), (403, "not_let", 403, "not_let", 0), "{r} {s}");
+    let f = t.find().await;
+    assert_eq!((&f["sets"][0]["allowed"], &f["sets"][0]["says"], &f["away"]), (&json!(false), &json!(says(&s)), &Value::Null), "an app that looks for customers is told why: {f} {s}");
     let run = t.agent_run();
     let (_, r) = t.go("POST", "/api/v1/actions/invoke", &run, json!({ "action": "local.jobs.go.v1", "input": { "action": LIST }, "waitMs": 0 })).await;
     assert_eq!(r["output"]["detail"]["reason"], "not_let", "an agent working through it gets no further: {r}");
@@ -253,6 +259,8 @@ async fn an_app_that_is_renamed_changed_off_or_gone_is_told_apart_in_plain_words
     let (st, r) = t.go("POST", &format!("/api/v1/apps/{CRM}/disable"), &t.shell, json!({})).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!((why(&t.call(LIST).await.1), why(&t.read().await.1), t.page().await["state"].as_str().map(String::from)), ("app_off", "app_off", Some("off".into())));
+    let f = t.find().await;
+    assert_eq!((&f["sets"], &f["away"]), (&json!([]), &json!([{ "app": CRM, "set": "clients", "says": "Customers is turned off. Turn it on in the Library to see what Job sheet shows from it." }])), "and nothing of an app it never read");
 
     let (st, r) = t.go("DELETE", &format!("/api/v1/apps/{CRM}?purge=true"), &t.shell, Value::Null).await;
     assert_eq!(st, 200, "{r}");

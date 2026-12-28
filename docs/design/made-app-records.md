@@ -33,7 +33,8 @@ button.onclick = function () { customers.choose(); };
 - **`rows`** come from every app the person chose, by name: `{ ref, id, name, app, appName, values, fields }`. `ref` is
   `<app id>/<set id>/<record id>`.
 - **`info.state`** is `looking`, `none`, `choose`, `ready`, `asks`, `gone` or `problem`, and **`info.says`** the sentence to show for it.
-  With one app of two out, the state is `ready` and `says` names the one that is out.
+  With one app of two out, the state is `ready` and `says` names the one that is out. An app that is off, gone or changed, and one the
+  person closed, is said in Mini's own words: the page asks `find` with the sets it read before, which asks the person nothing.
 - **`choose()`** is the only thing that can raise Mini's question. With one app it goes straight to it; with more, Mini draws the window with
   the names. The choice is kept in the app's own storage (`records/v1/<kind>`), never the records.
 - **`list()`** gives the same once.
@@ -48,7 +49,8 @@ Opening the app never asks: a source that is not allowed yet is `asks` until the
 
 ## Limits
 
-500 records from an app, 12 kinds in one app, 24 live lists in a page. Read only: a change goes through the other app's own actions. A record
+500 records from an app, 12 kinds in one app, 24 live lists in a page. Read only: a change goes through the other app's own actions, with
+`mini.change` ([builder-cross-app-data.md](builder-cross-app-data.md), "Changing records in another app you made"). A record
 kept only on another device, or by an app that is off, is not there.
 
 ## Code

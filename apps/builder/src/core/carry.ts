@@ -3,7 +3,7 @@
 // the worker, whether or not it is open. A parcel is plain data: the page as it is now and what draws its name and icon. Never the
 // chat, the other versions, what people put in the app, or what a team said about it. Pure apart from the storage it is given.
 import { appColour, faceOf, faceUrl, type IconChoice, reviveIcon } from "./appIcon";
-import { usedActions } from "./app/crossApp";
+import { usedActions, usedChanges } from "./app/crossApp";
 import type { AppHeader } from "./app/format";
 import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, withApp } from "./app/history";
 import { packDraft } from "./app/pack";
@@ -76,7 +76,7 @@ export async function parcelOf(d: Draft, shown = false, busy = false): Promise<C
   return {
     project: d.projectId, name: d.name.trim() || header.name, about: header.description || d.description, picture: faceUrl(face),
     ...(Object.keys(icon).length ? { icon } : {}), header, html, number: head + 1, version: await snapshotSha(html),
-    keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: usedActions(html).ids, fromTeam: Boolean(d.fromTeam), shown,
+    keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: [...usedActions(html).ids, ...usedChanges(html).ids], fromTeam: Boolean(d.fromTeam), shown,
     ...(d.carried ? { origin: { workspace: d.carried.workspace, app: d.carried.app } } : {}), ...tookOf(d), ...(busy ? { busy } : {}),
   };
 }

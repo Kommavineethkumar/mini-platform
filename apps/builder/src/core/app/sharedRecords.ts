@@ -115,6 +115,8 @@ interface Found {
   fields: Array<{ id: string; name: string; kind: string }>;
   record: { kind: string; one: string; name: string; table?: string };
   allowed: boolean;
+  /** Why it may not be read, when the person turned it off in Mini. */
+  says?: string;
 }
 interface RecordsBootConfig {
   words: Record<string, string>;
@@ -169,14 +171,24 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
     const text = (v: unknown) => (typeof v === "string" ? v : "");
     const keyOf = (s: { app: string; set: string }) => `${s.app}/${s.set}`;
 
+    const choiceOf = async (kind: string): Promise<Choice[]> => {
+      const got = (await host.cap("storage.kv", "get", { key: cfg.prefix + kind })) as { value?: { apps?: unknown } } | null;
+      const apps = got?.value?.apps;
+      return Array.isArray(apps) ? apps.filter((c): c is Choice => !!c && typeof c === "object" && text((c as Choice).app) !== "" && text((c as Choice).set) !== "").slice(0, 12) : [];
+    };
+
+    /** What Mini says of a chosen app that is not there: gone, turned off, or without these records now. */
+    const away = new Map<string, string>();
     // One question to the host for all the kinds of a page, however many lists start at once.
     let finding: Promise<Found[]> | null = null;
     let tooOld = false;
     const findAll = (): Promise<Found[]> => {
-      finding ??= host
-        .cap("shared.data", "find", {})
+      finding ??= Promise.all(Object.keys(cfg.says).map(choiceOf))
+        .then((had) => host.cap("shared.data", "find", { known: had.flat().map((c) => ({ app: c.app, set: c.set })).slice(0, 12) }))
         .then((r) => {
           tooOld = false;
+          away.clear();
+          for (const a of ((r as { away?: Array<Record<string, unknown>> } | null)?.away ?? []) as Array<Record<string, unknown>>) if (text(a?.says)) away.set(`${text(a.app)}/${text(a.set)}`, text(a.says));
           const sets = (r as { sets?: unknown } | null)?.sets;
           return Array.isArray(sets) ? (sets as Found[]).filter((s) => s && typeof s === "object" && s.record && Array.isArray(s.fields)) : [];
         })
@@ -215,12 +227,6 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       let lookedAt = 0;
       let queued = false;
 
-      const readChoice = async (): Promise<Choice[]> => {
-        const got = (await host.cap("storage.kv", "get", { key: cfg.prefix + kind })) as { value?: { apps?: unknown } } | null;
-        const apps = got?.value?.apps;
-        return Array.isArray(apps) ? apps.filter((c): c is Choice => !!c && typeof c === "object" && text((c as Choice).app) !== "" && text((c as Choice).set) !== "").slice(0, 12) : [];
-      };
-
       const rowsNow = (): SharedRecordRow[] => {
         if (preview) return samples();
         const all: SharedRecordRow[] = [];
@@ -241,9 +247,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           const feed = feeds.get(keyOf(c));
           const appName = set?.appName ?? c.appName;
           const base = { app: c.app, appName, set: c.set, title: set?.title ?? "", chosen: true, count: feed?.rows.length ?? 0 };
-          if (found && !set) return { ...base, state: "gone", says: `${appName} is not here any more, or no longer keeps ${say.many}.`, count: 0 };
+          if (found && !set) return { ...base, state: "gone", says: away.get(keyOf(c)) ?? `${appName} is not here any more, or no longer keeps ${say.many}.`, count: 0 };
           if (feed) return { ...base, state: feed.state, says: feed.says };
-          if (set && !set.allowed) return { ...base, state: "asks", says: `This app may not read ${say.many} from ${appName}. Choose it again to allow that.` };
+          if (set && !set.allowed) return { ...base, state: "asks", says: set.says || `This app may not read ${say.many} from ${appName}. Choose it again to allow that.` };
           return { ...base, state: "waiting", says: "" };
         });
         for (const s of found ?? []) if (!picked.some((c) => keyOf(c) === keyOf(s))) sources.push({ app: s.app, appName: s.appName, set: s.set, title: s.title, chosen: false, state: "free", says: "", count: 0 });
@@ -320,7 +326,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         if (preview || (!again && found && Date.now() - lookedAt < 5000)) return tell();
         lookedAt = Date.now();
         try {
-          const [sets, choice] = await Promise.all([findAll(), readChoice()]);
+          const [sets, choice] = await Promise.all([findAll(), choiceOf(kind)]);
           found = sets.filter((s) => s.record.kind === kind);
           chosen = choice;
           trouble = "";

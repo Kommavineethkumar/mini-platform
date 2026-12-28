@@ -332,7 +332,11 @@ fn sets_for(state: &S, reader: &InstalledApp, call: &CapCall, all: bool) -> Mini
             let o = Offered { app: app.clone(), set: set.clone() };
             let yes = yes_of(state, reader, &o)?.is_some();
             if yes || all {
-                let line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                let mut line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                // Turned off by the person: a question would change nothing, so the app can say where to turn it on.
+                if let Some(e) = (!yes).then(|| crate::made_access::set_closed(state, reader, &o.app, &o.set.id).err()).flatten() {
+                    line["says"] = json!(e.message);
+                }
                 sets.push((o.set, line));
             }
         }
@@ -353,7 +357,23 @@ pub(crate) async fn call(state: &S, reader: &InstalledApp, call: CapCall) -> Min
             let kinds: Vec<&str> = limits[KINDS].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let of_kind = |set: &SharedSet| set.record.as_ref().is_some_and(|r| kinds.contains(&r.kind.as_str()));
             let sets = sets_for(state, reader, &call, !call.actor.is_agentic())?;
-            json!({ "sets": sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect::<Vec<_>>() })
+            let sets: Vec<Value> = sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect();
+            // `known`: what the app read before. Why one of those is not here now is said without a question.
+            let known: Vec<Value> = call.args["known"].as_array().into_iter().flatten().take(12).cloned().collect();
+            let away: Vec<Value> = known
+                .iter()
+                .filter(|k| !sets.iter().any(|s| s["app"] == k["app"] && s["set"] == k["set"]))
+                .filter_map(|k| {
+                    let (app, set) = (k["app"].as_str()?, k["set"].as_str()?);
+                    let e = crate::made_access::set_away(state, &call.context, reader, app, set)?;
+                    Some(json!({ "app": app, "set": set, "says": e.message }))
+                })
+                .collect();
+            let mut out = json!({ "sets": sets });
+            if !away.is_empty() {
+                out["away"] = json!(away);
+            }
+            out
         }
         "read" => {
             let o = may(state, reader, &call).await?;

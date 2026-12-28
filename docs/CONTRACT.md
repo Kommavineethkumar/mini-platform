@@ -1554,7 +1554,7 @@ A set may say what its rows are: `record: {kind, one, name, table?}`, for exampl
 | op | args | result |
 | --- | --- | --- |
 | `list` | none | `{sets: [{app, appName, set, title, description, fields, allowed}]}`: those this app may read. An app that came with Mini gets all, with `allowed`, when a person uses it |
-| `find` | none | `{sets: [… as in list, with record]}`: every set whose `record.kind` is one of the reader's `kinds`, with `allowed`. An agent gets only those already allowed |
+| `find` | `{known?: [{app, set}]}` (at most 12) | `{sets: [… as in list, with record], away?: [{app, set, says}]}`: every set whose `record.kind` is one of the reader's `kinds`, with `allowed`, and `says` when the person turned it off. `known` are sets the app read before; `away` says why one is no longer here (off, gone, no longer offered), only for a set the person was once asked about. Nobody is asked anything. An agent gets only those already allowed |
 | `read` | `{app, set}` | `{app, appName, set, title, fields, rows, at, changedAt}` |
 | `watch` | `{app, set}`, or `{watchId}` to renew | `{watchId, leaseMs, data?, problem?}`. It ends 90 seconds after it was made or renewed; at most 32 for an app |
 | `unwatch` | `{watchId}` | `{ended}` |
@@ -1562,6 +1562,8 @@ A set may say what its rows are: `record: {kind, one, name, table?}`, for exampl
 Rows hold the declared fields only, each of its kind or `null`; at most 500 rows and 512 KB. When the offering app writes to its storage, the host reads what is watched again and, if the rows are different, sends each reader `app.event {name: "shared.data", data: {watchId, changed: true}}`, without rows. `ended: true` says that the access is gone; it comes at once when the grant is taken back, and within five seconds when an app is turned off.
 
 Refusals carry `detail.reason`: `not_offered` (`not_found`: no such app or set, or it is off), `not_allowed_yet` (an agent; the same whether or not the set exists), `said_no` (for ten minutes after a no or a stop), `too_many`, `too_slow`, `failed`, `bad_rows`.
+
+Shell only: `GET` and `POST /api/v1/app-access` (`made_access.rs`): what one app a person made may see and change in another, a choice for each kind of record. It holds for `actions.invoke` between made apps, for pages and agents alike, and for `shared.data`: the first look is covered by the install review, the first change of each kind asks once (request capability `apps.records.change`), and no app, agent or automation can make the choice. HOST_API has the shapes and the reasons a refusal carries.
 
 Shell only: `GET /api/v1/shared-data` (every set and its readers: `{app, name, since, lastReadAt, live}`) and `POST /api/v1/shared-data/stop {app, set, reader?}`, which revokes the grants as the Trust ledger does.
 

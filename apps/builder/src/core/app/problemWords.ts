@@ -28,6 +28,7 @@ const KINDS: readonly Kind[] = [
   [["app.sample"], /^The sample answer/, "An example in the app is not set up right"],
   [["send.off", "show.off"], /mini\.(?:send|show)\b/, "The app tries to hand something to another app, which it can't do"],
   [["use.dynamic", "use.unknown", "use.many"], /mini\.(?:use|watch)\b|actions of other apps/, "The app asks another app for something it can't have"],
+  [["change.dynamic", "change.unknown", "change.many"], /mini\.change\b/, "The app wants to change something in another app that it can't"],
   [["web.dynamic", "web.unknown", "web.many", "web.around"], /mini\.web(?:Read)?\b/, "The app asks for data from a website that it can't have"],
   [["site.dynamic", "site.unknown", "site.many", "site.job"], /mini\.webCall\b/, "The app asks a website for something it can't have"],
   [["app.uses"], /"uses"|does not declare/, "What the app asks to use does not match what it does"],
