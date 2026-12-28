@@ -4,8 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
-import { ComparePicker } from "./ComparePicker";
-import { CompareSheet } from "./CompareSheet";
+import { ComparePicker, CompareSheet } from "../later";
 
 export const COMPARE_KEY = "labsCompare";
 
