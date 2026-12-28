@@ -12,10 +12,13 @@ import { AppIcon } from "../../common/ui";
 import type { PageActs } from "../collections/CollectionPage";
 import type { CollectionsHere } from "../collections/useHere";
 import { entryByline } from "../logic";
-import { madeHere, matchesMade, type MadeApp, type MadeDraft } from "./model";
+import { RetiredApps } from "../RetiredApps";
+import { madeHere, madeRetired, matchesMade, type MadeApp, type MadeDraft } from "./model";
+import { RetiredNote } from "./Keeper";
 import { cardLine, PARTS } from "./parts";
 import { Sealed } from "./Sealed";
 import { useDrafts } from "./useDrafts";
+import { useRetired } from "./useRetired";
 import "./made.css";
 
 type Common = Pick<PageActs, "onDetails" | "onGet" | "onUpdate"> & {
@@ -75,6 +78,7 @@ export function MadeAll({ from, ...p }: Common & { /** The app the person was ju
           {ready.length > 0 && <Group id="made-ready-h" title="Ready to use">{ready.map((a) => <Card key={a.id} app={a} {...p} />)}</Group>}
           {making.length > 0 && <Group id="made-making-h" title="In the making">{making.map((d) => <DraftCard key={d.key} draft={d} canWrite={scope.capabilities.canWrite} />)}</Group>}
         </>}
+      {!q && <RetiredApps tree={around.tree} has={(id) => around.apps.has(id)} onGet={p.onGet} />}
     </div>
   );
 }
@@ -125,12 +129,14 @@ function DraftCard({ draft: d, canWrite }: { draft: MadeDraft; canWrite: boolean
 }
 
 export function MadeOne({ id, ...p }: { id: string } & Common) {
-  const { scope, around } = p, place = placeName(scope), app = madeHere(around, scope, around.tree).find((a) => a.id === id);
+  const { scope, around } = p, place = placeName(scope), shared = madeHere(around, scope, around.tree).find((a) => a.id === id);
+  // One that was retired has left the catalogue. Its page stays, for whoever comes by an old link or needs its records.
+  const gone = useRetired(id, around.tree, !shared && !p.loading), app = shared ?? (gone.is === "retired" ? madeRetired(gone.entry, around, around.tree) : undefined);
   const back = <Back text={`Made in ${place}`} onClick={p.onAll} />;
-  if (!app) return <div class="made-page">{back}{p.loading ? <p class="muted" role="status">Loading…</p>
+  if (!app) return <div class="made-page">{back}{p.loading || gone.is === "looking" ? <p class="muted" role="status">Loading…</p>
     : <Empty icon="grid" title="This app is not shared here" sub="It may have been taken back, or it is in another workspace." action={<Button onClick={p.onAll}>See all your team’s apps</Button>} />}</div>;
   // One that they have is opened, not tried; its next version can be.
-  const line = cardLine(app), { state, app: here } = app.member, tries = state === "add" || state === "update";
+  const line = cardLine(app), { state, app: here } = app.member, tries = !app.retired && (state === "add" || state === "update");
   return (
     <div class="made-page">
       {back}
@@ -142,9 +148,10 @@ export function MadeOne({ id, ...p }: { id: string } & Common) {
         </div>
         {/* An update is an offer: the version they have can still be opened from here. */}
         {state === "update" && here && canOpen(here) && <Button label={`Open ${app.name}`} onClick={() => openApp(here)}>Open</Button>}
-        <MainButton app={app} primary onGet={p.onGet} onUpdate={p.onUpdate} />
+        <MainButton app={app} primary={!app.retired} onGet={p.onGet} onUpdate={p.onUpdate} />
       </header>
       {line && <p class="made-note" data-tone={line.tone} role="status">{line.text}</p>}
+      {app.retired && <RetiredNote app={app} />}
       <div class="made-one" data-plain={tries ? undefined : ""}>
         <div class="made-main">{app.about && <p class="made-about">{app.about}</p>}{tries && <Sealed key={`${app.id} ${app.version}`} app={app} />}</div>
         <aside class="made-side" aria-label={`More about ${app.name}`}>{PARTS.map(({ id: k, Part }) => <Part key={k} app={app} scope={scope} onDetails={() => p.onDetails(app.entry)} />)}</aside>
