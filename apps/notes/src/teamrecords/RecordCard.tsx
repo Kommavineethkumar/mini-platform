@@ -5,8 +5,9 @@ import { createContext, type ComponentChildren } from "preact";
 import { useContext, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, Pill, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ItemLink } from "@mini/types/itemLink";
 import { lookedWhy, type RecordCard as Card, recordLine as recordWords } from "@mini/types/recordCard";
-import { appOf, recordLine, refKey, type RecordLine } from "./model";
+import { appOf, recordLine, recordMention, refKey, type RecordLine } from "./model";
 import { sharedHere, type RecordCards } from "./useRecordCards";
 import "./teamrecords.css";
 
@@ -19,6 +20,24 @@ export function drawRecord(line: string): ComponentChildren | null {
   try { workspace = mini.context?.workspace; } catch { return null; /* not hosted */ }
   const r = recordLine(line, workspace);
   return r ? <RecordCard line={r} /> : null;
+}
+
+/** For Markdown's `mention`: a link to a record of this workspace among other words, by the name it has now; any other link stays as it is. */
+export function drawMention(name: string, item: ItemLink | undefined): ComponentChildren | null {
+  if (!item || !sharedHere()) return null;
+  let workspace: string | undefined;
+  try { workspace = mini.context?.workspace; } catch { return null; /* not hosted */ }
+  const r = recordMention(name, item, workspace);
+  return r ? <RecordMention line={r} /> : null;
+}
+
+/** The name in the sentence, which opens the record. Where it can't be read, the words as they were written. */
+function RecordMention({ line }: { line: RecordLine }) {
+  const now = useContext(RecordCardsContext)?.of(refKey(line)), record = now?.is === "here" || now?.is === "away" ? now.record : undefined, app = appOf(line, record);
+  const name = record?.title ?? line.name ?? `A record in ${app}`, why = now ? lookedWhy(now, app) : "", state = record?.status?.label;
+  const words = <><Icon name="grid" size={12} /><span>{name}</span></>, about = why || [app, state].filter(Boolean).join(" · ");
+  if (now?.is === "noApp") return <span class="record-mention still" title={about}>{words}</span>;
+  return <button type="button" class={`record-mention${now?.is === "gone" ? " gone" : ""}`} title={about} aria-label={`Open ${name} in ${app}${why ? `. ${why}` : ""}`} onClick={() => open(line, app)}>{words}</button>;
 }
 
 function open(r: RecordLine, app: string): void {

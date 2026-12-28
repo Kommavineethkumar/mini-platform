@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 function make(tag, name, ...inside) {
   const el = document.createElement(tag);
   if (name) el.className = name;
-  el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+  el.append(...inside.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
   return el;
 }
 /** `key` keeps the keyboard on it when the screen is drawn again. */
@@ -218,7 +218,9 @@ $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").c
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
 
 // ---- Copying as text ----
+/** The text, or what writes it: that may go through every record, so each table is read once. */
 function copyText(name, text) {
+  if (typeof text === "function") whileRead(() => { text = text(); });
   $("copy-name").textContent = name;
   $("copy-text").value = text;
   $("copy-said").textContent = "For a mail or a chat.";

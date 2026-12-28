@@ -781,7 +781,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: msg.whole && reg.ctx.context ? { ...reg.ctx.context, project: undefined } : reg.ctx.context });
           break;
         case "shared.gone": // as above: a view may be put aside while it saves
-          sharedGone({ key: msg.key, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          sharedGone({ key: msg.key, appId: a.id, viewId: it.viewId, bound: reg.ctx.context }, msg.under);
           break;
         case "shared.set": // only Mini's own apps: a made app changes its records itself, and no app another's
           void import("../state/madeRecords").then((m) => m.setFor(app, reg.ctx.context, msg), () => ({ ok: false as const, why: "Mini could not do this. Try again." }))

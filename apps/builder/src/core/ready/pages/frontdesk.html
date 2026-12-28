@@ -112,15 +112,16 @@ function isFor(j, date) {
 const partOf = (j) => Math.max(0, DAILY.indexOf(j.part));
 const jobs = () => once("in order", () => rows("jobs").sort((a, b) => partOf(a) - partOf(b) || (a.by || "99").localeCompare(b.by || "99") || a.createdAt - b.createdAt));
 const isLate = (j, date) => !ticksOf(j, date).length && (date < today() || (date === today() && !!j.by && timeOf(new Date()).slice(11) > j.by && (j.demo || timeOf(new Date(j.createdAt)) < `${date}T${j.by}`)));
-function untick(j, date) {
-  const own = ticksOf(j, date).filter(({ r }) => may("edit", "ticks", r.id)).map(({ r }) => [r.id, { days: r.days.split("\n").filter((x) => !x.startsWith(`${date.slice(8)} `)).join("\n") }]);
+/** Takes the job as not done; with `id` only that one's tick, as a teammate may have ticked it too. */
+function untick(j, date, id) {
+  const own = ticksOf(j, date).filter(({ r }) => (!id || r.id === id) && may("edit", "ticks", r.id)).map(({ r }) => [r.id, { days: r.days.split("\n").filter((x) => !x.startsWith(`${date.slice(8)} `)).join("\n") }]);
   if (own.length) changeAll("ticks", own);
 }
 function tick(j, date) {
   if (ticksOf(j, date).length) return untick(j, date);
   const month = date.slice(0, 7), text = `${date.slice(8)} ${timeOf(new Date()).slice(11)}`, r = rows("ticks").find((x) => x.job === j.id && x.month === month && same(x.who, me()) && may("edit", "ticks", x.id));
-  if (r) TABLES.ticks.update(r.id, { days: [...(r.days || "").split("\n").filter(Boolean), text].sort().join("\n") }); else add("ticks", { job: j.id, who: me(), month, days: text });
-  undoToast(`Done: ${short(j.job)}`, () => untick(j, date));
+  const { id } = r ? TABLES.ticks.update(r.id, { days: [...(r.days || "").split("\n").filter(Boolean), text].sort().join("\n") }) : add("ticks", { job: j.id, who: me(), month, days: text });
+  undoToast(`Done: ${short(j.job)}`, () => untick(j, date, id));
 }
 function jobRow(j) {
   const [first] = ticksOf(j, day), late = isLate(j, day), ahead = day > today();

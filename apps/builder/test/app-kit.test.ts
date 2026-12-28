@@ -15,7 +15,7 @@ import {
   appKitCss,
   appKitStyle,
   ownedByApp, APP_TONE_VARS } from "../src/core/app/kit";
-import { TONES } from "../src/core/app/kitLook";
+import { SELECT_CSS, TONES } from "../src/core/app/kitLook";
 import { ROOM_CSS } from "../src/core/app/kitRoom";
 import { DEFAULT_STYLE, STYLE_ATTR, type Style, applyStyle, styleCss } from "../src/core/app/look";
 import { systemPrompt } from "../src/core/app/prompt";
@@ -62,7 +62,7 @@ function installed(html: string): string {
 const preview = (html: string, theme: "light" | "dark" = "light") => buildAppDoc(html, { theme });
 
 /** The whole kit with what it does in a small window, and as a page holds it: its text sizes follow the size people chose. */
-const WHOLE_KIT = [APP_KIT_CSS, ...ROOM_CSS].join("\n"), inPage = (css: string) => sizesByText([css, ...STILL_CSS].join("\n")), KIT_IN_PAGE = inPage(WHOLE_KIT);
+const WHOLE_KIT = [APP_KIT_CSS, SELECT_CSS, ...ROOM_CSS].join("\n"), inPage = (css: string) => sizesByText([css, ...STILL_CSS].join("\n")), KIT_IN_PAGE = inPage(WHOLE_KIT);
 const kitOf = (doc: string) => new RegExp(`<style ${APP_KIT_ATTR}>\\n([\\s\\S]*?)\\n</style>`).exec(doc)?.[1];
 /** Every class name a selector of `css` uses, the theme's own (`:root.dark`, `:not(.light)`) aside. Declarations hold no `.name` that starts with a letter. */
 const classesIn = (css: string) => [...new Set([...css.matchAll(/(?<!:root|:not\()\.([a-z][a-z-]*)(?=[^{}]*\{)/g)].map((m) => m[1] ?? ""))];
