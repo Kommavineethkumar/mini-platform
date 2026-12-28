@@ -129,9 +129,9 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
 
   const me = () => team.me();
   const words = (table: string) => { const w = app.words?.[table], one = w?.one || "record"; return { one, many: w?.many || `${one}s` }; };
-  const valueOf = (table: string, id: string) => team.records().find((r) => r.table === table && r.id === id)?.value;
+  const recordOf = (table: string, id: string) => team.records().find((r) => r.table === table && r.id === id)?.value;
   const there = (m: Meeting) => { const ids = new Set(team.records().flatMap((r) => (r.table === m.table ? [r.id] : []))); return (id: string) => ids.has(id); };
-  const title = (table: string, id: string) => { const v = valueOf(table, id); return v ? cap(titleOf(table, v, app.words)) : `A ${words(table).one} somebody removed`; };
+  const title = (table: string, id: string) => { const v = recordOf(table, id); return v ? cap(titleOf(table, v, app.words)) : `A ${words(table).one} somebody removed`; };
   const current = () => all.find((m) => m.id === mine) ?? null;
   const running = () => { const now = Date.now(); return all.filter((m) => isRunning(m, now)).sort((a, b) => b.moved - a.moved)[0] ?? null; };
   const on = () => { const s = team.state(); return s.using === "team" && s.talk && !s.opening && !s.removed; };
@@ -191,7 +191,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   function show(m: Meeting) {
     const id = m.ids[pos] ?? "";
     away = false; arrived = false; openedAt = Date.now();
-    if (valueOf(m.table, id)) app.open?.(m.table, id);
+    if (recordOf(m.table, id)) app.open?.(m.table, id);
   }
   /** One change to the meeting, after those before it. What somebody else did first stands: the person sees it and presses again. */
   function change(id: string, next: (m: Meeting) => Meeting | null): Promise<void> {
@@ -255,7 +255,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
   }
   const go = (m: Meeting, to: number) => attempt(async () => {
     await keep(m);
-    if (!leads(m)) { away = true; if (valueOf(m.table, m.ids[to] ?? "")) app.open?.(m.table, m.ids[to] ?? ""); return; }
+    if (!leads(m)) { away = true; if (recordOf(m.table, m.ids[to] ?? "")) app.open?.(m.table, m.ids[to] ?? ""); return; }
     pos = to; held = false;
     show(m);
     say(`${title(m.table, m.ids[to] ?? "")}, ${to + 1} of ${m.ids.length}`);
