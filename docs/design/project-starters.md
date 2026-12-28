@@ -101,6 +101,7 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
 * **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
   and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
   [collaboration-framework.md](collaboration-framework.md)). No task is offered to take, since the Portal would refuse it.
+  "See what you can do here" opens the list below.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 
@@ -208,6 +209,9 @@ last row of "Here now" › More, name eleven everyday jobs in three groups, each
 * **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
 * **Only what works now.** Somebody who may only look is not offered "Say you are going away", and reads "See what everyone was asked" where
   a teammate who may write reads "Ask everyone a question". With something shared in front the first row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **A guest or a viewer** gets "What you can do here…", also behind the "View only" mark in the top bar. It begins with why they may only look
+  and "Ask for access…", and lists what works for them: read what is shared, write a note only they see, and, for a viewer, a message to
+  a teammate. A guest cannot send messages, so no line promises one.
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.

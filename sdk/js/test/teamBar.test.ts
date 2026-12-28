@@ -774,7 +774,7 @@ describe("the bridge", () => {
     h.onScope((s) => scopes.push(s.kind));
     h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
     h.hostEvent?.("hello", (e) => events.push(e.type));
-    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"] } }]);
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "portal.feed", "events.lagged"] } }]);
     send("collab.scope", { scope: personalScope("ws_1") });
     send("host.event", { event: { type: "portal.collab.ops" } });
     send("host.event", { event: { type: "something.else" } });
