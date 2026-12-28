@@ -61,6 +61,10 @@ export interface TeamBuild {
   share(change: { n: number; note: string; page: TeamPage } | null): Promise<void>;
   /** Adds a page, made from version `after`, as the next version. Answers "late" where someone was first: then nothing was written. */
   add(next: { after: number; note: string; page: TeamPage; has?: readonly string[]; left?: boolean; of?: string }): Promise<BuildVersion | "late">;
+  /** People use a version of this app already, as its maker's Builder says. A change is then told by what it means for them. */
+  used(): boolean;
+  /** Leaves that for the others. Only the maker's Builder knows, so from anyone else it is not written, and does not count. */
+  setUsed(): Promise<void>;
   /** Tells the others what is being made now. It is never kept. */
   doing(ask: string | null): void;
   onChange(f: () => void): () => void;
@@ -70,9 +74,10 @@ export interface TeamBuild {
 interface HeadValue { v: 1; n: number; owner: string }
 interface VersionValue extends SentPage { v: 1; by: string; note: string; prev?: string; has?: string[]; left?: true; of?: string }
 interface ChangeValue extends SentPage { v: 1; by: string; note: string }
-type Value = HeadValue | VersionValue | ChangeValue | Piece;
+interface UsedValue { v: 1; used: true }
+type Value = HeadValue | VersionValue | ChangeValue | Piece | UsedValue;
 
-const HEAD = "head", MADE = /^v~(\d{1,5})~([^~]{1,80})$/, PIECE = /^p~[0-9a-f]{16}~\d{1,2}~[^~]{1,80}$/;
+const HEAD = "head", USED = "used", MADE = /^v~(\d{1,5})~([^~]{1,80})$/, PIECE = /^p~[0-9a-f]{16}~\d{1,2}~[^~]{1,80}$/;
 const account = (v: unknown): v is string => typeof v === "string" && /^[^~\p{Cc}]{1,80}$/u.test(v);
 function readHead(raw: unknown): HeadValue | undefined {
   return isRecord(raw) && raw.v === 1 && typeof raw.n === "number" && readNumber(raw.n) === raw.n && account(raw.owner) ? { v: 1, n: raw.n, owner: raw.owner } : undefined;
@@ -87,8 +92,9 @@ function readVersion(raw: unknown): VersionValue | undefined {
   const has = Array.isArray(raw.has) ? raw.has.filter(isSha).slice(0, MAX_HAS) : [], of = line(raw.of, 60);
   return { ...change, ...(account(raw.prev) ? { prev: raw.prev } : {}), ...(has.length ? { has } : {}), ...(raw.left === true ? { left: true as const } : {}), ...(of ? { of } : {}) };
 }
+const isUsed = (raw: unknown): raw is UsedValue => isRecord(raw) && raw.v === 1 && raw.used === true;
 const problem = (id: string, v: unknown): string | null =>
-  (id === HEAD ? readHead(v) : MADE.test(id) ? readVersion(v) : id.startsWith("mine~") ? readChange(v) : PIECE.test(id) && isPiece(v)) ? null : "not something an app that is built together has";
+  (id === HEAD ? readHead(v) : id === USED ? isUsed(v) : MADE.test(id) ? readVersion(v) : id.startsWith("mine~") ? readChange(v) : PIECE.test(id) && isPiece(v)) ? null : "not something an app that is built together has";
 
 type Collab = Pick<MiniCollab, "scope" | "room">;
 type Room = CollabRoom<Value, never>;
@@ -217,6 +223,11 @@ export async function openTeamBuild(collab: Collab, key: string, first?: { page:
         await tidy();
         return versions().find((v) => v.n === n && v.owner === me) ?? got;
       } catch (e) { throw said(e); }
+    }),
+    used: () => { const e = room.get(USED); return Boolean(e && e.by === ownerOf(key) && isUsed(e.value)); },
+    setUsed: () => inTurn(async () => {
+      if (ownerOf(key) !== me || room.status !== "live" || build.used()) return;
+      try { await room.update(USED, { v: 1, used: true }); } catch (e) { throw said(e); }
     }),
     doing: (ask) => { room.setPresence({ live: ask ? { doing: line(ask, 120) } : null }); },
     onChange(f) { const off = (["change", "access", "status", "replaced", "presence"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },

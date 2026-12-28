@@ -187,6 +187,7 @@ import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
 import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
+import { type HeldAsk, useOwnCopy } from "./useOwnCopy";
 import { useTeamBuild } from "./useTeamBuild";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -556,7 +557,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [side, setSide] = useState<WorkSide>("app");
   // The newest change shows less of what people put in than the version they have: the chat says so under it, with a way to keep it.
   const theirLosses = draft.app?.turns[draft.app.head]?.said?.goes ? lossesIn(draft, givenVersion(draft)) : [];
-  const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length || running?.saidAsks);
+  // An ask that waits in a copy of an app that others have too, with what to know first (useOwnCopy.ts).
+  const [heldAsk, setHeldAsk] = useState<HeldAsk | null>(null), waits = heldAsk !== null && heldAsk.project === draft.projectId && !running;
+  const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length || running?.saidAsks || waits);
   useEffect(() => { if (needsAnswer || ((unsent || stoppedAt || cutOff) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt, cutOff]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   // What a change means for the people who use the app is said in the chat; the app comes back once the change is made.
@@ -1235,9 +1238,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) keeps.onKeep(work); } } : {}),
         onDone: (line) => { if (live()) setRunning((r) => r && { ...r, done: [...(r.done ?? []), line] }); },
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
-        // Other people use the app: what the change means for them is said first. It waits only when some of what they put in would
+        // Other people use the app, also when it was shared from the Builder of a teammate it is built with: what the change means for
+        // them is said first. It waits only when some of what they put in would
         // go, and never in a session, where the group is watching the stage.
-        ...(peopleUse(base) ? { sayFirst: (said) => {
+        ...(peopleUse(base) || usedThere.current ? { sayFirst: (said) => {
           if (!live()) return;
           setRunning((r) => r && { ...r, said });
           if (!said.goes || tgRun) return;
@@ -1542,8 +1546,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setModelStatus(now);
       if (now.access === "none") { setUnsent({ ask, message: NEEDS_MODEL }); return; }
     }
-    send(ask);
+    await ownCopy.ready();
+    if (!holdAsk.current(ask)) send(ask);
   };
+  /** In a copy of an app that others have too: keeps the ask back while there is something to know first. */
+  const usedThere = useRef(false);
+  const holdAsk = useRef<(ask: string) => boolean>(() => false);
   /** Goes on with what was cut off, where it stopped. */
   const goOn = async () => {
     const d = currentDraft.current;
@@ -1619,7 +1627,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Line up changes (Labs): when a change is over and was kept, the first one in line starts by itself; anything else holds
   // the line until the person says Go on. Each lined-up change runs as its own turn, so each has its own Undo step.
   useEffect(() => {
-    if (running) return;
+    if (running || waits) return;
     const out = outcome.current;
     outcome.current = null;
     if (!lineLab || lined.length === 0 || lineHold) { setLifted(false); return; }
@@ -1627,9 +1635,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const [next, ...rest] = lined;
     if (!next || !(currentDraft.current ?? draft).app) return;
     setLined(rest);
+    if (holdAsk.current(askOf(next))) { setLifted(false); return; }
     setLifted(true);
     send(askOf(next));
-  }, [running, lined, lineHold, lineLab]);
+  }, [running, lined, lineHold, lineLab, waits]);
   // A line belongs to the app it was typed for: opening another app clears it. A new app made from Start keeps it, since the
   // changes were typed for that app while its first version was being made (a turn is in flight then).
   useEffect(() => { if (runCtl.current) return; setLined([]); setLineHold(undefined); }, [draft.projectId]);
@@ -2152,7 +2161,28 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
   // One app that several people build: what the others added or made, and this person's own, between their app and the one they all have.
-  const teamBuild = useTeamBuild({ team, ...(working && draft.app ? { draft } : {}), now: () => ({ draft: currentDraft.current, busy: Boolean(runCtl.current) }), ...(running && working ? { asking: running.ask } : {}), update: (d) => { setProblem(undefined); update(d); }, store: host.store });
+  const teamBuild = useTeamBuild({ team, ...(working && draft.app ? { draft } : {}), now: () => ({ draft: currentDraft.current, busy: Boolean(runCtl.current) }), ...(running && working ? { asking: running.ask } : {}), used: peopleUse(draft), update: (d) => { setProblem(undefined); update(d); }, store: host.store });
+  // Before a change takes this app away from the one that the others have, that is said (core/ownCopy.ts).
+  const copied = origin && originBase && !originBehind && team ? { app: origin, base: originBase.number, newer: originNewer, suggested: team.suggested(origin.key) } : undefined;
+  const built = teamBuild.standing && teamBuild.build && !teamBuild.ended && !teamBuild.build.offline() ? { standing: teamBuild.standing, changes: teamBuild.changes, here: teamBuild.here, canAdd: teamBuild.build.canWrite() } : undefined;
+  const ownCopy = useOwnCopy({
+    draft, ...(!working || !draft.app ? {} : built ? { around: { built } } : copied ? { around: { copy: copied } } : {}),
+    held: heldAsk, setHeld: setHeldAsk, busy: Boolean(running), send: (ask) => send(ask), toBox: (words) => fillBox(words), onLeft: () => { if (lined.length) setLineHold("stopped"); },
+    see: (at) => { if ("app" in at) setTeamKey(at.app); else teamBuild.onLook({ kind: "change", owner: at.owner }); },
+    bringIn: async () => {
+      if (!origin || built) return teamBuild.bringIn();
+      const mine = currentDraft.current, page = await team?.page(origin), since = mine && baseOf(mine, teamUi.card)?.version;
+      if (!mine?.app || !page || !since) throw new Error("Open your copy again, then try once more.");
+      const own = whatChanged(mine.app) !== "";
+      // Both changed the same part: the person looks at the two, and chooses there.
+      if (own && typeof (await import("../core/teamMerge")).together(mine.app, since, page, keptPage(mine, since)) === "string") { setTeamKey(origin.key); return false; }
+      await takeNewer(origin, page, own);
+      return true;
+    },
+  });
+  holdAsk.current = ownCopy.hold;
+  usedThere.current = Boolean(built && teamBuild.used);
+  const buildMaker = built && team?.list().find((a) => a.key === draft.build?.app && !a.mine)?.by;
   const [builders, setBuilders] = useState(false);
   const buildMod = useLazy(loadBuildTogether, teamBuild.on);
   /** Opens this person's own of an app that is built together, or makes it. */
@@ -2225,7 +2255,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const teamLine = teamUi.news && !teamOpen ? (
     <Banner tone="info" role="status" title={teamUi.news}
       action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
-  ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
+  ) : origin && originNewer && !teamOpen && !ownCopy.view && teamUi.unopened(origin) ? (
     <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
       action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
   ) : idea && !teamOpen && !running ? (
@@ -2243,7 +2273,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const teamViewMod = useLazy(loadTeamView, teamKey !== null);
   const teamDialogMod = useLazy(loadTeamDialog, teamOpen);
   seen.current = useSideRows(host.side, host.store, {
-    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: activeTitle, ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses || running?.saidAsks),
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: activeTitle, ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses || running?.saidAsks || waits),
     apps, pins: startPrefs.pins, readPins: async () => (host.startPrefs ? readStartPrefs(await host.startPrefs.get()).pins : []),
     onPin: (id, on) => changeStartPrefs((now) => withPin(now, id, on)),
     onName: (id) => host.openView?.({ app: HANDOFF_APP.builder, view: "main", params: { nameProject: id } }),
@@ -3099,7 +3129,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
-        {buildMod && teamBuild.on && <buildMod.BuildBar ui={teamBuild} busy={Boolean(running)} onPeople={() => setBuilders(true)} onEnd={() => { void teamBuild.stop(); }} />}
+        {buildMod && teamBuild.on && <buildMod.BuildBar ui={teamBuild} busy={Boolean(running)} {...(ownCopy.view ? { asked: true } : {})} onPeople={() => setBuilders(true)} onEnd={() => { void teamBuild.stop(); }} />}
         {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
             (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
         {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 || whereIs.chip ? trailView(keptTrail, activeTitle, shownHere, whereIs.chip) : null}
@@ -3153,6 +3183,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
+            {...(ownCopy.view && !running ? { waiting: ownCopy.view } : {})} {...(ownCopy.only ? { only: ownCopy.only } : {})}
+            {...(built && !peopleUse(draft) ? { saidFoot: `Only your app changes now. ${buildMaker ? `People get this once you add it and ${buildMaker} shares the next version.` : "People get this once you add it and the next version is shared."}` } : {})}
+            {...(origin && !originNewer && !built && ownCopy.firstOwn && team?.canWrite() && teamUi.card?.version !== draft.app?.turns[draft.app.head]?.sha ? { offer: { text: `Only your copy has this. ${origin.by} can have it too.`, label: `Suggest it to ${origin.by}…`, onPress: () => openMore("team") } } : {})}
             {...(theirLosses.length > 0 ? { keepTheirs: keepAsk(theirLosses) } : {})}
             {...(lineLab && (draft.app || running) ? { lineUp: {
               waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,

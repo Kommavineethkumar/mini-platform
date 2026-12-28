@@ -25,12 +25,12 @@ function SaidLines({ said, only = false }: { said: Said; only?: boolean }) {
  * What a change means for the people who use the app, before Builder makes it (core/app/sayFirst.ts). It is there to read while the
  * change goes on; it asks only when some of what they put in would go, so that nobody finds that out afterwards.
  */
-export function SayFirst({ said, asks, onGoOn, onNotNow }: { said: Said; asks: boolean; onGoOn?: () => void; onNotNow?: () => void }) {
+export function SayFirst({ said, asks, foot = "Everyone keeps the version they have until you share this one.", onGoOn, onNotNow }: { said: Said; asks: boolean; /** Who gets this change, and when. */ foot?: string; onGoOn?: () => void; onNotNow?: () => void }) {
   return (
     <div class="bd-said" data-goes={said.goes ? "" : undefined}>
       <div class="bd-said-body" role="status">
         <SaidLines said={said} />
-        <p class="muted small">Everyone keeps the version they have until you share this one.</p>
+        <p class="muted small">{foot}</p>
       </div>
       {asks && (
         <div class="bd-turn-foot">
