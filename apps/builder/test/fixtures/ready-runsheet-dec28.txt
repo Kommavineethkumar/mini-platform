@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head><style data-mini-style="list-detail #95479f regular sans">
+body{--accent:#95479f;--on-accent:#ffffff;--accent-soft:color-mix(in srgb,#95479f 12%,transparent);--page-max:1040px;--pad:32px;--gap:20px;--panel-pad:20px;--row-pad:12px;--control:36px;--field:40px}
+:root.dark body,:root[data-theme="dark"] body{--accent:#b57ebc;--on-accent:#18181b;--accent-soft:color-mix(in srgb,#b57ebc 12%,transparent)}
+@media (prefers-color-scheme:dark){:root:not(.light):not([data-theme="light"]) body{--accent:#b57ebc;--on-accent:#18181b;--accent-soft:color-mix(in srgb,#b57ebc 12%,transparent)}}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event day</title>
+<style>
+body { --good: #187545; --wait: #8a5c00; --faint: color-mix(in srgb, var(--text) 5%, transparent); --rest: color-mix(in srgb, var(--text) 12%, transparent); --soft: 0 1px 2px rgb(20 20 50 / .04), 0 10px 24px -14px rgb(20 20 50 / .16); }
+:root.dark body, :root[data-theme="dark"] body { --good: #5fcf92; --wait: #e3b341; }
+.panel, .area, .on { border-color: color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; box-shadow: var(--soft); }
+.button.primary { background-image: linear-gradient(transparent, color-mix(in srgb, var(--text) 9%, transparent)); box-shadow: var(--soft); }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.view > * { min-width: 0; }
+.examples { padding: 10px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 13px; }
+[data-mini-team]:empty { display: none; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.head > .grow > h2, .head > h2 { font-size: 20px; overflow-wrap: anywhere; }
+.panel > h2, .panel > .head h2 { font-size: 16px; }
+.panel > .list > :first-child { padding-top: 0; }
+.panel > .list > :last-child { padding-bottom: 0; }
+.panel > .head + .list { margin-top: 14px; }
+.face { flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: color-mix(in oklab, oklch(.7 .14 var(--hue)) 24%, var(--card)); color: color-mix(in oklab, oklch(.6 .14 var(--hue)) 45%, var(--text)); font-size: 11px; font-weight: 600; }
+.face[data-me] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.face[data-none] { background: none; box-shadow: inset 0 0 0 1px var(--muted); color: var(--muted); }
+.person { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.person > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.take, .press { min-width: 0; min-height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.take { color: var(--accent); font-size: 13px; font-weight: 600; }
+.press:hover, .take:hover > :last-child { text-decoration: underline; text-underline-offset: 3px; }
+.talk { display: inline-flex; flex-wrap: wrap; gap: inherit; }
+.good { color: var(--good); }
+.bad { color: var(--danger); }
+.box { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--muted) 75%, var(--card)); border-radius: 7px; background: var(--card); cursor: pointer; }
+.box:checked { border-color: var(--good); background: var(--good); }
+.box:disabled { cursor: default; opacity: .6; }
+.box:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--card); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.whose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.whose .field { width: 170px; }
+.button[aria-pressed="true"]:not(.said) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+select.field { appearance: none; padding-inline-end: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.toolbar select.field, .head select.field { width: auto; max-width: 100%; }
+#editor { width: min(540px, calc(100vw - 32px)); }
+#editor-why:empty { display: none; }
+#copy-text { min-height: 240px; font-size: 13px; line-height: 1.5; }
+.said:disabled, .stages :disabled { opacity: 1; cursor: default; }
+
+/* What is on and what comes next, to be read while walking past. */
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.on { display: grid; align-content: start; gap: 6px; padding: 20px; border-width: 1px; border-style: solid; background: var(--card); }
+.on h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.on .left { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.on .label-words { color: var(--muted); font-size: 13px; }
+.on.first { border-color: color-mix(in srgb, var(--accent) 18%, transparent); background: linear-gradient(color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--card))); }
+.on.next h2 { font-size: 18px; }
+.on .bar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--rest); overflow: hidden; }
+.on .bar i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 4px; background: color-mix(in srgb, var(--accent) 75%, var(--card)); }
+.shift { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shift .button { min-height: 34px; padding: 0 12px; font-variant-numeric: tabular-nums; }
+
+/* The day as a rail: the time, a dot, and what happens. */
+.day { margin: 0; padding: 0; list-style: none; }
+.day > .row { position: relative; display: grid; grid-template-columns: 92px 18px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 12px 0; }
+.day > .row + .row { border-top: 1px solid var(--border); }
+.day time { font-weight: 600; font-variant-numeric: tabular-nums; line-height: 22px; }
+.day .lasting { color: var(--muted); font-size: 12px; }
+.day .was { display: block; color: var(--wait); font-size: 12px; }
+.row .box { margin-top: 2px; }
+.row .press { min-height: 24px; font-weight: 600; line-height: 22px; }
+.row[data-on] { border-top-color: transparent; margin-inline: -12px; padding-inline: 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.row[data-done] :is(time, .press) { color: var(--muted); font-weight: 400; }
+.row[data-done] .press { text-decoration: line-through; }
+.row .note { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.here { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.here::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: currentColor; }
+.here + .row { border-top: 0; }
+@media (max-width: 560px) {
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .day > .row { grid-template-columns: 70px 18px minmax(0, 1fr); gap: 4px 10px; }
+  .row > .person { grid-column: 3; }
+}
+</style>
+<style data-mini-bridge>
+:root,:root.dark,:root[data-theme="dark"],:root:not(.light){--page:var(--ground)!important;--card:var(--raised)!important;--border:var(--hair)!important;--text:var(--ink)!important;--accent-soft:color-mix(in srgb,var(--accent) 12%,transparent)!important}
+body{font-family:var(--font)!important}
+</style></head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">The plan of the day, minute by minute, for everybody who helps</p></div><button class="button primary" type="button" id="new" data-mini-needs="add events">New event</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add an event of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day">The day</button>
+    <button type="button" role="tab" data-view="events">All events</button>
+  </nav>
+
+  <section class="view" data-tab="day">
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      <h2>No event yet</h2><p>Add the event and its day. Then write down what happens when, and who does it.</p><button class="button primary" type="button" id="first" data-mini-needs="add events">Add an event</button>
+    </div>
+    <div class="view" id="one" hidden>
+      <div class="head"><div class="grow"><h2 id="event-name"></h2><p class="sub" id="event-day"></p></div><div class="toolbar" id="acts"></div></div>
+      <div class="two" id="two" aria-live="polite"></div>
+      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button" type="button" id="add-line" data-mini-needs="add lines">Add to the plan</button></div>
+      <div class="panel" id="sheet"><ol class="day" id="plan"></ol><p class="sub" id="plan-none"></p></div>
+    </div>
+  </section>
+  <section class="view" data-tab="events" hidden>
+    <div class="head"><h2>All events</h2></div>
+    <div class="panel"><ul class="list" id="events"></ul><p class="sub" id="events-none">No events yet.</p></div>
+  </section>
+</main>
+<dialog class="dialog" id="editor" aria-labelledby="editor-name"><form id="editor-form" autocomplete="off">
+  <div><h2 id="editor-name">New</h2><p class="sub" id="editor-why"></p></div>
+  <div id="editor-fields"></div>
+  <div class="toolbar"><button class="button primary" id="editor-save">Save</button><button class="button quiet" type="button" id="editor-cancel">Cancel</button><span style="flex:1"></span><button class="button quiet" type="button" id="editor-board" hidden></button><button class="button quiet danger" type="button" id="editor-remove">Remove</button></div>
+</form></dialog>
+<dialog class="dialog" id="copy" aria-labelledby="copy-name">
+  <div><h2 id="copy-name">Copy as text</h2><p class="sub" id="copy-said" role="status"></p></div>
+  <textarea class="field" id="copy-text" readonly aria-label="The text"></textarea>
+  <div class="toolbar"><button class="button primary" type="button" id="copy-go">Copy</button><button class="button quiet" type="button" id="copy-close">Close</button></div>
+</dialog>
+<datalist id="people"></datalist>
+<script type="application/json" data-mini-tables>
+{"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text"},"labels":{"name":"what is it","place":"where"}},
+ "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
+/** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { events: [["lines", "event"]] };
+const WHO = { lines: ["who"] };
+// The time as it was planned is kept as text, so that Schedule shows each part once.
+const QUIET = { lines: ["event", "done", "planned"] };
+const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };
+
+// ---- Small parts ----
+const $ = (id) => document.getElementById(id);
+/** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
+function make(tag, name, ...inside) {
+  const el = document.createElement(tag);
+  if (name) el.className = name;
+  el.append(...inside.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
+  return el;
+}
+/** `key` gives the keyboard back to the button after the screen was drawn again. */
+function button(words, name, press, key) {
+  const el = make("button", name === "press" ? name : `button ${name}`, words);
+  el.type = "button";
+  if (key) el.dataset.key = key;
+  el.addEventListener("click", press);
+  return el;
+}
+function named(el, words) { el.setAttribute("aria-label", words); el.title = words; return el; }
+const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const line = (...parts) => parts.filter(Boolean).join(" \u00b7 ");
+const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}\u2026` : words);
+
+// Dates are kept as "2026-03-31" and times as "2026-03-31T09:00", so they sort and compare as text.
+const two = (n) => String(n).padStart(2, "0");
+const dayOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const timeOf = (d) => `${dayOf(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
+const asDate = (date) => new Date(`${date}T12:00`);
+const addDays = (date, n) => { const d = asDate(date); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => dayOf(new Date());
+const inDays = (n) => addDays(today(), n);
+const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+const dateWords = (date) => (date ? asDate(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
+/** "Today", "Tomorrow", "Friday", or the date when it is further away. */
+function nearWords(date) {
+  if (!date) return "";
+  const n = daysTo(date);
+  if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+  return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
+}
+/** The same inside a sentence: "today", "tomorrow", but "Friday" and "Fri, Dec 25". */
+const nearly = (date) => nearWords(date).replace(/^(Yesterday|Today|Tomorrow)$/, (w) => w.toLowerCase());
+const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+/** "45 min", "2 h 5 min", "3 days". */
+function lasts(minutes) {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  return count(Math.round(m / 1440), "day");
+}
+
+// ---- Records ----
+const SAID = JSON.parse(document.querySelector("script[data-mini-tables]").textContent);
+const rows = (table) => TABLES[table].all();
+/** The records that belong to one: partsOf("areas", "launch", id). */
+const partsOf = (table, field, id) => rows(table).filter((r) => r[field] === id);
+const titleOf = (table, r) => r[SAID[table].title] || `Untitled ${SAID[table].one}`;
+
+/** Adds a record. What belongs to an example is an example too. */
+function add(table, values) {
+  const [field, type] = Object.entries(SAID[table].fields).find(([, t]) => t.startsWith("link")) || [];
+  if (!field || !TABLES[type.split(": ")[1]].get(values[field])?.demo) return TABLES[table].add(values);
+  const id = `try${Date.now()}${rows(table).length}`;
+  TABLES[table].examples([{ ...values, id }]);
+  return TABLES[table].get(id);
+}
+/** Removes a record and what belongs to it (PARTS). Undo puts all of it back. */
+function remove(table, id) {
+  const name = titleOf(table, TABLES[table].get(id));
+  const gone = [];
+  for (const [part, field] of PARTS[table] || []) for (const r of partsOf(part, field, id)) gone.push([part, TABLES[part].remove(r.id)]);
+  gone.push([table, TABLES[table].remove(id)]);
+  undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+}
+/** Changes several records with one Undo: [[id, values], ...]. */
+function changeAll(table, changes, said) {
+  const done = changes.map(([id, values]) => [table, TABLES[table].get(id), TABLES[table].update(id, values)]);
+  if (said) undoToast(said, () => takeBack(done));
+}
+/** Undo of changes, [[table, record before, record after], ...]. What somebody else changed since stays as they have it. */
+function takeBack(done) {
+  if (done.filter(([table, was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
+}
+
+// ---- People ----
+/** The teammates as Mini knows them, and everyone who is named here (WHO). */
+const teammates = () => (mini.people ? mini.people() : []);
+const everyone = () => [...new Set([...teammates().map((p) => p.name), ...Object.entries(WHO).flatMap(([table, fields]) => rows(table).flatMap((r) => fields.map((f) => r[f])))].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const me = () => teammates().find((p) => p.me)?.name || load("me", "");
+/** "Priya" and "Priya Nair" are the same person. */
+const isMe = (name) => { const [a, b] = [name, me()].map((x) => (x || "").trim().toLowerCase()); return !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)); };
+function face(name) {
+  const el = make("span", "face", name ? name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "?");
+  el.setAttribute("aria-hidden", "true");
+  el.toggleAttribute("data-me", isMe(name));
+  el.toggleAttribute("data-none", !name);
+  // Everyone keeps one colour, also when only their first name was typed.
+  el.style.setProperty("--hue", [...(name || "").trim().toLowerCase().split(/\s/)[0]].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
+  return el;
+}
+const person = (name, none = "Nobody yet") => make("span", "person", face(name), make("span", name ? "" : "sub", name || none));
+/** Some teammates may only look, or only add. */
+const may = (what, table, id) => mini.can?.(what, table, id) !== false;
+/** Mini hides what somebody may not do. */
+function needs(el, what, table, id) { el.dataset.miniNeeds = `${what} ${table}`; if (id) el.dataset.miniRecord = id; return el; }
+const changer = (words, name, table, id, press, key) => needs(button(words, name, press, key), "edit", table, id);
+/** The name of a record. Pressed, it can be changed. */
+const nameOf = (table, r, words, then) => (may("edit", table, r.id) ? named(button(words, "press", () => edit(table, { id: r.id, then }), `${table} ${r.id}`), `Change ${words}`) : make("span", "", words));
+/** A box to tick a record off. */
+function ticker(table, r, words, press) {
+  const box = named(make("input", "box"), `Done: ${words}`);
+  box.type = "checkbox";
+  box.checked = r.done;
+  box.disabled = !may("edit", table, r.id);
+  box.dataset.key = `tick ${r.id}`;
+  box.addEventListener("change", press || (() => changeAll(table, [[r.id, { done: !r.done }]], !r.done && `Done: ${short(words)}`)));
+  return box;
+}
+/** Who has a part. One that nobody has can be taken with one press, once it is known who is here. */
+function taker(table, id, name, what, take, words = "Take it", none, key = id) {
+  if (name || !me() || !may("edit", table, id)) return person(name, none);
+  const el = named(button("", "press", take, `take ${key}`), `${words}: ${what}. Nobody has it yet`);
+  el.className = "person take";
+  el.append(face(""), make("span", "", words));
+  return el;
+}
+/** Everyone's or only one's own. Before the app is shared, a name is typed once. */
+let mine = load("mine", false) === true;
+const forMe = (name) => !mine || isMe(name);
+function drawWhose(el) {
+  if (!el.firstChild) {
+    el.append(button("Only mine", "", () => { mine = !mine; save("mine", mine); redraw(); if (mine && !me()) el.lastChild.focus(); }, "mine"), named(make("input", "field"), "Your name"));
+    el.lastChild.addEventListener("change", (e) => { save("me", e.target.value.trim()); redraw(); });
+  }
+  const [press, name] = el.children;
+  press.setAttribute("aria-pressed", String(mine));
+  name.placeholder = "Your name";
+  name.setAttribute("list", "people");
+  name.hidden = !mine || teammates().some((p) => p.me);
+  if (document.activeElement !== name) name.value = load("me", "");
+}
+/** Mini's own comments on a record and handing it over, once the records are shared. */
+/** Its task on the team's Board, once there is one. The form adds it. */
+function onBoard(table, r) {
+  const at = mini.links?.(table, r.id);
+  return at?.task && at.board && named(button(`Board: ${at.task.column}`, "quiet", at.board, `board ${r.id}`), `Open the task for ${titleOf(table, r)}, ${at.task.column} on the Board`);
+}
+function talk(table, r) {
+  const said = mini.comments?.(table, r.id);
+  if (!said) return [];
+  return [make("span", "talk", onBoard(table, r),
+    named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${r.id}`), `Comments on ${titleOf(table, r)}`),
+    said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`))];
+}
+
+// ---- Adding and editing ----
+let editing = null, form = null;
+/** Opens the form: on a record with `id`, else on a new one from `given`. `then` gets what was saved. */
+function edit(table, { id, given = {}, title, why = "", then } = {}) {
+  const opened = id ? TABLES[table].get(id) : null;
+  editing = { table, id, opened, given, then };
+  $("editor-name").textContent = title || `${opened ? "Change" : "New"} ${SAID[table].one}`;
+  $("editor-why").textContent = why;
+  $("editor-remove").hidden = !opened;
+  const at = opened && mini.links?.(table, id), board = $("editor-board");
+  board.hidden = !at?.board;
+  board.textContent = at?.task ? "Open its task" : "Add to the Board";
+  board.onclick = () => { $("editor").close(); at.board(); };
+  form = fields($("editor-fields"), table, opened || given);
+  const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
+  // What the app sets itself is not asked for, and a name is suggested from the people who are here.
+  for (const name of QUIET[table] || []) if (input(name)) input(name).closest(".label").hidden = true;
+  if (typeof MOMENTS !== "undefined") for (const [name, type] of Object.entries(MOMENTS[table] || {})) input(name).type = type;
+  for (const name of WHO[table] || []) input(name)?.setAttribute("list", "people");
+  $("editor").showModal();
+  [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();
+}
+$("editor-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const { table, id, opened, given, then } = editing;
+  try {
+    const values = form.read();
+    const wrong = CHECK[table]?.(values);
+    if (wrong) throw new Error(wrong);
+    const saved = id ? TABLES[table].update(id, values, opened) : add(table, { ...given, ...values });
+    $("editor").close();
+    then?.(saved, opened);
+  } catch (err) {
+    form.error(err.message);
+  }
+});
+$("editor-cancel").addEventListener("click", () => $("editor").close());
+$("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+// Escape does not throw away what was typed.
+$("editor").addEventListener("cancel", (e) => {
+  if (!form?.dirty()) return;
+  e.preventDefault();
+  form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+// ---- Copying as text ----
+function copyText(name, text) {
+  $("copy-name").textContent = name;
+  $("copy-text").value = text;
+  $("copy-said").textContent = "For a mail or a chat.";
+  $("copy").showModal();
+  $("copy-go").focus();
+}
+$("copy-go").addEventListener("click", async () => {
+  let ok = false;
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText($("copy-text").value); ok = true; } } catch { /* Not allowed here: the marked text is copied instead. */ }
+  if (!ok) {
+    $("copy-text").focus();
+    $("copy-text").select();
+    try { ok = !!document.execCommand && document.execCommand("copy"); } catch { ok = false; }
+  }
+  $("copy-said").textContent = ok ? "Copied." : "The text is marked. Press Ctrl and C, or Command and C, to copy it.";
+});
+$("copy-close").addEventListener("click", () => $("copy").close());
+
+// ---- Drawing ----
+const TABS = [...document.querySelectorAll('[role="tab"]')];
+let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", "") : TABS[0].dataset.view;
+function show(name) { view = name; save("view", name); redraw(); }
+TABS.forEach((tab, i) => {
+  tab.addEventListener("click", () => show(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: TABS.length - 1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    const next = TABS[(i + step) % TABS.length];
+    show(next.dataset.view);
+    next.focus();
+  });
+});
+/** Everything on screen, from the records, after every change by anybody. */
+function redraw() {
+  const held = document.activeElement?.dataset?.key;
+  for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  $("examples").hidden = !Object.keys(TABLES).some((t) => rows(t).some((r) => r.demo));
+  $("people").replaceChildren(...everyone().map((n) => new Option(n, n)));
+  draw();
+  tellMini();
+  if (!held || document.activeElement?.dataset?.key === held) return;
+  // Something that was taken has no button any more: the keyboard stays with its record.
+  const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
+  if (at) at.focus({ preventScroll: true });
+}
+/** The widget and the reminders, from the person's own records and never from the examples. */
+function tellMini() {
+  const own = (table) => rows(table).filter((r) => !r.demo);
+  if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
+  save("widget", widget(own));
+  const now = Date.now();
+  save("reminders", reminders(own).filter((x) => x.at > now).sort((a, b) => a.at - b.at).slice(0, 100));
+}
+/** Pressed in Mini's search, the widget or a teammate's link. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => {
+  if (document.querySelector("dialog[open]")) return false;
+  openRecord(table, r);
+});
+for (const table of Object.values(TABLES)) table.onChange(redraw);
+
+// ---- One event ----
+const ms = (at) => +new Date(at);
+const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
+const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
+const isPast = (e) => daysTo(e.day) < 0;
+const inOrder = () => rows("events").sort((a, b) => isPast(a) - isPast(b) || (isPast(a) ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
+const current = () => TABLES.events.get(load("open", "")) || inOrder()[0];
+/** When something ends: after its minutes, or else when the next one starts. */
+const endOf = (x, all) => (x.minutes ? ms(x.at) + x.minutes * 60000 : ms(all.find((y) => y.at > x.at)?.at || x.at));
+
+/** What is on now and what is next. What is ticked off is over, also when its time is not. */
+function nowAndNext(all) {
+  const now = Date.now(), left = all.filter((x) => !x.done), on = left.filter((x) => ms(x.at) <= now && endOf(x, all) > now);
+  return { on: on.at(-1), beside: on.slice(0, -1), next: left.find((x) => ms(x.at) > now), late: left.filter((x) => endOf(x, all) <= now && ms(x.at) <= now) };
+}
+const waitWords = (at) => { const m = Math.ceil((ms(at) - Date.now()) / 60000); return m <= 1 ? "in a minute" : m < 24 * 60 ? `in ${lasts(m)}` : `${nearly(at.slice(0, 10))}, ${clock(at)}`; };
+function drawNow() {
+  const e = current(), all = e ? linesOf(e) : [], { on, beside, next, late } = nowAndNext(all), box = $("two");
+  box.hidden = !all.length || (!on && !next);
+  if (box.hidden) return box.replaceChildren();
+  const card = (kind, words, x, left) => {
+    const el = make("section", `on ${kind}`, make("span", "label-words", words), make("h2", "", x.what), make("span", "left", left), make("span", "person", face(x.who), make("span", "", line(x.who || "Nobody yet", x.where))));
+    return el;
+  };
+  const cards = [];
+  if (on) {
+    const end = endOf(on, all), el = card("first", beside.length ? `Now, with ${beside.map((x) => x.what).join(", ")}` : "Now", on, `${lasts(Math.ceil((end - Date.now()) / 60000))} left, until ${clock(end)}`), bar = make("i");
+    bar.style.setProperty("--part", Math.min(100, ((Date.now() - ms(on.at)) / Math.max(1, end - ms(on.at))) * 100).toFixed(1));
+    el.append(make("div", "bar", bar));
+    cards.push(el);
+  }
+  if (next) cards.push(card(on ? "next" : "first", on ? "Next" : late.length || all.some((x) => x.done) ? "Nothing now. Next" : "First", next, `${waitWords(next.at)}${daysTo(next.at.slice(0, 10)) === 0 ? `, at ${clock(next.at)}` : ""}`));
+  // Only what reads differently is written, so nobody hears the same words every half a minute.
+  if (box.dataset.said === cards.map((x) => x.textContent).join() && cards[0].querySelector("i")) { box.querySelector("i")?.setAttribute("style", cards[0].querySelector("i").getAttribute("style")); return; }
+  box.dataset.said = cards.map((x) => x.textContent).join();
+  box.replaceChildren(...cards);
+}
+
+function drawDay() {
+  const e = current();
+  $("none").hidden = !!e;
+  $("one").hidden = !e;
+  mini.viewing?.(e ? "events" : undefined, e?.id);
+  if (!e) return;
+  const all = linesOf(e), shown = all.filter((x) => forMe(x.who)), { on, beside, late } = nowAndNext(all), now = timeOf(new Date());
+  $("event-name").textContent = e.name;
+  $("event-day").textContent = line(nearWords(e.day), e.place, all.length && `${all.filter((x) => x.done).length} of ${all.length} done`);
+  $("acts").replaceChildren(...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, asText(e, shown)), "copy"), button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print"), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
+  const ahead = all.filter((x) => !x.done && !(x === on || beside.includes(x) || late.includes(x)));
+  $("shift").hidden = !ahead.length || !may("edit", "lines");
+  $("shift").replaceChildren(make("span", "sub", "Move what is still to come"), ...[-5, 5, 10, 15].map((n) => named(button(`${n > 0 ? "+" : "\u2212"}${Math.abs(n)}`, "", () => move(ahead, n), `move ${n}`), `${count(Math.abs(n), "minute")} ${n > 0 ? "later" : "earlier"}`)), make("span", "sub", "min"));
+  drawWhose($("whose"));
+  const list = [];
+  let marked = daysTo(e.day) !== 0;
+  let day = e.day;
+  for (const x of shown) {
+    if (!marked && x.at > now) { list.push(hereNow()); marked = true; }
+    const row = lineRow(x, late.includes(x));
+    if (x === on || beside.includes(x)) row.setAttribute("data-on", "");
+    if (x.at.slice(0, 10) !== day) { day = x.at.slice(0, 10); row.querySelector("time").before(make("span", "lasting", dateWords(day)), make("br")); }
+    list.push(row);
+  }
+  $("plan").replaceChildren(...list);
+  $("plan-none").hidden = shown.length > 0;
+  $("plan-none").textContent = all.length ? (me() ? "Nothing in this plan is yours." : "Type your name to see what is yours.") : "Nothing is planned yet. Begin with what happens first, often long before the doors open.";
+}
+const hereNow = () => { const li = make("li", "here", make("span", "", clock(new Date()))); li.id = "here"; return li; };
+function lineRow(x, isLate) {
+  const li = make("li", "row",
+    make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
+    ticker("lines", x, x.what),
+    make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
+    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)), onBoard("lines", x));
+  li.toggleAttribute("data-done", x.done);
+  return li;
+}
+/** Everything that is still to come starts earlier or later. The first time as planned stays beside it. */
+function move(ahead, n) {
+  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? "" : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
+}
+function asText(e, all) {
+  return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
+}
+
+// ---- Events ----
+/** A new event starts with the plan of the one before, on its own day. */
+function newEvent() {
+  const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], plan = last ? linesOf(last) : [];
+  edit("events", { given: { day: inDays(7), place: last?.place || "" }, why: plan.length ? `It starts with the plan of ${last.name}.` : "", then: (e) => {
+    const by = last ? Math.round((asDate(e.day) - asDate(last.day)) / 86400000) : 0;
+    for (const x of plan) { const at = x.planned || x.at; TABLES.lines.add({ event: e.id, what: x.what, at: `${addDays(at.slice(0, 10), by)}${at.slice(10)}`, minutes: x.minutes, who: x.who, where: x.where, note: x.note }); }
+    openEvent(e.id);
+  } });
+}
+function changeEvent(id) {
+  edit("events", { id, then: (e, was) => {
+    const by = Math.round((asDate(e.day) - asDate(was.day)) / 86400000), all = by ? linesOf(e) : [], on = (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
+    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || "" }]), "The plan moved with the day");
+  } });
+}
+function addLine() {
+  const e = current(), last = linesOf(e).at(-1);
+  edit("lines", { given: { event: e.id, at: last ? later(last.at, last.minutes || 15) : `${e.day}T09:00`, minutes: 15 }, title: `Add to ${e.name}` });
+}
+function openEvent(id) { save("open", id); show("day"); scrollTo(0, 0); }
+function openRecord(table, r) { openEvent(table === "events" ? r.id : r.event); }
+function drawEvents() {
+  const all = inOrder();
+  $("events").replaceChildren(...all.map((e) => { const n = linesOf(e).length; return make("li", "item", make("div", "grow", button(e.name, "press", () => openEvent(e.id), `open ${e.id}`), make("p", "sub", line(nearWords(e.day), e.place))), make("span", "sub", n ? count(n, "part") : "No plan yet")); }));
+  $("events-none").hidden = all.length > 0;
+}
+$("new").addEventListener("click", newEvent);
+$("first").addEventListener("click", newEvent);
+$("add-line").addEventListener("click", addLine);
+// The day goes on by itself: the two cards every ten seconds, and the plan when something begins or ends.
+let on = "";
+setInterval(() => {
+  const e = current();
+  if (document.hidden || !e) return;
+  drawNow();
+  const { on: x, next, late } = nowAndNext(linesOf(e)), is = [x?.id, next?.id, late.length].join();
+  if (is !== on && !document.querySelector("dialog[open]")) { on = is; redraw(); }
+  const here = $("here");
+  if (here) here.firstChild.textContent = clock(new Date());
+}, 10000);
+
+const widget = (own) => {
+  const e = inOrder().find((x) => !x.demo && !isPast(x)), left = e ? linesOf(e).filter((x) => !x.done && ms(x.at) + (x.minutes || 0) * 60000 > Date.now()) : [];
+  return e
+    ? { label: e.name, caption: line(nearWords(e.day), e.place), items: left.map((x) => ({ title: x.what, subtitle: line(x.who, x.where), time: ms(x.at), table: "lines", record: x.id })) }
+    : { label: "Event day", value: "0", caption: own("events").length ? "No event is coming up" : "No event yet" };
+};
+/** Ten minutes before what one does oneself. */
+const reminders = (own) => own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` }));
+function draw() { drawDay(); drawNow(); drawEvents(); }
+
+// ---- Examples ----
+// The day of the example is today and in full swing, whatever the time is, so that Now and Next show how they work.
+{
+  const near = new Date(Math.floor(Date.now() / 900000) * 900000), at = (minutes) => timeOf(new Date(+near + minutes * 60000));
+  TABLES.events.examples([
+    { id: "e1", name: "Open house", day: today(), place: "The workshop" },
+    { id: "e2", name: "Supplier morning", day: inDays(23), place: "Room 2" },
+  ]);
+  TABLES.lines.examples([
+    { event: "e1", what: "Tables, chairs and signs", at: at(-90), minutes: 45, who: "Jonas Berg", where: "Hall", done: true },
+    { event: "e1", what: "Sound and screen tried out", at: at(-45), minutes: 20, who: "Priya Nair", where: "Stage", done: true },
+    { event: "e1", what: "Doors open", at: at(-15), minutes: 15, who: "Ana Costa", where: "Entrance", done: true },
+    { event: "e1", what: "Welcome", at: at(0), minutes: 20, who: "Mira Olsen", where: "Stage", note: "Say where the exits are." },
+    { event: "e1", what: "Tour of the workshop", at: at(20), minutes: 40, who: "Tom Reed", where: "Meet at the door", note: "Two groups of 15." },
+    { event: "e1", what: "Coffee and cake", at: at(60), minutes: 30, who: "Ana Costa", where: "Garden" },
+    { event: "e1", what: "Questions and answers", at: at(90), minutes: 30, who: "Mira Olsen", where: "Stage" },
+    { event: "e1", what: "Clear up", at: at(120), minutes: 45, who: "", where: "Hall" },
+  ]);
+}
+redraw();
+function load(key, fallback) { try { const v = localStorage.getItem(/^app:/.test(key) ? key : "app:" + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } }
+function save(key, value) { try { localStorage.setItem(/^app:/.test(key) ? key : "app:" + key, JSON.stringify(value)); return true; } catch { return false; } }
+</script>
+</body>
+</html>

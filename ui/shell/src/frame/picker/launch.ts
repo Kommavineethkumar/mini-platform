@@ -23,6 +23,8 @@ export interface LaunchDeps {
   busy: { current: boolean };
   /** Open the page that changes the command with this id. */
   edit: (id: string) => void;
+  /** "Add a loan" of an app made in Builder, where the workspace keeps the list: Mini's own form writes it there. False where the app's own form does. */
+  add?: (appId: string, table: string, name: string) => Promise<boolean>;
   /** The palette is still on screen. */
   live: () => boolean;
   push: (p: Place) => void;
@@ -66,6 +68,9 @@ export function launcher(d: LaunchDeps) {
   };
 
   const launchApp = async ({ command: c, appId, appName }: Extract<LaunchData, { from: "app" }>, rest: string) => {
+    const table = c.mode === "run" ? /^add-(.+)$/.exec(c.id)?.[1] : undefined;
+    if (table && await d.add?.(appId, table, rest)) return;
+    if (!d.live()) return;
     const a = c.mode === "open" ? null : await host.action(appId, c.action!);
     if (!d.live()) return;
     if (c.mode !== "open" && (!a || (c.mode === "screen" && !launcherActionAllowed(host.manifest(appId), { do: "screen", title: c.title, action: a.id })))) { d.notice(`${appName} no longer offers that.`); return; }

@@ -65,16 +65,10 @@ function add(table, values) {
   TABLES[table].examples([{ ...values, id }]);
   return TABLES[table].get(id);
 }
-/** Removes a record and what belongs to it (PARTS). Undo puts all of it back. */
+/** Removes a record and what belongs to it (PARTS). Mini says first what goes. Undo puts all of it back. */
 function remove(table, id) {
   const name = titleOf(table, TABLES[table].get(id));
-  const gone = [];
-  const take = (from, one) => {
-    for (const [part, field] of PARTS[from] || []) for (const r of partsOf(part, field, one)) take(part, r.id);
-    gone.push([from, TABLES[from].remove(one)]);
-  };
-  take(table, id);
-  undoToast(`Removed ${short(name)}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+  mini.removeRecord(table, id, (undo) => undoToast(`Removed ${short(name)}`, undo), Object.values(PARTS).flat());
 }
 /** Several changes, one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said, opened) {

@@ -103,14 +103,13 @@ const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].
 function change(table, id, values, opened) {
   return TABLES[table].update(id, { ...values, ...AFTER[table]?.(values, TABLES[table].get(id) || {}) }, opened);
 }
-/** Removes a record and what belongs to it. Undo puts all of it back. */
+/** Removes a record and what belongs to it. Mini says first what goes and what stays without it. Undo puts all of it back. */
 function remove(table, id) {
   const name = short(titleOf(table, TABLES[table].get(id)));
-  const gone = [];
-  for (const list of PAGES[table]?.lists || []) /*#stays*/if (!list.stays) /*#end*/for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
-  gone.push([table, TABLES[table].remove(id)]);
-  if (page && page.id === id) page = null;
-  undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+  mini.removeRecord(table, id, (undo) => {
+    if (page && page.id === id) page = null;
+    undoToast(`Removed ${name}`, undo);
+  }, Object.values(PAGES).flatMap((p) => p.lists || [])/*#stays*/.filter((l) => !l.stays)/*#end*/.map((l) => [l.table, l.by]));
 }
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];

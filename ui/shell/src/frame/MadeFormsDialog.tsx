@@ -163,7 +163,7 @@ async function copyLink(scope: CollabScope, f: MadeForm): Promise<void> {
 }
 
 /** The keyboard goes to the first thing that still needs something. */
-const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
+export const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
   const el = box?.querySelector<HTMLElement>('[data-wrong] [aria-invalid="true"], [data-wrong] input, [data-wrong] textarea, [data-wrong] select');
   el?.focus();
   (el?.closest<HTMLElement>("[data-wrong]") ?? el)?.scrollIntoView?.({ block: "nearest" });
@@ -171,10 +171,11 @@ const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
 
 /** A list with this many choices or fewer shows them all. */
 const RADIOS = 6;
-function Ask({ scope, form, ask, value, error, disabled, onInput }: { scope: CollabScope; form: MadeForm; ask: MadeAsk; value: string; error: string | undefined; disabled: boolean; onInput: (v: string) => void }) {
+/** One question. `picks`: what a link can be answered with, where that is not a list the workspace shares. */
+export function Ask({ scope, form, ask, value, error, disabled, onInput, picks: from }: { scope: CollabScope | null; form: MadeForm; ask: MadeAsk; value: string; error: string | undefined; disabled: boolean; onInput: (v: string) => void; picks?: (ask: MadeAsk) => Promise<{ id: string; name: string }[]> }) {
   const id = useFieldId("mf"), f = fieldOf(form, ask), label = ask.need || f.type === "yesno" ? ask.label : `${ask.label} (optional)`, limit = (v: string) => onInput(v.slice(0, answerMost(f.type)));
   const [picks, setPicks] = useState<{ id: string; name: string }[] | null | "failed">(null);
-  useEffect(() => { let on = true; if (f.type === "link") void picksFrom(scope, form, ask.id).then((p) => { if (on) setPicks(p); }, () => { if (on) setPicks("failed"); }); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; if (f.type === "link") void (from ? from(ask) : scope ? picksFrom(scope, form, ask.id) : Promise.resolve([])).then((p) => { if (on) setPicks(p); }, () => { if (on) setPicks("failed"); }); return () => { on = false; }; }, []);
   const bad = error && <p id={`${id}-e`} class="mf-err" role="alert">{error}</p>;
   if (f.type === "yesno") return <Checkbox checked={value === YES} disabled={disabled} label={label} onChange={(v) => onInput(v ? YES : "")} />;
   if (f.type === "long") return <TextArea label={label} value={value} rows={3} maxLength={answerMost("long")} disabled={disabled} required={ask.need} error={error} onInput={onInput} />;
@@ -184,8 +185,8 @@ function Ask({ scope, form, ask, value, error, disabled, onInput }: { scope: Col
     <Fieldset legend={label} class="mf-pick">{(f.options ?? []).map((c) => <Radio key={c} name={id} label={c} checked={value === c} disabled={disabled} onChange={() => onInput(c)} />)}{bad}</Fieldset>
   );
   if (f.type === "choice" || f.type === "link") {
-    const from = Array.isArray(picks) ? picks : [], none = f.type === "link" && Array.isArray(picks) && !picks.length;
-    const options = f.type === "choice" ? (f.options ?? []).map((c) => ({ value: c, label: c })) : from.map((p) => ({ value: p.id, label: p.name }));
+    const rows = Array.isArray(picks) ? picks : [], none = f.type === "link" && Array.isArray(picks) && !picks.length;
+    const options = f.type === "choice" ? (f.options ?? []).map((c) => ({ value: c, label: c })) : rows.map((p) => ({ value: p.id, label: p.name }));
     return <div><Select label={label} value={value} disabled={disabled || none || (f.type === "link" && !Array.isArray(picks))} onChange={onInput} options={[{ value: "", label: f.type === "link" && picks === null ? "Opening the list…" : none ? `There is no ${ask.from?.one ?? "record"} yet` : ask.need ? "Pick one" : "None" }, ...options]}
       hint={picks === "failed" ? "The list could not be opened. Close this form and try again." : undefined} />{bad}</div>;
   }

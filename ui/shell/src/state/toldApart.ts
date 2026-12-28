@@ -12,7 +12,7 @@ interface Titled { title?: string; preview?: { title?: string } }
 interface Row extends Told { id: string; manifest: { name: string; views?: readonly Titled[]; widgets?: readonly Titled[] } }
 
 /** Two names that read the same are the same. */
-const fold = (name: string): string => name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+export const fold = (name: string): string => name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The name an app has for everyone: what is written for the team or into the app, and what the host's own sentences say. */
 export const ownName = (a: Told & { manifest: { name: string } }): string => a.ownName ?? a.manifest.name;

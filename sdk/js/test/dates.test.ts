@@ -12,6 +12,7 @@ describe("a date that may be moved", () => {
     ["a day", at({ move: by({}) }), { day: "2027-05-20" }, { starts: "2027-05-14" }, { starts: "2027-05-20" }],
     ["several days", at({ until: "2027-05-21", move: by({ until: "ends" }) }), { day: "2027-05-28" }, { starts: "2027-05-14", ends: "2027-05-21" }, { starts: "2027-05-28", ends: "2027-06-04" }],
     ["a time", at({ time: "09:40", minutes: 95, move: by({ until: "ends", timed: true }) }), { day: "2027-05-15", time: "10:00" }, { starts: "2027-05-14T09:40", ends: "2027-05-14T11:15" }, { starts: "2027-05-15T10:00", ends: "2027-05-15T11:35" }],
+    ["a time whose end is a time alone", at({ time: "09:40", minutes: 95, move: by({ until: "till", timed: true, clock: true }) }), { day: "2027-05-15", time: "10:00" }, { starts: "2027-05-14T09:40", till: "11:15" }, { starts: "2027-05-15T10:00", till: "11:35" }],
   ])("%s: names what its fields say now, and what they say there", (_what, it, to, now, then) => {
     expect(standsAt(it)).toEqual(now);
     expect(movedTo(it, to)).toEqual(then);
