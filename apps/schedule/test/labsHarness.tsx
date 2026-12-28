@@ -110,6 +110,11 @@ export const lab = {
   away: new RepliesFake({}),
   open: new RepliesFake({}),
   kept: new RepliesFake({}),
+  /** Which of the team's own apps have their dates here for everyone. */
+  dates: new RepliesFake({}),
+  /** Mini setting fields of a record that a made app shares, and who hears that one changed. */
+  setRecord: vi.fn(async (_o: { app: string; key: string; fields: Record<string, unknown>; expect?: Record<string, unknown> }): Promise<unknown> => ({ ok: false, why: "These records are not shared here." })),
+  onRecords: undefined as ((e: { app: string; table: string }) => void) | undefined,
   /** Set to refuse the room of the time kept free of meetings. */
   keptError: undefined as Error | undefined,
   /** Set to refuse the room of the open hours. */
@@ -175,6 +180,7 @@ export const sdkMock = (real: object) => ({
         return () => { seen.delete(listen); if (!seen.size) lab.onVisibility = undefined; };
       }
       if (name === "command") { lab.onCommand = cb as unknown as (c: { name: string; args?: unknown }) => void; return () => { lab.onCommand = undefined; }; }
+      if (name === "records.changed") { lab.onRecords = cb as unknown as typeof lab.onRecords; return () => { lab.onRecords = undefined; }; }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
@@ -206,6 +212,7 @@ export const sdkMock = (real: object) => ({
           if (lab.awayError) throw lab.awayError;
           return lab.away;
         }
+        if (name === "schedule-dates") return lab.dates;
         if (name === "schedule-kept") {
           if (lab.keptError) throw lab.keptError;
           return lab.kept;
@@ -233,6 +240,7 @@ export const sdkMock = (real: object) => ({
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
       gone: (key: string) => { lab.sharedGone.push(key); },
+      set: (o: Parameters<typeof lab.setRecord>[0]) => lab.setRecord(o),
       linkable: (item: { key: string; title: string } | null) => { lab.linkable.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
     },
@@ -300,6 +308,9 @@ export function setUp(now: number, width = 1200) {
   lab.busyError = undefined;
   lab.kept = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.keptError = undefined;
+  lab.dates = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.setRecord.mockReset();
+  lab.onRecords = undefined;
   lab.awayError = undefined;
   lab.opened = [];
   lab.openedWith = {};

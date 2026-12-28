@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { HOUR_PX, WeekGrid } from "../src/WeekGrid";
 import { addDays, atMinute, dayKey, type Occurrence } from "../src/model";
+import type { OverlayItem } from "../src/overlays";
 
 function must<T>(value: T | null | undefined, what: string): T {
   if (value === null || value === undefined) throw new Error(`Missing ${what}`);
@@ -233,6 +234,32 @@ it("follows the pointer while the hours scroll under it, and gives an event back
     expect(root.querySelector(".dragging")).toBeNull();
     await fire(window, "pointerup", grab + HOUR_PX);
     expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["let go", "moved by a teammate meanwhile", "given up with Escape", "not one to move"] as const)("drags a date of the team's own app by its hours: %s", async (what) => {
+  const day = +new Date(2026, 11, 9), next = addDays(day, 1);
+  const call = (at: number): OverlayItem => ({ id: "app:local.crm:a", source: "app", title: "Call Acme", day: dayKey(at), start: atMinute(at, 9 * 60), end: atMinute(at, 10 * 60), from: "Crm", open: { app: "local.crm", view: "main", params: {} }, move: { record: "record:calls:a", day: "starts", timed: true } });
+  const onMoveItem = vi.fn(), onOpenItem = vi.fn(), root = document.body.appendChild(document.createElement("div"));
+  const show = (it: OverlayItem) => act(() => render(<WeekGrid days={[day, next]} entries={[]} overlays={[it]} now={day} hour12={false} readOnly={false} onOpen={() => {}} onOpenItem={onOpenItem}
+    canMoveItem={() => what !== "not one to move"} onMoveItem={onMoveItem} onCreate={() => {}} onChange={() => {}} />, root));
+  const fire = (target: EventTarget, name: string, clientX: number, clientY: number) => act(() => { target.dispatchEvent(new PointerEvent(name, { pointerId: 3, button: 0, clientX, clientY, bubbles: true })); });
+  try {
+    await show(call(day));
+    must(root.querySelector(".cols"), "columns").getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
+    await fire(must(root.querySelector(".ov-body"), "the date"), "pointerdown", 100, 9.5 * HOUR_PX);
+    await fire(window, "pointermove", 300, 11.5 * HOUR_PX);
+    expect(root.querySelector(".ov.dragging") !== null).toBe(what !== "not one to move");
+    if (what === "moved by a teammate meanwhile") await show(call(next));
+    if (what === "given up with Escape") await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await fire(window, "pointerup", 300, 11.5 * HOUR_PX);
+    if (what === "let go") expect(onMoveItem).toHaveBeenCalledExactlyOnceWith(call(day), { day: "2026-12-10", time: "11:00" });
+    else expect(onMoveItem).not.toHaveBeenCalled();
+    expect(onOpenItem).not.toHaveBeenCalled();
+    expect(root.querySelector(".dragging")).toBeNull();
   } finally {
     await act(() => render(null, root));
     root.remove();
