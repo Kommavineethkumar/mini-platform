@@ -1,9 +1,9 @@
 // The words that keep the rest of an app as it is while one thing changes (docs/design/builder-keeps-the-rest.md): a short part
 // of every change's prompt that lists what is there, the one request that has what was lost put back, and, for "put it back",
 // what the page looked like before. Pure: no DOM.
-import { andList } from "../touch";
 import { lostForModel, type Lost, partsNow } from "./kept";
 import { ACCENTS, DENSITIES, DISPLAYS, GROUNDS, SHAPES, type Style, styleLine } from "./look";
+import { andList } from "../words";
 import { REVIEW_OK } from "./plan";
 
 /** The most a reply that puts things back may take: a panel and its code, never the app. */

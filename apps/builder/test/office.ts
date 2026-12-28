@@ -32,10 +32,18 @@ export function office(d: Draft) {
         if (op === "setMany" || op === "setManyGuarded") { for (const [k, v] of Object.entries(a.entries)) kv.set(k, v); return json(200, { ok: true }); }
         if (op === "delete" || op === "deleteGuarded") { kv.delete(a.key); return json(200, { ok: true }); }
         if (op === "deleteMany" || op === "deleteManyGuarded") { for (const k of a.keys) kv.delete(k); return json(200, { ok: true }); }
+        // What a change made with no way to the Portal is kept with.
+        if (op === "compareExchange") {
+          const swapped = a.expected.present === kv.has(a.key) && (!a.expected.present || JSON.stringify(kv.get(a.key)) === JSON.stringify(a.expected.value));
+          if (swapped) { if (a.replacement.present) kv.set(a.key, a.replacement.value); else kv.delete(a.key); }
+          return json(200, { swapped });
+        }
         return json(400, { error: { code: "invalid_input", message: `storage.kv has no operation ${op}` } });
       }
       const m = /^\/api\/v1\/collab\/workspace\/([^/]+)\/([^/?]+)(\/ops|\/presence)?\?/.exec(path);
       if (!m) return json(404, { error: { code: "not_found", message: `No ${path}` } });
+      if (self.portal === "down") return json(502, { error: { code: "network_error", message: "The portal cannot be reached." } });
+      if (self.portal === "gone") return json(404, { error: { code: "not_found", message: "Workspace not found." } });
       // Being there changes no record.
       if (m[3] !== "/presence") portal.push(`${id} ${init.method} ${m[2]}${m[3] ?? ""}`);
       const name = m[2] ?? "", room = rooms.get(name) ?? { head: 0, entries: {} };
@@ -76,6 +84,8 @@ export function office(d: Draft) {
       win, kv, saved, toShell, send, el,
       /** Which of the next writes of records are refused, counted from 1, as by a Mini that is starting again. */
       refuse: [] as number[],
+      /** What becomes of the way to the Portal: it cannot be reached, or this person is not in the workspace any more. */
+      portal: "up" as "up" | "down" | "gone",
       list: () => el("#list").textContent, bar: () => el("[data-mini-team-bar]")?.textContent ?? "",
       add: (name: string) => { el("#name").value = name; el("#add").click(); },
       press: (label: string) => {
