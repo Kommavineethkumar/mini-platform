@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { useStainCardEnv, must, replayUser as user, replayRunItem as runItem, replayTool as tool, replayRun as run, replaySnap as snap, STAIN_INIT as init, replaySettle as settle, settleUntil } from "./replayHarness";
+import { useStainCardEnv, replayUser as user, replayRunItem as runItem, STAIN_INIT as init } from "./replayHarness";
 
 const env = useStainCardEnv();
 describe("Replay · step-undo", () => {

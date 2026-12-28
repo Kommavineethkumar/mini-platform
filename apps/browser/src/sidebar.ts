@@ -683,7 +683,7 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     schedulePublish(0);
     return { ok: true, ...answer };
   }
-  let plan;
+  let plan: ReturnType<typeof planCommand>;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
   catch (e) {
     if (e instanceof CommandError) throw new MiniApiError(e.code, e.message);

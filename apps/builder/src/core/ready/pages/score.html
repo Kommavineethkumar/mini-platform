@@ -123,7 +123,7 @@ legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
         <label class="label">What you play<input class="field" id="game-name" maxlength="40" placeholder="Name of the game, if you like"></label>
       </div>
       <p class="form-error" id="setup-error" role="alert" hidden></p>
-      <div class="toolbar"><button class="button primary" id="setup-go">Start the game</button><button class="button quiet" type="button" id="setup-cancel" hidden>Cancel</button></div>
+      <div class="toolbar"><button type="submit" class="button primary" id="setup-go">Start the game</button><button class="button quiet" type="button" id="setup-cancel" hidden>Cancel</button></div>
     </form>
 
     <div id="table-top" class="play" hidden>
@@ -144,7 +144,7 @@ legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
         <div><h2 id="entry-title"></h2><p class="sub">Add up or type the points. Enter goes to the next person.</p></div>
         <div class="people" id="entry-rows"></div>
         <p class="form-error" id="entry-error" role="alert" hidden></p>
-        <button class="button primary wide-button" id="add-round"></button>
+        <button type="submit" class="button primary wide-button" id="add-round"></button>
       </form>
 
       <section class="panel won" id="won" hidden aria-label="Result">
@@ -178,7 +178,7 @@ legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
     <div><h2 id="fix-title"></h2><p class="sub">Every total after it follows.</p></div>
     <div class="form-grid" id="fix-fields"></div>
     <p class="form-error" id="fix-error" role="alert" hidden></p>
-    <div class="toolbar"><button class="button danger" type="button" id="fix-remove">Remove round</button><span class="grow"></span><button class="button quiet" type="button" id="fix-cancel">Cancel</button><button class="button primary">Save</button></div>
+    <div class="toolbar"><button class="button danger" type="button" id="fix-remove">Remove round</button><span class="grow"></span><button class="button quiet" type="button" id="fix-cancel">Cancel</button><button type="submit" class="button primary">Save</button></div>
   </form>
 </dialog>
 

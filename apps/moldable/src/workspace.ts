@@ -96,7 +96,7 @@ export async function listFiles(ws: Workspace, limit = 5000, maxDepth = 8): Prom
   const queue: [string, number][] = [["", 0]];
   while (queue.length) {
     const [dir, depth] = queue.shift()!;
-    let entries;
+    let entries: Awaited<ReturnType<typeof ws.list>>;
     try { entries = await ws.list(dir); } catch (e) { if (isFolderHeld(e)) throw e; continue; }
     for (const e of entries) {
       const path = dir ? `${dir}/${e.name}` : e.name;

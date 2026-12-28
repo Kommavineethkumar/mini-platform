@@ -19,7 +19,7 @@ import type { Grant } from "@mini/types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useLibraryEnv, must, flush } from "./library.fixture";
+import { useLibraryEnv, must } from "./library.fixture";
 
 const env = useLibraryEnv();
 describe("Library · install flow touch", () => {

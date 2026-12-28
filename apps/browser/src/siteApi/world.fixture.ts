@@ -48,7 +48,7 @@ export async function world() {
         const p = pages.get(a.id);
         if (!p) throw new Error("no page");
         const w = p.w as unknown as Record<string, unknown>;
-        // biome-ignore lint/security/noGlobalEval: it stands in for the page
+        // It stands in for the page
         const run = new Function("window", "document", "location", "navigator", "crypto", "fetch", "URL", "URLSearchParams", "FormData", "performance", `return (${a.script})`);
         return { result: copy(run(w, w.document, w.location, { onLine: true }, globalThis.crypto, w.fetch, URL, URLSearchParams, FormData, { getEntriesByType: () => [] })) };
       }

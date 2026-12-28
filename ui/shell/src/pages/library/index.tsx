@@ -11,7 +11,7 @@ import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { installScopes } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { apps as appsSignal, catalogVersion } from "../../state";
+import { catalogVersion } from "../../state";
 import { appById, status as hostStatus } from "../../state/store";
 import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";

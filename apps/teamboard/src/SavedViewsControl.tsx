@@ -7,7 +7,7 @@ import { Button, Dialog, Field, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Ctx } from "./core";
 import { NAME_MAX, cleanName, goneWords, isPlain, nameTaken, readView, showingKey, takeView, viewWords, type BoardFacts, type SavedView, type Showing } from "./savedViews";
-import { useViewStore, type TakeBack } from "./useSavedViews";
+import { useViewStore } from "./useSavedViews";
 import { useTakeBack } from "./useTakeBack";
 import "./savedViews.css";
 
