@@ -421,6 +421,22 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
       await by.press("Undo");
       expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      // Another file with the same name is another draft. An answer from before the size was noted goes by the name.
+      const banner = (size: number) => [{ id: `banner00${size}`, name: "banner.png", type: "image/png", size }], draft = drafts.all()[0]!.id as string;
+      drafts.update(draft, { files: banner(10) });
+      await drawn();
+      await by.press("It can go out"); await by.fill({});
+      expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
+      drafts.update(draft, { files: banner(11) });
+      await drawn();
+      expect(by.text("#one-stage")).toBe("To say yes to \u00b7 Draft 1");
+      expect(by.text("#verdict")).toContain("Ana Costa said yes before it was changed");
+      const said = answers.all().at(-1)!;
+      answers.update(said.id as string, { seen: String(said.seen).split(".")[0] });
+      await drawn();
+      expect(by.text("#one-stage")).toBe("Ready to go out \u00b7 Draft 1");
+      drafts.update(draft, { files: [] }); answers.update(said.id as string, { answer: "Change it", seen: "" });
+      await drawn();
       // Out, and the picture may not be used any more: whoever made it takes it down.
       (win as unknown as { can: unknown }).can = () => true;
       pieces.update(post, { done: true, day: day(-9) }); pictures.update(beach, { until: day(-1) });

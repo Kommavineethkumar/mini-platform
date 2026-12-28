@@ -117,16 +117,18 @@ const campaignOf = (p) => get("campaigns", p.campaign);
 const draftsOf = (p) => partsOf("drafts", "piece", p.id).sort((a, b) => a.createdAt - b.createdAt);
 const last = (p) => once(`last ${p.id}`, () => draftsOf(p).pop());
 /** What a draft holds, as a short word. A yes is for exactly this: once the draft is changed, it is asked for again. */
-const print = (d) => [...JSON.stringify([d.words || "", d.picture || "", d.page || "", (d.files || []).map((f) => f.name)])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
+const print = (d) => [[d.words || "", d.picture || "", d.page || "", (d.files || []).map((f) => f.name)], ...(d.files?.length ? [d.files.map((f) => f.size)] : [])].map((x) => [...JSON.stringify(x)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36)).join(".");
+/** Whether an answer was for the draft as it is now. One from before the size of a file was noted goes by the file's name. */
+const isFor = (seen, d) => !!seen && (seen === print(d) || seen === print(d).split(".")[0]);
 /** What was asked and answered in Mini's inbox. That knows of no version, so the draft keeps what it was asked for. */
 const askedIn = (d) => mini.links?.("drafts", d.id) || {};
 function fromInbox(d) {
   const { approval: a } = askedIn(d);
-  if (!a || a.state === "asked" || d.inbox !== print(d)) return [];
+  if (!a || a.state === "asked" || !isFor(d.inbox, d)) return [];
   return a.state === "approved" ? (a.to || [a.by]).map((who) => ({ who, answer: ANSWERS[0] })) : [{ who: a.by, answer: ANSWERS[1], said: a.note }];
 }
 /** The last word of each person on a draft as it is now. */
-const saidOn = (d) => (d ? [...fromInbox(d), ...partsOf("answers", "draft", d.id).filter((a) => a.seen === print(d)).sort((a, b) => a.createdAt - b.createdAt)].reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
+const saidOn = (d) => (d ? [...fromInbox(d), ...partsOf("answers", "draft", d.id).filter((a) => isFor(a.seen, d)).sort((a, b) => a.createdAt - b.createdAt)].reduce((all, a) => [...all.filter((x) => !same(x.who, a.who)), a], []) : []);
 const ANSWERS = SAID.answers.fields.answer.replace("choice: ", "").split(" | ");
 const no = (a) => a.answer !== ANSWERS[0];
 const asked = (p) => [p.asks, p.also].flatMap((n) => (n || "").split(",")).map((n) => n.trim()).filter(Boolean);
@@ -205,8 +207,8 @@ function drawOne(p) {
   const act = (words, name, press) => changer(words, name, "pieces", p.id, press, words);
   const next = adder(d ? "New draft" : "Write the first draft", stage === "To make" || stage === "To change" ? "primary" : "quiet", "drafts", () => newDraft(p), "draft");
   // Whose yes was for the draft as it was: a word was changed since, or somebody was offline.
-  const { approve, approval } = d ? askedIn(d) : {}, forThis = d && d.inbox === print(d), there = approval?.state === "asked" && forThis;
-  const was = d ? [...new Set([...(approval?.state === "approved" && !forThis ? approval.to || [approval.by] : []), ...partsOf("answers", "draft", d.id).filter((a) => !no(a) && a.seen !== print(d)).map((a) => a.who)])].filter((n) => !answers.some((a) => same(a.who, n))) : [];
+  const { approve, approval } = d ? askedIn(d) : {}, forThis = d && isFor(d.inbox, d), there = approval?.state === "asked" && forThis;
+  const was = d ? [...new Set([...(approval?.state === "approved" && !forThis ? approval.to || [approval.by] : []), ...partsOf("answers", "draft", d.id).filter((a) => !no(a) && !isFor(a.seen, d)).map((a) => a.who)])].filter((n) => !answers.some((a) => same(a.who, n))) : [];
   const mineToSay = left.some(isMe) || !asked(p).length;
   // Once per draft: an old yes in the inbox would else count for the words as they are now.
   const inbox = left.length > 0 && !mineToSay && approve && !approval && !d.demo && act("Ask in the inbox", "primary", () => { TABLES.drafts.update(d.id, { inbox: print(d) }); approve(); });
