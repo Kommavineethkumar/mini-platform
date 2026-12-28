@@ -172,11 +172,11 @@ it("answers the newest note only, and says what was already answered on the boar
 });
 
 /** Board's message to whoever asked for the task, in the channel about it. */
-const fit = (id: string): OrgNotification => ({ id, kind: "message", title: "the task “Launch page”", sender: "Ben Oduya", workspaceId: "w", projectId: "p", createdAt: ++clock, readAt: null, conversationId: "ch", messageId: `x${id}`,
+const asksFit = (id: string): OrgNotification => ({ id, kind: "message", title: "the task “Launch page”", sender: "Ben Oduya", workspaceId: "w", projectId: "p", createdAt: ++clock, readAt: null, conversationId: "ch", messageId: `x${id}`,
   body: "@{user:asha}: Finished: moved from Doing to Done. Is this what you needed?\nmini://open?app=dev.mini.teamboard&item=task%3At1&ws=w&prj=p" }) as OrgNotification;
 
 it("puts the answer to Board's message on the task, not in the channel it came from", async () => {
-  comments = []; notices = [fit("m1")]; task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "" };
+  comments = []; notices = [asksFit("m1")]; task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "" };
   await mount();
   expect(names()).toEqual(["This is it", "Not quite…", "Open in Teamboard"]);
   expect(text().split("Is this what you needed?")).toHaveLength(2);
@@ -187,7 +187,7 @@ it("puts the answer to Board's message on the task, not in the channel it came f
 });
 
 it("makes one row of that message and the note on the task, and one answer reads both", async () => {
-  notices.push(fit("m1")); task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "Asked with the form “Design request”." };
+  notices.push(asksFit("m1")); task = { ...task, assignedBy: "user:cy", createdBy: ASHA, notes: "Asked with the form “Design request”." };
   await mount();
   expect(names()).toEqual(["This is it", "Not quite…", "Open in Teamboard"]);
   expect(text()).toContain("Two images are in");
@@ -197,7 +197,7 @@ it("makes one row of that message and the note on the task, and one answer reads
 });
 
 it("leaves no blank for a name when nobody has the task", async () => {
-  comments = []; notices = [fit("m1")]; task = { ...task, assignee: null, assigneeLabel: null, assignedBy: null, createdBy: ASHA, notes: "" };
+  comments = []; notices = [asksFit("m1")]; task = { ...task, assignee: null, assigneeLabel: null, assignedBy: null, createdBy: ASHA, notes: "" };
   on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "invalid_input", status: 400, message: "Not now." }; };
   await mount();
   expect(text()).toContain("Your answer goes on the task.");
