@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Comment, Person, Task } from "../src/core";
-import { followKey, followNotice, followOf, followProblem, followWords, followsByTask, hearing, plain, type Heard } from "../src/follows";
+import { followKey, followNotice, followNotices, followOf, followProblem, followWords, followsByTask, hearing, plain, type Heard } from "../src/follows";
 import type { BoardApi } from "../src/portal";
 
 const person = (id: string, name: string): Person => ({ id, name, email: `${id}@x.test`, role: "member" }) as Person;
@@ -57,6 +57,28 @@ it("quotes a comment without telling anybody else through it", () => {
   expect(notice(comment("Done"), ["priya", "asha"])?.body.split("\n")[0]).toBe("New comment: “Done”. For those who follow this task: @{user:priya} @{user:asha}");
   expect([...plain("a".repeat(500), 200)]).toHaveLength(200);
   expect(notice({ task: task({ title: "Ask @everyone", column: "doing" }), was: task(), sent: { column: "doing" } })?.channel).toBe("the task “Ask everyone”");
+});
+
+it("tells who follows a task what was linked to it, as words that tell nobody else", () => {
+  const n = notice({ task: task(), link: { title: "Plan for @{asha} and @ben" } });
+  expect(n?.body.split("\n")[0]).toBe("@{user:priya}: Linked “Plan for Asha and ben”.");
+});
+
+it("asks whoever asked for it with a form whether it is what they needed, once it is finished, and nobody else", () => {
+  const done: Heard = { task: task({ column: "done" }), was: task({ column: "doing" }), sent: { column: "done" } };
+  const all = (h: Heard, asker: string | undefined, who: string[], role = "member") => followNotices(h, { board, follows: follows(...who), people: people.map((p) => (p.id === asker ? { ...p, role } : p)), meId: "ana", scope: { workspaceId: "acct/ws_1", projectId: "acct/prj_1" }, asker })
+    .map((n) => [n.asker ?? false, n.body.split("\n")[0]]);
+  const asked = "@{user:priya}: Finished: moved from Doing to Done. Is this what you needed?";
+  // Whether they follow it or not, and in a message of their own.
+  expect(all(done, "priya", [])).toEqual([[true, asked]]);
+  expect(all(done, "priya", ["priya", "asha"])).toEqual([[true, asked], [false, "@{user:asha}: Finished: moved from Doing to Done."]]);
+  // Somebody who can only view has nothing to answer with; whoever finished their own request is told nothing.
+  expect(all(done, "priya", ["priya"], "viewer")).toEqual([[true, "@{user:priya}: Finished: moved from Doing to Done."]]);
+  expect(all(done, "ana", ["ana"])).toEqual([]);
+  expect(all(done, "gone", ["asha"])).toHaveLength(1);
+  // Any other change is told to who follows it, as before.
+  expect(all({ task: task({ column: "doing" }), was: task(), sent: { column: "doing" } }, "priya", [])).toEqual([]);
+  expect(all({ task: task({ column: "doing" }), was: task(), sent: { column: "doing" } }, "priya", ["priya"])).toEqual([[false, "@{user:priya}: Moved from To do to Doing."]]);
 });
 
 it("hears a change once it is saved, and never holds it up", async () => {

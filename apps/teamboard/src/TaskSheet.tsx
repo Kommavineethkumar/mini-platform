@@ -51,6 +51,7 @@ import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useAway } from "./useAway";
 import { useLookOver } from "./LookOver";
+import { askerIn } from "@mini/briefs/handover";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { useInboxSeen } from "./inboxSeen";
@@ -738,7 +739,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     onCheck: () => setCommentRefresh((n) => n + 1), onRows,
   });
   const lookOver = useLookOver({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
+    task, data, comments, meId, api, asker: asked ? bare(task.createdBy.id) : askerIn(task), isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
     onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
     onSaid: (c) => { addToList(c); onCommented(task.id); },
     onCheck: () => setCommentRefresh((n) => n + 1),

@@ -15,6 +15,14 @@
 .rf-mine + .rf-others, .rf-list + .rf-others { border-top: 1px solid var(--line); margin-inline: 0; }
 .rf-others > li { margin-inline: calc(-1 * var(--sp-2)); }
 .rf-no .mini-lr { cursor: default; }
+/* One thing this person asked for (MyRequest.tsx): what was made for it and the question once it is done stand under its title. */
+.rf-req > :not(.mini-lr) { margin-inline: calc(var(--sp-2) + var(--sp-4) + var(--sp-2)) var(--sp-2); }
+.rf-made { list-style: none; padding: 0; margin-block: 0 var(--sp-1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.rf-made > li { min-width: 0; max-width: 100%; }
+.rf-made .btn, .rf-made-t { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
+.rf-made > .rf-made-b:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.rf-made-t { font-size: var(--fs-sm); color: var(--muted); }
+.rf-look:not(:empty) { margin-block: var(--sp-05) var(--sp-2); }
 .rf-note { font-size: var(--fs-sm); }
 /* Its radio rows are styles.css's `.mini-dialog fieldset > label`. The legend floats for the reason controls.css gives. */
 .rf-pick { min-width: 0; margin: 0; padding: 0; border: 0; }

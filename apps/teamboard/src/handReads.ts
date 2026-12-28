@@ -21,10 +21,11 @@ function keep(key: string, value: Kept): void {
   for (const old of kept.keys()) { if (kept.size <= KEPT_MAX) break; kept.delete(old); }
 }
 /** A comment alone does not touch `updatedAt`, so both are looked at. */
-const markOf = (t: MyTask): string => `${t.updatedAt}:${t.commentCount ?? "?"}`;
+type Said = Pick<MyTask, "id" | "updatedAt" | "commentCount">;
+const markOf = (t: Said): string => `${t.updatedAt}:${t.commentCount ?? "?"}`;
 
 /** The comments of these tasks, read while `on`. `of` is undefined for a task whose comments are not known: say nothing then. */
-export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: readonly MyTask[], on: boolean, asked = 0) {
+export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: readonly Said[], on: boolean, asked = 0) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const now = useRef(tasks);
   now.current = tasks;
@@ -34,9 +35,11 @@ export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: rea
     if (!on || !who) return;
     let live = true;
     const todo = now.current.filter((t) => kept.get(keyOf(t.id))?.mark !== markOf(t));
-    for (const t of todo) if (t.commentCount === 0) keep(keyOf(t.id), { mark: markOf(t), comments: [] });
-    if (todo.some((t) => t.commentCount === 0)) redraw(0);
-    void few(todo.filter((t) => t.commentCount !== 0), 2, () => live, async (t) => {
+    // A count from before what was written here (`add`) says nothing of it.
+    const none = (t: Said) => t.commentCount === 0 && kept.get(keyOf(t.id))?.mark !== "", some = todo.filter((t) => !none(t));
+    for (const t of todo) if (none(t)) keep(keyOf(t.id), { mark: markOf(t), comments: [] });
+    if (some.length < todo.length) redraw(0);
+    void few(some, 2, () => live, async (t) => {
       // One that fails is read again when the task changes or the person refreshes; until then the row says less, and nothing untrue.
       try {
         const comments = await api.comments(t.id);
@@ -50,7 +53,7 @@ export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: rea
   return {
     of: (id: string): Comment[] | undefined => kept.get(keyOf(id))?.comments,
     /** Comments that something else just read. */
-    put: (t: MyTask, comments: Comment[]) => { keep(keyOf(t.id), { mark: markOf(t), comments }); redraw(0); },
+    put: (t: Said, comments: Comment[]) => { keep(keyOf(t.id), { mark: markOf(t), comments }); redraw(0); },
     /** What this person just wrote, until the task is read again. */
     add: (id: string, author: string, body: string) => {
       const had = kept.get(keyOf(id));

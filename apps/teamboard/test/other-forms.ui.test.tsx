@@ -8,6 +8,7 @@ import { entriesOf, type FormEntry } from "../src/forms";
 import { placeKey } from "../src/everywhere";
 import { fitsStill, nearestFirst } from "../src/otherForms";
 import type { Target } from "../src/copyTo";
+import { linkOf, stored } from "../src/linkedWork";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
 
@@ -29,6 +30,7 @@ const root = document.body.appendChild(document.createElement("div"));
 const ROOM = /^orgs\/org_1\/collab\/(?:project|workspace)\/([^/]+)\/dev\.mini\.teamboard\/([^/]+)(\/ops)?$/;
 type Rooms = Record<string, Record<string, { value: unknown; by: string; seq: number }>>;
 let rooms: Rooms = {}, there: Task[] = [], fail: { me?: unknown; rooms?: string; board?: unknown; post?: unknown; lost?: unknown; ops?: unknown } = {}, required = false;
+const posted: unknown[] = [];
 const err = (code: string, message = code) => Object.assign(new Error(message), { code });
 const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 1, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
@@ -38,7 +40,7 @@ const project = (id: string, name: string, role = "member") => ({ id, name, role
 
 beforeEach(() => {
   rooms = { "prj_2/board.forms": { "form.page-1": { value: FORM, by: "priya", seq: 1 }, "form.shut-1": { value: { ...FORM, name: "Old one", shut: true }, by: "priya", seq: 2 } }, "prj_4/board.forms": { "form.sale-1": { value: { ...FORM, name: "Quote" }, by: "priya", seq: 1 } }, "prj_3/board.forms": { "form.hid-1": { value: { ...FORM, name: "Not for Ana" }, by: "priya", seq: 1 } } };
-  there = [task("w1", { projectId: "prj_2" })]; fail = {}; required = false;
+  there = [task("w1", { projectId: "prj_2" })]; fail = {}; required = false; posted.length = 0;
   h.collab = device(teamNet(), teamScope(ANA)); h.messages = followNet().api("ana");
   h.request.mockImplementation(async (_a: string, method: string, route: string, body?: Record<string, unknown>) => {
     const path = route.replace(/^\//, "");
@@ -72,6 +74,9 @@ beforeEach(() => {
       if (fail.lost) throw fail.lost;
       return { task: made };
     }
+    const talk = /^tasks\/([^/]+)(\/comments)?$/.exec(path);
+    if (talk && method === "GET") return { task: there.find((t) => t.id === talk[1]), comments: [] };
+    if (talk?.[2]) { posted.push([talk[1], String(body?.body)]); return { comment: { id: `c${posted.length}`, taskId: talk[1], author: ANA, via: null, body: body?.body, createdAt: Date.now() } }; }
     return path.includes("milestones") ? { milestones: [] } : {};
   });
 });
@@ -108,6 +113,26 @@ it("asks another team, whose board gets the task, and follows it there", async (
   await vi.waitFor(() => expect(said()).toMatch(/Your requests to other teams.*Prices.*Website · New page.*New/));
   await press(button("Prices"));
   expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "new1" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } }));
+});
+
+it("says who has it on the other board, shows what was made for it, and takes the answer once it is done", async () => {
+  const put = (room: string, id: string, value: unknown, by: string) => { rooms[`prj_2/${room}`] = { ...rooms[`prj_2/${room}`], [id]: { value, by, seq: 3 } }; };
+  put("board.requests", "r:w9", { t: "request", v: 1, task: "w9", person: "ana", form: { id: "form.page-1", name: "New page" }, at: 5 }, "ana");
+  const link = linkOf("w9", { from: "notes", title: "Prices draft", back: { noteId: "prices" } }, 5);
+  if (link) put("board.work", link.key, stored(link), "priya");
+  there = [task("w9", { title: "Prices", projectId: "prj_2", createdBy: ANA, assignee: "user:priya", assigneeLabel: "Priya", updatedAt: Date.now() })];
+  await others();
+  await vi.waitFor(() => expect(said()).toMatch(/Prices.*Website · New page.*Priya has it.*New.*Prices draft/));
+  // What is linked is on that team's board: here it is only named.
+  expect(button("Prices draft")).toBeUndefined();
+  expect(said()).not.toContain("Is this what you needed?");
+  await act(() => render(null, root));
+  there = there.map((t) => ({ ...t, column: "done", updatedAt: Date.now() + 1 }));
+  await others();
+  await vi.waitFor(() => expect(button("This is it")).toBeTruthy());
+  await press(button("This is it"));
+  expect(posted).toEqual([["w9", "Looks good. @{priya}"]]);
+  await vi.waitFor(() => expect(said()).toContain("You said that this is it"));
 });
 
 it("shows what another team did not take on, with the reason", async () => {
