@@ -24,7 +24,7 @@ export function InboxApps() {
   if (!rows.length) return null;
   return (
     <SettingGroup id="inbox-apps" title="What your team's apps send you" sub={`To your inbox for ${team.orgName}, on this computer. Only you see these choices.`}>
-      <div data-setting="inbox-apps">
+      <div>
         {rows.map((r) => {
           const at = { account: team.account, org: team.org, app: r.app }, level = levelAt(at);
           return (
