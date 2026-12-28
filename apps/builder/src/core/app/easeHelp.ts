@@ -51,10 +51,27 @@ function bootEase(win: Window & typeof globalThis) {
     el.setAttribute("tabindex", "0");
     if (!el.getAttribute("role") && !inner.length && !el.matches("li,tr,td,article,svg")) el.setAttribute("role", "button");
   };
+  /** Where the page's styles put the hand. Asking the browser for the style of every part, each time the page draws, would be slow. */
+  let hand = "", rules = -1;
+  const handed = () => {
+    const found: string[] = [];
+    const read = (list: CSSRuleList) => {
+      for (const rule of Array.from(list)) {
+        const one = rule as CSSStyleRule & CSSGroupingRule;
+        if (one.selectorText && one.style?.cursor === "pointer") found.push(one.selectorText.replace(/:(?:hover|active|focus-visible|focus-within|focus)(?![\w-])/g, ""));
+        if (one.cssRules?.length) read(one.cssRules);
+      }
+    };
+    const sheets = Array.from(doc.styleSheets), size = sheets.reduce((sum, x) => { try { return sum + x.cssRules.length; } catch { return sum; } }, 0);
+    if (size === rules) return hand;
+    rules = size;
+    for (const x of sheets) try { read(x.cssRules); } catch { /* a sheet of another site */ }
+    hand = [...new Set(found)].filter((x) => { try { doc.querySelector(x); return true; } catch { return false; } }).concat('[style*="cursor"]').join(",");
+    return hand;
+  };
   const reachAll = () => {
     // The hand over a part is how the page says that it can be pressed, wherever its code listens for it.
-    const parts = doc.body.getElementsByTagName("*"), most = Math.min(parts.length, 1500);
-    for (const el of Array.prototype.slice.call(parts, 0, most) as HTMLElement[]) {
+    for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>(handed())).slice(0, 1500)) {
       if (helped.has(el) || el.matches(NATIVE) || win.getComputedStyle(el).cursor !== "pointer") continue;
       if ((el.parentElement && win.getComputedStyle(el.parentElement).cursor === "pointer") || !seen(el)) continue;
       reach(el);
@@ -245,11 +262,13 @@ function bootEase(win: Window & typeof globalThis) {
   const told = new WeakMap<Element, { kind: string; at: number }>();
   /** A note that came up over the page, or the answer of a sum, with nothing to say so. `came` holds what was added or shown just now. */
   const speak = (changed: readonly Element[], came: readonly Element[]) => {
+    const over = new Map<Element, boolean>();
+    const floats = (x: Element) => { let is = over.get(x); if (is === undefined) { is = win.getComputedStyle(x).position === "fixed"; over.set(x, is); } return is; };
     for (const el of changed) {
       if (!el.isConnected || el === voice || el.closest(`${LIVE},dialog,[role=dialog],[aria-hidden="true"]`)) continue;
       let part: Element | null = el.closest(".result,[data-result]");
       const sum = part !== null;
-      for (let x: Element | null = el, up = 0; !part && x && x !== doc.body && up < 4; x = x.parentElement, up++) if (win.getComputedStyle(x).position === "fixed") part = x;
+      for (let x: Element | null = el, up = 0; !part && x && x !== doc.body && up < 4; x = x.parentElement, up++) if (floats(x)) part = x;
       if (!part || part.matches("nav,header,.menu-list") || part.querySelector(`${LIVE},input,select,textarea`) || !seen(part)) continue;
       // An answer is said to the person who pressed for it. A bar that is always there, a clock say, is no message.
       const text = tidy(part.textContent), kind = sum ? text : text.replace(/\d+/g, "");
