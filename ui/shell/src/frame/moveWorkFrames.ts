@@ -74,6 +74,7 @@ export async function goWork(to: MovePlace, team: boolean, move: boolean): Promi
     workCard.value = { ...card, busy: undefined, error: `Nothing was ${move ? "moved" : "copied"}. ${explain(e)}` };
     return false;
   }
+  workCard.value = null; // It is there. closeWork() leaves a window alone that is still on its way.
   // It made a project there, or put one away here: the lists of them say so at once.
   const lists = () => { if (went.at !== context || parcel.away) void refreshContexts().catch(() => {}); };
   lists();
