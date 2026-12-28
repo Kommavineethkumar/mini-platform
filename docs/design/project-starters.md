@@ -482,7 +482,7 @@ A short recap of a week that a person shares with everyone in the place (`frame/
 * **What was decided comes from four places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
   the meeting (Schedule's room `schedule-talk`); what a poll came to, in the week it closed, unless two answers were level; and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
   once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
-* **In a workspace, the apps the team made in Builder** are under the lines: for each app with something that week, what was added, what was finished
+* **The apps the team made in Builder** are under the lines, in a project those that were put into it in the Library ([library-made.md](library-made.md), "By project"): for each app with something that week, what was added, what was finished
   and what is late, as numbers to choose from and with the names for whoever reads it. A record is finished when its status, its tick or a date like
   "Returned on" says so, on the day that first said it in the app's history. It is late when a date that is named as one to keep ("Due", "Deadline",
   "Follow up on") is past and it isn't over; what was called off is neither. A list that never says when something is over has only what was added. Examples an app came with don't count.

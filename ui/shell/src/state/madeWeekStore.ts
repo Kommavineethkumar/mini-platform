@@ -4,9 +4,12 @@
 import type { CollabScope } from "@mini/types";
 import type { AppRecordKind } from "@mini/types/appRecords";
 import { req } from "../api/client";
-import { placeOfScope, sharedHere, type Shared } from "./appRecords";
-import { readTeamRoom, roomClosed, teamRoomPath } from "./coreRooms";
+import { sharedHere, type Shared } from "./appRecords";
+import { readCoreRoom, readTeamRoom, roomClosed, teamRoomPath } from "./coreRooms";
 import { changesIn, isQuiet, madeMark, madeWeek, unclear, type MadeChange, type MadeWeek } from "./madeWeek";
+import { PROJECT_APPS, workspaceOf } from "./projectApps";
+import { placesOf, plainId } from "./projectAppsModel";
+import { contexts } from "./store";
 import { weekStart } from "./weekRecap";
 
 /** One app and its week, for each kind of record it had something of. */
@@ -32,23 +35,28 @@ async function historyOf(scope: CollabScope, app: string, room: string, ids: Rea
   return out;
 }
 
-async function look(scope: CollabScope, week: string, only: ReadonlySet<string> | null): Promise<MadeRead> {
-  const place = placeOfScope(scope), start = weekStart(week);
-  if (!place || start === null || only?.size === 0) return NO_MADE;
-  const shared = await sharedHere(place);
+/** The apps the team put into a project (Library, "By project"); everybody in the workspace may read that. */
+async function putInto(project: string, team: CollabScope): Promise<ReadonlySet<string>> {
+  try { return placesOf((await readCoreRoom(team, PROJECT_APPS))?.entries ?? []).get(plainId(project)) ?? new Set(); } catch (e) { if (roomClosed(e)) return new Set(); throw e; }
+}
+
+async function look(at: CollabScope, week: string, only: ReadonlySet<string> | null): Promise<MadeRead> {
+  // Made apps share with the whole workspace. A project offers those that were put into it, and somebody who is only in the project has none.
+  const project = at.kind === "project" ? at.projectId : undefined, scope = project ? workspaceOf(contexts.peek(), at) : at, start = weekStart(week);
+  if (scope?.kind !== "workspace" || !scope.capabilities.canRead || start === null || only?.size === 0) return NO_MADE;
+  const [shared, inside] = await Promise.all([sharedHere({ scope, context: { workspace: scope.workspaceId, account: scope.account, org: scope.orgId } }), project && !only ? putInto(project, scope) : null]);
   if (!shared) return { parts: [], missed: true };
-  // Its id on the Portal: in front of it stands what this computer calls the account.
-  const bare = (scope.workspaceId ?? "").split("/").at(-1) ?? "";
-  const markOf = (s: Shared) => madeMark(bare, week, { app: s.kind.app, key: s.key });
-  const queue = shared.map((s, at) => ({ s, at, mark: markOf(s) })).filter((x) => !only || only.has(x.mark)), found: { s: Shared; at: number; mark: string; week: MadeWeek }[] = [];
+  // The place's id on the Portal: in front of it stands what this computer calls the account.
+  const place = plainId(project ?? scope.workspaceId), markOf = (s: Shared) => madeMark(place, week, { app: s.kind.app, key: s.key });
+  const queue = shared.filter((s) => !inside || inside.has(s.kind.app)).map((s, i) => ({ s, at: i, mark: markOf(s) })).filter((x) => !only || only.has(x.mark)), found: { s: Shared; at: number; mark: string; week: MadeWeek }[] = [];
   let missed = false;
   const lane = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const { s, at, mark } = next, room = `${s.key}.t-${s.kind.table}`;
+      const { s, mark } = next, room = `${s.key}.t-${s.kind.table}`;
       try {
         const entries = await readTeamRoom(scope, s.kind.app, room), ids = unclear(s, entries, week);
         const w = madeWeek(s, entries, ids.size ? await historyOf(scope, s.kind.app, room, ids, start) : null, week, Date.now());
-        if (!isQuiet(w)) found.push({ s, at, mark, week: w });
+        if (!isQuiet(w)) found.push({ s, at: next.at, mark, week: w });
       } catch (e) { if (!roomClosed(e)) missed = true; }
     }
   };
@@ -64,7 +72,7 @@ async function look(scope: CollabScope, week: string, only: ReadonlySet<string> 
 
 const kept = new Map<string, { at: number; found: Promise<MadeRead>; got?: MadeRead }>();
 const idOf = (scope: CollabScope, week: string, only: readonly string[] | null): string => JSON.stringify([scope.account, scope.self?.id, scope.key, week, only]);
-/** A week of the team's apps in a workspace. `only`: the marks of a recap; null for all of them, to choose from. Never throws. */
+/** A week of the team's apps in a workspace, or of those of a project. `only`: the marks of a recap; null for all of them, to choose from. Never throws. */
 export function readMade(scope: CollabScope, week: string, only: readonly string[] | null): Promise<MadeRead> {
   const id = idOf(scope, week, only), have = kept.get(id), now = Date.now();
   if (have && now - have.at < FRESH_MS) return have.found;

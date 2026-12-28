@@ -13,8 +13,8 @@ import type { CoreEntry } from "./coreRooms";
 import { dayFromKey, dayKey } from "./starterSets";
 import { weekEnd, weekStart } from "./weekRecap";
 
-/** The mark of an app in the recap of one week. Another week has another one. */
-export const madeMark = (workspace: string, week: string, of: { app: string; key: string }): string => sha256Hex(JSON.stringify([workspace, week, of.app, of.key])).slice(0, 16);
+/** The mark of an app in the recap of one week of a workspace or project. Another week has another one. */
+export const madeMark = (place: string, week: string, of: { app: string; key: string }): string => sha256Hex(JSON.stringify([place, week, of.app, of.key])).slice(0, 16);
 
 export interface MadeItem { id: string; name: string; /** The day it was due, of one that is late. */ due?: string }
 export interface MadeWeek { added: MadeItem[]; finished: MadeItem[]; late: MadeItem[] }
