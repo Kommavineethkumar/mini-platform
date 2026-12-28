@@ -192,7 +192,7 @@ function drawUsed() {
   $("used").hidden = !may_ || !(asks || fresh.length || odd.length);
   if ($("used").hidden) return;
   $("used").replaceChildren(...(asks
-    ? [make("div", "head", make("div", "grow", make("h2", "", `Do you write down parts in ${partsFrom}?`), make("p", "sub", "What is used on a job can then be taken off here with one press.")), button("Look there", "", () => mini.records("part").choose(), "look"), leave(["apps"], "No, thanks"))]
+    ? [make("div", "head", make("div", "grow", make("h2", "", `Do you write down parts in ${partsFrom}?`), make("p", "sub", "What a job used is then taken off with one press.")), button("Look there", "", () => mini.records("part").choose(), "look"), leave(["apps"], "No, thanks"))]
     : [make("div", "head", make("h2", "grow", fresh.length ? `${count(fresh.length, "part")} used on jobs, not taken off yet` : "Used on jobs, but not found here"), fresh.length && button("Take off", "primary", () => takeOff(fresh), "take off"), leave((fresh.length ? fresh : odd).map(({ x }) => x.ref), "Leave out")),
       make("ul", "list", fresh.slice(0, 8).map(row), fresh.length > 8 && make("li", "sub", `and ${fresh.length - 8} more`)),
       odd.length && make("p", "sub", `${fresh.length ? "Not found here: " : "Add them with the same name, and each van or shelf as a branch: "}${[...new Set(odd.map(({ x, i }) => (i ? x.values.van || `where ${x.values.part} came from` : x.values.part)))].slice(0, 6).join(", ")}`)].filter(Boolean)));
@@ -201,7 +201,7 @@ function takeOff(some) {
   const done = some.map(({ x, i, b }) => add("moves", { line: `Went out: ${i.item}, ${b.name}`, what: "Went out", item: i.id, amount: x.values.amount, branch: b.id, who: x.values.who || me(), on: x.values.on || timeOf(new Date()), note: x.values.job || "", source: x.ref }));
   undoToast(`Taken off: ${count(done.length, "part")}`, () => {
     undo("moves", done);
-    if (rows("moves").some((r) => done.some((x) => x.source === r.source))) undoToast("Somebody else took it off too, so it stays off");
+    if (some.some((s) => now.taken.has(s.x.ref))) undoToast("Somebody else took it off too, so it stays off");
   });
 }
 
