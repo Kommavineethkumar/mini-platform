@@ -538,7 +538,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   const HOLDER = "form,dialog,[role=dialog],[role=alertdialog]";
   const began = new Map<Element, string>();
-  let typing = false, check = 0;
+  let typing = false, check: ReturnType<typeof setInterval> | undefined;
   const wordsIn = (el: Element): string => ("value" in el ? String((el as Field).value) : el.textContent ?? "").trim();
   const fieldOf = (event: Event): Element | null => {
     const el = (event.composedPath?.()[0] ?? event.target) as Element | null;
@@ -563,10 +563,10 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       }
     }
     for (const el of Array.from(began.keys())) if (!el.isConnected) began.delete(el);
-    if (now && !check) check = win.setInterval(look, 1000);
+    if (now && !check) check = setInterval(look, 1000);
     if (!now && check) {
-      win.clearInterval(check);
-      check = 0;
+      clearInterval(check);
+      check = undefined;
     }
   };
   // What stood in it before the first key: `beforeinput` comes with the old words still there.
@@ -579,7 +579,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   // Sent, or put back: what stands in its fields now is where the next change starts from.
   for (const kind of ["submit", "reset"]) doc.addEventListener(kind, (event) => {
     const form = event.target as Element | null;
-    win.setTimeout(() => { for (const el of Array.from(began.keys())) if (form?.contains(el)) began.set(el, wordsIn(el)); }, 0);
+    setTimeout(() => { for (const el of Array.from(began.keys())) if (form?.contains(el)) began.set(el, wordsIn(el)); }, 0);
   }, true);
 
   queue.watch(draw);
