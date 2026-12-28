@@ -1018,7 +1018,7 @@ async fn get_app_source(State(s): State<S>, c: Caller, Path(id): Path<String>) -
         let app = apps::visible_app_arc(&s, &ctx, &id)?
             .ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
         let source = apps::read_builder_source(&app)?;
-        Ok(json!({ "source": source }))
+        Ok(json!({ "source": source, "teamKey": apps::builder_team_key(&app) }))
     }).await?)
 }
 
