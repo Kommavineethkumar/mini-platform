@@ -1,6 +1,6 @@
 // Which column of the Board and which status of a made app's record say the same, and what is read out of the room of links.
 import { describe, expect, it } from "vitest";
-import { MOVED_ON, agree, approvalValue, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, saysDropped, statusFieldOf, statusFor, taskEntry, type BoardColumns } from "@mini/types/recordLinks";
+import { MOVED_ON, agree, approvalValue, asOne, changedSince, columnFor, keptLink, linkEntryOf, linksOf, markOf, readRecordApproval, readRecordTask, recordKeyOf, recordOfKey, saysDone, saysDropped, statusFieldOf, statusFor, taskEntry, type BoardColumns, type RecordApproval } from "@mini/types/recordLinks";
 import { approvalInShort, approvalLines, askWords, askedBy, pageApproval, waitsFor } from "../src/approvalView";
 
 const board: BoardColumns = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "In progress" }, { id: "c", name: "In review" }, { id: "d", name: "Done" }], done: "d" };
@@ -159,5 +159,28 @@ describe("an approval, person by person", () => {
     const p = pageApproval(a(), me, { name: "Acme" });
     expect(p).toEqual({ state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?", people: [{ name: "Priya Shah", said: "approved" }, { name: "Ben Ode" }], lines: ["Sara asked for approval: Is the price right?", "Priya approved it: It was changed since.", "It waits for your answer"], yours: true, changed: true });
     expect(JSON.stringify(p)).not.toMatch(/priya"|m1|mark/);
+  });
+});
+
+describe("what was asked of records that are one now", () => {
+  const ask = (o: Partial<RecordApproval>): RecordApproval => ({ state: "asked", by: "Sara Lind", from: "sara", ask: "m1", people: [{ id: "ben", name: "Ben Ode" }], to: ["Ben Ode"], ...o });
+  const yes = ask({ state: "approved", by: "Ben Ode", ask: "m2", people: [{ id: "ben", name: "Ben Ode", said: "good", at: 5 }, { id: "kim", name: "Kim Lee" }], any: true });
+  it("one that is open comes before one that wants changes, and that before a yes", () => {
+    const no = ask({ state: "changes", by: "Kim Lee", note: "Too high", ask: "m3", people: [{ id: "kim", name: "Kim Lee", said: "changes", note: "Too high", at: 9 }], to: [] });
+    expect(asOne([yes, no])).toMatchObject({ state: "changes", note: "Too high" });
+    const all = asOne([yes, no, ask({})]);
+    expect(all).toMatchObject({ state: "asked", ask: "m1", to: ["Ben Ode"] });
+    // Ben said yes to the other one, and still has to answer this one.
+    expect(all?.people?.map((p) => `${p.name}: ${p.said ?? "waits"}`)).toEqual(["Ben Ode: waits", "Kim Lee: changes"]);
+    expect(waitsFor(all, { id: "ben" })).toBe(true);
+  });
+  it("one alone reads as it did, the same ask twice is one, and none is none", () => {
+    expect(asOne([])).toBeNull(); expect(asOne([yes])).toBe(yes); expect(asOne([ask({}), ask({ note: "again" })])).toEqual(ask({}));
+  });
+  it("of two that are open, the one that waits for the person reading comes first, and one yes is not enough for both", () => {
+    const other = ask({ by: "Priya Shah", from: "priya", ask: "m4", note: "And this?", people: [{ id: "kim", name: "Kim Lee" }], to: ["Kim Lee"], any: true });
+    expect(asOne([ask({}), other], "kim")).toMatchObject({ ask: "m4", note: "And this?", to: ["Kim Lee", "Ben Ode"] });
+    expect(asOne([ask({}), other], "priya")).toMatchObject({ ask: "m4" }); expect(asOne([ask({}), other], "ben")).toMatchObject({ ask: "m1" });
+    expect(asOne([other, ask({})], "kim")).not.toHaveProperty("any");
   });
 });
