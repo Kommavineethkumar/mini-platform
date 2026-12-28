@@ -19,9 +19,11 @@ mod p59_escalation;
 mod workspace_access;
 mod profiles;
 mod project_access_request;
+mod project_shares;
 mod time_away;
 mod vibe;
 mod webhook_inbox;
+pub mod collab_past;
 pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
@@ -1619,6 +1621,10 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "app_use", hooks: &[], sql: app_use::SCHEMA },
     // Who looks after a shared app, who is asked to, and the apps an organisation retired (service/app_keeping.rs).
     Migration { name: "app_keeping", hooks: &[], sql: app_keeping::SCHEMA },
+    // One project shared between two workspaces, and who takes part from the second (service/project_shares.rs).
+    Migration { name: "project_shares", hooks: &[], sql: project_shares::SCHEMA },
+    // What the shared records of an app made in Builder were before each change (service/collab_past.rs).
+    Migration { name: "collab_past", hooks: &[], sql: collab_past::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -4656,6 +4662,10 @@ impl SqliteTx<'_> {
         )?;
         self.exec(
             "DELETE FROM portfolio_viewers WHERE user_id = ?2 AND portfolio_id IN (SELECT id FROM portfolios WHERE org_id = ?1)",
+            [org_id, user_id],
+        )?;
+        self.exec(
+            "DELETE FROM project_share_people WHERE user_id = ?2 AND share_id IN (SELECT id FROM project_shares WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
         if n1 > 0 || n2 > 0 {

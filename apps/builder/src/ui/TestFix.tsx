@@ -3,7 +3,7 @@
 // and send nothing. They are there only while this view is.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Icon, IconButton, motionLevel, Segmented, Select, Spinner } from "@mini/kit";
+import { Button, Icon, IconButton, motionLevel, Segmented, Select, Spinner, textScaleNow } from "@mini/kit";
 import { isPreviewNote } from "../core/app/uses";
 import { FRESH_SEED } from "../core/app/smoke";
 import { tablesOf } from "../core/app/records";
@@ -162,7 +162,7 @@ function Copy({ id, label, px, tall, theme, scale, small, html, kv, name, screen
   themeNow.current = theme;
   const page = useMemo(() => {
     const channel = channelOf();
-    return { channel, doc: buildAppDoc(html, { theme: themeNow.current, ...(kv ? { kv } : {}), views: true, noted: true, test: { smooth: motionLevel() === "full" } }, channel) };
+    return { channel, doc: buildAppDoc(html, { theme: themeNow.current, textScale: textScaleNow(), ...(kv ? { kv } : {}), views: true, noted: true, test: { smooth: motionLevel() === "full" } }, channel) };
   }, [html, kv]);
   const say = (type: string, body: Record<string, unknown> = {}) => frame.current?.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: page.channel, type, ...body }, "*");
   const up = useRef(false);

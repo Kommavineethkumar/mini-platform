@@ -8,7 +8,8 @@ import { unzipStored } from "../src/core/zip";
 
 /** `levels`: a Portal that holds each person to what was said they can do (crates/mini-portal/src/service/collab_roles.rs), and says so. */
 /** One Portal room per name, and each person's own Mini: storage, a shell that sends the handshake, and the way to the Portal. */
-export function office(d: Draft, on: { levels?: true } = {}) {
+export function office(d: Draft, on: { levels?: true; /** A Portal that keeps what records were before. */ past?: boolean } = {}) {
+  const was: Record<string, { id: string; seq: number; kind: string; by: string; began: number; at: number; before?: unknown; after?: unknown }[]> = {};
   const rooms = new Map<string, { head: number; entries: Record<string, { value?: unknown; tomb?: true; seq: number; at: number; by: string }> }>();
   const people: { send(data: Record<string, unknown>): void }[] = [];
   const portal: string[] = [];
@@ -52,7 +53,7 @@ export function office(d: Draft, on: { levels?: true } = {}) {
         }
         return json(400, { error: { code: "invalid_input", message: `storage.kv has no operation ${op}` } });
       }
-      const m = /^\/api\/v1\/collab\/workspace\/([^/]+)\/([^/?]+)(\/ops|\/presence)?\?/.exec(path);
+      const m = /^\/api\/v1\/collab\/workspace\/([^/]+)\/([^/?]+)(\/ops|\/presence|\/past)?\?/.exec(path);
       if (!m) return json(404, { error: { code: "not_found", message: `No ${path}` } });
       if (self.portal === "down") return json(502, { error: { code: "network_error", message: "The portal cannot be reached." } });
       if (self.portal === "gone") return json(404, { error: { code: "not_found", message: "Workspace not found." } });
@@ -64,18 +65,24 @@ export function office(d: Draft, on: { levels?: true } = {}) {
       const said = control.sharing?.value as { by?: { id?: string } } | undefined, runs = role === "admin" || said?.by?.id === id;
       const roles = readRoles(control), level = !canWrite && levelOf(roles, id) !== "none" ? "view" : runs ? "manage" : levelOf(roles, id);
       if (on.levels && level === "none" && !name.endsWith(".sharing")) return json(403, { error: { code: "collab_forbidden", message: "No." } });
-      if (init.method === "GET") return json(200, { v: 1, room: name, head: room.head, entries: room.entries, arrangement: {}, role, roomGeneration: "initial", capabilities: { canRead: true, canWrite, canArrange: canWrite, canManage: role === "admin" }, ...(on.levels ? { made: { can: level } } : {}) });
+      if (m[3] === "/past") return json(200, { days: 90, names: {}, changes: [...(was[name] ?? [])].reverse() });
+      if (init.method === "GET") return json(200, { v: 1, room: name, head: room.head, entries: room.entries, arrangement: {}, role, roomGeneration: "initial", capabilities: { canRead: true, canWrite, canArrange: canWrite, canManage: role === "admin" }, ...(on.levels || on.past ? { made: { can: on.levels ? level : canWrite ? "manage" : "view", ...(on.past ? { past: true } : {}) } } : {}) });
       if (m[3] === "/presence") {
         for (const p of people) p.send({ type: "host.event", event: { type: "portal.collab.presence", orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `acme.deals/${name}` }, data: { peer: a } } });
         return json(200, {});
       }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
-      const ops = a.ops as { op: string; id: string; value: unknown }[], rejected: object[] = [];
+      const ops = a.ops as { op: string; id: string; value: unknown; ifSeq?: number }[], rejected: object[] = [];
       const theirs = (op: string) => { const v = room.entries[op]?.value as { addedById?: string } | undefined; return !!v && v.addedById !== id; };
       const may = (op: string) => !on.levels || (name.includes(".t-") ? level === "edit" || level === "manage" || (level === "add" && !theirs(op)) : !/^role/.test(op) || level === "manage");
       const applied = ops.flatMap((op, i) => {
         if (!may(op.id)) { rejected.push({ i, id: op.id, code: "not_yours" }); return []; }
+        // Two people at once: whoever comes second is told what is there now.
+        const had = room.entries[op.id];
+        if (op.ifSeq !== undefined && op.ifSeq !== (had && !had.tomb ? had.seq : 0)) { rejected.push({ i, code: "conflict", ...(had ? { current: { id: op.id, ...had } } : {}) }); return []; }
+        const before = room.entries[op.id]?.value;
         room.entries[op.id] = { ...(op.op === "del" ? { tomb: true as const } : { value: op.value }), seq: ++room.head, at: Date.now(), by: id };
+        (was[name] ??= []).push({ id: op.id, seq: room.head, kind: op.op === "del" ? "gone" : before ? "edit" : "add", by: id, began: Date.now(), at: Date.now(), before, after: op.value });
         return [{ i, seq: room.head, at: Date.now() }];
       });
       changed(name, room.head, a.session);

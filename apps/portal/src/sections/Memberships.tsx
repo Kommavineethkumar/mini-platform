@@ -78,10 +78,11 @@ export function MembershipEditor({ kind, id, editable, workspace, leadUserId, on
             }
           } finally { adding.current = false; }
         };
-        const roleOf = (m: ScopeMember) => editable
+        // Another workspace takes part in the project and chose them: that side changes or removes them.
+        const roleOf = (m: ScopeMember) => editable && !m.fromWorkspace
           ? <Select label="" ariaLabel={`${m.name}'s role`} width={150} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
           : <span style={{ textTransform: "capitalize" }}>{m.role}</span>;
-        const removeButton = (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} />;
+        const removeButton = (m: ScopeMember) => !m.fromWorkspace && <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} />;
         return (
           <Rows as="div" rows="tbody > tr, :scope > .portal-addseat" keys={[...members.map((m) => m.userId), "add"]} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {members.length > 0 && (
@@ -134,7 +135,7 @@ function Person({ m, lead }: { m: ScopeMember; lead: boolean }) {
       <Avatar name={m.name} size={24} />
       <span class="pt-who-words">
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><span class="pt-who-name" title={m.name}>{m.name}</span>{lead && <Pill kind="progress">Lead</Pill>}</span>
-        <span class="muted pt-who-sub" title={m.email}>{m.email}</span>
+        <span class="muted pt-who-sub" title={m.email}>{m.fromWorkspace ? `From ${m.fromWorkspace}` : m.email}</span>
       </span>
     </span>
   );

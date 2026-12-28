@@ -60,6 +60,13 @@ pub(super) fn list_projects_inner(tx: &mut Tx<'_>, user: &User, w: &Workspace) -
         let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
         out.push(project_json(&p, role));
     }
+    // Another workspace's project this one takes part in, for the people it chose.
+    for (p, from) in super::project_shares::shared_here(tx, user, &w.id)? {
+        let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
+        let mut v = project_json(&p, role);
+        v["sharedFrom"] = json!(from);
+        out.push(v);
+    }
     Ok(out)
 }
 

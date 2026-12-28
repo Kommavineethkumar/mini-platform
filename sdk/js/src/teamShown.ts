@@ -33,6 +33,8 @@ export interface TeamShown {
   hand(on: RecordAt, to?: SharedTo): void;
   /** Opens something else of Mini's for it: its task on the Board, or asking a teammate to approve it. */
   ask(on: RecordAt, act: "board" | "approve"): void;
+  /** This person handed one of the records on, by any of Mini's ways (`to`: the teammate's id), or took it back (null). */
+  onHanded(cb: (on: RecordAt, to: string | null) => void): void;
 }
 
 export function teamShown(
@@ -76,7 +78,13 @@ export function teamShown(
     if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
     look();
   };
+  const hands = new Set<(on: RecordAt, to: string | null) => void>();
+  mini.on("shared.handed", (m) => {
+    const r = team.state().using === "team" ? team.records().find((x) => recordKey(x) === m.key) : undefined;
+    if (r && (m.to === null || typeof m.to === "string")) for (const cb of hands) cb({ table: r.table, id: r.id }, m.to);
+  });
   return {
+    onHanded(cb) { hands.add(cb); },
     look,
     can,
     ask(on, act) {
