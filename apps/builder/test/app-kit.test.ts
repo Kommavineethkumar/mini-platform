@@ -79,8 +79,8 @@ describe("the kit stylesheet", () => {
 
   it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
-    // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own.
-    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).map((tone) => `--tone-${tone}-light`), ...APP_TONE_VARS, "--tone", "--v"];
+    // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own. `--mini-saves` is set by saving.ts.
+    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).map((tone) => `--tone-${tone}-light`), ...APP_TONE_VARS, "--tone", "--v", "--mini-saves"];
     const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS, ...parts]);
     expect(used.filter((v) => !known.has(v))).toEqual([]);
     for (const name of APP_KIT_LAYOUT_VARS) {

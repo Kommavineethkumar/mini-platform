@@ -55,6 +55,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
   .pick span { position: static; width: auto; height: auto; clip-path: none; }
   .sheet-head .key { display: none; }
 }
+.line > .key { display: inline-flex; align-items: center; gap: 6px; padding-right: 8px; }
 .keys { display: none; }
 
 /* The weeks. */
@@ -95,12 +96,17 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 <body>
 <main class="page">
   <header class="toolbar"><div class="grow"><h1>Class register</h1></div><select class="field" id="group" aria-label="Group"></select></header>
+  <div data-mini-team></div>
   <nav class="view-tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" data-view="day" aria-selected="true">Register</button>
     <button type="button" role="tab" data-view="weeks" aria-selected="false">Past weeks</button>
     <button type="button" role="tab" data-view="people" aria-selected="false">People</button>
   </nav>
-  <p class="note" id="example" hidden><span>This group is an example, so you can look around. Your own group begins with an empty register.</span><button class="button" type="button" id="own">Start my own</button></p>
+  <p class="note" id="example" hidden><span>This group is an example, so you can look around. Your own group begins with an empty register.</span><button class="button" type="button" id="own" data-mini-needs="add groups">Start my own</button></p>
+
+  <div class="panel empty" id="no-group" hidden>
+    <h2>No group yet</h2><p>Start one and write or paste the names. Then it is one press for each person.</p><button class="button primary" type="button" id="first-group" data-mini-needs="add groups">Start a group</button>
+  </div>
 
   <section data-tab="day" id="day">
     <div class="day-bar">
@@ -112,7 +118,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
     </div>
     <div class="panel empty" id="nobody" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M18 8v6M15 11h6"></path></svg>
-      <h2>Nobody in this group yet</h2><p>Add the names once. After that it is one press for each person.</p><button class="button primary" type="button" id="to-people">Add people</button>
+      <h2>Nobody in this group yet</h2><p>Add the names once. After that it is one press for each person.</p><button class="button primary" type="button" id="to-people" data-mini-needs="add people">Add people</button>
     </div>
     <div class="open-book" id="book">
       <section class="panel tally" aria-label="This day in short">
@@ -152,10 +158,10 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
         <p class="sub" id="names-empty">No names yet. Write or paste them, one on each line.</p>
       </section>
       <div style="display:grid;gap:16px">
-        <form class="panel" id="add-form" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button type="submit" class="button primary">Add</button></form>
+        <form class="panel" id="add-form" data-mini-needs="add people" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button type="submit" class="button primary">Add</button></form>
         <section class="panel" aria-labelledby="group-title"><h2 id="group-title">This group</h2>
           <label class="label">Name of the group<input class="field" id="group-name" maxlength="50"></label>
-          <div class="toolbar"><button class="button" type="button" id="new-group">New group</button><button class="button quiet danger" type="button" id="drop-group">Remove group</button></div></section>
+          <div class="toolbar"><button class="button" type="button" id="new-group" data-mini-needs="add groups">New group</button><button class="button quiet danger" type="button" id="drop-group">Remove group</button></div></section>
       </div>
     </div>
   </section>
@@ -163,6 +169,12 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 
 <dialog class="dialog" id="one" aria-labelledby="one-name"><h2 id="one-name"></h2><div class="each" id="one-each"></div><div id="one-days" style="max-height:45vh;overflow:auto"></div><button class="button" type="button" id="one-close">Close</button></dialog>
 <dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this text</h2><textarea class="field" id="text-box" rows="10" readonly aria-label="The register as text"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
+<script type="application/json" data-mini-tables>
+{"groups":{"one":"group","many":"groups","title":"name","fields":{"name":"text!"}},
+ "people":{"one":"person","many":"people","title":"name","fields":{"name":"text!","group":"link!: groups","place":"number"},"labels":{"place":"place in the list"}},
+ "months":{"one":"month","many":"months","title":"month","fields":{"month":"text!","person":"link!: people","marks":"long"},"labels":{"marks":"each day"}},
+ "days":{"one":"note for a day","many":"notes for a day","title":"note","fields":{"note":"text!","day":"date!","group":"link!: groups"}}}
+</script>
 
 <script>
 const KINDS = [["h", "Here"], ["l", "Late"], ["a", "Away"], ["e", "Excused"]];
@@ -178,11 +190,11 @@ const SHAPES = {
 const VIEWS = ["day", "weeks", "people"];
 const $ = (id) => document.getElementById(id);
 
-let groups = load("groups", null);
 let groupId = load("group", null);
 let view = load("view", "day");
 let span = load("span", "28");
 let writing = null;
+const TABLES = { groups: mini.table("groups"), people: mini.table("people"), months: mini.table("months"), days: mini.table("days") };
 
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
@@ -214,28 +226,73 @@ let day = today();
 
 // ---- Groups ----------------------------------------------------------------------------------
 
-const blank = (name) => ({ id: uid(), name, people: [], days: {} });
-/** An example with four weeks behind it, two days in each. */
-function example() {
-  const people = ["Amina", "Ben", "Chloe", "Daniel", "Elif", "Farid", "Grace", "Hugo", "Ines"].map((name) => ({ id: uid(), name }));
-  const group = { ...blank("Tuesday choir"), people, demo: true };
-  for (let i = 8; i >= 1; i--) {
-    const m = {};
-    people.forEach((p, n) => { m[p.id] = n === 5 && i <= 3 ? "a" : (n * 3 + i) % 11 === 0 ? "l" : (n * 5 + i * 3) % 17 === 0 ? "e" : (n + i * 7) % 19 === 0 ? "a" : "h"; });
-    group.days[move(today(), -Math.round(i * 3.5))] = { m, n: i === 2 ? { [people[4].id]: "Left at four" } : {}, note: i === 1 ? "Began with the new song" : "" };
-  }
-  return group;
+/** Some teammates may only look, or only add. */
+const may = (what, table, id) => mini.can(what, table, id);
+const part = (table, field, id) => TABLES[table].all().filter((r) => r[field] === id);
+/** A person's month is one record with a line for each day, "8 Away: Left at four". So two leaders who mark different people at the
+ * same time never change the same record, and a class of thirty stays small for years. */
+const LINE = /^(\d{1,2}) (Here|Late|Away|Excused|Not marked)(?:: (.*))?$/;
+const LETTER = Object.fromEntries(KINDS.map(([k, word]) => [word, k]));
+const monthsOf = (id, month) => part("months", "person", id).filter((r) => !month || r.month === month).sort((a, b) => a.updatedAt - b.updatedAt);
+/** What the lines say: { "2026-12-08": { m: "a", n: "Left at four" } }. Of two records for one month the later word counts. */
+function readMonths(records) {
+  const out = {};
+  for (const r of records) for (const text of r.marks.split("\n")) { const at = LINE.exec(text); if (at) out[`${r.month}-${at[1].padStart(2, "0")}`] = { m: LETTER[at[2]], n: at[3] || "" }; }
+  return out;
 }
-if (!Array.isArray(groups)) groups = [example()];
-if (!groups.length) groups = [blank("My class")];
-const now = () => groups.find((g) => g.id === groupId) || groups[0];
+/** Everything about one group as it stands now: its people, and each day with its marks (m), notes (n) and note for the day. */
+let known = null;
+function now() {
+  if (known) return known;
+  const all = TABLES.groups.all(), r = all.find((g) => g.id === groupId) || all[0];
+  if (!r) return null;
+  const g = { id: r.id, name: r.name, demo: r.demo === true, people: part("people", "group", r.id).sort((a, b) => (a.place || 0) - (b.place || 0) || a.createdAt - b.createdAt), days: {} };
+  const at = (key) => (g.days[key] ||= { m: {}, n: {}, note: "" });
+  const own = new Map(g.people.map((p) => [p.id, []]));
+  for (const x of TABLES.months.all()) own.get(x.person)?.push(x);
+  for (const [id, records] of own) for (const [key, said] of Object.entries(readMonths(records.sort((a, b) => a.updatedAt - b.updatedAt)))) { if (said.m) at(key).m[id] = said.m; if (said.n) at(key).n[id] = said.n; }
+  for (const x of part("days", "group", r.id)) at(x.day).note = x.note;
+  return (known = g);
+}
 /** The register of a day; it is written down only once something is in it. */
 const sheet = (g = now(), key = day) => g.days[key] || { m: {}, n: {}, note: "" };
-function write(change) {
-  const g = now(), s = g.days[day] || { m: {}, n: {}, note: "" };
-  change(s);
-  if (Object.keys(s.m).length || Object.keys(s.n).length || s.note) g.days[day] = s; else delete g.days[day];
-  keep();
+
+// Every change says what it did, so that one press takes all of it back: [table, before, after].
+/** What belongs to an example is an example too, so it can be tried out. */
+function add(table, values) {
+  const to = { people: ["groups", "group"], months: ["people", "person"], days: ["groups", "group"] }[table];
+  known = null;
+  if (!to || !TABLES[to[0]].get(values[to[1]])?.demo) return [table, null, TABLES[table].add(values)];
+  const id = uid();
+  TABLES[table].examples([{ ...values, id }]);
+  return [table, null, TABLES[table].get(id)];
+}
+function change(table, id, values) { const was = TABLES[table].get(id); known = null; return [table, was, TABLES[table].update(id, values)]; }
+function take(table, id) { known = null; return [table, TABLES[table].remove(id), null]; }
+/** Undo. What somebody else changed since stays as they left it. */
+const back = (steps) => () => {
+  let kept = 0;
+  known = null;
+  for (const [table, was, now] of [...steps].reverse()) {
+    if (!was) { if (TABLES[table].get(now.id)) TABLES[table].remove(now.id); } else if (now ? !TABLES[table].restore(was, now) : !TABLES[table].restore(was)) kept += 1;
+  }
+  if (kept) undoToast("What somebody changed since stays");
+};
+const canMark = (p) => { const r = monthsOf(p.id, day.slice(0, 7))[0]; return r ? may("edit", "months", r.id) : may("add", "months"); };
+/** Writes what is said of a person on the open day; { m, n } with nothing in it takes the line away. */
+function say(p, { m, n }) {
+  const month = day.slice(0, 7), records = monthsOf(p.id, month), said = readMonths(records), text = (n || "").replace(/\s+/g, " ").trim();
+  if (m || text) said[day] = { m, n: text }; else delete said[day];
+  const marks = Object.keys(said).sort().map((k) => `${Number(k.slice(8))} ${said[k].m ? WORD[said[k].m] : "Not marked"}${said[k].n ? `: ${said[k].n}` : ""}`).join("\n");
+  if (!records.length) return marks ? [add("months", { person: p.id, month, marks })] : [];
+  // Two leaders who began the same month at once made two records: the first one keeps all of it from here on.
+  const [first, ...more] = records.sort((a, b) => a.createdAt - b.createdAt);
+  return [change("months", first.id, { marks }), ...more.filter((r) => r.marks && may("edit", "months", r.id)).map((r) => change("months", r.id, { marks: "" }))];
+}
+function noteDay(text) {
+  const g = now(), r = part("days", "group", g.id).find((x) => x.day === day), note = text.trim();
+  if (note === (r?.note || "")) return [];
+  return [!r ? add("days", { group: g.id, day, note }) : note ? change("days", r.id, { note }) : take("days", r.id)];
 }
 function tallyOf(g, key) {
   const s = sheet(g, key), t = { h: 0, l: 0, a: 0, e: 0, none: 0 };
@@ -262,43 +319,39 @@ function awayInRow(g, p) {
   }
   return { n, since };
 }
+/** The widget: the latest day of one's own group, never of the example. */
 function tellMini() {
-  const mine = groups.filter((g) => !g.demo && markedDays(g).some((k) => k <= today()));
-  const g = mine.includes(now()) ? now() : mine[0];
-  if (!g) { save("widget", null); return; }
-  const key = markedDays(g).filter((k) => k <= today()).pop(), t = tallyOf(g, key);
+  const g = now(), key = g && !g.demo && markedDays(g).filter((k) => k <= today()).pop();
+  if (!key) { save("widget", null); return; }
+  const t = tallyOf(g, key);
   save("widget", { label: g.name, value: `${t.here} of ${t.all}`, caption: `here ${key === today() ? "today" : `on ${shortDay(key)}`}`, items: KINDS.filter(([k]) => t[k]).map(([k, word]) => ({ title: word, badge: String(t[k]) })) });
-}
-function keep() {
-  save("groups", groups);
-  save("group", now().id);
-  tellMini();
-}
-function before() {
-  const was = JSON.stringify(groups), id = now().id;
-  return () => { groups = JSON.parse(was); groupId = id; writing = null; keep(); draw(); };
 }
 
 // ---- The register of a day -------------------------------------------------------------------
 
 function setMark(p, kind) {
-  write((s) => { if (!kind || s.m[p.id] === kind) delete s.m[p.id]; else s.m[p.id] = kind; });
-  drawLine(p);
-  drawTally();
+  const s = sheet();
+  say(p, { m: s.m[p.id] === kind ? "" : kind, n: s.n[p.id] });
 }
 function lineOf(p) {
-  const s = sheet(), mark = s.m[p.id], note = s.n[p.id] || "";
+  const s = sheet(), mark = s.m[p.id], note = s.n[p.id] || "", can = canMark(p);
   const node = el("div", { class: "line", "data-person": p.id, role: "group", "aria-label": p.name },
-    el("span", { class: "no", "aria-hidden": "true" }, String(now().people.indexOf(p) + 1)),
+    el("span", { class: "no", "aria-hidden": "true" }, String(now().people.findIndex((x) => x.id === p.id) + 1)),
     el("div", { class: "who" }, el("strong", null, p.name),
-      el("button", { class: "remark", type: "button", "data-remark": "", "data-has": note ? true : null, "aria-label": note ? `Note for ${p.name}: ${note}. Change it` : `Add a note for ${p.name}`, onclick: () => { writing = p.id; drawLine(p); $("lines").querySelector(".line .field").focus(); } }, note || "Add a note")),
-    el("div", { class: "picks" }, KINDS.map(([k, word]) => el("button", { class: "pick", type: "button", "data-kind": k, style: `--c:var(--${k})`, title: word, "aria-pressed": String(mark === k), "aria-label": `${p.name}: ${word}`, onclick: () => setMark(p, k) }, icon(k), el("span", null, word)))));
+      !can ? note && el("p", { class: "sub" }, note) : el("button", { class: "remark", type: "button", "data-remark": "", "data-key": `note ${p.id}`, "data-has": note ? true : null, "aria-label": note ? `Note for ${p.name}: ${note}. Change it` : `Add a note for ${p.name}`, onclick: () => { writing = p.id; drawLine(p); lineNode(p).querySelector(".field").focus(); } }, note || "Add a note")),
+    !can ? el("div", { class: "key" }, icon(mark), WORD[mark] || "Not marked") : el("div", { class: "picks" }, KINDS.map(([k, word]) => el("button", { class: "pick", type: "button", "data-kind": k, "data-key": `${k} ${p.id}`, style: `--c:var(--${k})`, title: word, "aria-pressed": String(mark === k), "aria-label": `${p.name}: ${word}`, onclick: () => setMark(p, k) }, icon(k), el("span", null, word)))));
   if (writing === p.id) {
-    const done = (back) => { if (writing !== p.id) return; writing = null; drawLine(p); if (back) lineNode(p).querySelector("[data-remark]").focus(); };
-    node.append(el("input", { class: "field", value: note, maxlength: 120, placeholder: "Leaves at three, forgot the book", "aria-label": `Note for ${p.name}`,
-      oninput: (e) => write((x) => { const t = e.target.value; if (t.trim()) x.n[p.id] = t; else delete x.n[p.id]; }),
-      onkeydown: (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); done(true); } }, // A press on a mark in this line leaves the field first, so the line is drawn again only after that press.
-      onblur: (e) => { const field = e.target; setTimeout(() => { if (document.activeElement !== field) done(false); }, 200); } }));
+    const done = (stay) => {
+      if (writing !== p.id) return;
+      writing = null;
+      const text = field.value;
+      if (text.trim() !== note) say(p, { m: sheet().m[p.id], n: text });
+      soon();
+      if (stay) lineNode(p)?.querySelector("[data-remark]").focus();
+    };
+    const field = el("input", { class: "field", value: note, maxlength: 120, placeholder: "Leaves at three, forgot the book", "aria-label": `Note for ${p.name}`, onblur: () => done(false),
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); done(true); } } });
+    node.append(field);
   }
   return node;
 }
@@ -318,8 +371,10 @@ function drawTally() {
   $("each").replaceChildren(...KINDS.filter(([k]) => t[k]).map(([k, word]) => el("span", null, icon(k), `${t[k]} ${word.toLowerCase()}`)));
   $("each").hidden = t.none === t.all;
   $("all-here").textContent = t.none === t.all ? "Everyone is here" : t.none === 1 ? "The other one is here" : `The other ${t.none} are here`;
-  $("all-here").hidden = t.none === 0;
-  $("wipe").hidden = $("copy").hidden = !g.days[day];
+  $("all-here").hidden = t.none === 0 || !g.people.some((p) => !s.m[p.id] && canMark(p));
+  $("copy").hidden = !g.days[day];
+  $("wipe").hidden = !g.days[day] || !g.people.every((p) => canMark(p) || !(s.m[p.id] || s.n[p.id]));
+  document.querySelector(".keys").hidden = !g.people.some(canMark);
 }
 function drawDay() {
   const g = now();
@@ -329,36 +384,37 @@ function drawDay() {
   $("today").hidden = day === today();
   $("nobody").hidden = g.people.length > 0;
   $("book").hidden = g.people.length === 0;
-  $("lines").replaceChildren(...g.people.map(lineOf));
-  $("day-note").value = sheet().note || "";
+  // Somebody who writes a note keeps their field, whatever others mark meanwhile.
+  const typing = $("lines").contains(document.activeElement) && document.activeElement.tagName === "INPUT" && document.activeElement.closest(".line").dataset.person;
+  if (typing) { for (const p of g.people) if (p.id !== typing) drawLine(p); } else $("lines").replaceChildren(...g.people.map(lineOf));
+  if (document.activeElement !== $("day-note")) $("day-note").value = sheet().note || "";
+  const noted = part("days", "group", g.id).find((x) => x.day === day);
+  $("day-note").readOnly = !(noted ? may("edit", "days", noted.id) : may("add", "days"));
   drawTally();
 }
-function goTo(key) { if (!/^\d{4}-\d\d-\d\d$/.test(key)) return; day = key; writing = null; drawDay(); }
+function goTo(key) { if (!now() || !/^\d{4}-\d\d-\d\d$/.test(key)) return; day = key; writing = null; drawDay(); }
 $("before").addEventListener("click", () => goTo(move(day, -1)));
 $("after").addEventListener("click", () => goTo(move(day, 1)));
 $("today").addEventListener("click", () => { goTo(today()); $("before").focus(); });
 $("date").addEventListener("change", (e) => goTo(e.target.value));
-$("day-note").addEventListener("input", (e) => { write((s) => { s.note = e.target.value; }); drawTally(); });
+$("day-note").addEventListener("change", (e) => noteDay(e.target.value));
 $("all-here").addEventListener("click", () => {
-  const undo = before(), n = tallyOf(now(), day).none;
-  write((s) => { for (const p of now().people) if (!s.m[p.id]) s.m[p.id] = "h"; });
-  drawDay();
-  undoToast(`${count(n, "person", "people")} marked here`, undo);
+  const g = now(), s = sheet(), left = g.people.filter((p) => !s.m[p.id] && canMark(p));
+  const steps = left.flatMap((p) => say(p, { m: "h", n: s.n[p.id] }));
+  undoToast(`${count(left.length, "person", "people")} marked here`, back(steps));
 });
 $("wipe").addEventListener("click", () => {
-  if (!now().days[day]) return;
-  const undo = before();
-  delete now().days[day];
-  keep();
-  drawDay();
-  undoToast("Day cleared", undo);
+  const g = now(), s = sheet();
+  const steps = [...g.people.filter((p) => s.m[p.id] || s.n[p.id]).flatMap((p) => say(p, {})), ...noteDay("")];
+  undoToast("Day cleared", back(steps));
 });
 $("lines").addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "INPUT") return;
   const row = e.target.closest(".line");
   if (!row) return;
+  if (!row.querySelector(".pick")) return;
   const people = now().people, at = people.findIndex((p) => p.id === row.dataset.person), kind = e.key.toLowerCase();
-  const go = (i, k) => { const next = people[i] && lineNode(people[i]); if (next) next.querySelector(`[data-kind="${k}"]`).focus(); };
+  const go = (i, k) => { const next = people[i] && lineNode(people[i]); if (next) next.querySelector(`[data-kind="${k}"]`)?.focus(); };
   const from = e.target.dataset.kind || "h";
   if (WORD[kind] && kind.length === 1) { e.preventDefault(); if (sheet().m[people[at].id] !== kind) setMark(people[at], kind); go(Math.min(at + 1, people.length - 1), from); }
   else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); go(at + (e.key === "ArrowDown" ? 1 : -1), from); }
@@ -393,6 +449,7 @@ $("text-close").addEventListener("click", () => closeBox($("text-out")));
 
 // ---- Past weeks ------------------------------------------------------------------------------
 
+let shownFor = "";
 function drawWeeks() {
   const g = now(), from = Number(span) ? move(today(), -Number(span)) : "", keys = markedDays(g).filter((k) => k >= from);
   const absent = g.people.map((p) => ({ p, ...awayInRow(g, p) })).filter((r) => r.n >= 3).sort((a, b) => b.n - a.n);
@@ -412,8 +469,9 @@ function drawWeeks() {
         keys.map((k) => { const m = g.days[k].m[p.id]; return el("td", null, m ? icon(m, WORD[m]) : el("span", { class: "gap", role: "img", "aria-label": "Not marked" })); }),
         el("td", { class: "often" }, el("strong", { class: "digits" }, String(f.here)), ` of ${f.of}`));
     }))));
-  // The latest days are what one looks for first.
-  $("grid").scrollLeft = 1e5;
+  // The latest days are what one looks for first. A change by somebody else moves nothing.
+  if (shownFor !== `${g.id} ${span}`) $("grid").scrollLeft = 1e5;
+  shownFor = `${g.id} ${span}`;
 }
 function openOne(p, keys) {
   const g = now(), f = figuresOf(g, p, keys), told = keys.filter((k) => (g.days[k].m[p.id] && g.days[k].m[p.id] !== "h") || g.days[k].n[p.id]).reverse();
@@ -428,77 +486,62 @@ $("to-day").addEventListener("click", () => openView("day"));
 
 // ---- People and groups -----------------------------------------------------------------------
 
+const places = (people) => people.flatMap((p, i) => (p.place === i + 1 || !may("edit", "people", p.id) ? [] : [change("people", p.id, { place: i + 1 })]));
+/** A person or a group with everything that was written about them. */
+const takePerson = (id) => [...part("months", "person", id).map((r) => take("months", r.id)), take("people", id)];
+const takeGroup = (id) => [...part("people", "group", id).flatMap((p) => takePerson(p.id)), ...part("days", "group", id).map((r) => take("days", r.id)), take("groups", id)];
 function drawPeople() {
   const g = now();
   $("names-title").textContent = g.people.length ? count(g.people.length, "person", "people") : "People";
   $("names-empty").hidden = g.people.length > 0;
-  $("sort").hidden = g.people.length < 2;
-  $("group-name").value = g.name;
+  $("sort").hidden = g.people.length < 2 || !g.people.every((p) => may("edit", "people", p.id));
+  if (document.activeElement !== $("group-name")) $("group-name").value = g.name;
+  $("group-name").readOnly = !may("edit", "groups", g.id);
+  $("drop-group").hidden = !may("remove", "groups", g.id) || !g.people.every((p) => may("remove", "people", p.id));
+  // A name that is being typed stays, whatever others change meanwhile.
+  if ($("names").contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
   $("names").replaceChildren(...g.people.map((p, i) => {
-    const out = el("button", { class: "button quiet icon", type: "button", title: "Remove", "aria-label": `Remove ${p.name}`, onclick: () => {
-      const undo = before();
-      g.people = g.people.filter((x) => x !== p);
-      keep();
-      draw();
-      undoToast(`${p.name} removed`, undo);
-    } });
-    out.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+    const out = may("remove", "people", p.id) && el("button", { class: "button quiet icon", type: "button", title: "Remove", "data-key": `out ${p.id}`, "aria-label": `Remove ${p.name}`, onclick: () => { const steps = takePerson(p.id); undoToast(`${p.name} removed`, back(steps)); } });
+    if (out) out.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
     return el("div", { class: "person" }, el("span", { class: "no", "aria-hidden": "true" }, String(i + 1)),
-      el("input", { class: "field", value: p.name, maxlength: 60, "aria-label": `Name of person ${i + 1}`, oninput: (e) => { if (e.target.value.trim()) { p.name = e.target.value.trim(); keep(); } }, onblur: (e) => { e.target.value = p.name; out.setAttribute("aria-label", `Remove ${p.name}`); } }), out);
+      el("input", { class: "field", value: p.name, maxlength: 60, readonly: !may("edit", "people", p.id), "data-key": `name ${p.id}`, "aria-label": `Name of person ${i + 1}`, onchange: (e) => { const name = e.target.value.replace(/\s+/g, " ").trim(); if (name && TABLES.people.get(p.id)) change("people", p.id, { name }); else e.target.value = p.name; } }), out);
   }));
 }
 function drawGroups() {
-  $("group").replaceChildren(...groups.map((g) => el("option", { value: g.id }, g.name + (g.demo ? " (example)" : ""))));
-  $("group").value = now().id;
-  $("example").hidden = !now().demo;
+  const all = TABLES.groups.all(), g = now();
+  $("group").replaceChildren(...all.map((x) => el("option", { value: x.id }, x.name + (x.demo ? " (example)" : ""))));
+  $("group").hidden = !g;
+  if (g) $("group").value = g.id;
+  $("example").hidden = !g?.demo;
 }
-$("group").addEventListener("change", (e) => { groupId = e.target.value; writing = null; keep(); draw(); });
-$("group-name").addEventListener("input", (e) => { if (!e.target.value.trim()) return; now().name = e.target.value.trim(); keep(); drawGroups(); });
-$("group-name").addEventListener("blur", (e) => { e.target.value = now().name; });
+function openGroup(id) { groupId = id; save("group", id); known = writing = null; draw(); }
+$("group").addEventListener("change", (e) => openGroup(e.target.value));
+$("group-name").addEventListener("change", (e) => { const g = now(), name = e.target.value.trim(); if (name) change("groups", g.id, { name }); else e.target.value = g.name; });
 $("add-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const names = $("add-names").value.split("\n").map((n) => n.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean);
   if (!names.length) { $("add-names").focus(); return; }
-  const undo = before();
-  now().people.push(...names.map((name) => ({ id: uid(), name })));
+  const g = now(), last = Math.max(0, ...g.people.map((p) => p.place || 0)), steps = names.map((name, i) => add("people", { name, group: g.id, place: last + i + 1 }));
   $("add-names").value = "";
-  keep();
-  draw();
-  undoToast(`${count(names.length, "person", "people")} added`, undo);
+  undoToast(`${count(names.length, "person", "people")} added`, back(steps));
   $("add-names").focus();
 });
 $("sort").addEventListener("click", () => {
-  const undo = before();
-  now().people.sort((a, b) => a.name.localeCompare(b.name));
-  keep();
-  draw();
-  undoToast("Sorted from A to Z", undo);
+  const steps = places([...now().people].sort((a, b) => a.name.localeCompare(b.name)));
+  undoToast("Sorted from A to Z", back(steps));
 });
 function startGroup(name) {
-  const g = blank(name);
-  groups.push(g);
-  groupId = g.id;
-  keep();
-  draw();
+  const [, , g] = add("groups", { name });
+  openGroup(g.id);
   openView("people");
   $("group-name").focus();
   $("group-name").select();
 }
-$("new-group").addEventListener("click", () => startGroup(`Group ${groups.length + 1}`));
-$("own").addEventListener("click", () => {
-  const undo = before();
-  groups = groups.filter((g) => !g.demo);
-  if (groups.length) { groupId = groups[0].id; keep(); draw(); } else startGroup("My class");
-  undoToast("Example removed", undo);
-});
+$("new-group").addEventListener("click", () => startGroup(`Group ${TABLES.groups.all().filter((g) => !g.demo).length + 1}`));
+for (const id of ["own", "first-group"]) $(id).addEventListener("click", () => startGroup("My class"));
 $("drop-group").addEventListener("click", () => {
-  const undo = before(), g = now();
-  groups = groups.filter((x) => x !== g);
-  if (!groups.length) groups = [blank("My class")];
-  groupId = groups[0].id;
-  keep();
-  draw();
-  undoToast(`${g.name} removed, with its days`, undo);
+  const g = now(), steps = takeGroup(g.id);
+  undoToast(`${g.name} removed, with its days`, back(steps));
 });
 $("to-people").addEventListener("click", () => { openView("people"); $("add-names").focus(); });
 
@@ -512,9 +555,8 @@ function openView(name) {
     tab.setAttribute("aria-selected", String(on));
     tab.tabIndex = on ? 0 : -1;
   }
-  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
-  if (view === "day") drawDay();
-  if (view === "weeks") drawWeeks();
+  shownFor = "";
+  draw();
 }
 for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener("click", () => openView(tab.dataset.view));
@@ -527,12 +569,39 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
 }
 $("sheet-head").append(...KINDS.map(([k, word]) => el("span", { class: "key" }, icon(k), word)));
 function draw() {
+  const g = now(), held = document.activeElement?.dataset?.key;
   drawGroups();
-  drawDay();
-  drawWeeks();
-  drawPeople();
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = !g || s.dataset.tab !== view;
+  $("no-group").hidden = !!g;
+  if (g) ({ day: drawDay, weeks: drawWeeks, people: drawPeople })[view]();
+  tellMini();
+  // The keyboard stays where it was, though the screen was drawn again.
+  if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
-draw();
+// Nothing moves under a finger that is already down: a field left with that press, or somebody else, may have changed something.
+let pressing = false, waiting = false;
+function soon() { if (pressing) waiting = true; else draw(); }
+document.addEventListener("pointerdown", () => { pressing = true; }, true);
+for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, () => setTimeout(() => { pressing = false; if (waiting) { waiting = false; draw(); } }), true);
+for (const table of Object.values(TABLES)) table.onChange(() => { known = null; soon(); });
+mini.onOpen((r, table) => {
+  const p = table === "people" ? r : table === "months" ? TABLES.people.get(r.person) : null;
+  if (document.querySelector("dialog[open]")) return false;
+  openGroup(table === "groups" ? r.id : (p || r).group);
+  if (table === "days") { day = r.day; openView("day"); } else openView(table === "months" ? "weeks" : table === "people" ? "people" : "day");
+});
+
+// ---- Examples --------------------------------------------------------------------------------
+
+/** A group with four weeks behind it, two days in each. */
+TABLES.groups.examples([{ id: "choir", name: "Tuesday choir" }]);
+const singers = ["Amina", "Ben", "Chloe", "Daniel", "Elif", "Farid", "Grace", "Hugo", "Ines"];
+TABLES.people.examples(singers.map((name, n) => ({ id: `p${n}`, name, group: "choir", place: n + 1 })));
+const behind = [8, 7, 6, 5, 4, 3, 2, 1].map((i) => [i, move(today(), -Math.round(i * 3.5))]);
+TABLES.months.examples(singers.flatMap((_, n) => [...new Set(behind.map(([, k]) => k.slice(0, 7)))].map((month) => ({ person: `p${n}`, month,
+  marks: behind.filter(([, k]) => k.startsWith(month)).map(([i, k]) => `${Number(k.slice(8))} ${n === 5 && i <= 3 ? "Away" : (n * 3 + i) % 11 === 0 ? "Late" : (n * 5 + i * 3) % 17 === 0 ? "Excused" : (n + i * 7) % 19 === 0 ? "Away" : "Here"}${i === 2 && n === 4 ? ": Left at four" : ""}`).join("\n") }))));
+TABLES.days.examples([{ group: "choir", day: behind[7][1], note: "Began with the new song" }]);
+known = null;
 openView(view);
 </script>
 </body>

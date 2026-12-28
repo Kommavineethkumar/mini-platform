@@ -58,6 +58,12 @@ A request that carries an answer, or does not set `clarify`, may not be met with
 a question that comes anyway is not a plan, so the app is written from the request alone. Nothing is ever asked twice, and
 a small-memory model is never asked to plan, so it never asks.
 
+
+## What a change means for people
+
+For an app that other people use, the plan of a large change also says what it means for them and for what they put in (`PEOPLE_TEXT` in
+`core/app/plan.ts`). Those lines are taken off the plan and shown before the change is made: `builder-says-first.md`.
+
 ## Checking the app against the plan
 
 Every plan ends with DONE WHEN: one worked example with exact values, one failure or undo, and one reopen check. When

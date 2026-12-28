@@ -927,6 +927,12 @@ export interface RecordStore {
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
+  /** The teammates' names to choose from in this field, when it is one that says who does something. */
+  names?(table: string, field: string): string[];
+  /** The teammates whom shared records can be handed to from here, by name. None while they are the person's own, or not to be changed now. */
+  handTo?(): string[];
+  /** Opens Mini's form to hand these over together. Nothing is sent before the person presses there. */
+  handOver?(table: string, ids: readonly string[], to: string): void;
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
@@ -946,7 +952,7 @@ export interface RecordStore {
    */
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
-  sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  sharing?(): { workspace: string; readers?: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
   may?(what: May, table?: string, id?: string): boolean;
   /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
@@ -965,6 +971,18 @@ export interface Move {
   table: string;
   from: AppRecord | null;
   to: AppRecord | null;
+}
+
+/** Some records of one table, in the order the app's own list shows them. */
+export interface SomeRecords {
+  table: string;
+  ids: string[];
+}
+/** `mini.several("leads")`: the button that opens Mini's window to select several of what a list shows, and change them together. */
+export interface Several {
+  key: HTMLButtonElement;
+  /** What the list shows now. The button is there only when that is more than one record and this person may change any. */
+  look(records: { id?: unknown; demo?: unknown }[]): void;
 }
 
 /** The sample records in the app: made-up ones, kept apart from the person's own. */
@@ -992,8 +1010,13 @@ export interface RecordsIo {
   any(table: string): boolean;
   /** Records a table takes. */
   limit(): number;
-  sharing(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
+  sharing(): { workspace: string; /** Who sees them, in words that begin a sentence. */ readers: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   may(what: May, table: string, id?: string): boolean;
+  /** The teammates' names to choose from in this field; none where it is not for a person, or the records are not shared. */
+  names?(table: string, field: string): string[];
+  /** The teammates whom records can be handed to, by name, and what opens Mini's form for it. */
+  handTo?(): string[];
+  handOver?(table: string, ids: readonly string[], to: string): void;
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
@@ -1155,7 +1178,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper, makeShelf: typeof sampleShelf, marks: (io: RecordsIo) => void) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1635,6 +1658,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         onChange: () => () => undefined,
       };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
+      let several: ((table: string) => Several | null) | null = null;
       if (loaded) {
         const io: RecordsIo = {
           tables: cfg.tables,
@@ -1642,8 +1666,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           rows: (name) => Array.from(rows.get(name)?.values() ?? []).sort(tools.order),
           any: (name) => (rows.get(name)?.size ?? 0) > 0,
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
-          sharing: () => store?.sharing?.() ?? null,
+          sharing: () => { const s = store?.sharing?.(); return s ? { readers: `Everyone in ${s.workspace}`, ...s } : null; },
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
+          names: (name, field) => store?.names?.(name, field) ?? [],
+          handTo: () => store?.handTo?.() ?? [],
+          handOver: (name, ids, to) => store?.handOver?.(name, ids, to),
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
@@ -1689,7 +1716,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             };
           },
         };
-        panel?.(io);
+        several = panel?.(io) ?? null;
         marks(io);
       }
 
@@ -1703,6 +1730,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, viewFile } : {}),
         people: () => store?.people?.() ?? [],
+        // The way from a list to Mini's window for many at once (recordsPanel.ts): Mini's own blocks draw it. Null: there is none.
+        several: (name: unknown) => {
+          const t = byName(String(name));
+          return (t && several && several(t.name)) || null;
+        },
         // The saved views of one table's list (views.ts): Mini's own blocks draw them.
         views: (name: unknown) => {
           const t = byName(String(name));

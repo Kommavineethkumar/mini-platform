@@ -36,7 +36,7 @@ it("finds the key in what the app's page remembers on this device", () => {
 });
 
 it("reads whether the records are shared and who uses them", () => {
-  expect(readSharing([entry({ on: true }, "sharing"), entry({ name: " Asha " }, "p-1"), entry({ name: "" }, "p-2"), entry("x", "p-3")])).toEqual({ on: true, people: ["Asha"] });
+  expect(readSharing([entry({ on: true }, "sharing"), entry({ name: " Asha " }, "p-1"), entry({ name: "" }, "p-2"), entry("x", "p-3")])).toEqual({ on: true, people: ["Asha"], who: [{ id: "1", name: "Asha" }] });
   expect(readSharing([entry({ on: false }, "sharing")]).on).toBe(false);
   expect(readSharing([entry({ on: "yes" }, "sharing")]).on).toBe(false);
   expect(readSharing([]).on).toBe(false);
