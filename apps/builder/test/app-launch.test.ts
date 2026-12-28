@@ -27,11 +27,13 @@ type Manifest = { launcher?: { commands: Array<Record<string, unknown>>; search?
 const manifest = (d = draft()) => draftToManifest(d) as unknown as Manifest;
 
 /** The worker as the host reads it, over one pretend storage. */
-function worker(kv: Map<string, unknown>, d = draft()) {
+type Room = (name: string) => object;
+function worker(kv: Map<string, unknown>, d = draft(), room?: Room) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<any>>;
   const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-  const cap = async (_c: string, op: string, args: Record<string, any> = {}) => {
+  const cap = async (c: string, op: string, args: Record<string, any> = {}) => {
+    if (c === "collab.room") return room ? room(args.room) : { live: false };
     const keys = [...kv.keys()].filter((k) => k.startsWith(String(args.prefix ?? ""))).sort();
     if (op === "getPrefix") return { entries: keys.slice(0, args.limit).map((key) => ({ key, value: copy(kv.get(key)) })) };
     if (op === "list") return { keys };
@@ -244,6 +246,20 @@ describe("records shared with the workspace", () => {
     expect(items[0]?.detail?.facts?.at(-1)).toEqual({ label: "Shared", value: "As it was when Shop was last open here" });
     const uses = (items[0]?.actions ?? []).flatMap((a) => ("action" in a ? [a.action] : []));
     expect(new Set(uses)).toEqual(new Set(["com.acme.shop.customers.change-shared.v1", "com.acme.shop.customers.remove-shared.v1"]));
+  });
+  const NOW: Room = (name) => ({ live: true, entries: name.endsWith(".t-customers") ? [{ id: "N", value: { name: "New Nora", stage: "New", createdAt: 5 }, at: 9 }] : [] });
+  it("are what the workspace has now where it answers, and nothing says they are old", async () => {
+    const { items } = await worker(shared(), undefined, NOW).screen({ table: "customers" });
+    expect(items.map((i) => i.title)).toEqual(["New Nora"]);
+    expect(JSON.stringify(items)).not.toContain("last open here");
+  });
+  it("are not there where the workspace says no; the copy stands in only while it cannot be asked", async () => {
+    for (const code of ["forbidden", "not_found"]) {
+      const { items } = await worker(shared(), undefined, () => { throw Object.assign(new Error("no"), { code }); }).screen({ table: "customers", query: "sam" });
+      expect(items.map((i) => i.title).join()).not.toContain("Shared Sam");
+    }
+    const { items } = await worker(shared(), undefined, () => { throw Object.assign(new Error("away"), { code: "upstream_error" }); }).screen({ table: "customers" });
+    expect(items.map((i) => i.title)).toEqual(["Shared Sam"]);
   });
   it("without those actions a row only opens and copies", async () => {
     const { screen } = worker(shared(), draft(page(TABLES), { teamKey: undefined }));

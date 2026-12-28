@@ -8,6 +8,7 @@ import { isSizeKind, sizePlaceProblem, sizeProblem, type SizeItem } from "./size
 import { detailPlaceProblem, detailProblem, type DetailItem } from "./detailItems";
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
+import type { CardRecord } from "./cardRecord";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
 import { lookInPlace, askLookProblem, ASK_LOOK_PREFIX, type AskLook } from "./lookItems";
 import { planId, plannedProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
@@ -188,6 +189,8 @@ export interface Card {
   last?: { at: number };
   /** Where it was made from, in another app (cardSource.ts, which reads it: one that cannot be read is no source, and the card stands). */
   source?: CardSource;
+  /** A record of an app the team made (cardRecord.ts, which reads it: one that cannot be read is no record, and the card stands). What it says is never kept here. */
+  record?: CardRecord;
   /** An action of an earlier session: the session it was brought into; null once that was taken back. */
   taken?: { session: string } | null;
   /** Pictures, links and files on the board (Labs; media.ts): a small copy of a picture, a link, or what a file is. */
@@ -907,10 +910,10 @@ export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label"
 }
 
 /** The ids of the cards that match, or null while nothing is being looked for. */
-export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false, more: (card: string) => string = () => ""): ReadonlySet<string> | null {
+export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false, more: (card: string, value: Card) => string = () => ""): ReadonlySet<string> | null {
   if (!finding(f)) return null;
   const out = new Set<string>();
-  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id), more(c.id))) out.add(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id), more(c.id, c.card))) out.add(c.id);
   return out;
 }
 
@@ -936,7 +939,7 @@ export function writersOnBoard(board: Board): Writer[] {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, storedCard(c.card).lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, storedCard(c.card).lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.record ? JSON.stringify(c.card.record) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }

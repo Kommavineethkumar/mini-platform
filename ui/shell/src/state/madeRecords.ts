@@ -36,7 +36,7 @@ export type RecordDone = RecordSet & { away?: true };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Without the fields that were of another kind before: only the app can tell what those hold. */
-const named = (t: SharedTable): SharedTable => (t.moved ? { ...t, fields: t.fields.filter((f) => f.name === t.title || t.moved?.[f.name]?.length !== 0) } : t);
+export const named = <T extends MadeTable>(t: T): T => (t.moved ? { ...t, fields: t.fields.filter((f) => f.name === t.title || t.moved?.[f.name]?.length !== 0) } : t);
 /** An entry of a table with every field under the name it has now. */
 export const asNow = (t: MadeTable, e: CoreEntry): CoreEntry => settled(e, { kind: t, ...(t.moved ? { moved: t.moved } : {}), ...(t.says ? { says: t.says } : {}) });
 let known: Promise<SharedTable[]> | null = null;

@@ -1,7 +1,7 @@
 // What a worked-out field is made of (docs/design/builder-worked-out.md): two sides and the word between them, picked and never
 // typed as a formula. A part of a line of FieldRows.tsx, under it as the words of a choice are.
 import { Button } from "@mini/kit";
-import type { WorkOp } from "../core/app/worked";
+import { takesNumber, takesToday, type WorkOp } from "../core/app/worked";
 import { type FieldRow, opsFor, type RowSide, sidesFor, withWork } from "../core/fieldRows";
 
 const NUMBER = " number", TODAY = " today";
@@ -17,7 +17,7 @@ export function WorkedOut({ row, rows, onRow, focus, onDone }: { row: FieldRow; 
     const list = sidesFor(row, rows, op);
     const gone = now && "field" in now && !list.some((r) => r.id === now.field);
     const value = gone ? "" : pickOf(now);
-    const sums = !op || (op !== "days until" && op !== "joined with"), days = !op || op === "days until";
+    const sums = !op || takesNumber(op, "b"), days = !op || takesToday(op, "b");
     const pick = (v: string) => { const to = sideFrom(v); if (v === NUMBER) focus(`typed-${at}-${row.id}`); onRow(withWork(row, rows, { [at]: to })); };
     return (
       <div class="bd-calc-side">

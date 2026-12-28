@@ -1,6 +1,7 @@
 // Copy to another session: the cards selected here (picked.ts), written into another session of this workspace, each with its label
 // and the name of who wrote it, and with its notes, checklist and cover, which say nobody, its size, and the days people gave it on the timeline. Votes, answers and their order by votes stay behind. The other session is opened for a moment with
 // presence off, so nobody is shown in it, and once more to take them back.
+import { withRecord } from "./cardRecord";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { copiedDetails, NO_DETAILS, type Details, type DetailItem } from "./cardDetailRules";
 import { copiedSize, NO_SIZES, type SizeItem, type Sizes } from "./sizes";
@@ -33,7 +34,7 @@ export function copiesOf(cards: readonly CardView[], kind: Kind, me: Person, at:
     const to = id();
     const days = whens.get(was);
     const more = [...copiedDetails(details.get(was), to, at + i), ...copiedSize(sizes.get(was), to, at + i), ...(days && !days.off ? [{ op: "set" as const, id: whenId(to), value: { ...days, card: to, by: me, at: at + i } }] : [])];
-    return { id: to, ...(more.length ? { more } : {}), card: { t: "card", text: c.text, lane: shownLane(layout, c.lane), by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about && c.by ? { about: c.about } : {}) } };
+    return { id: to, ...(more.length ? { more } : {}), card: { t: "card", text: c.text, lane: shownLane(layout, c.lane), by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about && c.by ? { about: c.about } : {}), ...withRecord(c) } };
   });
 }
 

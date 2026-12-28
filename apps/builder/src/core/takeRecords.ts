@@ -38,7 +38,7 @@ export function recordsFor(html: string, raw: unknown, once: string, near: boole
         if (f.type === "file") taken.files += Array.isArray(v) ? v.length : 1;
         else if (f.type === "link") links.push([f.name, `${f.table}/${String(v)}`]);
         else {
-          const kept = valueOf(f, v);
+          const kept = fieldValue(f, v);
           if (kept === undefined) taken.odd++;
           else row.values[f.name] = kept;
         }
@@ -48,7 +48,7 @@ export function recordsFor(html: string, raw: unknown, once: string, near: boole
       wants.set(row, links);
     }
   }
-  function valueOf(f: TableField, v: unknown): unknown {
+  function fieldValue(f: TableField, v: unknown): unknown {
     // In another workspace the other app's record is not there. Its name still says which one was meant.
     const said = f.type === "record" && !near ? { name: isObj(v) ? v.name : v } : v;
     try { return tools.value(tables, f, said, () => []); } catch { return undefined; }

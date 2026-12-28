@@ -9,9 +9,11 @@ const HUES = 8;
 /** What a box holds while it is typed in: words, as a page's form has them. */
 export type Typed = string | boolean;
 
-export function Value({ f, r, bulk, whole = false }: { f: TableField; r: AppRecord; bulk: Bulk; whole?: boolean }) {
+export function Value({ t, f, r, bulk, whole = false }: { t: TableSpec; f: TableField; r: AppRecord; bulk: Bulk; whole?: boolean }) {
   const v = r[f.name];
   if (f.type === "yesno") return <span class="bd-dv-tick" data-on={v === true ? "" : undefined}>{v === true && <Icon name="check" size={11} />}<span class={whole ? undefined : "sr-only"}>{v === true ? "Yes" : "No"}</span></span>;
+  const why = f.works && tools.blank(v) ? tools.unworked(t, r, f.name) : "";
+  if (why) return <span class="muted ell" title={why}>{why}</span>;
   if (tools.blank(v)) return <span class="bd-dv-none" aria-hidden="true">–</span>;
   if (f.type === "choice") {
     const at = f.options?.indexOf(String(v)) ?? -1;

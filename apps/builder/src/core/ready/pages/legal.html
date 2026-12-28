@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contract desk</title>
+<style>
+/*together*/
+.who-list, .drafts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.part { padding: 10px 10px 2px; font-size: 12px; }
+.who-list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.who-list button:hover { background: var(--faint); }
+.who-list button[aria-current] { background: var(--accent-soft); }
+.who-list strong { display: block; overflow-wrap: anywhere; }
+#find { width: 240px; }
+#one-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+#one-stage { color: var(--accent); }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+h3 { font-size: 16px; }
+.row { flex-wrap: wrap; gap: 8px 12px; }
+.row > .grow { flex-basis: 200px; overflow-wrap: anywhere; }
+.drafts li { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--border); }
+.group h2 { padding: 14px 0 2px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Contract desk</h1><p class="sub">From the first question to the last day to cancel</p></div><button class="button primary" type="button" id="new" data-mini-needs="add contracts">Ask for a contract</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a contract of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="work">Under way</button>
+    <button type="button" role="tab" data-view="todo">To do</button>
+    <button type="button" role="tab" data-view="signed">Signed</button>
+  </nav>
+
+  <section class="view" id="both">
+    <div class="head"><h2 class="grow" id="list-name"></h2><input class="field" id="find" type="search" placeholder="Find a contract" aria-label="Find a contract"></div>
+    <div class="panel empty" id="none"><h2 id="none-name"></h2><p id="none-why"></p></div>
+    <div class="panes" id="panes">
+      <section class="panel pane-index" aria-label="Contracts"><ul class="who-list" id="everything"></ul></section>
+      <section class="panel pane-detail" id="one" aria-labelledby="one-name">
+        <button class="button quiet back" type="button" id="back">Back</button>
+        <div><h2 id="one-name"></h2><p id="one-stage"></p><p class="sub" id="one-where"></p></div>
+        <p class="words" id="one-brief"></p>
+        <div class="toolbar" id="one-acts"></div>
+        <div class="verdict" id="verdict"></div>
+        <div id="yes"></div>
+        <div id="duties"></div>
+        <div id="drafts-box"><h3 class="head">Drafts</h3><ul class="drafts" id="drafts"></ul></div>
+      </section>
+    </div>
+    <p class="sub">Whoever can open this app can read every contract in it. For those only a few may see, make a second copy of the app and share it with them only.</p>
+  </section>
+  <section class="view" data-tab="todo" hidden>
+    <div class="head"><h2 class="grow" id="todo-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="panel" id="todo"></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"contracts":{"one":"contract","many":"contracts","title":"contract","fields":{"contract":"text!","other":"text!","kind":"choice: Other | Buying | Selling | Confidentiality | Work | Rent","worth":"text","need":"date","askedBy":"text","who":"text","brief":"long","signedOn":"text","signedBy":"text","signed":"file","goesOn":"choice: Ends on its last day | Goes on until somebody cancels | Has no last day","ends":"date","notice":"number","plan":"choice: Not decided | Keep | Cancel","told":"text","stopped":"text"},"labels":{"contract":"what is it for?","other":"with whom?","need":"needed by","askedBy":"who asks","who":"who looks after it","brief":"what we want, and must not agree to","signedOn":"signed on","signedBy":"who signed for us","signed":"the signed copy","goesOn":"after that","ends":"last day, or when it goes on","notice":"days of notice","stopped":"why it stops"}},
+ "drafts":{"one":"draft","many":"drafts","title":"what","fields":{"contract":"link!: contracts","what":"text!","side":"choice: Ours | Theirs","file":"file","page":"url","note":"long","state":"choice: Here | With them | They agree | They want changes","sentOn":"text","answer":"date","said":"long"},"labels":{"what":"its name","side":"whose draft","file":"the document","page":"or a link to it","note":"what changed","answer":"answer by","said":"what they want changed"}},
+ "asks":{"one":"yes to get","many":"yeses to get","title":"who","fields":{"draft":"link!: drafts","who":"text!","about":"text","closedOn":"text"},"labels":{"who":"who has to say yes?","about":"what they look at","closedOn":"no longer asked since"}},
+ "answers":{"one":"answer","many":"answers","title":"who","fields":{"ask":"link!: asks","who":"text!","yes":"yesno","said":"long","day":"text"},"labels":{"said":"what has to change"}},
+ "duties":{"one":"promise","many":"promises","title":"duty","fields":{"contract":"link!: contracts","duty":"text!","who":"text","due":"date","done":"yesno"},"labels":{"duty":"what did we promise?","who":"who does it","due":"by when"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { contracts: mini.table("contracts"), drafts: mini.table("drafts"), asks: mini.table("asks"), answers: mini.table("answers"), duties: mini.table("duties") };
+const PARTS = { contracts: [["drafts", "contract"], ["duties", "contract"]], drafts: [["asks", "draft"]], asks: [["answers", "ask"]] };
+const WHO = { contracts: ["askedBy", "who", "signedBy"], asks: ["who"], duties: ["who"] };
+const HOLDS = { contracts: "who", asks: "who", duties: "who" };
+const QUIET = {};
+const CHECK = {
+  contracts: (v) => (editing.sign && !v.signedOn ? "Signed on: choose the day." : editing.sign && v.goesOn !== NO_END && !v.ends ? "Choose the last day." : v.notice !== null && !(v.notice >= 0 && v.notice <= 730) ? "Days of notice: a number up to 730." : editing.stop && !v.stopped ? "Write why it stops." : ""),
+  drafts: (v) => (!v.file && !v.page ? "Add the document or a link." : v.state === "They want changes" && !v.said ? "Write what they want changed." : ""),
+  answers: (v) => (v.yes || v.said ? "" : "Write what has to change."),
+  asks: (v) => (v.who && editing.given?.draft && !newNames(v.who, editing.given.draft).length ? `${v.who.trim()} ${v.who.includes(",") ? "are" : "is"} asked already.` : ""),
+};
+const GOES = "Goes on until somebody cancels", NO_END = "Has no last day";
+
+//together
+
+/** The form with only these fields. `set` fills in what the app knows. */
+function ask(table, shown, { set = {}, words = "Save", is, ...more }) {
+  QUIET[table] = Object.keys(SAID[table].fields).filter((f) => !shown.includes(f));
+  edit(table, more);
+  if (is) { editing[is] = true; $("editor-remove").hidden = $("editor-board").hidden = true; }
+  const at = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
+  for (const [name, value] of Object.entries(set)) at(name).value = value;
+  if (at("signedOn")) at("signedOn").type = "date";
+  $("editor-save").textContent = words;
+}
+const undone = (table, said) => (now, was) => { redraw(); undoToast(said, () => (was ? takeBack([[table, was, now]]) : TABLES[table].remove(now.id))); };
+const change = (c, values, said) => changeAll("contracts", [[c.id, values]], `${said}: ${short(c.contract)}`, c);
+
+// ---- How far a contract is ----
+const early = (a, b) => a.createdAt - b.createdAt;
+const draftsOf = (c) => partsOf("drafts", "contract", c.id).sort(early);
+const last = (c) => draftsOf(c).pop();
+const asksOf = (d) => partsOf("asks", "draft", d.id).sort(early);
+const answerOf = (a) => partsOf("answers", "ask", a.id).sort(early).pop();
+const dutiesOf = (c) => partsOf("duties", "contract", c.id).sort((a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9"));
+const ownerOf = (table, r) => (table === "contracts" ? r : r && (r.contract ? TABLES.contracts.get(r.contract) : ownerOf("", TABLES.drafts.get(r.draft) || TABLES.asks.get(r.ask))));
+const agreed = (d) => d.side === "Theirs" || d.state === "They agree";
+const STAGES = ["To change", "To check", "No answer yet", "To send", "To sign", "To draft", "Waits for a yes", "With them"];
+function stageOf(c) {
+  if (c.stopped) return "Stopped";
+  if (c.signedOn) return "Signed";
+  const d = last(c);
+  if (!d) return "To draft";
+  const said = asksOf(d).map(answerOf);
+  if (d.state === "They want changes" || said.some((x) => x && !x.yes)) return "To change";
+  if (said.some((x) => !x)) return "Waits for a yes";
+  if (agreed(d)) return said.length ? "To sign" : "To check";
+  if (d.state === "With them") return d.answer && daysTo(d.answer) < 0 ? "No answer yet" : "With them";
+  return said.length ? "To send" : "To check";
+}
+/** A day with its year: contracts run for years. */
+const full = (date) => asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const cancelBy = (c) => (c.goesOn === GOES && c.ends ? addDays(c.ends, -(c.notice || 0)) : "");
+const LIVES = ["Tell them we cancel", "Keep or cancel", "It went on", "Ends soon", "Running", "Over"];
+function lifeOf(c) {
+  if (c.goesOn === NO_END || !c.ends) return "Running";
+  const left = daysTo(c.ends), by = cancelBy(c);
+  if (by && c.plan === "Cancel" && !c.told && left >= 0) return "Tell them we cancel";
+  if (left < 0) return by && !c.told ? "It went on" : "Over";
+  if (by && c.plan === "Not decided" && daysTo(by) >= 0 && daysTo(by) <= 90) return "Keep or cancel";
+  return left <= 90 && (!by || c.told) ? "Ends soon" : "Running";
+}
+const lifeWords = (c) => { const by = cancelBy(c); return !c.ends || c.goesOn === NO_END ? "No last day" : by && !c.told && daysTo(by) >= 0 ? `Cancel by ${full(by)}` : `${by && !c.told ? "Renews" : daysTo(c.ends) < 0 ? "Ended" : "Ends"} ${full(c.ends)}`; };
+const isSigned = (c) => !!c.signedOn && !c.stopped;
+const partOf = (c) => (isSigned(c) ? lifeOf(c) : stageOf(c));
+const inView = (c) => (view === "signed" ? isSigned(c) || !!c.stopped : !c.signedOn && !c.stopped);
+const by = (c) => (isSigned(c) ? cancelBy(c) || c.ends : c.need) || "9";
+let find = "";
+const shown = () => {
+  const order = [...STAGES, ...LIVES, "Stopped"], words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  return rows("contracts").filter((c) => inView(c) && words.every((w) => line(c.contract, c.other, c.kind, c.worth, c.who, c.askedBy).toLowerCase().includes(w))).sort((a, b) => order.indexOf(partOf(a)) - order.indexOf(partOf(b)) || by(a).localeCompare(by(b)) || early(a, b));
+};
+const current = (all) => all.find((c) => c.id === load("open", "")) || all[0];
+const runs = () => may("edit", "contracts");
+const keeper = (c) => (c.who || !runs() ? person(c.who, "Nobody looks after it yet") : taker("contracts", c.id, c.who, c.contract, () => change(c, { who: me() }, "Yours"), "I look after it"));
+const needed = (c) => c.need && !c.signedOn && `${daysTo(c.need) < 0 ? "was needed" : "needed by"} ${nearly(c.need)}`;
+
+// ---- The list and one contract ----
+function drawList() {
+  const all = shown(), c = current(all), signed = view === "signed", any = rows("contracts").some(inView);
+  $("list-name").textContent = signed ? count(rows("contracts").filter(isSigned).length, "signed contract") : any ? `${count(rows("contracts").filter(inView).length, "contract")} under way` : "Nothing under way";
+  $("find").hidden = !any;
+  $("none").hidden = all.length > 0;
+  $("panes").hidden = !all.length;
+  $("none-name").textContent = any ? "Nothing found" : signed ? "Nothing signed yet" : "No contract is asked for";
+  $("none-why").textContent = any ? "Try fewer words." : signed ? "A contract comes here with its signed copy and its last day to cancel." : "Say what you need and with whom.";
+  mini.viewing?.(c ? "contracts" : undefined, c?.id);
+  if (!c) return;
+  let part = "";
+  $("everything").replaceChildren(...all.flatMap((x) => {
+    const now = partOf(x), head = now !== part && make("li", "part sub", now), el = button("", "", () => open(x), `open ${x.id}`);
+    part = now;
+    el.className = "";
+    el.append(make("span", "grow", make("strong", "", x.contract), make("span", "sub", line(x.other, isSigned(x) ? lifeWords(x) : needed(x)))), face(x.who));
+    if (x.id === c.id) el.setAttribute("aria-current", "true");
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  drawOne(c);
+}
+const FIRST = ["contract", "other", "kind", "worth", "need", "askedBy", "who", "brief"], AFTER = ["signedOn", "signedBy", "signed", "goesOn", "ends", "notice"];
+const docOf = (d) => [d.file && miniFile(d.file, true), d.page && Object.assign(make("a", "button quiet", "Open the link"), { href: d.page, target: "_blank", rel: "noopener noreferrer" })];
+
+function drawOne(c) {
+  const all = draftsOf(c), d = all.at(-1), stage = stageOf(c), n = all.length;
+  $("one-name").textContent = c.contract;
+  $("one-stage").textContent = line(isSigned(c) ? lifeOf(c) : stage, d && !c.signedOn && `Draft ${n}`);
+  $("one-where").textContent = line(c.other, c.kind, c.worth, needed(c), c.askedBy && `${c.askedBy} asks`);
+  $("one-brief").textContent = c.brief;
+  $("one-brief").hidden = !c.brief;
+  $("one-acts").replaceChildren(keeper(c), ...[...talk("contracts", c), changer("Change", "quiet", "contracts", c.id, () => ask("contracts", c.signedOn ? [...FIRST, ...AFTER] : FIRST, { id: c.id }), "change"),
+    button("Copy", "quiet", () => copyText(c.contract, record(c)), "copy"),
+    !c.signedOn && !c.stopped && changer("Stop", "quiet", "contracts", c.id, () => ask("contracts", ["stopped"], { id: c.id, is: "stop", title: `Stop: ${c.contract}`, why: "It stays under Signed, and can go on later.", words: "Stop it" }), "stop")].filter(Boolean));
+  const [title, why, acts] = isSigned(c) ? lifeNext(c) : stageNext(c, stage, d, n);
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), why && make("p", "sub words", why)), make("div", "toolbar", ...acts.filter(Boolean)));
+
+  const asks = d && !c.stopped ? asksOf(d) : [];
+  $("yes").hidden = !asks.length;
+  $("yes").replaceChildren(make("div", "head", make("h3", "grow", c.signedOn ? "Who said yes" : `Who has to say yes to draft ${n}`), !c.signedOn && runs() && button("Add somebody", "quiet", () => askFor(d), "more")), make("ul", "list", ...asks.map((a) => askRow(c, a))));
+
+  $("duties").hidden = !c.signedOn;
+  $("duties").replaceChildren(make("div", "head", make("h3", "grow", `What we promised${dutiesOf(c).length ? "" : ": nothing yet"}`), adder("Add a promise", "quiet", "duties", () => ask("duties", ["duty", "who", "due"], { given: { contract: c.id, who: c.who } }), "duty")), make("ul", "list", ...dutiesOf(c).map(dutyRow)));
+
+  $("drafts-box").hidden = !n;
+  $("drafts").replaceChildren(...all.map((x, i) => { const said = x === d ? [] : asksOf(x).map((a) => [a, answerOf(a)]).filter(([, y]) => y); return make("li", "",
+    make("strong", "", `${i + 1}. ${x.what}`), make("p", "sub", line(x.side === "Theirs" ? `From ${c.other}` : "Ours", x.addedBy, dateWords(dayOf(new Date(x.createdAt))), x.sentOn && `sent ${nearly(x.sentOn)}`, x.state === "They agree" && "they agree")), x.note && make("p", "words", x.note), x.said && make("p", "words", `${c.other}: ${x.said}`), said.length > 0 && make("p", "sub", said.map(([a, y]) => `${y.yes ? "Yes" : "Not yet"} from ${a.who}`).join(", ")), make("div", "toolbar", ...docOf(x).filter(Boolean), x === d && !c.signedOn && changer("Change", "quiet", "drafts", x.id, () => ask("drafts", ["what", "side", "file", "page", "note"], { id: x.id, why: asksOf(x).length ? "For another text, add a new draft: somebody was asked about this one." : "" }), `draft ${x.id}`))); }).reverse());
+}
+const newDraft = (c, side = "Ours") => ask("drafts", ["what", "file", "page", "note"], { given: { contract: c.id, side, what: side === "Theirs" ? `From ${c.other}` : last(c) ? "With the changes" : "First draft" }, title: `Draft ${draftsOf(c).length + 1}`, why: last(c) ? "It takes the place of the last one, and needs its own yes." : "", then: (d) => {
+  // Nobody has to say yes to the old one any more: Mini's own list of what waits for somebody goes by this day.
+  for (const old of draftsOf(c)) if (old.id !== d.id) for (const a of asksOf(old)) if (!a.closedOn && !answerOf(a)) TABLES.asks.update(a.id, { closedOn: today() });
+} });
+const tell = (d, state, given) => ask("drafts", given.shown, { id: d.id, is: "part", set: { state, ...given.set }, title: given.title, why: given.why, then: undone("drafts", given.title) });
+const sent = (c, d) => tell(d, "With them", { shown: ["answer"], set: { sentOn: d.sentOn || today(), answer: inDays(7) }, title: `It is with ${c.other}`, why: "Without an answer by then it is under To do." });
+const before = (c, d) => { const was = draftsOf(c).filter((x) => x !== d).reverse().find((x) => asksOf(x).length); return was ? asksOf(was) : []; };
+function askAll(d, list) {
+  const made = list.map((a) => add("asks", { draft: d.id, who: a.who, about: a.about }));
+  redraw();
+  undoToast(`Asked again: ${made.length}`, () => { for (const a of made) if (!answerOf(a)) TABLES.asks.remove(a.id); });
+}
+/** The names somebody wrote, each once, without who is asked about that draft already. */
+const newNames = (text, draft, but) => {
+  const have = asksOf({ id: draft }).filter((a) => a.id !== but).map((a) => a.who.trim().toLowerCase());
+  return text.split(",").map((x) => x.trim()).filter((x) => x && !have.includes(x.toLowerCase()) && have.push(x.toLowerCase()));
+};
+const askFor = (d) => ask("asks", ["who", "about"], { given: { draft: d.id }, title: "Ask for a yes", why: "Put a comma between several names. They see it under To do.", words: "Ask", then: (a) => {
+  const names = newNames(a.who, d.id, a.id);
+  if (names[0] !== a.who) TABLES.asks.update(a.id, { who: names[0] });
+  for (const who of names.slice(1)) add("asks", { draft: d.id, who, about: a.about });
+} });
+function stageNext(c, stage, d, n) {
+  const on = (words, name, press) => runs() && button(words, name, press, words), draft = (name) => on("Add a draft", name, () => newDraft(c)), theirs = () => on("They sent one", "", () => newDraft(c, "Theirs")), again = d ? before(c, d) : [];
+  const yes = [again.length && on("Ask the same people again", "primary", () => askAll(d, again)), on("Ask for a yes", again.length ? "" : "primary", () => askFor(d))], out = (name) => on("It is sent", name, () => sent(c, d)), mail = (again) => on("Copy a mail", "quiet", () => copyText(`To ${c.other}`, letter(c, d, again)));
+  const heard = [on("They agree", "primary", () => changeAll("drafts", [[d.id, { state: "They agree" }]], `${c.other} agrees`, d)), on("They want changes", "", () => tell(d, "They want changes", { shown: ["said"], title: `What ${c.other} wants changed` })), theirs()];
+  const said = d ? asksOf(d).map((a) => [a, answerOf(a)]) : [], noes = said.filter(([, x]) => x && !x.yes), when = d?.sentOn && line(`Sent ${nearly(d.sentOn)}`, d.answer && `answer by ${nearly(d.answer)}`), they = d?.state === "They want changes";
+  return {
+    "To draft": ["Nothing to read yet", "Add our draft, or the one they sent.", [draft("primary"), theirs()]],
+    "To check": [d && agreed(d) ? `${c.other} ${d.state === "Here" ? "sent this one" : "agrees"}` : "A new draft", "Read it, then ask whoever has to say yes.", [...yes, ...(d && !agreed(d) ? [out(""), mail()] : [draft("")])]],
+    "Waits for a yes": [`Waits for ${said.filter(([, x]) => !x).map(([a]) => a.who).join(", ")}`, when, d?.state === "With them" ? heard : [d?.state === "Here" && d.side === "Ours" && out(""), draft("quiet")]],
+    "To change": [they ? `${c.other} wants changes` : `Not yet: ${noes.map(([a]) => a.who).join(", ")}`, [they && d.said, ...noes.map(([a, x]) => `${a.who}: ${x.said}`)].filter(Boolean).join("\n"), [draft("primary"), theirs()]],
+    "To send": ["Everybody here said yes", "Mini sends nothing: send it as you always do, then say so here.", [out("primary"), mail(), draft("quiet")]],
+    "With them": [`${c.other} has it`, when, heard],
+    "No answer yet": [`No answer from ${c.other}`, when, [...heard, on("Another day", "quiet", () => sent(c, d)), mail(true)]],
+    "To sign": [`Ready to sign: draft ${n}`, "Everybody said yes to this one. Mini signs nothing: sign it as you always do, then keep the signed copy here.", [on("It is signed", "primary", () => sign(c)), draft("quiet")]],
+    Stopped: ["Stopped", c.stopped, [on("Go on with it", "", () => change(c, { stopped: "" }, "Goes on"))]],
+  }[stage];
+}
+const sign = (c) => ask("contracts", AFTER, { id: c.id, is: "sign", set: { signedOn: today() }, title: `Signed: ${c.contract}`, why: "The days of notice give the last day to cancel.", then: (now, was) => { save("open", c.id); show("signed"); undone("contracts", "Signed")(now, was); } });
+
+// ---- After it is signed ----
+function lifeNext(c) {
+  const by = cancelBy(c), life = lifeOf(c), on = (words, name, press) => runs() && button(words, name, press, words), plan = (plan, words, name = "") => on(words, name, () => change(c, { plan }, words));
+  const copy = c.signed ? miniFile(c.signed, true) : on("Add the signed copy", "", () => ask("contracts", ["signed"], { id: c.id, is: "part", title: "The signed copy" }));
+  const [title, why, ...acts] = {
+    "Tell them we cancel": [`${daysTo(by) < 0 ? "The last day to cancel was" : `Tell ${c.other} by`} ${full(by)}`, `We cancel, and it ends ${full(c.ends)}.`, on("They were told", "primary", () => change(c, { told: today() }, "Told")), on("Copy the notice", "", () => copyText(`To ${c.other}`, notice(c))), plan("Keep", "Keep it after all", "quiet")],
+    "Keep or cancel": [`Keep or cancel by ${full(by)}`, `Without a word it goes on ${full(c.ends)}.`, plan("Keep", "Keep it"), plan("Cancel", "Cancel it")],
+    "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: addDays(c.ends, 365), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
+  }[life] || [lifeWords(c), c.told ? `We told them ${full(c.told)}.` : by && `${c.plan === "Keep" ? "We keep it. " : ""}Without a word it goes on ${full(c.ends)}.`, by && !c.told && c.plan === "Keep" && plan("Not decided", "Decide again", "quiet")];
+  return [title, [why, `Signed ${full(c.signedOn)}${c.signedBy ? ` by ${c.signedBy}` : ""}.`].filter(Boolean).join("\n"), [...acts, copy]];
+}
+
+// ---- A yes, and what was promised ----
+const like = (a, b) => { const [x, y] = [a, b].map((n) => (n || "").trim().toLowerCase()); return !!x && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `)); };
+const mayAnswer = (a) => may("add", "answers") && (isMe(a.who) || (runs() && !teammates().some((p) => like(p.name, a.who))));
+function answer(c, a, yes) {
+  const given = { ask: a.id, who: me() || a.who, day: today(), yes };
+  if (!yes) return ask("answers", ["said"], { given, title: "Not yet", why: c.contract, words: "Send it back", then: undone("answers", `Sent back: ${short(c.contract)}`) });
+  undone("answers", `Yes: ${short(c.contract)}`)(add("answers", given));
+}
+function askRow(c, a, inTodo) {
+  const x = answerOf(a), mine = mayAnswer(a) && !c.signedOn, name = `${a.who}, ${c.contract}`;
+  return make("li", "item row", make("div", "grow", inTodo ? button(c.contract, "press", () => open(c), `go ${a.id}`) : person(a.who), make("p", "sub", line(inTodo && c.other, a.about, x && nearly(x.day), x && !isMe(a.who) && !like(x.who, a.who) && `written down by ${x.who}`)), x && !x.yes && make("p", "words", x.said)),
+    !x && !mine && make("span", "state none", "Not answered"), x && !inTodo && make("span", `state ${x.yes ? "good" : "bad"}`, x.yes ? "Yes" : "Not yet"),
+    inTodo && docOf(TABLES.drafts.get(a.draft)).filter(Boolean),
+    mine && [(!x || !x.yes) && named(button(x ? "Yes after all" : "Yes", x ? "quiet" : "primary", () => answer(c, a, true), `yes ${a.id}`), `${x ? "Yes after all" : "Yes"}: ${name}`), (!x || x.yes) && named(button(x ? "Not after all" : "Not yet", "quiet", () => answer(c, a, false), `no ${a.id}`), `${x ? "Not after all" : "Not yet"}: ${name}`)].filter(Boolean),
+    inTodo && talk("asks", a), !x && runs() && !inTodo && named(button("Take back", "quiet", () => remove("asks", a.id), `off ${a.id}`), `Take back: ${name}`));
+}
+function dutyRow(x) {
+  const late = !x.done && x.due && daysTo(x.due) < 0, words = may("edit", "duties", x.id) ? named(button(x.duty, "press", () => ask("duties", ["duty", "who", "due"], { id: x.id }), `duty ${x.id}`), `Change ${x.duty}`) : x.duty;
+  return make("li", "item row", ticker("duties", x, x.duty), make("div", "grow", words, make("p", late ? "bad" : "sub", line(view === "todo" && TABLES.contracts.get(x.contract)?.contract, x.due && `${late ? "was due" : "by"} ${nearly(x.due)}`))), taker("duties", x.id, x.who, x.duty, () => changeAll("duties", [[x.id, { who: me() }]], `Yours: ${short(x.duty)}`)), ...talk("duties", x));
+}
+
+// ---- As text ----
+const letter = (c, d, again) => ["Hello,", "", `${again ? "Did you have a moment for" : "Here is"} our draft of ${c.contract}${again ? "?" : "."}${d.page ? ` ${d.page}` : ""}`, `Please tell us${d.answer && daysTo(d.answer) > 0 ? ` by ${dateWords(d.answer)}` : ""} whether you agree, or what should change.`, "", me()].join("\n").trim();
+const notice = (c) => [`Hello,`, "", `We cancel the contract "${c.contract}", signed on ${full(c.signedOn)}. By our reading it ends on ${full(c.ends)}. Please confirm this in writing.`, "", me()].join("\n").trim();
+const record = (c) => [`${c.contract}, with ${c.other}`, line(partOf(c), c.worth, c.askedBy && `asked for by ${c.askedBy}`), ...draftsOf(c).flatMap((d, i) => [`Draft ${i + 1}: ${line(d.what, d.file?.name, full(dayOf(new Date(d.createdAt))))}`, ...asksOf(d).map((a) => { const x = answerOf(a); return `  ${a.who}: ${x ? `${x.yes ? "yes" : "not yet"}, ${full(x.day)}${like(x.who, a.who) ? "" : `, written down by ${x.who}`}${x.yes ? "" : `: ${x.said}`}` : "no answer"}`; })]), c.signedOn && `Signed ${full(c.signedOn)}. ${lifeWords(c)}`, c.stopped && `Stopped: ${c.stopped}`].filter(Boolean).join("\n");
+
+// ---- To do ----
+const openAsks = (c) => (last(c) ? asksOf(last(c)).filter((a) => !answerOf(a)) : []);
+function todo() {
+  const live = rows("contracts").filter((c) => !c.stopped);
+  return [
+    ...live.filter((c) => stageOf(c) === "Waits for a yes").flatMap((c) => openAsks(c).filter((a) => isMe(a.who)).map((a) => ({ group: "Say yes, or what has to change", c, a, who: a.who }))),
+    ...live.filter((c) => !["Waits for a yes", "With them"].includes(stageOf(c)) && !c.signedOn).map((c) => ({ group: stageOf(c), c, who: c.who })),
+    ...live.filter((c) => isSigned(c) && LIVES.indexOf(lifeOf(c)) < 3).map((c) => ({ group: lifeOf(c), c, who: c.who })),
+    ...live.flatMap((c) => { const who = openAsks(c).filter((a) => !isMe(a.who)).map((a) => a.who).join(", "); return who && !c.signedOn ? [{ group: "Waits for somebody's yes", c, who }] : []; }),
+    ...live.filter(isSigned).flatMap((c) => dutiesOf(c).filter((x) => !x.done && x.due && daysTo(x.due) <= 30).map((x) => ({ group: "What we promised", c, x, who: x.who }))),
+  ];
+}
+function drawTodo() {
+  drawWhose($("whose"));
+  const list = todo().filter((x) => forMe(x.who)), groups = [...new Set(list.map((x) => x.group))];
+  $("todo-name").textContent = list.length ? `${count(list.length, "thing")} to do` : "Nothing to do";
+  $("todo").replaceChildren(...(list.length ? groups.map((g) => make("section", "group", make("h2", "", g), make("ul", "list", ...list.filter((x) => x.group === g).map(({ c, a, x, who }) => (a ? askRow(c, a, true) : x ? dutyRow(x) : make("li", "item row", make("div", "grow", button(c.contract, "press", () => open(c), `go ${c.id}`), make("p", "sub", line(c.other, isSigned(c) ? lifeWords(c) : who && who !== c.who ? who : needed(c)))), keeper(c)))))))
+    : [make("p", "sub", mine ? (me() ? "Nothing waits for you." : "Type your name to see what is yours.") : "Nothing waits for anybody here.")]));
+}
+
+function open(c) { save("open", c.id); find = $("find").value = ""; $("panes").dataset.view = "detail"; show(isSigned(c) || c.stopped ? "signed" : "work"); scrollTo(0, 0); }
+function openRecord(table, r) { const c = ownerOf(table, r); if (c) open(c); }
+$("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${load("open", "")}"]`)?.focus(); });
+$("find").addEventListener("input", (e) => { find = e.target.value; redraw(); });
+$("new").addEventListener("click", () => ask("contracts", FIRST.filter((f) => f !== "who" || runs()), { given: { askedBy: me() }, title: "Ask for a contract", why: "Whoever looks after contracts sees it under To do.", then: open }));
+
+// ---- For Mini ----
+const forWidget = (x) => !x.c.demo && (!me() || isMe(x.who) || (!x.who && runs()));
+const widget = () => {
+  const list = todo().filter(forWidget);
+  return { label: "Contract desk", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }), items: list.map(({ c, group }) => ({ title: c.contract, subtitle: c.other, badge: group, table: "contracts", record: c.id })) };
+};
+const reminders = (own) => own("contracts").filter((c) => !c.stopped).flatMap((c) => {
+  const at = (date) => +new Date(`${date}T09:00`), d = last(c), by = cancelBy(c), say = (date, text) => date && { at: at(date), text: `${text}: ${c.contract} (${c.other})` }, own = isMe(c.who) || (!c.who && runs());
+  return [
+    ...(d && !c.signedOn ? asksOf(d).filter((a) => isMe(a.who) && !answerOf(a)).map(() => say(at(today()) > Date.now() ? today() : inDays(1), "Your yes is asked for")) : []),
+    own && !c.signedOn && d?.state === "With them" && say(d.answer, "The answer is due today"),
+    ...(own && isSigned(c) && by && !c.told && c.plan !== "Keep" ? [say(addDays(by, -7), "One week left to cancel"), say(by, "The last day to cancel")] : []),
+    ...dutiesOf(c).filter((x) => !x.done && isMe(x.who)).map((x) => say(x.due, `Due today: ${x.duty}`)),
+  ].filter(Boolean);
+});
+function draw() { $("both").hidden = view === "todo"; if (view !== "todo") drawList(); drawTodo(); }
+
+// ---- Examples ----
+const link = "https://example.com/contract";
+TABLES.contracts.examples([
+  { id: "c1", contract: "Delivery to twelve schools", other: "Harbour Foods", kind: "Buying", worth: "18,000 a year", need: inDays(9), askedBy: "Tom Reed", who: "Ana Costa", brief: "Deliveries before eight." },
+  { id: "c2", contract: "Website for the spring fair", other: "Alpine Studio", kind: "Buying", worth: "6,400", need: inDays(20), askedBy: "Mira Olsen", who: "Ana Costa" },
+  { id: "c3", contract: "Talks about a shared shop", other: "Corner Books", kind: "Confidentiality", askedBy: "Tom Reed" },
+  { id: "c4", contract: "Rent of the workshop", other: "Old Mill Rooms", kind: "Rent", worth: "950 a month", askedBy: "Mira Olsen", who: "Ana Costa", signedOn: inDays(-320), signedBy: "Lena Moss", goesOn: GOES, ends: inDays(118), notice: 90, plan: "Not decided" },
+]);
+TABLES.drafts.examples([
+  { id: "d1", contract: "c1", what: "First draft", side: "Ours", page: link, state: "They want changes", sentOn: inDays(-6), said: "Payment after 14 days, not 30." },
+  { id: "d2", contract: "c1", what: "Payment after 21 days", side: "Ours", page: link, state: "Here" },
+  { id: "d3", contract: "c2", what: "First draft", side: "Ours", page: link, state: "With them", sentOn: inDays(-2), answer: inDays(3) },
+]);
+TABLES.asks.examples([{ id: "a1", draft: "d2", who: "Lena Moss", about: "The price and when we pay" }, { id: "a2", draft: "d2", who: "Tom Reed", about: "Days and times" }]);
+TABLES.answers.examples([{ ask: "a2", who: "Tom Reed", yes: true, day: inDays(-1) }]);
+TABLES.duties.examples([{ contract: "c4", duty: "Send the proof of insurance", who: "Mira Olsen", due: inDays(12) }]);
+redraw();
+</script>
+</body>
+</html>

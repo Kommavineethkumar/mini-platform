@@ -3,7 +3,7 @@
 // taken apart here and nowhere else, there is no formula to run, and nothing of it is ever evaluated. records.ts `recordTools().work`
 // does the sum. Pure: no DOM, no Preact.
 
-export const WORK_OPS = ["plus", "minus", "times", "divided by", "days until", "joined with"] as const;
+export const WORK_OPS = ["plus", "minus", "times", "divided by", "days until", "days after", "days before", "months after", "joined with"] as const;
 export type WorkOp = (typeof WORK_OPS)[number];
 export type WorkSide = { field: string } | { number: number } | { today: true };
 export interface Work { a: WorkSide; op: WorkOp; b: WorkSide }
@@ -31,12 +31,17 @@ export function readWork(text: string): Work | null {
 const word = (s: WorkSide) => ("field" in s ? s.field : "number" in s ? String(s.number) : "today");
 export const workText = (w: Work): string => `worked: ${word(w.a)} ${w.op} ${word(w.b)}`;
 
-/** The kinds of field each word takes. */
+/** The kinds of field each word takes on each side of it: "30 days after invoiced" has a number before it and a date behind it. */
 const JOINS = ["text", "choice", "email", "url", "number"], DAYS = ["date", "datetime"], SUMS = ["number"];
-export const takes = (op: WorkOp): readonly string[] => (op === "joined with" ? JOINS : op === "days until" ? DAYS : SUMS);
+/** The words that count from a date to another date. */
+export const isShift = (op: WorkOp): boolean => op === "days after" || op === "days before" || op === "months after";
+export const takes = (op: WorkOp, at: "a" | "b"): readonly string[] => (op === "joined with" ? JOINS : op === "days until" || (isShift(op) && at === "b") ? DAYS : SUMS);
+/** Whether "today" or a number can stand on that side in place of a field. */
+export const takesToday = (op: WorkOp, at: "a" | "b"): boolean => takes(op, at) === DAYS;
+export const takesNumber = (op: WorkOp, at: "a" | "b"): boolean => takes(op, at) === SUMS;
 
 /** What a worked-out field gives, or why it cannot. `at`: the field that is in the way. */
-export type Settled = { type: "number" | "text" } | { wrong: "gone" | "kind" | "circle" | "sides"; at?: string };
+export type Settled = { type: "number" | "text" | "date" } | { wrong: "gone" | "kind" | "circle" | "sides"; at?: string };
 
 /** Each worked-out field of a list, settled: they may use each other, but never in a circle. */
 export function settleWork(fields: readonly { name: string; type: string; works?: Work }[]): Map<string, Settled> {
@@ -57,19 +62,19 @@ export function settleWork(fields: readonly { name: string; type: string; works?
     const had = out.get(name);
     if (had) return had;
     const wrong = (): Settled | null => {
-      const sides = [w.a, w.b];
-      if (!sides.some((s) => "field" in s)) return { wrong: "sides" };
-      for (const s of sides) {
+      if (!("field" in w.a) && !("field" in w.b)) return { wrong: "sides" };
+      for (const at of ["a", "b"] as const) {
+        const s = w[at];
         if ("field" in s) {
           const f = by.get(s.field);
           if (!f) return { wrong: "gone", at: s.field };
           const got = f.works ? settle(f.name, f.works) : { type: f.type };
-          if ("wrong" in got || !takes(w.op).includes(got.type)) return { wrong: "kind", at: s.field };
-        } else if (w.op === "joined with" || (w.op === "days until") !== "today" in s) return { wrong: "sides" };
+          if ("wrong" in got || !takes(w.op, at).includes(got.type)) return { wrong: "kind", at: s.field };
+        } else if (!("today" in s ? takesToday : takesNumber)(w.op, at)) return { wrong: "sides" };
       }
       return null;
     };
-    const said = wrong() ?? { type: w.op === "joined with" ? "text" : "number" };
+    const said = wrong() ?? { type: w.op === "joined with" ? "text" : isShift(w.op) ? "date" : "number" };
     out.set(name, said);
     return said;
   };

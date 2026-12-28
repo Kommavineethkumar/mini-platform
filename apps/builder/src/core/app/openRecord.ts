@@ -19,7 +19,7 @@ export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
 
 /** The builder's line (prompt.ts, beside the other lines about records). */
 export const OPEN_RECORD_BUILD_TEXT =
-  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press does; return false where the app has no page for it: Mini shows it.";
+  "- mini.onOpen((record, table) => { ... }): opened from Mini's search or a widget. Show it as a press on it does; return false without a page for it.";
 
 /** What Mini opened: names from outside the page, not checked yet. */
 export interface OpenedAt {
@@ -80,6 +80,14 @@ export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWo
     say: (en: string, ...of: unknown[]): string => (own?.words[en] ?? en).replace(/\{(\d)\}/g, (_, n) => String(of[Number(n)] ?? "")),
     /** A field's name inside a sentence: a small letter where English has one, as it is elsewhere. */
     named: (f: TableField): string => (own ? cap(tools.say(f)) : tools.say(f).toLowerCase()),
+    /** Why an answer is missing. In another language only the sign for it: the reasons are in English. */
+    unworked: (t: TableSpec, r: AppRecord, field: string): string => (own ? tools.unworked(t, r, field) && "–" : tools.unworked(t, r, field)),
+    /** What the numbers of these records come to, in words: "Hours: 12.5". The one that is worked out before the others, two at most. */
+    totals: (t: TableSpec, list: AppRecord[]): string[] =>
+      [...t.fields].filter((f) => tools.adding(t, f) === "sum").sort((a, b) => Number(!!b.works) - Number(!!a.works)).flatMap((f) => {
+        const got = tools.total(f.name, list);
+        return got.count > 0 ? [`${cap(tools.say(f))}: ${own ? got.sum?.toLocaleString(here || undefined, { maximumFractionDigits: 10 }) ?? "–" : tools.totalWords(f, got)}`] : [];
+      }).slice(0, 2),
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
       const v = r[f.name];
@@ -324,6 +332,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     for (const f of t.fields) {
       if (f.name === t.title) continue;
       const v = words.said(f, r, nameOf);
+      // An answer that cannot be worked out says what is in the way, where any other empty field just stays out.
+      const why = !v && f.works ? words.unworked(t, r, f.name) : "";
+      if (why) list.append(el("dt", words.label(f)), el("dd", why, "more"));
       if (!v) continue;
       if (f.type === "long") {
         const s = el("section");
@@ -353,6 +364,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       s.append(el("h3", words.cap(o.many)));
       for (const x of held.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
       if (held.length > 5) s.append(el("span", say("and {0} more", held.length - 5), "more"));
+      const sums = held.length > 1 ? words.totals(o, held) : [];
+      if (sums.length) s.append(el("span", sums.join(" · "), "more"));
       body.append(s);
     }
     const where = mini().links?.(t.name, r.id);

@@ -192,7 +192,14 @@ describe("what the line says", () => {
     expect(bar()?.textContent).toContain("Your own 3 records stay on this device");
   });
   it("asks a teammate, and says their own records stay theirs", () => {
-    expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Open them with my 1 record", "Keep using mine"] });
+  });
+  it("somebody who began before they saw the question may take their records along, where they may add and are online", () => {
+    const asked = { shared: true, undecided: true, sharedBy: "Sam", there: "add" as const };
+    expect(says(asked, "none", 2)?.buttons).toEqual(["Open the shared records", "Open them with my 2 records", "Keep using mine"]);
+    expect(says({ ...asked, undecided: false }, "none", 1)?.buttons).toEqual(["Open the shared records", "Open them with my 1 record"]);
+    for (const no of [{ ...asked, there: "view" as const }, { ...asked, offline: true }]) expect(says(no, "none", 2)?.buttons).toEqual(["Open the shared records", "Keep using mine"]);
+    expect(says(asked, "none", 0)?.buttons).toEqual(["Open the shared records", "Keep using mine"]);
   });
   it("leads everyone, those who may only look too, to where a problem or a change to the app is told, and says why when that did not open", async () => {
     const on = { shared: true, using: "team" as const }, team = fakeTeam(on).team, state = team.state();
@@ -937,6 +944,18 @@ describe("opened at a record a teammate sent", () => {
     expect(bar()?.textContent).not.toContain("What you opened");
     to({ using: "team" }); await tick();
     expect(open).not.toHaveBeenCalled();
+  });
+  it("waits for the workspace's first answer where the app was never open before, and asks then", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let answered: () => void = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((done) => { answered = done; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    // The app says how it stands before anybody answered.
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); answered(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
   });
   it("says so when the records are not shared any more", async () => {
     const { say, open } = await at({});

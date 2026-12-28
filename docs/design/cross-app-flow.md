@@ -799,6 +799,12 @@ offer is there only while the other app is installed and on, and each app's `act
 | Reader, the same tag: what it asks | a booking was found (`trips.list.v1` `{ filter: "ahead" }`); the tag was turned over (`bills.upcoming.v1` `{ days: 1 }`, `belongings.search.v1` `{ limit: 1 }`, `spending.setup.v1` `{}`, each only for the app chosen) | nothing of the PDF; the answers give the trips to choose from and the currency the app keeps, and are not stored | those apps | | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 | Reader, the same tag: Undo (`bills.restore.v1`, `spending.delete.v1`, `cookbook.undo.v1`) | "Undo" in Mini's message after an add. Belongings and Trips take things back only by deleting them, which the Reader never asks for: their message has Open instead | the id the app gave for the thing just made, and only when its answer named this very action for it | that app | | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 
+## Records of made apps on Creative's cards
+
+Not a hand-off: a card keeps `record` `{ app, key, name }` (`apps/creative/src/cardRecord.ts`), `name` being the app's. Mini reads the record for each
+person who looks ([made-app-links](made-app-links.md#cards-on-a-board-and-in-a-note)). An older Creative shows the card's words, "A record in Sales".
+Copies in the workspace (Take cards to a board, Remix, Last time) keep it; a recap and a report have the words.
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each

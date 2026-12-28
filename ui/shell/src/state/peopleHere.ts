@@ -15,6 +15,7 @@ import type { PresenceEvent } from "./inboxLogic";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { PREVIEW } from "./packPreview";
 import { ALONE_MAX, applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, shownAs, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
+import { mayName, wireOpenRecords } from "./openRecords";
 import { openShared, sharedViews } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, failToast, focused, readSetting } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -63,8 +64,9 @@ function steady<T>(of: () => T, says: (v: T) => string): ReadonlySignal<T> {
   });
 }
 
+const named = (p: Person): Person => { if (!p.item || !p.app || mayName(p.app.id, p.item.key)) return p; const { item: _, ...rest } = p; return rest; };
 /** Teammates in the team place in front, with what they have open. */
-export const peopleHere = steady<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value), shownAs);
+export const peopleHere = steady<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value).map(named), shownAs);
 /** Of them, the ones heard from in exactly this place (`reachedIn`). */
 export const peopleReached = steady<ReadonlySet<string>>(() => reachedIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value))), (ids) => JSON.stringify([...ids].sort()));
 export const myId = computed(() => { const at = contexts.value?.active; return contexts.value?.accounts.find((a) => a.id === at?.account)?.user.id; });
@@ -353,6 +355,7 @@ export function wirePeopleHere(): void {
     effect(() => { if (orgKey.value !== org) { org = orgKey.value; book.value = new Map(); } }),
     effect(() => { if (!orgKey.value) peopleOpen.value = false; }),
     ...wireFollowing(),
+    wireOpenRecords(),
     visibleInterval(() => { if (untracked(beatNow)) void send(); }, COLLAB_LIMITS.presenceMs),
     visibleInterval(() => { now.value = Date.now(); const kept = prunePeople(book.peek(), now.value); if (kept !== book.peek()) book.value = kept; }, 15_000),
     () => { eventTaps.delete(tap); document.removeEventListener("visibilitychange", seen); window.removeEventListener("blur", blurred); window.removeEventListener("focus", front); window.removeEventListener("pagehide", gone); window.removeEventListener("pageshow", back); },
