@@ -73,7 +73,7 @@ describe("message validation", () => {
     expect(r.ok && "collab" in r.init).toBe(false);
   });
   it("accepts a valid collab scope and returns a clean copy", () => {
-    for (const scope of [teamScope("member"), teamScope("guest", { project: false }), teamScope("viewer", { self: false }), personalScope()]) {
+    for (const scope of [teamScope("member"), teamScope("guest", { project: false }), teamScope("viewer", { self: false }), { ...teamScope("viewer"), guest: true as const }, personalScope()]) {
       const r = parseInit({ ...good, collab: { ...scope, extra: "dropped" } } as never);
       expect(r.ok && r.init.collab).toEqual(scope);
     }

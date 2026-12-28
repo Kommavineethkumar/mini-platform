@@ -8,8 +8,8 @@ import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import type { AskResult } from "../src/core/ownCalls";
 import { make, UNTAUGHT } from "../src/words/made";
 
-const h = vi.hoisted(() => ({ sent: [] as { intent: string; data: Record<string, unknown> }[], answer: { ok: true } as Record<string, unknown> }));
-vi.mock("@mini/sdk", async (real) => ({ ...(await real<typeof import("@mini/sdk")>()), mini: { intents: { send: async (r: never) => { h.sent.push(r); return h.answer; } } } }));
+const h = vi.hoisted(() => ({ sent: [] as { intent: string; data: Record<string, unknown> }[], answer: { ok: true } as Record<string, unknown>, writes: true }));
+vi.mock("@mini/sdk", async (real) => ({ ...(await real<typeof import("@mini/sdk")>()), mini: { collab: { teamScope: () => ({ capabilities: { canWrite: h.writes } }) }, intents: { send: async (r: never) => { h.sent.push(r); return h.answer; } } } }));
 const { KeepAs, WriteDown } = await import("../src/ui/WriteDown");
 
 let root: HTMLElement, asked: string[], result: AskResult | undefined;
@@ -26,7 +26,7 @@ const key = async (k: string) => { await act(() => { box().dispatchEvent(new Key
 const press = async (name: string) => { await act(() => { must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(name))).click(); }); await flush(); };
 const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent);
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9, 30) }); root = document.createElement("div"); document.body.append(root); h.sent = []; h.answer = { ok: true }; asked = []; result = { sent: true }; });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9, 30) }); root = document.createElement("div"); document.body.append(root); h.sent = []; h.answer = { ok: true }; h.writes = true; asked = []; result = { sent: true }; });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
 
 it("asks for a question, makes an event of a day, and says beforehand what Enter does", async () => {
@@ -117,4 +117,14 @@ it("writes what was said in the style of the place it goes to, until the person 
   await press("Note"); expect(JSON.stringify(h.sent.at(-1)?.data)).toContain("um, tell pria");
   await speak(); await type("Something else"); expect(root.querySelector(".wx-line")).toBeNull();
   await press("Task"); expect(h.sent.at(-1)).toMatchObject({ data: { title: "Something else" } });
+});
+
+it("offers no task to somebody who may only look at the team's place: a note and an event are their own", async () => {
+  h.writes = false;
+  await show(<Typed />);
+  expect(box().placeholder).not.toContain("task");
+  await type("Paint the fence");
+  expect(buttons()).toEqual(["Ask", "Note", "Event"]);
+  await show(<KeepAs text="Paint the fence" />);
+  expect(buttons()).toEqual(["Note", "Event"]);
 });

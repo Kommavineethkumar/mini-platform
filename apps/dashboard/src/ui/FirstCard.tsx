@@ -3,6 +3,7 @@
 // one thing that goes well with it. After two of them it steps back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
 import { Button, Disclosure, Icon, IconButton, useExit, useMakesRoom, useUnfold } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { goalsFor } from "@mini/types";
 import { FIRST_GOALS, cardGoals, cardGroups, goalAppName, goalOpens, nextGoal, underWay, type CardGoal } from "../core/firstCard";
 import { agentTried, setupSteps, type SetupFlags, type SetupStep } from "../core/setup";
 import type { Store } from "../store";
@@ -82,7 +83,7 @@ function Card({ store, flags, have, steps, quiet, waitFor }: { store: Store; fla
   const press = (g: CardGoal) => { waitFor(g.gets ? g.goal.id : null); start(store, g); if (more) { moreUnfold(); setMore(false); } };
   const known = steps.filter((s) => s.known), links = steps.filter((s) => !s.known);
   const done = known.filter((s) => s.done).length;
-  const { next, rest: goals } = nextGoal(cardGoals(have), flags.goals);
+  const { next, rest: goals } = nextGoal(cardGoals(have, goalsFor(store.mayWrite.value)), flags.goals);
   // One fitting thing after the first; the list comes when it is asked for.
   const one = !quiet && !more ? next : undefined, listed = next && !one ? [next, ...goals] : goals;
   const tile = (g: CardGoal) => (
