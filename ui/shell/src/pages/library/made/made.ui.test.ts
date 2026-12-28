@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+// "Made in <workspace>": the apps shared here and those in the making, one app's page, the ways in, and what it says when there is nothing or the Portal is away.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ContextsTree, MiniEvent } from "@mini/types";
+import { HostError, api } from "../../../api/client";
+import { madePaletteCommands, runMadeCommand } from "../../../frame/madeCommands";
+import { apps, connection, contexts, eventTaps } from "../../../state/store";
+import { LibraryPage } from "..";
+import type { RichEntry } from "../logic";
+
+const hook = vi.hoisted(() => ({ openTeam: vi.fn(() => true), make: vi.fn(() => true), core: vi.fn(), has: true }));
+vi.mock("../../../state/builderHook", async (actual) => ({ ...(await actual<object>()), builderInstalled: () => hook.has, openTeamAppInBuilder: hook.openTeam, makeAppInBuilder: hook.make }));
+vi.mock("../../../state/store", async (actual) => ({ ...(await actual<object>()), openCore: hook.core }));
+const room = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock("../../../state/coreRooms", async (actual) => ({ ...(await actual<object>()), readTeamRoom: room.read }));
+
+const entry = (id: string, name: string, o: Partial<RichEntry> = {}): RichEntry => ({ packageId: id, version: "1.0.2", name, publisher: "Asha", description: `${name} helps`, category: "productivity", scopeKind: "workspace", scopeId: "ws_1", availability: "available", installed: false, updateAvailable: false, source: "portal:acc", capabilities: [], ...o } as RichEntry);
+const app = (id: string, name: string) => ({ id, source: "portal:acc", enabled: true, scope: { kind: "user" }, version: "1.0.2", sha256: "a".repeat(64), installedAt: 1, dir: "/x", required: false, manifest: { id, version: "1.0.2", name, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], capabilities: [] } });
+const tree = (role = "member", active: object = { account: "acc", org: "org_1", workspace: "ws_1" }) => ({ active, local: [{ id: "home", name: "Home", projects: [] }], accounts: [{ id: "acc", portalUrl: "http://127.0.0.1:9", status: "online", user: { id: "me", name: "Ravi", email: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Sales", role, projects: [] }] }] }] }) as unknown as ContextsTree;
+const draft = (o: object = {}, by = "u1") => ({ id: `app~rota~${by}`, by, at: Date.now(), seq: 1, value: { v: 1, name: "Rota", about: "Who works when", by: "Ben", number: 2, question: "Is it clear?", mark: { glyph: "cal", colour: "#2255aa" }, ...o } });
+
+let root: HTMLElement, params: Record<string, unknown>, catalog: RichEntry[];
+const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); });
+const navigate = vi.fn((_: string, to?: Record<string, unknown>) => { params = to ?? {}; draw(); });
+const draw = () => render(h(LibraryPage, { params, navigate, openApp: vi.fn(), toast: vi.fn() }), root);
+const open = async (to: Record<string, unknown>) => { params = to; await act(async () => draw()); await settle(); };
+const button = (name: string) => { const all = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")]; const b = all.find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim() === name); if (!b) throw new Error(`no ${name}: ${all.map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); return b; };
+const press = async (name: string) => { await act(async () => button(name).click()); await settle(); };
+const text = () => root.textContent ?? "";
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  hook.has = true; contexts.value = tree(); connection.value = "online";
+  catalog = [entry("com.asha.lunch", "Lunch picker"), entry("com.me.trips", "Trip log", { publisher: "Ravi", installed: true }), entry("dev.mini.notes", "Notes", { source: "local", scopeKind: "public", publisher: "Mini" })];
+  apps.value = [app("com.me.trips", "Trip log")] as never;
+  room.read.mockReset().mockResolvedValue([draft()]);
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  vi.spyOn(api, "contexts").mockImplementation(async () => contexts.peek() as never);
+  vi.spyOn(api, "apps").mockImplementation(async () => apps.peek() as never);
+  vi.spyOn(api, "catalogWithStatus").mockImplementation(async () => ({ entries: catalog, uncheckedUpdates: [] }) as never);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; contexts.value = null; apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+describe("the list", () => {
+  it("has every app shared here, one's own and added ones too, and then those in the making", async () => {
+    await open({ made: "all" });
+    expect(root.querySelector("h1")?.textContent).toBe("Made in Sales");
+    expect([...root.querySelectorAll(".made-group")].map((g) => [g.querySelector("h2")?.textContent, ...[...g.querySelectorAll(".made-card-n")].map((n) => n.textContent)])).toEqual([["Ready to use", "Lunch picker", "Trip log"], ["In the making", "Rota"]]);
+    expect(text()).toContain("Shared by you");
+    expect(text()).not.toContain("Notes");
+    expect([button("Add Lunch picker"), button("Open Trip log")]).toHaveLength(2);
+    expect(document.activeElement?.textContent).toBe("Made in Sales");
+  });
+  it("sends an app in the making to Builder, by its key", async () => {
+    await open({ made: "all" });
+    expect(text()).toContain("“Is it clear?”");
+    await press("Try it: Rota");
+    expect(hook.openTeam).toHaveBeenCalledExactlyOnceWith("app~rota~u1");
+  });
+  it("is read again when a teammate shows another", async () => {
+    await open({ made: "all" });
+    room.read.mockResolvedValue([draft(), { ...draft({ name: "Snack list" }), id: "app~snack~u1" }]);
+    const ev = { type: "portal.collab.ops", account: "acc", orgId: "org_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { id: "dev.mini.builder/team-apps" }, data: {} } as unknown as MiniEvent;
+    await act(async () => { for (const t of eventTaps) t(ev); });
+    await settle();
+    expect(text()).toContain("Snack list");
+  });
+  it("keeps the ready ones when the team can't be reached, and says so once", async () => {
+    room.read.mockRejectedValue(new Error("away"));
+    await open({ made: "all" });
+    expect(text()).toContain("Lunch picker");
+    expect(root.querySelectorAll('.made-note[role="status"]')).toHaveLength(1);
+  });
+  it("says nothing of a failure where the room is not this person's to read", async () => {
+    room.read.mockRejectedValue(new HostError(403, "forbidden", "no"));
+    await open({ made: "all" });
+    expect(root.querySelector(".made-note")).toBeNull();
+  });
+  it("offers to make one when there is none, and not to someone who only looks", async () => {
+    catalog = []; room.read.mockResolvedValue([]);
+    await open({ made: "all" });
+    expect(text()).toContain("No apps from your team yet");
+    await press("Make an app");
+    expect(hook.make).toHaveBeenCalledOnce();
+    act(() => render(null, root)); contexts.value = tree("viewer");
+    await open({ made: "all" });
+    expect(text()).toContain("No apps from your team yet");
+    expect(text()).not.toContain("Make an app");
+  });
+  it("without Builder, says what an app in the making needs", async () => {
+    hook.has = false;
+    await open({ made: "all" });
+    expect(text()).toContain("Add Builder to try it.");
+    expect(text()).not.toContain("Try it: ");
+  });
+});
+
+describe("one app", () => {
+  it("has what it is for, what it may do and one main button, and goes back to its card", async () => {
+    catalog = [entry("com.asha.lunch", "Lunch picker", { capabilities: [{ id: "net.fetch", reason: "Menu", hosts: ["menu.example"] }] as never, manifest: { actions: [{ id: "com.asha.lunch.change-shared.v1" }] } as never })];
+    await open({ made: "all" });
+    await press("Lunch picker");
+    expect(root.querySelector("h1")?.textContent).toBe("Lunch picker");
+    expect(root.querySelector(".made-side")?.textContent).toContain("Can share its records with everyone in Sales who has it.");
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
+    await press("Made in Sales");
+    expect(document.activeElement?.textContent).toBe("Lunch picker");
+  });
+  it("one that is no longer shared says so, with a way on", async () => {
+    await open({ made: "com.gone.app" });
+    expect(text()).toContain("This app is not shared here");
+    await press("See all your team’s apps");
+    expect(root.querySelector("h1")?.textContent).toBe("Made in Sales");
+  });
+});
+
+describe("ways in", () => {
+  it("from Shared with you, the Library's menu and the command bar", async () => {
+    await open({});
+    await press("See all the apps your team made");
+    expect(params).toEqual({ made: "all" });
+    await press("Library");
+    await press("More Library actions");
+    await press("Made by your team");
+    expect(root.querySelector("h1")?.textContent).toBe("Made in Sales");
+    expect(madePaletteCommands().map((c) => c.title)).toEqual(["Made in Sales"]);
+    expect(runMadeCommand("made.all")).toBe(true);
+    expect(hook.core).toHaveBeenCalledWith("library", "made", expect.objectContaining({ made: "all" }));
+  });
+  it("there is none in a personal workspace, whatever the page was opened with", async () => {
+    contexts.value = tree("member", { workspace: "home" });
+    await open({ made: "all" });
+    expect(root.querySelector(".made-page")).toBeNull();
+    await press("More Library actions");
+    expect(document.body.textContent).not.toContain("Made by your team");
+    expect(madePaletteCommands()).toEqual([]);
+    expect(runMadeCommand("made.all")).toBe(false);
+  });
+});

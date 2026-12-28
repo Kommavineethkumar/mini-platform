@@ -2,7 +2,7 @@ import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, Waiting } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, LinkButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -41,6 +41,7 @@ import { leaveOff, pickUp } from "./leftOff";
 import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
 import { INSTALLED_SORT_OPTIONS, SORT_OPTIONS, countLine, readInstalledSort, readSort, saveInstalledSort, sortInstalled, type InstalledSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
+import { activeTeamScope } from "../../state/itemDiscussions";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdateAllButton } from "./UpdateAllButton";
@@ -62,6 +63,7 @@ import { CollectionPage, CollectionsAll, type PageActs } from "./collections/Col
 import { CollectionShelf } from "./collections/CollectionShelf";
 import { CollectionFilter, filterable } from "./collections/CollectionFilter";
 import { useCollectionsHere } from "./collections/useHere";
+import { MadeAll, MadeOne } from "./made/MadePage";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { InstalledChips, InstalledTidyBar, TidyBox, TidyEmpty, TidyWhy } from "./InstalledTidyBar";
 import { inTidyFilter, type TidyFacts } from "./installedTidy";
@@ -313,19 +315,28 @@ export function LibraryPage(props: PageProps) {
   const collectionId = typeof p.collection === "string" && p.collection ? p.collection : sub === "collections" ? "all" : sub.startsWith("collection/") ? sub.slice(11) : undefined;
   const listTop = useRef<number>();
   const cameTo = useRef<string>();
+  // The apps this team made, or one of them, takes it over the same way (`library {made}`). A personal workspace has no team to show.
+  const team = activeTeamScope.value;
+  const madeId = !team ? undefined : typeof p.made === "string" && p.made ? p.made : sub === "made" ? "all" : sub.startsWith("made/") ? sub.slice(5) : undefined;
+  const madeFrom = useRef<string>();
+  const goMade = (id: string | undefined) => {
+    if (!madeId) listTop.current = panel.current?.closest<HTMLElement>("[data-page-scroll]")?.scrollTop;
+    madeFrom.current = id === "all" && madeId !== "all" ? madeId : undefined;
+    props.navigate("library", id ? { made: id } : {});
+  };
   const goCollection = (id: string | undefined) => {
     if (!collectionId) listTop.current = panel.current?.closest<HTMLElement>("[data-page-scroll]")?.scrollTop;
     if (id && id !== "all") cameTo.current = id;
     props.navigate("library", id ? { collection: id } : {});
   };
   useLayoutEffect(() => {
-    if (collectionId) { document.querySelector<HTMLElement>(".col-page")?.closest<HTMLElement>("[data-page-scroll]")?.scrollTo?.({ top: 0 }); return; }
+    if (collectionId || madeId) { document.querySelector<HTMLElement>(".col-page, .made-page")?.closest<HTMLElement>("[data-page-scroll]")?.scrollTo?.({ top: 0 }); return; }
     if (listTop.current === undefined) return;
     const page = panel.current?.closest<HTMLElement>("[data-page-scroll]");
     if (page) page.scrollTop = listTop.current;
     listTop.current = undefined;
     if (focusIsLost()) (page?.querySelector<HTMLElement>(`[data-collection="${CSS.escape(cameTo.current ?? "")}"]`) ?? page?.querySelector<HTMLElement>(".col-fold"))?.focus({ preventScroll: true });
-  }, [collectionId]);
+  }, [collectionId, madeId]);
   useEffect(() => () => { collectionForm.value = null; }, []);
   const refresh = () => { void catalog.reload(); void apps.reload(); };
   const note = useRef<() => void>(() => {});
@@ -643,10 +654,10 @@ export function LibraryPage(props: PageProps) {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
     const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} lit={lit} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
-    const part = (id: string, title: string, list: RichEntry[]) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}><h3 id={id}>{title}</h3>{grid(list, title)}</section>;
+    const part = (id: string, title: string, list: RichEntry[], all?: ComponentChildren) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}>{all ? <div class="lib-shared-head"><h3 id={id}>{title}</h3>{all}</div> : <h3 id={id}>{title}</h3>}{grid(list, title)}</section>;
     if (!sharedHere.length && !split) return grid(listed);
     return <>
-      {part("lib-shared-h", "Shared with you", sharedHere)}
+      {part("lib-shared-h", "Shared with you", sharedHere, team && <LinkButton size="sm" tone="muted" label="See all the apps your team made" onClick={() => goMade("all")}>See all</LinkButton>)}
       {split ? <>{part("lib-get-h", "Apps you can add", toGet)}{part("lib-have-h", "Apps you have", have)}</>
         : part("lib-rest-h", "Everything else", rest)}
     </>;
@@ -677,6 +688,10 @@ export function LibraryPage(props: PageProps) {
       {dialogs}
     </Page>
   );
+  if (team && madeId) {
+    const made = { scope: team, around, loading: !catalog.data && catalog.loading, onOpen: goMade, onAll: () => goMade("all"), onBack: () => goMade(undefined), onDetails: pageActs.onDetails, onGet: get, onUpdate: update };
+    return <Page><Body max={1180}>{madeId === "all" ? <MadeAll key={team.key} {...made} from={madeFrom.current} /> : <MadeOne id={madeId} {...made} />}</Body>{dialogs}</Page>;
+  }
   return (
     <Page>
       <Body max={1180}>
@@ -698,7 +713,7 @@ export function LibraryPage(props: PageProps) {
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <span aria-hidden="true" title="Press / to search"><kbd class="lib-search-key">/</kbd></span>} />
           </div>
-          <LibraryMenu collections={() => goCollection("all")} installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
+          <LibraryMenu made={team ? () => goMade("all") : undefined} collections={() => goCollection("all")} installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div></div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}

@@ -10,6 +10,7 @@ import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
+import { HANDOFF_KEY, teamAppParam } from "../src/core/handoff";
 import { openTeamApps, type TeamApp, type TeamApps, type TeamPage } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import type { Draft } from "../src/core/types";
@@ -1276,5 +1277,39 @@ describe("where one of these meets another", () => {
     expect(chen.root.querySelector(".bd-say-head")?.textContent).toContain("on an earlier version 2");
     expect(chen.root.querySelector(".bd-answers")?.textContent).toBe("Ben wanted changes in an earlier version 2.");
     expect(chen.button("Make my own copy")?.title).not.toContain("suggest");
+  });
+});
+
+// Mini's Library has one page for the apps a team made, and sends people here for one in the making.
+describe("opened from Mini's page of the team's apps", () => {
+  const key = "app~habits~ua";
+  it("takes the key of a card alone, and nothing that another app hands over", () => {
+    expect(teamAppParam({ teamApp: key })).toBe(key);
+    for (const bad of [null, "x", {}, { teamApp: 1 }, { teamApp: "say~x~ua" }, { teamApp: "app~../x~ua" }, { teamApp: `${key}~more` }, { teamApp: key, [HANDOFF_KEY]: "h1" }]) expect(teamAppParam(bad)).toBeNull();
+  });
+  it("shows a teammate's app to try, and the maker what the team says of their own", async () => {
+    const { team, asha } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the version", () => dialog()?.textContent?.includes("The team has version 2"));
+    await press(asha.button("Close", dialog() ?? document));
+    const card = { key: "" };
+    { const look = await openTeamApps(team.person("ub", "Ben", {}, true)); await until("the card", () => look?.list().length); card.key = look?.list()[0]?.key ?? ""; }
+    let send: (p: unknown) => void = () => {};
+    const ben = await builder(team, "ub", "Ben", { onViewParams: (cb: (p: unknown) => void) => { send = cb; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    await act(async () => { send({ teamApp: card.key }); });
+    await until("Asha's app", () => ben.button("Make my own copy"));
+    let sendAsha: (p: unknown) => void = () => {};
+    const again = await builder(team, "ua", "Asha", { store: asha.store, onViewParams: (cb: (p: unknown) => void) => { sendAsha = cb; return () => {}; } });
+    await again.start(draftOf("focus"));
+    await act(async () => { sendAsha({ teamApp: card.key }); });
+    await until("what the team says", () => dialog()?.textContent?.includes("The team has version 2"));
+  });
+  it("one that the maker took back says so", async () => {
+    let send: (p: unknown) => void = () => {};
+    const ben = await builder(fakeTeam(), "ub", "Ben", { onViewParams: (cb: (p: unknown) => void) => { send = cb; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    await act(async () => { send({ teamApp: key }); });
+    await until("the word", () => ben.root.textContent?.includes("This app isn't shown any more"));
   });
 });
