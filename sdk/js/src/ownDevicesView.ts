@@ -9,8 +9,8 @@ export interface BarDevices { own: OwnDevices; files: boolean }
 type Choice = BarView["choices"][number];
 
 const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-const VIEWS = "s:app:views:";
-const thing = (c: OwnClash, words: JoinWords) => (c.table ? words.title(c.table, c.value) : c.id.startsWith(VIEWS) ? "a saved view" : "the layout or a setting");
+const VIEWS = "s:app:views:", TEMPLATES = "s:app:starts:";
+const thing = (c: OwnClash, words: JoinWords) => (c.table ? words.title(c.table, c.value) : c.id.startsWith(VIEWS) ? "a saved view" : c.id.startsWith(TEMPLATES) ? "a template" : "the layout or a setting");
 
 /** One question: what this computer made of it and what the other one did, with a button for each. */
 function clashRow(c: OwnClash, own: OwnDevices, words: JoinWords): NewsRow {

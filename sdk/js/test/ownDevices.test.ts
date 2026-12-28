@@ -49,7 +49,7 @@ function home() {
       },
     });
     hosts.push({ host, who });
-    const kept: OwnKept = { records: "tb:", settings: "ls:", stays: ["app:widget"], lists: "app:views:", watch: (fn) => { watchers.push(fn); } };
+    const kept: OwnKept = { records: "tb:", settings: "ls:", stays: ["app:widget"], lists: ["app:views:", "app:starts:"], watch: (fn) => { watchers.push(fn); } };
     const open = async () => { const d = openOwnDevices(ownHost(host.host), { key: "k3y9", tables: ["deals"], kept }); opened.push(d); await d.ready; return d; };
     let clock = 1000 * n;
     const put = (row: string, value: object) => kv.set(`tb:deals:${row}`, { id: row, createdAt: 1, ...value, updatedAt: ++clock });
@@ -133,6 +133,8 @@ describe("two computers of one person", () => {
     await a.put("a", { name: "Acme Ltd", stage: "Won" });
     await b.put("a", { name: "Acme", stage: "Lost", value: 9 });
     await a.set("app:views:deals", [{ id: "v1", name: "Big ones", state: { min: 5 } }, { id: "v2", name: "Mine" }]);
+    await a.set("app:starts:deals", [{ id: "t1", name: "New client" }]);
+    await b.set("app:starts:deals", [{ id: "t2", name: "Renewal" }]);
     await b.set("app:views:deals", [{ id: "v1", name: "Large", state: { min: 5 } }, { id: "v3", name: "Late" }]);
     h.state.up = true;
     await da.sync();
@@ -141,6 +143,7 @@ describe("two computers of one person", () => {
     for (const c of [a, b]) {
       expect(await c.rows()).toEqual({ a: { name: "Acme Ltd", stage: "Won", value: 9 } });
       expect(JSON.parse((await c.setting("app:views:deals")) ?? "").map((v: any) => v.name).sort()).toEqual(["Large", "Late", "Mine"]);
+      expect(JSON.parse((await c.setting("app:starts:deals")) ?? "").map((v: any) => v.name).sort()).toEqual(["New client", "Renewal"]);
     }
     expect(da.clashes()).toEqual([]);
     expect(db.clashes()).toMatchObject([{ table: "deals", id: "a", field: "stage", mine: "Lost", theirs: "Won", value: { name: "Acme Ltd" } }]);

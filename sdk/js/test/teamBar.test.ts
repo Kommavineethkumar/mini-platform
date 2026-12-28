@@ -540,6 +540,11 @@ describe("comments on a record", () => {
     await press("Comment");
     expect(bar()?.querySelector("[role=alert]")).toBeNull();
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "");
+    comment.mockRejectedValueOnce(new Error("Write your comment first."));
+    await press("Comment");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("Write your comment first.");
+    await type("C");
+    expect(bar()?.querySelector("[role=alert]")).toBeNull();
     await type("Call them"); await key("Enter", { ctrlKey: true });
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "Call them");
     expect(did).toHaveBeenLastCalledWith("commented on", "deals");

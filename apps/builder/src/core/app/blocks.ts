@@ -16,7 +16,8 @@ import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { SELECT_CSS } from "./kitLook";
 import { RECORD_LIMITS } from "./records";
-import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
+import { STARTS_BLOCK, STARTS_NEEDS } from "./starts";
+import { NAMED_BLOCK, NAMED_NEEDS, VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 import { WAYS_BLOCKS, WAYS_NEEDS, WAYS_PARTS } from "./ways";
 
 const r = String.raw;
@@ -167,7 +168,7 @@ const css = {
 };
 
 export const BLOCKS: Readonly<Record<string, string>> = {
-  fields: r`function fields(el, tableName, values, skip) {
+  fields: r`function fields(el, tableName, values, skip, fixed) {
   miniCss("fields", ${css.fields});
   const host = typeof mini === "undefined" ? null : mini, all = [];
   const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {};
@@ -202,7 +203,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
-    const id = "mini-field-" + fields.count, rule = (table.limits && table.limits[name]) || {}, f = { name, label, type, had, file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
+    const id = "mini-field-" + fields.count, rule = (table.limits && table.limits[name]) || {}, f = { name, label, type, had, only: /\bunique\s*!?$/i.test(String(t.fields[name])), file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
     const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, min: rule.min, max: rule.max, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
     let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : type === "record" ? had.name : String(had);
@@ -389,6 +390,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         if (f.note) f.note.remove();
         mark(f, "");
       }
+      starts.none();
       foot.hidden = true;
       draft.drop();
       back.replaceChildren(miniEl("span", "", "The draft is gone."), undo);
@@ -398,7 +400,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   box.classList.toggle("mk-many", nodes.length > 5);
   for (const f of all) hint(f);
-  miniKeep(el, () => box.replaceChildren(back, ...(top.hidden ? [] : [top]), ...nodes, foot));
+  const starts = miniStarts({ el, all, id, table: tableName, host, given: fixed || given, made: given.createdAt, blank: id && table.start ? table.start({}) : {}, title: t.title, after: () => { look(); keep(); } });
+  miniKeep(el, () => box.replaceChildren(back, ...(top.hidden ? [] : [top]), starts.top, ...nodes, foot, starts.foot));
   if (draft && draft.kept) bring(draft.kept.v, draft.kept.w, draft.kept.at);
   return {
     read: () => {
@@ -872,6 +875,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
   savedViews: VIEWS_BLOCK,
+  miniNamed: NAMED_BLOCK,
+  miniStarts: STARTS_BLOCK,
   /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. Several of one field stand beside each other. */
   miniFile: r`function miniFile(v, small, all) {
   miniCss("file", ${css.file});
@@ -1042,13 +1047,15 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
   miniWide: ["miniText"],
   miniFile: ["miniEl", "miniCss"],
-  fields: ["miniEl", "miniCss", "miniKeep", "miniFile", "miniOften"],
+  fields: ["miniEl", "miniCss", "miniKeep", "miniFile", "miniOften", "miniStarts"],
   miniMoved: ["undoToast"],
   board: ["miniEl", "miniCss", "miniKeep", "miniDrag", "miniMoved"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide", "miniDrag", "miniMoved"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile", "miniOften"],
   savedViews: VIEWS_NEEDS,
+  miniNamed: NAMED_NEEDS,
+  miniStarts: STARTS_NEEDS,
   shareBar: ["miniEl"],
   inParts: ["miniEl"],
   faceOf: ["miniEl"],
