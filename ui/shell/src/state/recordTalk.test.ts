@@ -8,12 +8,12 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req: w.req, api: { ...m.api, portal: w.portal, actions: async () => w.world.apps } };
 });
 
-import { APP, KEY, TEAM, comments, deliver, discussion, messages, newWorld, record, say, settleAll, takeBack, tree, world, write } from "./recordPeople.fixture";
+import { APP, KEY, TEAM, comments, correct, deliver, discussion, messages, newWorld, record, say, settleAll, takeBack, tree, world, write } from "./recordPeople.fixture";
 import { resetDiscussionsForTests, talkScope } from "./itemDiscussions";
 import { mayBeSaid } from "./recordLinksOpen";
 import { resetTalkForTests } from "./recordTalk";
 import { readAnew } from "./sameRead";
-import { contexts, status, toasts } from "./store";
+import { contexts, eventTaps, status, toasts } from "./store";
 
 const ROOM = `${TEAM}.comments`;
 const comment = (who: string, text: string, id = "c-1", r = "r1") => write(who, APP, ROOM, [{ op: "set", id, value: { t: "leads", r, text, by: world.names[who] } }]);
@@ -30,7 +30,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe("a comment on a record that names a teammate", () => {
   it("reaches their inbox once, is answered there, and the answer stands beside the record", async () => {
     comment("sara", "@Ben can you check this?"); await settleAll();
-    expect(messages()).toMatchObject([{ from: "user:sara", body: "@{user:ben} can you check this?", mentions: ["user:ben"], clientId: "rcm-c-1" }]);
+    expect(messages()).toMatchObject([{ from: "user:sara", body: "@{user:ben} can you check this?", mentions: ["user:ben"], clientId: `rcm-c-1_${TEAM}` }]);
     expect(world.talks[0]?.title).toBe(`comments:${APP}:${KEY}`);
     expect(world.rooms["core/items"]).toMatchObject({ [Object.keys(world.rooms["core/items"] ?? {})[0] ?? ""]: { value: { title: "Acme" } } });
 
@@ -52,6 +52,74 @@ describe("a comment on a record that names a teammate", () => {
     say(discussion(), "ben", { body: "Yes, all good", clientId: "inbox-1" }); await settleAll();
     comment("sara", "Thank you", "c-2"); await settleAll();
     expect(words()).toEqual(["sara: @{user:ben} can you check this?", "ben: Yes, all good", "sara: Thank you"]); expect(said()).toHaveLength(3);
+  });
+
+  describe("where somebody in the workspace cannot see the app's records", () => {
+    const level = (id: string, can: string) => write("sara", APP, `${TEAM}.sharing`, [{ op: "set", id: `role-${id}`, value: { can } }]);
+    beforeEach(() => {
+      world.levels = true;
+      write("sara", APP, `${TEAM}.sharing`, [{ op: "set", id: "roles", value: { all: "edit", owner: { id: "sara", name: "Sara Lind" } } }]); level("priya", "none");
+    });
+
+    it("whoever is named gets it in a direct message, and nothing is said where everybody can read", async () => {
+      comment("sara", "@Ben can you check this?"); await settleAll();
+      expect(world.talks).toMatchObject([{ dm: true, title: "user:ben and user:sara" }]);
+      expect(messages()).toMatchObject([{ from: "user:sara", body: `About “Acme” in Leads: @Ben can you check this?\nmini://open?app=${APP}&item=record%3Aleads%3Ar1&ws=ws` }]);
+      expect(world.rooms["core/items"] ?? {}).toEqual({}); expect(toasts.value).toEqual([]);
+      // Whoever is answered hears of it the same way, with no name in it.
+      write("ben", APP, `${TEAM}.comments`, [{ op: "set", id: "c-9", value: { t: "leads", r: "r1", text: "All good", re: "c-1", by: "Ben Ode" } }]); await settleAll();
+      expect(messages()[1]).toMatchObject({ from: "user:ben", conversation: messages()[0]?.conversation });
+      comment("sara", "Thanks", "c-3"); await settleAll();
+      expect(messages()).toHaveLength(2);
+    });
+
+    it("whoever cannot see them is not told, and the person hears that", async () => {
+      comment("sara", "@Priya can you check this?"); await deliver("sara");
+      expect(world.talks).toEqual([]);
+      expect(toasts.value.map((t) => t.text)).toEqual(["Your comment is there, but Priya Shah cannot see these records, so Mini did not tell them."]);
+    });
+
+    it("other words go after it, and it goes when the comment does", async () => {
+      comment("sara", "@Ben can you check this?"); await settleAll();
+      write("sara", APP, `${TEAM}.comments`, [{ op: "set", id: "c-1", value: { t: "leads", r: "r1", text: "@Ben can you check this today?", by: "Sara Lind", said: 1 } }]); await settleAll();
+      expect(messages()).toHaveLength(1); expect(messages()[0]?.body).toContain("today?");
+      write("sara", APP, `${TEAM}.comments`, [{ op: "del", id: "c-1" }]); await settleAll();
+      expect(messages()[0]?.removed).toBeTruthy();
+    });
+  });
+
+  describe("to a teammate who does not have the app", () => {
+    const app = (has: boolean) => { world.apps = has ? HAS : []; for (const t of eventTaps) t({ type: "apps.changed" } as never); };
+    const HAS = world.apps;
+    afterEach(() => app(true));
+
+    it("can be answered all the same, changed and taken back, and stands with the comments", async () => {
+      comment("sara", "@Ben can you check this?"); await settleAll();
+      app(false);
+      const answer = say(discussion(), "ben", { body: "Yes, all good", clientId: "inbox-1", replyTo: messages()[0]?.id }); await deliver("ben");
+      expect(said()).toEqual(["Sara Lind: @Ben can you check this?", "Ben Ode: Yes, all good"]);
+      expect(comments()[1]).toMatchObject({ r: "r1", re: "c-1", who: "ben" });
+      correct(answer, "Yes, but late"); await deliver("ben");
+      expect(said()[1]).toBe("Ben Ode: Yes, but late");
+      takeBack(answer); await deliver("ben");
+      expect(said()).toHaveLength(1);
+      expect(toasts.value).toEqual([]);
+    });
+
+    it("goes nowhere when what is said there names comments that are not about this record", async () => {
+      write("sara", APP, `${TEAM}.t-leads`, [{ op: "set", id: "r2", value: { name: "Other" } }]);
+      comment("sara", "About the other one", "c-9", "r2"); await settleAll();
+      app(false);
+      say(discussion(), "sara", { body: "look", clientId: `rcm-c-9_${TEAM}` }); say(discussion(), "ben", { body: "Hello", clientId: "inbox-1" }); await deliver("ben");
+      expect(said()).toHaveLength(1);
+    });
+
+    it("stays in the inbox alone when the record is gone, or its comment", async () => {
+      comment("sara", "@Ben look"); await settleAll();
+      app(false); write("sara", APP, `${TEAM}.t-leads`, [{ op: "del", id: "r1" }]);
+      say(discussion(), "ben", { body: "Yes", clientId: "inbox-1" }); await deliver("ben");
+      expect(said()).toEqual(["Sara Lind: @Ben look"]);
+    });
   });
 
   it("goes once, however often it is heard of", async () => {
@@ -124,6 +192,93 @@ describe("what is said in the discussion", () => {
   it("is cut where a comment in the app has to end", async () => {
     say(open(), "ben", { body: "x".repeat(1200) }); await settleAll();
     expect(comments()[0]?.text).toHaveLength(1000); expect(comments()[0]?.text.endsWith("…")).toBe(true);
+  });
+});
+
+describe("an answer to one comment", () => {
+  const answer = (who: string, text: string, re: string, id: string) => write(who, APP, ROOM, [{ op: "set", id, value: { t: "leads", r: "r1", text, by: world.names[who], re } }]);
+
+  it("in the app, it tells whoever is answered, with no name in it", async () => {
+    comment("sara", "@Ben who calls them?"); await settleAll();
+    answer("ben", "I do", "c-1", "c-2"); await settleAll();
+    expect(messages()[1]).toMatchObject({ from: "user:ben", body: "I do", replyTo: messages()[0]?.id });
+    // Sara goes on in the talk: Ben is who hears, by what he said last.
+    answer("sara", "When?", "c-1", "c-3"); await settleAll();
+    expect(messages()[2]).toMatchObject({ from: "user:sara", body: "When?", replyTo: messages()[1]?.id });
+    expect(said()).toHaveLength(3); expect(toasts.value).toEqual([]);
+  });
+
+  it("tells them also where nobody was named before, and there is no discussion yet", async () => {
+    comment("sara", "Who calls them?"); await settleAll();
+    expect(world.talks).toEqual([]);
+    answer("ben", "I do", "c-1", "c-2"); await settleAll();
+    expect(messages()).toMatchObject([{ from: "user:ben", body: "@{user:sara} I do", mentions: ["user:sara"] }]);
+    // The app keeps the words as they were written.
+    expect(said()).toEqual(["Sara Lind: Who calls them?", "Ben Ode: I do"]);
+  });
+
+  it("tells them too when whoever answers was not in that discussion before", async () => {
+    comment("sara", "@Ben who calls them?"); await settleAll();
+    world.names.priya = "Priya Rao";
+    answer("priya", "I can", "c-1", "c-2"); await settleAll();
+    expect(messages()[1]).toMatchObject({ from: "user:priya", body: "I can", replyTo: messages()[0]?.id });
+    // A comment that is not in the discussion is answered by name.
+    write("sara", APP, ROOM, [{ op: "set", id: "c-3", value: { t: "leads", r: "r1", text: "Any news?", by: "Sara Lind" } }]); await settleAll();
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("to oneself tells nobody, and makes no discussion", async () => {
+    comment("sara", "Who calls them?"); answer("sara", "I do", "c-1", "c-2"); await settleAll();
+    expect(world.talks).toEqual([]);
+  });
+
+  it("from the inbox, it stands in the talk it answers", async () => {
+    comment("sara", "@Ben who calls them?"); await settleAll();
+    say(discussion(), "ben", { body: "I do", clientId: "inbox-1", replyTo: messages()[0]?.id ?? "" }); await settleAll();
+    expect(comments()[1]).toMatchObject({ text: "I do", re: "c-1", who: "ben" });
+    // An answer to that answer is in the same talk.
+    say(discussion(), "sara", { body: "When?", replyTo: messages()[1]?.id ?? "" }); await settleAll();
+    expect(comments()[2]).toMatchObject({ text: "When?", re: "c-1" });
+    expect(messages()).toHaveLength(3);
+  });
+
+  it("to something that is no comment stands for itself", async () => {
+    const q = say(discussion(), "sara", { body: "When?\n1. Mon\n2. Tue", subject: "question" }); await settleAll();
+    say(discussion(), "ben", { body: "Tuesday", replyTo: q.id }); await settleAll();
+    expect(comments()).toMatchObject([{ text: "Tuesday" }]); expect(comments()[0]?.re).toBeUndefined();
+  });
+});
+
+describe("changed words", () => {
+  const change = (who: string, id: string, text: string) => write(who, APP, ROOM, [{ op: "set", id, value: { t: "leads", r: "r1", text, by: world.names[who], said: 1 } }]);
+
+  it("in the app, they change in the discussion, and whoever is named there now is told", async () => {
+    comment("sara", "@Ben look"); await settleAll();
+    change("sara", "c-1", "@Priya look"); await settleAll();
+    expect(messages()).toMatchObject([{ body: "@{user:priya} look", mentions: ["user:priya"], clientId: `rcm-c-1_${TEAM}` }]);
+    expect(said()).toEqual(["Sara Lind: @Priya look"]);
+  });
+
+  it("in the app, also of what was said in the inbox", async () => {
+    comment("sara", "@Ben look"); await settleAll(); say(discussion(), "ben", { body: "Yes" }); await settleAll();
+    change("ben", comments()[1]?.id ?? "", "Yes, done"); await settleAll();
+    expect(messages().map((m) => m.body)).toEqual(["@{user:ben} look", "Yes, done"]);
+  });
+
+  it("in the discussion, they change in the app, and it stands where it was said", async () => {
+    comment("sara", "@Ben look"); await settleAll();
+    const at = Object.values(world.rooms[`${APP}/${ROOM}`] ?? {})[0]?.at, m = messages()[0];
+    if (m) correct(m, "@{user:ben} look again"); await settleAll();
+    expect(comments()).toMatchObject([{ text: "@Ben Ode look again", said: at }]);
+    expect(world.did.filter((d) => d.includes("corrects"))).toHaveLength(1);
+  });
+
+  it("naming somebody for the first time tells them, and nobody else hears of the change", async () => {
+    comment("sara", "Look"); await settleAll();
+    change("sara", "c-1", "Look here"); await settleAll();
+    expect(world.talks).toEqual([]);
+    change("sara", "c-1", "@Ben look here"); await settleAll();
+    expect(messages()).toMatchObject([{ body: "@{user:ben} look here" }]);
   });
 });
 

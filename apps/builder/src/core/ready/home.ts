@@ -168,7 +168,7 @@ const reading: ReadySpec = {
   id: "reading", name: "Reading log", icon: "book", style: STYLES.reading,
   description: "Books you want to read, are reading and have finished.",
   tables: {
-    books: { one: "book", many: "books", title: "title", fields: { title: "text!", author: "text", shelf: "choice: Want to read | Reading | Finished", finished: "date", stars: "choice: No stars yet | 1 star | 2 stars | 3 stars | 4 stars | 5 stars", thoughts: "long" } },
+    books: { one: "book", many: "books", title: "title", rules: { "shelf: Finished": { "finished?": "today" } }, fields: { title: "text!", author: "text", shelf: "choice: Want to read | Reading | Finished", finished: "date", stars: "choice: No stars yet | 1 star | 2 stars | 3 stars | 4 stars | 5 stars", thoughts: "long" } },
   },
   main: "books",
   views: {
@@ -195,7 +195,6 @@ const reading: ReadySpec = {
 }`),
   helpers: js(`const starred = (r) => (r.stars === "No stars yet" ? "" : r.stars);
 const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));`),
-  after: { books: js('(v, was) => (v.shelf === "Finished" && was.shelf !== "Finished" && !v.finished && !was.finished ? { finished: today() } : {})') },
   widget: js(`(own) => {
   const reading = own("books").filter((r) => r.shelf === "Reading");
   const next = own("books").filter((r) => r.shelf === "Want to read");

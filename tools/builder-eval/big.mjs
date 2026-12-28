@@ -4,7 +4,7 @@
 //
 //   node tools/builder-eval/big.mjs app.html [more.html …]     your own files
 //   node tools/builder-eval/big.mjs --ready [id,id …]          the ready-made apps Builder ships
-//   --records N (default 5000, in every table but branches, budgets and months)   --slow K (a processor K times slower)   --rounds N (default 3)   --at-once K (default 2)   --json
+//   --records N (default 5000, in every table but branches, budgets, months and terms)   --slow K (a processor K times slower)   --rounds N (default 3)   --at-once K (default 2)   --json
 //
 // Each figure is the longest wait of its kind in milliseconds, from the press to the drawn page: the middle one of the rounds.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -39,7 +39,7 @@ if (argv.ready) {
 const NAMES = "Asha Rahul Mei Tomas Ingrid Kwame Lucia Yusuf Hana Pavel Noor Élodie Sipho Anika Bruno Farah".split(" ");
 const THINGS = "invoice garden website kitchen report launch survey boiler lease budget meeting printer catalogue passport".split(" ");
 /** What a team has only some of, however long it uses the app. */
-const FEW = { branches: 40, budgets: 40, months: 60 };
+const FEW = { branches: 40, budgets: 40, months: 60, terms: 40 };
 const many = (table, n) => Math.min(n, FEW[table] ?? n);
 /** The same records every time: each value goes by the record's own number. */
 function seedOf(tables, n) {
@@ -97,6 +97,12 @@ async function useIt(name) {
       await time("filter", () => { e.value = to.value; e.dispatchEvent(new Event("change", { bubbles: true })); });
       if (e.isConnected) await time("filter", () => { e.value = was; e.dispatchEvent(new Event("change", { bubbles: true })); });
     }
+    // What is written out as text goes through as many records as what is drawn.
+    for (const b of [...document.querySelectorAll("main button")].filter((b) => seen(b) && /^(copy|tell|for the next)/i.test(b.textContent.trim())).slice(0, 3)) {
+      if (!b.isConnected) continue;
+      await time("copy", () => b.click());
+      for (const d of document.querySelectorAll("dialog[open]")) d.close();
+    }
     let last = performance.now(), worst = 0;
     for (let i = 0; i < 40; i++) {
       scrollBy(0, 400);
@@ -125,7 +131,7 @@ async function useIt(name) {
 
 const browser = await chromium.launch({ executablePath: chromePath() });
 const n = Number(argv.records), middle = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];
-const KINDS = ["open", "search", "filter", "view", "change", "record", "scroll", "parts"];
+const KINDS = ["open", "search", "filter", "view", "change", "record", "copy", "scroll", "parts"];
 const results = [];
 if (!argv.json) console.log(`${n} records in every table${argv.slow === "1" ? "" : `, a processor ${argv.slow} times slower`}\n${"app".padEnd(22)}${KINDS.map((k) => k.padStart(8)).join("")}`);
 let next = 0;

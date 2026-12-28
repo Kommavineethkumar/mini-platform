@@ -167,7 +167,8 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; twenty are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; twenty-one are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; nineteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -197,6 +198,9 @@ so whatever is written without a connection falls into its place later, and the 
 
 The sixteenth is **Rooms** (every room with its bookings along the hours, which one is free for the time somebody needs, and what has to be got
 ready), for an office, a practice, a school or a club house. Room planner (`tools.ts`) stays for whoever arranges the furniture of one.
+The seventeenth is **User research** (whom the team talks to and what they said, the findings with how many people said each, and three votes for
+everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
+for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -232,7 +236,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
 - **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
   for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
-  a time (`upTo`, or `firstOf` where a list stands in groups). `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  a time (`upTo`, or `firstOf` where a list stands in groups). What is copied as text is given to `copyText` as a function,
+  so it reads as quickly. `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
   with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it

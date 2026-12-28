@@ -155,10 +155,10 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
       <section class="panel" aria-labelledby="names-title">
         <div class="toolbar"><h2 class="grow" id="names-title"></h2><button class="button quiet" type="button" id="sort">Sort A to Z</button></div>
         <div id="names"></div>
-        <p class="sub" id="names-empty">No names yet. Write or paste them, one on each line.</p>
+        <p class="sub" id="names-empty">No names yet. Write them, one on each line, or paste rows from a spreadsheet.</p>
       </section>
       <div style="display:grid;gap:16px">
-        <form class="panel" id="add-form" data-mini-needs="add people" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button type="submit" class="button primary">Add</button></form>
+        <form class="panel" id="add-form" data-mini-needs="add people" autocomplete="off"><label class="label" for="add-names">Add people: a name on each line, or rows from a spreadsheet</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button type="submit" class="button primary">Add</button></form>
         <section class="panel" aria-labelledby="group-title"><h2 id="group-title">This group</h2>
           <label class="label">Name of the group<input class="field" id="group-name" maxlength="50"></label>
           <div class="toolbar"><button class="button" type="button" id="new-group" data-mini-needs="add groups">New group</button><button class="button quiet danger" type="button" id="drop-group">Remove group</button></div></section>
@@ -517,13 +517,31 @@ function drawGroups() {
 function openGroup(id) { groupId = id; save("group", id); known = writing = null; draw(); }
 $("group").addEventListener("change", (e) => openGroup(e.target.value));
 $("group-name").addEventListener("change", (e) => { const g = now(), name = e.target.value.trim(); if (name) change("groups", g.id, { name }); else e.target.value = g.name; });
+const FIRST = /^(first|given|fore)[ -]?names?$|^first$/i, LAST = /^(last|family|sur|second)[ -]?names?$|^last$/i, WHOLE = /^((full |pupil |student |child |member )?names?|(pupil|student|child|member|person)s?)$/i;
+/** The names in what was pasted: a line each, or rows copied from a spreadsheet, whose other columns stay out. */
+function namesIn(text) {
+  const rows = text.split("\n").filter((l) => l.trim()).map((l) => l.split("\t").map((c) => c.replace(/\s+/g, " ").trim()));
+  const head = rows[0] || [], at = (is) => head.findIndex((c) => is.test(c));
+  let cols = [at(FIRST), at(LAST)].filter((i) => i >= 0);
+  if (!cols.length) cols = [at(WHOLE)].filter((i) => i >= 0);
+  if (cols.length && rows.length > 1) rows.shift();
+  else if (head.length > 1) {
+    // No headings: the first column of words, and the next one too where that reads as surnames, which hardly repeat.
+    const from = Math.max(0, head.findIndex((c) => /\p{L}/u.test(c))), cells = (i) => rows.map((r) => r[i]).filter(Boolean);
+    const [a, b] = [cells(from), cells(from + 1)], word = (c) => /^[\p{L}'\u2019. -]+$/u.test(c);
+    cols = b.length > 1 && a.every((c) => !c.includes(" ")) && b.every(word) && new Set(b).size > b.length / 2 ? [from, from + 1] : [from];
+  } else cols = [0];
+  return rows.map((r) => cols.map((i) => r[i]).filter(Boolean).join(" ").replace(/^\d+[.)] /, "").slice(0, 60)).filter(Boolean);
+}
 $("add-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const names = $("add-names").value.split("\n").map((n) => n.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean);
-  if (!names.length) { $("add-names").focus(); return; }
-  const g = now(), last = Math.max(0, ...g.people.map((p) => p.place || 0)), steps = names.map((name, i) => add("people", { name, group: g.id, place: last + i + 1 }));
+  const said = namesIn($("add-names").value), g = now(), here = new Set(g.people.map((p) => p.name.toLowerCase()));
+  // A longer list again, with a few new ones in it: who is here already stays as they are.
+  const names = said.length > 1 ? said.filter((n) => !here.has(n.toLowerCase())) : said, twice = said.length - names.length;
+  if (!names.length) { if (twice) { $("add-names").value = ""; undoToast("Everybody on this list is here already"); } $("add-names").focus(); return; }
+  const last = Math.max(0, ...g.people.map((p) => p.place || 0)), steps = names.map((name, i) => add("people", { name, group: g.id, place: last + i + 1 }));
   $("add-names").value = "";
-  undoToast(`${count(names.length, "person", "people")} added`, back(steps));
+  undoToast(`${count(names.length, "person", "people")} added${twice ? `, ${twice} were here already` : ""}`, back(steps));
   $("add-names").focus();
 });
 $("sort").addEventListener("click", () => {
