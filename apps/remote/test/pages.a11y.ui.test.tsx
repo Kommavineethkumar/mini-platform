@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { RemoteSource, SourceListener } from "../src/client";
+import type { RemoteSource } from "../src/client";
 import type { RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../src/protocol";
 import { PAGES_ACTION, actionStep, buttonOf, openStep, pageOf, type ButtonPage, type PagesDoc } from "../src/pages/model";
 
@@ -27,7 +27,7 @@ const withPages = { ...REMOTE, actions: [{ id: PAGES_ACTION, title: "List", side
 
 const host = document.createElement("div");
 document.body.append(host);
-let snap: RemoteSnapshot, sent: RemoteCommand[], answer: (c: RemoteCommand) => RemoteCommandResult, listener: SourceListener, doc: PagesDoc;
+let snap: RemoteSnapshot, sent: RemoteCommand[], answer: (c: RemoteCommand) => RemoteCommandResult, doc: PagesDoc;
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const button = (name: string) => { const all = [...document.querySelectorAll<HTMLElement>("button")], n = (b: HTMLElement) => (b.getAttribute("aria-label") ?? b.textContent ?? "").replace(/\s+/g, " ").trim(); const b = all.find((x) => n(x) === name) ?? all.find((x) => n(x).startsWith(name)); if (!b) throw new Error(`no "${name}" in ${all.map(n).join(" | ")}`); return b; };
 const click = async (name: string) => { await act(async () => button(name).click()); await flush(); };
@@ -36,7 +36,7 @@ async function show(via: "mini" | "direct", first: ButtonPage[] = [page]) {
   doc = { pages: first };
   const source: RemoteSource = {
     via, refresh: async () => {},
-    start(l) { listener = l; l.snapshot(snap); l.state("live"); return () => {}; },
+    start(l) { l.snapshot(snap); l.state("live"); return () => {}; },
     async send(c) { sent.push(c); if (c.op === "invoke_action" && c.action === PAGES_ACTION) return { ok: true, status: "ok", output: { pages: doc.pages } }; return answer(c); },
   };
   const store: PrefStore = { load: async () => ({}), savePref: async () => {}, savePins: async () => {}, ...(via === "mini" ? { pages: { load: async () => doc, change: async (fn) => (doc = fn(doc)) } } : {}) };
