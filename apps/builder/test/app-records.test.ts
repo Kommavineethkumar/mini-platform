@@ -380,7 +380,7 @@ describe("the actions the Agent and other apps call", () => {
     await run("contacts.add", { name: "Jo Park" });
     await run("leads.add", { company: "Acme", stage: "Talking" });
     const out = await run("leads.import", { match: "company", records: [{ company: "acme", value: 5 }, { company: "Birch", contact: "Jo Park", tags: ["a"] }, { value: 3 }, { company: "Cedar", stage: "Lost" }, { company: "birch", hot: true }, { company: "ACME", value: 5 }] });
-    expect(out).toEqual({ added: 1, updated: 1, skipped: 1, problems: [{ row: 3, message: "Give the company of the lead." }, { row: 4, message: '"Lost" is not a stage. Use New, Talking or Won.' }], undo: { action: "com.acme.pipeline.records.undo.v1", input: { change: expect.any(String) }, title: "Take back 2 leads" } });
+    expect(out).toEqual({ added: 1, updated: 1, skipped: 1, problems: [{ row: 3, message: "Give the company of the lead." }, { row: 4, message: '"Lost" is not a stage. Use New, Talking or Won.' }], undo: { action: "com.acme.pipeline.records.undo.v1", input: { changeId: expect.any(String) }, title: "Take back 2 leads" } });
     const { items } = await run("leads.list");
     expect(items).toMatchObject([{ company: "Acme", stage: "Talking", value: 5 }, { company: "Birch", contactName: "Jo Park", hot: true }]);
     expect(await run("leads.import", { records: Array.from({ length: 500 }, (_, i) => ({ company: `C${i}` })) })).toMatchObject({ added: 500, problems: [] });

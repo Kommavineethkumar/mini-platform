@@ -294,7 +294,7 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const go = it[0]?.actions?.[0] as { action: string; input: object };
     expect(go.action).toBe("com.acme.shop.customers.add.v1");
     const done = await w.run("customers.add", go.input, "user");
-    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.records.undo.v1", input: { change: expect.any(String) }, title: "Take Ana Ruiz out again" } });
+    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.records.undo.v1", input: { changeId: expect.any(String) }, title: "Take Ana Ruiz out again" } });
     expect(manifest().actions.find((a) => a.id === done.undo.action)).toMatchObject({ sideEffect: "local", handler: "worker" });
     expect(await w.run("records.undo", done.undo.input, "user")).toEqual({ restored: 1, leftCount: 0, message: "Took Ana Ruiz out of Shop again." });
     expect(kv.size).toBe(before);
