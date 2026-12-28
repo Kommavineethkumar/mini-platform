@@ -229,6 +229,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const digits = v.replace(/\D/g, "").replace(/^0+/, "");
     return digits.length < 6 ? "" : digits.slice(-9);
   };
+  /** What a record stands under: the same words under another customer are another record. */
+  const under = (t: TableSpec, r: AppRecord): string => t.fields.filter((f) => f.type === "link" && f.required).map((f) => ` ${String(r[f.name] ?? "")}`).join("");
   const twins = (t: TableSpec): Twins[] => {
     // One that comes back is there once for each time: only the newest can be the same one as another.
     const rows = tools.newest(t, rowsOf(t.name));
@@ -245,8 +247,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     for (const f of by) {
       const kind = f.type === "email" ? "e" : isPhone(f) ? "p" : "n";
       rows.forEach((r, i) => {
-        const key = mark(f, r[f.name]);
-        if (!key) return;
+        const said = mark(f, r[f.name]), key = kind === "n" ? said + under(t, r) : said;
+        if (!said) return;
         const first = seen.get(kind + key);
         if (first === undefined) seen.set(kind + key, i);
         else if (first !== i) {
@@ -294,9 +296,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       const own = all.filter((w) => !FORMS.has(w));
       const key = (own.length > 0 ? own : all).sort().join(" ");
       if (key.length < 3) return;
-      const had = same.get(key);
+      const at = key + under(t, rows[i] as AppRecord), had = same.get(at);
       if (had) had.push(i);
-      else same.set(key, [i]);
+      else same.set(at, [i]);
     });
     for (const is of same.values()) {
       const first = is[0] as number;
@@ -309,10 +311,11 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const seen = new Map<string, number>();
     names.forEach((name, i) => {
       if (name.replace(/ /g, "").length < 6 || name.length > 60 || taken.has(i)) return;
+      const whose = under(t, rows[i] as AppRecord);
       for (let k = -1; k < name.length; k++) {
         const c = name.charAt(k);
         if (k >= 0 && !/\p{L}/u.test(c)) continue;
-        const key = k < 0 ? name : name.slice(0, k) + name.slice(k + 1);
+        const key = (k < 0 ? name : name.slice(0, k) + name.slice(k + 1)) + whose;
         const j = seen.get(key);
         if (j === undefined) seen.set(key, i);
         else if (j !== i && !taken.has(j) && !known(i, j)) {

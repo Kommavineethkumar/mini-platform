@@ -100,8 +100,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **41 to 48 KB each,** under the 48 KB (49,152 bytes) from which Builder warns about an app's size. `test/ready.test.ts` holds them to it, so a
-  new part of the shared script or styles goes between `//#name` and `//#end` when not every app needs it.
+- **41 to 53 KB each,** some 36 KB of it the shared script and styles, so Builder warns about the size of one from 56 KB (48 KB for a page with no
+  such script). `test/ready.test.ts` holds them to it, so a new part of the shared script or styles goes between `//#name` and `//#end` when not
+  every app needs it.
 - The files that hold the apps load only when one is used or pictured.
 - **Parts an app may use,** written once in `app.txt` and there only for the apps that name them: `steps` (a number with − and + in the list and
   on its page), `bar` (how far something is), `every` (one button for all that are left, "All invoiced"), a `file` field shown as a photo or a
@@ -109,6 +110,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+- **Customer accounts is for a team that looks after customers it already has.** An account has its health, renewals, meetings and follow-ups. A
+  renewal set to Renewed adds the next one a year later (`Renewed` is one of the words in `sdk/types/recordLinks.ts` that finish a record), and a
+  follow-up added on a meeting takes that meeting's account.
 - **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.

@@ -53,6 +53,23 @@ describe("rows into a table", () => {
     const skip = take([{ company: "acme" }, { company: "twin" }, { company: "Z" }, { company: "Z" }], here, { match: "company", found: "skip" });
     expect([skip.skipped, skip.added.length, skip.problems.length]).toEqual([2, 2, 0]);
   });
+  it("takes the same words under two different records for two", () => {
+    const [customers, plans] = tablesOf('<script type="application/json" data-mini-tables>{"customers":{"one":"customer","title":"name","fields":{"name":"text!"}},"plans":{"one":"plan","title":"what","fields":{"what":"text!","customer":"link!: customers","seats":"number"}}}</script>') as [(typeof tables)[number], (typeof tables)[number]];
+    const who = [rec("c1", { name: "Lark" }), rec("c2", { name: "Moss" })], here = [rec("p1", { what: "Team plan", customer: "c1", seats: 5 })];
+    const bring = (rows: unknown[], o: Partial<TakeOptions>) => {
+      const t = rowTaker(tools, [customers, plans], plans, (n) => (n === "plans" ? here : who), { limit: 5000, match: "what", each: true, ...o });
+      rows.forEach((r, i) => t.take(i + 1, r));
+      return t.done();
+    };
+    const rows = [{ what: "Team plan", customer: "Lark", seats: 9 }, { what: "Team plan", customer: "Moss", seats: 3 }, { what: "team plan", customer: "Moss", seats: 4 }];
+    const out = bring(rows, {});
+    expect(out.updated.map((u) => [u.to.id, u.to.seats])).toEqual([["p1", 9]]);
+    expect(out.added.map((r) => [r.customer, r.seats])).toEqual([["c2", 4]]);
+    const skip = bring(rows, { found: "skip" });
+    expect([skip.skipped, skip.updated.length, skip.added.map((r) => r.customer)]).toEqual([1, 0, ["c2"]]);
+    // A row that does not say whose it is means the only one of that name.
+    expect(bring([{ what: "Team plan", seats: 7 }], {}).updated.map((u) => u.to.seats)).toEqual([7]);
+  });
   it("compares the rows with each other only when asked", () => {
     const out = take([{ company: "Z", value: 1 }, { company: "z", value: 2 }], [], { match: "company", each: true });
     expect(out.added.map((r) => r.value)).toEqual([2]);

@@ -57,6 +57,7 @@ order they stand in.
 
 ## Rules it keeps
 
+  The same name under another record of a needed link (`customer: "link!: customers"`) is another record: each customer can have a "Team plan".
 - The checks are `recordTools.make`: a value that is no good is said before anything is saved; a record it would not fit is left and
   counted.
 - **Nothing stale is written back.** An act is worked out from the records as they are when it is pressed, and changes only its own
