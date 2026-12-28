@@ -45,7 +45,7 @@ It opens the same table with just what the list shows, in the list's order, so t
 What comes of two records together is held against the table's "checks": the start of one with the end of another is said and not
 saved, while what one of them had for long is no reason to refuse.
 
-**What pointed at a record that was joined into another** finds the one that stays. Links in the app's own tables are changed with it.
+**What pointed at a record that was joined into another** finds the one that stays, also when it was written with no connection after the two were joined. Links in the app's own tables are changed with it.
 What the app cannot change (a link from another app, a comment, a link someone kept) still holds the old id, so the record that stays
 notes the ids it took in under `~:joined` (`core/app/joined.ts`, at most 60). Opening an old id, the talk about it and a link from
 another app go by that note. Rows other apps read carry it as `_was`. Undo takes the note back, so each record has its own again.

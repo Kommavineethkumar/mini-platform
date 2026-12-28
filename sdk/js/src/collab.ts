@@ -44,7 +44,8 @@ export interface CollabRoomOptions<_T = unknown> {
 
 export type CollabOp<T, A> =
   | { op: "set"; id: string; value: T; ifSeq?: number; base?: T }
-  | { op: "del"; id: string; ifSeq?: number }
+  /** `seen`: as `remove` has it, only while the entry is as this person last saw it. */
+  | { op: "del"; id: string; ifSeq?: number; seen?: true }
   | { op: "arr"; key: string; value: A | null };
 
 export type CollabResult<V> = { ok: true; value: V } | { ok: false; error: CollabError };
@@ -146,8 +147,9 @@ export interface CollabRoom<T, A> {
   remove(id: string, o?: { ifSeq?: number; seen?: true }): Promise<void>;
   arrange(patch: Record<string, A | null>): Promise<void>;
   /** Several ops, applied in order, all-or-nothing on permission. Before settling, report each
-   *  confirmed op by its original index, even if a later request failed. Offline drafts have no receipt. */
-  batch(ops: CollabOp<T, A>[], options?: { onApplied?: (index: number, seq: number) => void }): Promise<void>;
+   *  confirmed op by its original index, even if a later request failed. Offline drafts have no receipt.
+   *  `onRefused` hears of each op the portal did not take, and then none of those is thrown. */
+  batch(ops: CollabOp<T, A>[], options?: { onApplied?: (index: number, seq: number) => void; onRefused?: (index: number, error: Error) => void }): Promise<void>;
   /** One exact update or delete of an existing team entry. No merge, offline draft, retry or restore replay.
    * Re-check eligibility immediately before dispatch. A lost reply does not prove the write was not applied. */
   writeNow?(op: { op: "set"; id: string; value: T; ifSeq: number } | { op: "del"; id: string; ifSeq: number }, current: () => boolean): Promise<number>;
@@ -2492,15 +2494,24 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return wire;
   }
 
-  async function run(ops: CollabOp<T, A>[], onApplied?: (index: number, seq: number) => void): Promise<WireOp[]> {
+  /** What `seen` goes by. It takes the place of my own change that waits, so it is what that one was made from. One I just added goes by what becomes of that. */
+  function asSeen(op: CollabOp<T, A> & { op: "del" }): CollabOp<T, A> {
+    const mine = pending.get(`e:${op.id}`), at = (mine?.op === "set" && durableDrafts.has(mine) ? mine.ifSeq : undefined) ?? liveSeq(doc.entries[op.id]);
+    const del: CollabOp<T, A> = { op: "del", id: op.id, ...(at || mine ? { ifSeq: at } : {}) };
+    if (at || mine) roomRead.add(del);
+    return del;
+  }
+
+  async function run(ops: CollabOp<T, A>[], onApplied?: (index: number, seq: number) => void, onRefused?: (index: number, error: Error) => void): Promise<WireOp[]> {
     const wire = prepare(ops);
     if (!wire.length) return wire;
     try {
       const errors = await commit(wire);
       // Whoever writes their own entry and then looks who was first ("I'll do it") sees everyone that came before them.
       await driver.caughtUp?.();
+      if (onRefused) errors.forEach((e, i) => { if (e) onRefused(i, e); });
       const first = errors.find((e) => e !== null);
-      if (first) throw first;
+      if (first && !onRefused) throw first;
       return wire;
     } finally {
       // settle() assigns a sequence only on acknowledgement. The visible room can already
@@ -2577,13 +2588,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       return write(id, merged.value as T, undefined, current.value);
     },
     async remove(id, o) {
-      const op: CollabOp<T, A> = { op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) };
-      if (o?.seen) {
-        // It takes the place of my own change that waits, so it goes by what that one was made from. Nothing there: it is new, and mine alone.
-        const mine = pending.get(`e:${id}`), at = (mine?.op === "set" && durableDrafts.has(mine) ? mine.ifSeq : undefined) ?? liveSeq(doc.entries[id]);
-        if (at) { op.ifSeq = at; roomRead.add(op); }
-      }
-      await run([op]);
+      const op = { op: "del" as const, id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) };
+      await run([o?.seen ? asSeen(op) : op]);
     },
     async arrange(patch) {
       guardClosed();
@@ -2592,7 +2598,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (!isRecord(patch)) throw new CollabError("collab_invalid", "arrange() takes an object of key → value (null removes a key).");
       await run(Object.entries(patch).map(([key, value]) => ({ op: "arr" as const, key, value: value as A | null })));
     },
-    async batch(ops, options) { await run(ops, options?.onApplied); },
+    async batch(ops, options) { await run(Array.isArray(ops) ? ops.map((o) => (isRecord(o) && o.op === "del" && o.seen ? asSeen(o) : o)) : ops, options?.onApplied, options?.onRefused); },
     async writeNow(op, current) {
       const wire = prepare([op]), change = wire[0];
       if (scope.kind === "personal" || !driver.sendNow || !change || change.op === "arr" ||

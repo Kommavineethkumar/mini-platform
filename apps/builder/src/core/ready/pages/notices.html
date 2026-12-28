@@ -154,7 +154,7 @@ function card(n) {
   const done = named(button("I have read it", asks ? "quiet" : "primary", () => say([[n]], `Read: ${short(n.title)}`), `read ${n.id}`), `I have read it: ${n.title}`);
   more.setAttribute("aria-expanded", String(isOpen));
   const el = make("article", "panel notice", make("div", "top", face(byOf(n)), make("div", "", h, make("p", "sub", line(byOf(n), wrote(n), stays(n)))), fresh ? make("span", "tag new", before ? "Changed" : "New") : n.pin && make("span", "tag", "At the top")),
-    n.words && make("p", "note", n.words), ...answersOf(n, fresh && done), !asks && fresh && done,
+    n.words && make("div", "note", mini.long(n.words)), ...answersOf(n, fresh && done), !asks && fresh && done,
     make("div", "foot", more, !fresh && asks && !isMine(n) && canSay() && !said?.answer && make("span", "", "You have not answered yet"), talkOf(n)), isOpen && whoPart(n));
   el.toggleAttribute("data-new", fresh);
   el.dataset.notice = n.id;

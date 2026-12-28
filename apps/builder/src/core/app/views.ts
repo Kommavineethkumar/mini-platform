@@ -4,6 +4,8 @@
 // Two parts. `viewKeeper` is the page side behind `mini.views(table)`: the person's own views in the app's own storage, the
 // workspace's in a room beside the shared records (sdk/js/src/teamKept.ts). `VIEWS_BLOCK` is what a person sees: the finder
 // (everyday.ts) and the ready-made pages (core/ready/app.txt) put it on the search and filters they already have.
+//
+// What a new record starts from (starts.ts) is kept the same way: `viewKeeper` keeps both, and `NAMED_BLOCK` asks for the name of both.
 
 /** What a list shows: words searched, values picked by field, the order, and what a filter of the app's own is set to. */
 export interface ViewState {
@@ -13,6 +15,8 @@ export interface ViewState {
   also?: unknown;
   /** List, board or calendar (ways.ts); "first" is the way the app opens with. */
   as?: string;
+  /** Of a template (starts.ts), and nothing else of these: what it fills in, by field. */
+  set?: Record<string, unknown>;
   /** Which list of the page it is for, where a page has more than one of the same table. */
   at?: string;
 }
@@ -57,7 +61,7 @@ export interface ViewField { name: string; moved?: readonly { name: string }[]; 
 export const VIEW_LIMITS = { own: 30, name: 40, state: 4000 } as const;
 
 /** Serialised into the page (records.ts): nothing here may come from outside. */
-export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null, fields: (table: string) => readonly ViewField[] = () => []): (table: string) => Views {
+export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { key?: string | null }) => void): void }, local: { getItem(key: string): string | null; setItem(key: string, value: string): void }, limits: { own: number; name: number; state: number }, shared: () => TeamViews | null, workspace: () => string | null, fields: (table: string) => readonly ViewField[] = () => [], word: "view" | "template" = "view"): (table: string) => Views {
   type Kept = { id: string; name: string; state: ViewState };
   type Theirs = Kept & { table: string; by: string; rev: number };
   const subs = new Set<() => void>();
@@ -70,11 +74,17 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
     const name = typeof x.name === "string" ? x.name.trim().slice(0, limits.name) : "";
     const s = (x.state && typeof x.state === "object" ? x.state : {}) as Record<string, unknown>;
     if (typeof id !== "string" || !id || !name) return null;
+    if (word === "template") {
+      // As a field holds it: text, yes or no, a day counted from today, a record of another app.
+      const fits = (x: unknown) => (typeof x === "string" ? x !== "" : typeof x === "boolean" || (!!x && typeof x === "object" && (Number.isInteger((x as { in?: unknown }).in) || typeof (x as { name?: unknown }).name === "string")));
+      return { id, name, state: { set: Object.fromEntries(Object.entries(s.set && typeof s.set === "object" ? s.set : {}).filter((e) => fits(e[1]))) } };
+    }
     const by = Object.entries(s.by && typeof s.by === "object" ? s.by : {}).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "");
     return { id, name, state: { ...(typeof s.q === "string" && s.q ? { q: s.q } : {}), ...(by.length ? { by: Object.fromEntries(by) } : {}), ...(typeof s.sort === "string" ? { sort: s.sort } : {}), ...(s.also !== undefined && s.also !== null ? { also: s.also } : {}), ...(typeof s.as === "string" && /^(first|list|board|month)$/.test(s.as) ? { as: s.as } : {}), ...(typeof s.at === "string" && s.at ? { at: s.at } : {}) } };
   };
 
-  const at = (table: string) => `app:views:${table}`;
+  const kind = word === "view" ? "app:views:" : "app:starts:";
+  const at = (table: string) => kind + table;
   const own = (table: string): Kept[] => {
     try {
       const all: unknown = JSON.parse(local.getItem(at(table)) ?? "[]");
@@ -86,7 +96,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
   const keep = (table: string, all: Kept[]) => local.setItem(at(table), JSON.stringify(all));
   // The app open twice: a view made in the other window is here too.
   win.addEventListener("storage", (e) => {
-    if (!e.key || e.key.startsWith("app:views:")) tell();
+    if (!e.key || e.key.startsWith(kind)) tell();
   });
 
   let from: TeamViews | null = null;
@@ -130,7 +140,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
     return now;
   };
   const free = (name: string, id: string, list: string | undefined, among: readonly Kept[]) => {
-    if (among.some((v) => v.id !== id && v.state.at === list && v.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is a view called "${name}" already.`);
+    if (among.some((v) => v.id !== id && v.state.at === list && v.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is a ${word} called "${name}" already.`);
   };
 
   return (table) => ({
@@ -142,9 +152,9 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
     team: () => (team()?.may() ? workspace() : null),
     async save(view) {
       const name = String(view.name ?? "").replace(/\s+/g, " ").trim().slice(0, limits.name);
-      if (!name) throw new Error("Give the view a name.");
+      if (!name) throw new Error(`Give the ${word} a name.`);
       const state = read("x", { name, state: view.state })?.state ?? {};
-      if (JSON.stringify(state).length > limits.state) throw new Error("This view holds too much to keep.");
+      if (JSON.stringify(state).length > limits.state) throw new Error(`This ${word} holds too much to keep.`);
       const mine = own(table), had = mine.find((v) => v.id === view.id), old = theirs?.find((v) => v.id === view.id);
       const id = had || old ? String(view.id) : `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
       if (view.team) {
@@ -157,7 +167,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
         await ask(all);
       } else {
         free(name, id, state.at, mine);
-        if (!had && mine.length >= limits.own) throw new Error(`There is room for ${limits.own} views of your own. Remove one you do not need.`);
+        if (!had && mine.length >= limits.own) throw new Error(`There is room for ${limits.own} ${word}s of your own. Remove one you do not need.`);
         const now = { id, name, state };
         keep(table, had ? mine.map((v) => (v.id === id ? now : v)) : [...mine, now]);
         const all = team();
@@ -199,8 +209,71 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}",
 );
+const named = JSON.stringify(
+  // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
+  ".mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+);
+
+/**
+ * `miniNamed(o)`: the window that gives a view or a template its name and says who it is for. `one`: the one at hand, which can be removed
+ * there too. `state` is what is kept, or a function that says it when Save is pressed. `words`: what stands under Everyone, under Only me
+ * for one of the team's, and under Only me. `body`: more to choose. `tell(text, undo)`: says what was removed where a message at the foot
+ * of the page would be behind the form. Then `done(id)`, `gone()` and, after Undo, `back(id)`.
+ */
+export const NAMED_BLOCK = r`function miniNamed(o) {
+  miniCss("named", ${named});
+  const { api, one: v } = o, state = () => (typeof o.state === "function" ? o.state() : o.state), n = miniNamed.count = (miniNamed.count || 0) + 1;
+  const d = miniEl("dialog", "dialog mk-view", null, { "aria-labelledby": "mini-named-" + n }), f = miniEl("form"), bar = miniEl("div", "toolbar mk-end"), team = api.team();
+  const name = miniEl("input", "field", null, { required: "", maxlength: 40, autocomplete: "off", "aria-label": "Name" }), label = miniEl("label", "label", "Name"), wrong = miniEl("p", "sub", "", { role: "alert" }), said = [o.said, v && v.by ? "Made by " + v.by : ""].filter(Boolean).join(" · ");
+  const press = (words, run) => {
+    const b = miniEl("button", "button quiet", words, { type: "button" });
+    b.addEventListener("click", run);
+    bar.append(b);
+    return b;
+  };
+  let open = Boolean(v && v.team);
+  name.value = v ? v.name : o.name;
+  label.append(name);
+  f.append(miniEl("h2", "", o.title, { id: "mini-named-" + n }), label);
+  if (o.body) f.append(o.body);
+  if (team) {
+    const who = miniEl("div"), words = ["Only me", "Everyone in " + team], note = miniEl("p", "sub", "", { "aria-live": "polite" });
+    const tell = () => { note.textContent = o.words[open ? 0 : v && v.team ? 1 : 2]; };
+    picker(who, { options: words, value: words[open ? 1 : 0], label: "Who it is for", onPick: (x) => { open = x === words[1]; tell(); } });
+    tell();
+    f.append(who, note);
+  }
+  if (said) f.append(miniEl("p", "sub", said));
+  f.append(wrong, bar);
+  if (v) press("Remove", () => api.remove(v.id).then(() => {
+    d.close();
+    o.gone();
+    const tell = o.tell || undoToast;
+    tell(v.name + " removed", () => api.save({ name: v.name, state: o.was || state(), team: v.team }).then(o.back, (e) => tell(e.message)));
+  }, (e) => { wrong.textContent = e.message; })).classList.add("danger");
+  press("Cancel", () => d.close());
+  const save = miniEl("button", "button primary", "Save", { type: "submit" });
+  bar.append(save);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const now = state();
+    if (typeof now === "string") { wrong.textContent = now; return; }
+    save.disabled = true;
+    api.save({ id: v ? v.id : undefined, name: name.value, state: now, team: open, rev: v ? v.rev : undefined }).then((id) => {
+      d.close();
+      o.done(id);
+    }, (e) => { save.disabled = false; wrong.textContent = e.message; name.focus(); });
+  });
+  d.append(f);
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  name.focus();
+  name.select();
+}`;
+export const NAMED_NEEDS: readonly string[] = ["miniEl", "miniCss", "picker", "undoToast"];
 
 /**
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
@@ -269,54 +342,20 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   };
   const keep = (v, state) => api.save({ id: v.id, name: v.name, state: out(state), team: v.team, rev: v.rev }).then(() => { took = JSON.stringify(state); stood = now(); newer = false; o.draw(); select.focus(); }, (e) => undoToast(e.message));
   const ask = (v) => {
-    const d = miniEl("dialog", "dialog mk-view", null, { "aria-labelledby": "mini-view-title" }), f = miniEl("form"), bar = miniEl("div", "toolbar mk-end"), state = v ? v.state : now(), team = api.team();
-    const name = miniEl("input", "field", null, { required: "", maxlength: 40, autocomplete: "off", "aria-label": "Name" }), label = miniEl("label", "label", "Name"), wrong = miniEl("p", "sub", "", { role: "alert" }), said = [o.words(state), v && v.by ? "Made by " + v.by : ""].filter(Boolean).join(" · ");
-    let open = Boolean(v && v.team);
-    name.value = v ? v.name : o.name ? o.name(state) : "";
-    label.append(name);
-    f.append(miniEl("h2", "", v ? "Edit view" : "Save view", { id: "mini-view-title" }), label);
-    if (team) {
-      const who = miniEl("div"), words = ["Only me", "Everyone in " + team], note = miniEl("p", "sub", "", { "aria-live": "polite" });
-      const tell = () => { note.textContent = open ? "Everyone who can see these records can use this view." : v && v.team ? "It goes away for everyone else." : "Nobody else sees this view."; };
-      picker(who, { options: words, value: words[open ? 1 : 0], label: "Who it is for", onPick: (x) => { open = x === words[1]; tell(); } });
-      tell();
-      f.append(who, note);
-    }
-    if (said) f.append(miniEl("p", "sub", said));
-    f.append(wrong, bar);
-    if (v) bar.append(press("Remove", () => api.remove(v.id).then(() => {
-      d.close();
-      o.clear();
-      hold("");
-      o.draw();
-      undoToast(v.name + " removed", () => api.save({ name: v.name, state: out(v.state), team: v.team }).then((id) => {
+    const state = v ? v.state : now();
+    miniNamed({
+      api, one: v, title: v ? "Edit view" : "Save view", name: o.name ? o.name(state) : "", state: out(state),
+      words: ["Everyone who can see these records can use this view.", "It goes away for everyone else.", "Nobody else sees this view."],
+      said: o.words(state),
+      done: (id) => { hold(id); took = JSON.stringify(state); stood = now(); o.draw(); select.focus(); },
+      gone: () => { o.clear(); hold(""); o.draw(); },
+      back: (id) => {
         hold(id);
         const back = one();
         if (back) take(back);
         o.draw();
-      }, (e) => undoToast(e.message)));
-    }, (e) => { wrong.textContent = e.message; })));
-    if (v) bar.lastChild.classList.add("danger");
-    const save = miniEl("button", "button primary", "Save", { type: "submit" });
-    bar.append(press("Cancel", () => d.close()), save);
-    f.addEventListener("submit", (e) => {
-      e.preventDefault();
-      save.disabled = true;
-      api.save({ id: v ? v.id : undefined, name: name.value, state: out(state), team: open, rev: v ? v.rev : undefined }).then((id) => {
-        hold(id);
-        took = JSON.stringify(state);
-        stood = now();
-        d.close();
-        o.draw();
-        select.focus();
-      }, (e) => { save.disabled = false; wrong.textContent = e.message; name.focus(); });
+      },
     });
-    d.append(f);
-    d.addEventListener("close", () => d.remove());
-    document.body.append(d);
-    d.showModal();
-    name.focus();
-    name.select();
   };
   select.addEventListener("change", () => {
     const v = all().find((x) => x.id === select.value && !x.odd);
@@ -367,4 +406,4 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     },
   };
 }`;
-export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "picker", "undoToast"];
+export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "miniNamed", "undoToast"];

@@ -61,3 +61,16 @@ it("shows a note with its headings and lists, a press beside its links opens it,
   p.el("#notes-list button.open").click();
   await wait(() => expect(p.el("#editor").hasAttribute("open")).toBe(true));
 });
+
+it("draws the longer text of every ready-made page with its headings, lists and links", () => {
+  const plain: string[] = [];
+  for (const [at, page] of Object.entries(import.meta.glob<string>("../src/core/ready/pages/*.html", { eager: true, query: "?raw", import: "default" }))) {
+    const kinds = new Map<string, Set<string>>();
+    for (const [, field, kind] of page.matchAll(/"(\w+)":"(text|long|number|date|yesno)!?"/g)) kinds.set(field, (kinds.get(field) ?? new Set()).add(kind));
+    // A name that is short in another table of the same page can't be told apart here.
+    const long = [...kinds].filter(([, k]) => k.size === 1 && k.has("long")).map(([field]) => field);
+    if (!long.length) continue;
+    for (const [found] of page.matchAll(new RegExp(`make\\("p", "[^"]*", \\w+\\.(?:${long.join("|")})\\)|textContent = \\w+\\.(?:${long.join("|")});`, "g"))) plain.push(`${at.split("/").pop()}: ${found}`);
+  }
+  expect(plain).toEqual([]);
+});

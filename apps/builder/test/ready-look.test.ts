@@ -107,7 +107,7 @@ it("keeps the list beside the open record in a wide window, and closes it again"
   const p = open(spec("desk"), [["tb:requests:r1", rec("r1", { request: "Door lock sticks", status: "New", urgency: "Urgent" })], ["tb:requests:r2", rec("r2", { request: "Lamp is out", status: "New", urgency: "Normal" })]]);
   await wait(() => expect(p.el("#open-list").textContent).toContain("Lamp is out"));
   const main = p.el("main"), row = (id: string) => p.el(`[data-key="open ${id}"]`);
-  Object.defineProperty(main, "clientWidth", { configurable: true, value: 1100 });
+  Object.defineProperty(p.el("body"), "clientWidth", { configurable: true, value: 1100 });
   row("r1").click();
   await wait(() => expect(p.el("#record-name").textContent).toBe("Door lock sticks"));
   expect(main.classList.contains("beside")).toBe(true);
@@ -121,7 +121,7 @@ it("keeps the list beside the open record in a wide window, and closes it again"
   await wait(() => expect(p.el("#record").hidden).toBe(true));
   expect(main.classList.contains("beside")).toBe(false);
   // Without the room, the record takes the place of the list.
-  Object.defineProperty(main, "clientWidth", { configurable: true, value: 600 });
+  Object.defineProperty(p.el("body"), "clientWidth", { configurable: true, value: 600 });
   row("r1").click();
   await wait(() => expect(p.el("#record").hidden).toBe(false));
   expect(p.el("#open").hidden).toBe(true);

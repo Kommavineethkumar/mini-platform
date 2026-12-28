@@ -35,6 +35,7 @@ of the app, and it comes back when the app draws its page again. A preview, the 
    rows that bring nothing. Nothing is saved before this. When a teammate changed something in the meantime, the import stops at this step
    again with what would happen now.
 4. **Undo** takes the whole import back until the app is closed. A field that was changed again since stays, and it says how many.
+   What a teammate changes in the very moment of the import or the Undo stays too; the rest is done, and the line says how many stayed.
    After that it stands in the window under **Brought in before**: how many, by whom and when, with **Take back…**, which first says what
    goes and what stays.
 
