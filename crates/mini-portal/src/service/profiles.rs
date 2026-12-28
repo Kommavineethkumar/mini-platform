@@ -100,8 +100,13 @@ fn room_key(org: &str, ws: &str) -> CollabRoomKey {
     CollabRoomKey { org_id: org.into(), scope_kind: "workspace".into(), scope_id: ws.into(), app_id: APP.into(), room: ROOM.into() }
 }
 
+/// Whether the person belongs to the workspace now: what they said of their hours counts there for as long.
+fn belongs(tx: &mut Tx<'_>, ws: &str, user_id: &str) -> MiniResult<bool> {
+    Ok(tx.scope_member_role(MemberScope::Workspace, ws, user_id)?.is_some())
+}
+
 /// What the rooms of an organisation say of when people are here, newest first for each person, as `user` may know it: from a
-/// workspace they can see, and from a profile wherever it stands.
+/// workspace they can see, and from a profile wherever it stands. Only workspaces the person still belongs to say it.
 fn whens(tx: &mut Tx<'_>, user: &User, org: &str, only: Option<&str>) -> MiniResult<HashMap<String, When>> {
     let mut best: HashMap<String, (i64, When)> = HashMap::new();
     for w in tx.workspaces_for_org(org)? {
@@ -120,7 +125,7 @@ fn whens(tx: &mut Tx<'_>, user: &User, org: &str, only: Option<&str>) -> MiniRes
                 continue;
             }
             let when = When::of(&r.value);
-            if !when.is_empty() && best.get(&r.by_user).is_none_or(|(at, _)| r.at > *at) {
+            if !when.is_empty() && best.get(&r.by_user).is_none_or(|(at, _)| r.at > *at) && belongs(tx, &w.id, &r.by_user)? {
                 best.insert(r.by_user, (r.at, when));
             }
         }
@@ -146,7 +151,7 @@ fn noted_zones(tx: &mut Tx<'_>, user: &User, org: &str, only: Option<&str>) -> M
             if r.tomb || r.ns != "e" || r.key.strip_prefix("zone:") != Some(r.by_user.as_str()) {
                 continue;
             }
-            if best.get(&r.by_user).is_none_or(|(at, _)| r.at > *at) {
+            if best.get(&r.by_user).is_none_or(|(at, _)| r.at > *at) && belongs(tx, &w.id, &r.by_user)? {
                 best.insert(r.by_user.clone(), (r.at, zone.to_owned()));
             }
         }
@@ -159,7 +164,7 @@ fn noted_zones(tx: &mut Tx<'_>, user: &User, org: &str, only: Option<&str>) -> M
 fn writes_in(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<String>> {
     let mut out = Vec::new();
     for w in tx.workspaces_for_org(org)? {
-        if tx.scope_member_role(MemberScope::Workspace, &w.id, &user.id)?.is_some()
+        if belongs(tx, &w.id, &user.id)?
             && perm::can(tx, user, Perm::WriteCollab, &Target::Workspace(w.id.clone()))?
         {
             out.push(w.id);
@@ -204,7 +209,7 @@ pub fn bring_hours(tx: &mut Tx<'_>, ws_id: &str, user_id: &str) -> MiniResult<()
     let mut newest: Option<(i64, When)> = None;
     for other in tx.workspaces_for_org(&w.org_id)? {
         let Some(r) = tx.collab_entry(&room_key(&w.org_id, &other.id), "e", &format!("about-{user_id}"))? else { continue };
-        if !r.tomb && r.by_user == u.id && shared(&r.value) && newest.as_ref().is_none_or(|(at, _)| r.at > *at) {
+        if !r.tomb && r.by_user == u.id && shared(&r.value) && newest.as_ref().is_none_or(|(at, _)| r.at > *at) && belongs(tx, &other.id, &u.id)? {
             newest = Some((r.at, When::of(&r.value)));
         }
     }
