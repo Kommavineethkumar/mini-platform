@@ -595,7 +595,7 @@ export function App() {
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
-  useEffect(() => room?.subscribe("refused", ({ message, words }) => setRefused((was) => ({ message, words: [was?.words, words].filter(Boolean).join("\n\n") }))), [room]);
+  useEffect(() => room?.subscribe?.("refused", ({ message, words }) => setRefused((was) => ({ message, words: [was?.words, words].filter(Boolean).join("\n\n") }))), [room]);
   const timingWatch = useRef<{ room: Room; liveEpoch: number; review?: TimingReview | undefined; edit?: TimingReview | undefined }>();
   const [, invalidateTiming] = useState(0);
   useLayoutEffect(() => {
@@ -2110,8 +2110,8 @@ export function App() {
     if (perWeekday(asked, on, weekStart).length > 1) { await saveNewDays(request, target, asked, on); return; }
     const existing = target.get(request.id);
     if (existing) {
-      if (existing.pending) { await joinFamily(request, target, [request.id]); throw new Error(awaitingSync); }
-      if (eventFingerprint(existing.value) === eventFingerprint(value)) { await joinFamily(request, target, [request.id]); daysAway.added(request.id, value); return; }
+      if (existing.pending) { if (request.after) await joinFamily(request, target, [request.id]); throw new Error(awaitingSync); }
+      if (eventFingerprint(existing.value) === eventFingerprint(value)) { if (request.after) await joinFamily(request, target, [request.id]); daysAway.added(request.id, value); return; }
       throw new Error("This event already exists. Check it in the schedule before changing it.");
     }
     createAttempts.current.set(request, target);
@@ -2121,7 +2121,7 @@ export function App() {
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     keepMind([request.id]);
     // Offline, what it follows waits to be sent just as the event itself does.
-    await joinFamily(request, target, [request.id]);
+    if (request.after) await joinFamily(request, target, [request.id]);
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     remindOffer.made(value);
