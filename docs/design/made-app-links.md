@@ -109,3 +109,13 @@ up when the record is next on show. Asking again does not set the record's own f
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
 key that is left out a record that is gone.
+
+## Team rules and the Agent
+
+- **A rule** hears of a record from the Portal's own message about the room, compares it with what the record was, and runs in the Mini of whoever
+  changed it. It adds with `addRecord` and changes with `setRecord` (`ui/shell/src/state/madeRecords.ts`), so what a table refuses from a
+  person it refuses from a rule. Its writes carry a session of their own, which is how every Mini knows not to start from them
+  ([team-rules.md](team-rules.md)).
+- **The Agent** reads what the workspace has now, for a person who uses the shared records. It changes them with `<ns>.<table>.change-shared.v1`, which the
+  app's page answers, or one Mini opens out of sight, after the person says yes. The plain add and change say so in their description, so the
+  Agent does not ask for an OK to something that will be refused. It is not offered `<ns>.dates.list.v1`: dates are for Schedule and the person.

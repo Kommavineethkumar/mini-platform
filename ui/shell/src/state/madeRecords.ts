@@ -3,18 +3,31 @@
 // room the app itself keeps the record in. It asks for nothing the person could not do in the app: a viewer gets the Portal's no.
 import type { CollabScope, Context } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
+import { commentsRoom, linkEntryOf, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
-import { changesFor, type MadeAction, type MadeTable, madeTables, tableOf } from "@mini/sdk/madeRecords";
-import { api } from "../api/client";
+import { appLine, changesFor, type MadeAction, type MadeTable, madeTables, tableOf } from "@mini/sdk/madeRecords";
+import { api, HostError } from "../api/client";
 import { scopeFor } from "./collabScope";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
+import { STARTER_APPS } from "./starterApps";
 import { workspaceOf } from "./savedSets";
 import { randomWord } from "./starterValues";
 import { contexts, eventTaps } from "./store";
 
 export type SharedTable = MadeTable & { team: string };
 const session = `records-${randomWord(12)}`;
+/** What a team's rule writes says so in the notice every Mini gets of it: seeing it, no rule starts (teamRulesRecords.ts). */
+const BY_RULE = "team-rule-";
+const ruleSession = `${BY_RULE}${randomWord(12)}`;
+export const byRule = (session: unknown): boolean => typeof session === "string" && session.startsWith(BY_RULE);
+/** What this window's rules wrote, for when it is read back without a word of who did it. */
+const ruled = new Set<string>();
+const wroteIt = (app: string, id: string, seq: number): void => { ruled.add(`${app} ${id} ${seq}`); if (ruled.size > 500) for (const k of ruled) { ruled.delete(k); break; } };
+export const ruledHere = (app: string, id: string, seq: number): boolean => ruled.has(`${app} ${id} ${seq}`);
+/** `rule`: a team's rule does it, not the person. */
+export interface Doer { rule?: boolean }
+/** `away`: Mini could not reach the team, so it may still be done later. */
+export type RecordDone = RecordSet & { away?: true };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 let known: Promise<SharedTable[]> | null = null;
@@ -39,17 +52,18 @@ export async function readRecord(scope: CollabScope, table: SharedTable, id: str
   return e && isObj(e.value) ? { ...e, value: e.value } : null;
 }
 
+const LOOK_ONLY = "You can look at this and not change it.";
 const same = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
 /** Change fields of one record. `fields` may come from an app or a teammate's rule: each is held to what the table declares. */
-export async function setRecord(scope: CollabScope, app: string, key: string, fields: RecordFields, expect?: RecordFields): Promise<RecordSet> {
-  const no = (why: string, moved?: true): RecordSet => ({ ok: false, why, ...(moved ? { moved } : {}) });
+export async function setRecord(scope: CollabScope, app: string, key: string, fields: RecordFields, expect?: RecordFields, doer: Doer = {}): Promise<RecordDone> {
+  const no = (why: string, moved?: true): RecordDone => ({ ok: false, why, ...(moved ? { moved } : {}) });
   try {
     const at = await recordAt(app, key);
     if (!at) return no("This app does not share its records with the workspace.");
     const { table, on } = at, emptied = Object.keys(fields).filter((f) => fields[f] === null), rest = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
     const set = Object.keys(rest).length ? changesFor(table, rest) : {};
     if (!set || !emptied.every((f) => f !== table.title && table.fields.some((x) => x.name === f))) return no(`${table.app} has no such field in its ${table.many}.`);
-    if (!scope.capabilities.canWrite) return no("You can look at this and not change it.");
+    if (!scope.capabilities.canWrite) return no(LOOK_ONLY);
     // A teammate may save the same record in between: it is read again, and only what is asked for is set.
     for (let tries = 0; tries < 3; tries++) {
       const now = await readRecord(scope, table, on.id);
@@ -59,14 +73,76 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       if (Object.keys(fields).every((f) => same(now.value[f], fields[f]))) return { ok: true, was };
       const value: Record<string, unknown> = { ...now.value, ...set };
       for (const f of emptied) delete value[f];
-      const r = await writeTeamRoom(scope, table.appId, recordsRoom(table.team, table.table), session, [{ op: "set", id: on.id, value, ifSeq: now.seq }]);
-      if (r?.applied.length) return { ok: true, was };
+      const r = await writeTeamRoom(scope, table.appId, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "set", id: on.id, value, ifSeq: now.seq }]);
+      if (r?.applied[0]) { if (doer.rule) wroteIt(table.appId, on.id, r.applied[0].seq); return { ok: true, was }; }
     }
     return no(`Somebody is changing this ${table.one} right now. Try again.`, true);
   } catch (e) {
-    return no(roomClosed(e) ? "You can look at this and not change it." : "Mini could not reach your team. Try again.");
+    return roomClosed(e) ? no(LOOK_ONLY) : { ...no("Mini could not reach your team. Try again."), away: true };
   }
 }
+
+/** What a field of this kind holds in a record nobody has filled in, as the app's own page writes it. */
+const EMPTY: Record<MadeTable["fields"][number]["type"], unknown> = { text: "", long: "", email: "", url: "", number: null, date: null, datetime: null, link: null, yesno: false, choice: "", list: [] };
+export type RecordAdded = { ok: true; key: string; name: string; seq: number; /** It was there already, by the same id. */ there?: true } | { ok: false; why: string; away?: true };
+/** Add a record as the app's own page does. Each field is held to what the table declares, and one that every record needs has to be given. `id` names it when the same thing may be asked for twice. */
+export async function addRecord(scope: CollabScope, app: string, table: string, fields: RecordFields, doer: Doer & { id?: string } = {}): Promise<RecordAdded> {
+  const no = (why: string): RecordAdded => ({ ok: false, why });
+  try {
+    const t = tableOf(await sharedTables(), app, table) as SharedTable | undefined;
+    if (!t) return no("This app does not share its records with the workspace.");
+    if (scope.kind !== "workspace") return no("These records are not shared here.");
+    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null && v !== "")), set = changesFor(t, given);
+    if (!set) return no(`${t.app} has no such field in its ${t.many}.`);
+    const left = [t.title, ...(t.required ?? [])].find((n) => !(n in set));
+    if (left) return no(`${t.app} needs “${t.fields.find((f) => f.name === left)?.words ?? left}” for a new ${t.one}.`);
+    if (!scope.capabilities.canWrite || !scope.self) return no(LOOK_ONLY);
+    const now = Date.now(), id = doer.id ?? now.toString(36) + randomWord(6);
+    const value = { ...Object.fromEntries(t.fields.map((f) => [f.name, f.type === "choice" ? (f.options?.[0] ?? "") : EMPTY[f.type]])), ...set, createdAt: now, addedBy: scope.self.name, addedById: scope.self.id };
+    const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
+    const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value, ifSeq: 0 }]);
+    if (r?.applied[0]) { if (doer.rule) wroteIt(t.appId, id, r.applied[0].seq); return { ...done, seq: r.applied[0].seq }; }
+    const there = await readRecord(scope, t, id);
+    return there ? { ...done, seq: there.seq, there: true } : no(`${t.app} did not take the ${t.one}.`);
+  } catch (e) {
+    if (roomClosed(e)) return no(LOOK_ONLY);
+    if (e instanceof HostError && isObj(e.detail) && e.detail.code === "collab_too_large") return no("There is no room for more records there.");
+    return { ok: false, why: "Mini could not reach your team. Try again.", away: true };
+  }
+}
+/** Take out a record that was added a moment ago. False when somebody has changed it since, written about it or linked something to it. Throws while the team cannot be reached. */
+export async function dropRecord(scope: CollabScope, app: string, key: string, seq: number, doer: Doer = {}): Promise<boolean> {
+  const at = await recordAt(app, key);
+  if (!at) return false;
+  const { table, on } = at, mine = (t: unknown, id: unknown) => t === on.table && id === on.id;
+  const now = await readRecord(scope, table, on.id);
+  if (!now) return true;
+  const [said, links] = await Promise.all([readTeamRoom(scope, app, commentsRoom(table.team)), readTeamRoom(scope, app, linksRoom(table.team))]);
+  if (now.seq !== seq || said.some((e) => isObj(e.value) && mine(e.value.t, e.value.r)) || links.some((e) => { const l = linkEntryOf(e.id); return mine(l?.table, l?.id); })) return false;
+  return !!(await writeTeamRoom(scope, app, recordsRoom(table.team, table.table), doer.rule ? ruleSession : session, [{ op: "del", id: on.id, ifSeq: seq }]))?.applied.length;
+}
+
+/** The app shows it among what people say about the record: a record has the app's own comments, and no discussion in Mini. Null when it is written, or why not. */
+export async function sayOnRecord(scope: CollabScope, app: string, key: string, text: string): Promise<string | null> {
+  const at = await recordAt(app, key);
+  if (!at) return "This app does not share its records with the workspace.";
+  if (!scope.capabilities.canWrite || !scope.self) return LOOK_ONLY;
+  if (!(await readRecord(scope, at.table, at.on.id))) return `This ${at.table.one} is not there any more.`;
+  const id = `c-${Date.now().toString(36)}-${randomWord(8)}`, by = appLine(scope.self.name, 80);
+  const r = await writeTeamRoom(scope, app, commentsRoom(at.table.team), session, [{ op: "set", id, value: { t: at.on.table, r: at.on.id, text, ...(by ? { by } : {}) }, ifSeq: 0 }]);
+  return r?.applied.length ? null : `${at.table.app} did not take it.`;
+}
+
+/** The record a task on the Board was made from, by what the Board keeps of it. */
+export interface MadeWork { task: string; app: string; key: string; on: RecordAt }
+export function madeWork(e: CoreEntry): MadeWork | null {
+  const v = isObj(e.value) ? e.value : {}, back = isObj(v.back) ? v.back : {}, on = recordOfKey(back.key);
+  return v.t === "work" && v.from === "made" && typeof v.task === "string" && v.task && typeof back.app === "string" && back.app && on ? { task: v.task, app: back.app, key: String(back.key), on } : null;
+}
+export const WORK_ROOM = "board.work";
+/** Those of a task, in the workspace or project its board is of. */
+export const recordsOfTask = async (board: CollabScope, task: string): Promise<MadeWork[]> =>
+  (await readTeamRoom(board, STARTER_APPS.task.id, WORK_ROOM)).flatMap((e) => { const w = madeWork(e); return w?.task === task ? [w] : []; });
 
 /** Only Mini's own apps read and change the records of another app through Mini's window. */
 export const mayUseRecords = (app: { id: string; firstParty?: boolean }): boolean => app.firstParty === true && app.id.startsWith("dev.mini.");

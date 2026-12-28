@@ -9,13 +9,14 @@
 // Never in a circle: each side is changed only while the two do not agree (`agree`), and this window's own change then finds them agreeing.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { type CoreEntry, parseCoreDoc } from "@mini/types/coreRoom";
-import { agree, approvalEntry, columnFor, keptLink, linksRoom, readRecordTask, recordKeyOf, recordOfKey, type RecordAt, type RecordTask, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
+import { agree, approvalEntry, columnFor, keptLink, linksRoom, readRecordTask, recordKeyOf, type RecordAt, type RecordTask, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { recordName } from "@mini/sdk/madeRecords";
 import { api, HostError } from "../api/client";
 import { readTeamRoom, writeTeamRoom } from "./coreRooms";
 import { bareId, eventIn, teamOfRow } from "./itemDiscussions";
 import { membersIn } from "./firstDayStore";
-import { recordAt, recordScope, readRecord, setRecord, type SharedTable, sharedTables } from "./madeRecords";
+import { byRule, type Doer, type MadeWork, madeWork, recordAt, recordScope, readRecord, setRecord, type SharedTable, sharedTables, WORK_ROOM } from "./madeRecords";
 import { placeOf } from "./ruleDraft";
 import type { SharedView } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
@@ -24,7 +25,7 @@ import { randomWord } from "./starterValues";
 import { toast } from "./store";
 import { readTask } from "./teamRulesRun";
 
-const BOARD = STARTER_APPS.task.id, WORK = "board.work";
+const BOARD = STARTER_APPS.task.id, WORK = WORK_ROOM;
 const session = `links-${randomWord(12)}`;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -48,13 +49,6 @@ function forget(ev: MiniEvent): Promise<CoreEntry[]> | null {
     else if (isObj(ev.target) && ev.target.id === `${r.app}/${r.room}` && eventIn(ev, r.scope)) { had = r.entries; rooms.delete(key); }
   }
   return had;
-}
-
-/** The records that tasks of one board were made of. */
-interface MadeWork { task: string; app: string; key: string; on: RecordAt }
-function madeWork(e: CoreEntry): MadeWork | null {
-  const v = isObj(e.value) ? e.value : {}, back = isObj(v.back) ? v.back : {}, on = recordOfKey(back.key);
-  return v.t === "work" && v.from === "made" && str(v.task) && str(back.app) && on ? { task: str(v.task), app: str(back.app), key: str(back.key), on } : null;
 }
 
 // ---------------------------------------------------------------- the entry everyone reads
@@ -108,7 +102,7 @@ async function nextTask(board: CollabScope, w: MadeWork): Promise<void> {
 // ---------------------------------------------------------------- from the Board to the record
 
 /** Answers "gone" for a task that is deleted: nothing goes with it any more. */
-async function follow(board: CollabScope, w: MadeWork, moved: boolean): Promise<"gone" | undefined> {
+async function follow(board: CollabScope, w: MadeWork, moved: boolean, doer: Doer = {}): Promise<"gone" | undefined> {
   const scope = recordScope(board), at = await recordAt(w.app, w.key);
   if (!scope || !at || await goesWithAnother(scope, at, w)) return;
   const task = await taskAt(board, w.task);
@@ -121,7 +115,7 @@ async function follow(board: CollabScope, w: MadeWork, moved: boolean): Promise<
   const cols = await boardOf(board), value = record.value[field.name];
   if (agree(field, cols, value, task.column)) return;
   const next = statusFor(field, cols, task.column);
-  if (next !== null) await setRecord(scope, w.app, w.key, { [field.name]: next });
+  if (next !== null) await setRecord(scope, w.app, w.key, { [field.name]: next }, undefined, doer);
 }
 
 /** What this person did to tasks, until it has come to rest: a drag over a board says so more than once. */
@@ -140,7 +134,9 @@ export function taskHeard(ev: MiniEvent): void {
       const board = teamOfRow({ account: str(e.account), org: str(e.orgId), note: { workspaceId: str(e.workspaceId), projectId: str(e.projectId) || null } as never });
       if (!board?.self) return;
       const mine = (await entriesOf(board, BOARD, WORK)).flatMap((x) => { const w = madeWork(x); return w?.task === id ? [w] : []; });
-      for (const w of mine) if ((await follow(board, w, e.action !== "task.assigned")) === "gone") await nextTask(board, w);
+      // Moved by a team's rule, its record is changed by one too, and starts no other.
+      const doer = { rule: isObj(e.detail) && e.detail.via === RULE_VIA };
+      for (const w of mine) if ((await follow(board, w, e.action !== "task.assigned", doer)) === "gone") await nextTask(board, w);
     })());
   }, settle.ms));
 }
@@ -160,14 +156,14 @@ async function workHeard(ev: MiniEvent, had: Promise<CoreEntry[]> | null): Promi
 // ---------------------------------------------------------------- from the record to the Board
 
 /** The task goes to the column that says what the record says, unless it says so already. */
-async function moveTo(board: CollabScope, w: Pick<MadeWork, "task" | "app" | "key">): Promise<void> {
+async function moveTo(board: CollabScope, w: Pick<MadeWork, "task" | "app" | "key">, doer: Doer = {}): Promise<void> {
   const scope = recordScope(board), at = await recordAt(w.app, w.key), field = at && statusFieldOf(at.table.fields);
   if (!scope || !at || !field) return;
   const [record, task, cols] = await Promise.all([readRecord(scope, at.table, at.on.id), readTask(board.account ?? "", w.task).catch(() => null), boardOf(board)]);
   if (!record || !task || agree(field, cols, record.value[field.name], task.column)) return;
   const column = columnFor(field, cols, record.value[field.name]);
   if (!column || column === task.column) return;
-  try { await api.portal(board.account ?? "", "PATCH", `tasks/${encodeURIComponent(task.id)}`, { column, base: { column: task.column } }); }
+  try { await api.portal(board.account ?? "", "PATCH", `tasks/${encodeURIComponent(task.id)}`, { column, base: { column: task.column }, ...(doer.rule ? { via: RULE_VIA } : {}) }); }
   catch (e) {
     // Moved by somebody else in the same moment: their Mini brings the record along.
     if (e instanceof HostError && e.code === "conflict") return;
@@ -186,9 +182,10 @@ async function recordsHeard(ev: MiniEvent, app: string, team: string, name: stri
   const scope = table && teamOfRow({ account: str(ev.account), org: str(ev.orgId), note: { workspaceId: str(at.workspaceId), projectId: null } as never });
   if (!table || !scope?.self) return;
   const links = await entriesOf(scope, app, linksRoom(team)), task = (id: string) => readRecordTask(links.find((e) => e.id === taskEntry({ table: name, id }))?.value);
+  const doer = { rule: isObj(ev.data) && byRule(ev.data.session) };
   for (const e of doc.entries) {
     const link = task(e.id);
-    if (link) await moveTo(boardWith(scope, link), { task: link.task, app, key: recordKeyOf({ table: name, id: e.id }) });
+    if (link) await moveTo(boardWith(scope, link), { task: link.task, app, key: recordKeyOf({ table: name, id: e.id }) }, doer);
   }
   // The task stays: it is the team's work, and says itself that what it was made of is gone.
   for (const id of doc.gone) if (task(id)) await keepTask(scope, table, { table: name, id }, null);

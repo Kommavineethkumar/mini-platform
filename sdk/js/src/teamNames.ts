@@ -4,17 +4,14 @@
 //
 // It works in any made app without a word in its code: the box is known by the name of the field it is for.
 import { plainName, type TableWords } from "./teamBar";
-
-/** The words in a field's name that say it holds a person who does or did something. */
-const WHO = new Set(["who", "by", "owner", "assignee", "assigned", "responsible", "lead", "reviewer", "approver", "reporter", "author", "teammate", "host"]);
-const wordsOf = (name: string): string[] => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u);
+import { saysWho } from "./whoWords";
 
 type Rows = readonly { table: string; value: Record<string, unknown> }[];
 /** Whether a box for this field takes a teammate's name: its name says so, or one stands in it already. */
 export function asksWho(field: string, words: TableWords | undefined, rows: Rows, people: readonly { name: string }[]): boolean {
   const tables = Object.entries(words ?? {}).filter(([, w]) => w.title !== field && w.fields?.some((f) => f.name === field && f.type === "text"));
   if (!tables.length) return false;
-  if (wordsOf(field).some((w) => WHO.has(w))) return true;
+  if (saysWho(field)) return true;
   const names = new Set(people.map((p) => plainName(p.name)));
   return rows.some((r) => tables.some(([t]) => t === r.table) && names.has(plainName(r.value[field])));
 }

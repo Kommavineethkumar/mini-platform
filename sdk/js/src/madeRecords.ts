@@ -15,6 +15,8 @@ export function keyLabel(key: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+export { saysWho } from "./whoWords";
+
 /** An action as the host lists it. */
 export interface MadeAction { id: string; appId?: unknown; appName?: unknown; sideEffect?: unknown; input?: unknown; output?: unknown }
 export type MadeType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "link" | "email" | "url" | "list";
@@ -30,6 +32,8 @@ export interface MadeTable {
   fields: MadeField[];
   /** The name of the app's team rooms (`<team>.t-<table>`), when it shares its records with the workspace. */
   team?: string;
+  /** The fields a new record cannot be without. */
+  required?: string[];
 }
 
 const TYPES: ReadonlySet<string> = new Set(["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"]);
@@ -50,6 +54,7 @@ const wordsOf = (name: string): string => lower(appLine(keyLabel(name))).replace
 /** Every table another app can start on or work with, by app name. */
 export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
   const out: MadeTable[] = [];
+  const adds = new Map(actions.filter((a) => a.id.endsWith(".add.v1")).map((a) => [`${String(a.appId)} ${a.id}`, isRecord(a.input) && Array.isArray(a.input.required) ? a.input.required : []]));
   for (const a of actions) {
     const m = LIST.exec(a.id), schema = a.output;
     if (!m?.[1] || typeof a.appId !== "string" || a.appId.startsWith("dev.mini.") || a.sideEffect !== "none" || !isRecord(schema)) continue;
@@ -65,7 +70,8 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
       return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}) }];
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}) });
+    const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }
