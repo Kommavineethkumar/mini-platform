@@ -189,7 +189,7 @@ it.skipIf(!hasOlder).each<Version>(["newer", "older"])("somebody follows a recor
   const { be, records, end } = await desk(portal);
   as.actions = [LIST]; as.settings = {};
   try {
-    const { madeOf } = await import("./inboxAppsLogic"), { follow, follows, recordRows, wireFollows } = await import("./recordFollows"), { NO_FOLLOWS } = await import("./recordFollowLogic"), { wireMade } = await import("./inboxAppsAll"), { eventTaps } = await import("./store"), { readAnew } = await import("./sameRead");
+    const { madeOf } = await import("./inboxLogic"), { follow, follows, recordRows, wireFollows } = await import("./recordFollows"), { NO_FOLLOWS } = await import("./recordFollowLogic"), { wireMade } = await import("./inboxAppsAll"), { eventTaps } = await import("./store"), { readAnew } = await import("./sameRead");
     const rows = records.store("requests"), first = { what: "New chairs", status: "New" };
     await rows.set("r-1", first as never);
     const scope = await be("Cleo"), news = () => { readAnew(); for (const f of eventTaps) f({ type: "apps.changed" } as never); }, item = { scope, appId: APP, key: "record:requests:r-1", title: "New chairs" };
