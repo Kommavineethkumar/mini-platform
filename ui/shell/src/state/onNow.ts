@@ -6,6 +6,7 @@ import { oneLine } from "@mini/types/oneLine";
 import { ago } from "@mini/kit";
 import { STARTER_APPS } from "./starterApps";
 import { dayFromKey } from "./starterSets";
+import { agoWords } from "./teamActivityLogic";
 
 /** A thing nobody has touched for this long is not what somebody is on now. */
 export const LATELY_MS = 14 * 864e5;
@@ -60,7 +61,7 @@ export function onNow(tasks: readonly TeamTask[], changes: readonly Change[], ca
   for (const t of mine.filter((x) => !x.begun).sort(soonest)) task(t, "has");
   return out;
 }
-const inline = (at: number, now: number): string => ago(at, now).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+const inline = (at: number, now: number): string => agoWords(ago(at, now));
 
 /** One line for a person: "Working on “Final copy”". `told`: what stands beside it already, which is not said twice. */
 export function workLine(work: readonly Work[] | undefined, now: number, told: ReadonlySet<string> = new Set()): string {

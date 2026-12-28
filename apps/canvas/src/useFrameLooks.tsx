@@ -6,7 +6,7 @@
 // themselves. A line that did not go is said on the card, with a button that sends it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { isCollabPermissionError, type MiniCollab } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
 import {
@@ -17,7 +17,7 @@ import type { FrameState } from "./frameStands";
 import { AskForLook, LookCard } from "./LookCard";
 import type { ShapeId } from "./model";
 import type { CanvasChat } from "./panelHooks";
-import { besideBoard } from "./teamBoards";
+import { useBesideRoom } from "./useBesideRoom";
 import type { Asks } from "./useAsks";
 
 /** The clocks of two people may differ by this much before a line that is not in the chat counts as not sent. */
@@ -53,19 +53,6 @@ export interface FrameLooks {
   frameOf(clientId: string | undefined): ShapeId | undefined;
 }
 
-type Room = CollabRoom<LookValue, never>;
-function useLooksRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): Room | null {
-  const [state, setState] = useState<{ canvas: CanvasRoom; room: Room } | null>(null);
-  useEffect(() => {
-    if (!collab || !canvas) return;
-    let live = true, opened: Room | null = null;
-    collab.room<LookValue, never>(besideBoard(LOOKS_ROOM, canvas.name), { validate: lookProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
-      if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
-    }, () => { /* the marks work without it */ });
-    return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return state?.canvas === canvas ? state.room : null;
-}
 
 export function useFrameLooks(o: {
   collab: MiniCollab | undefined; room: CanvasRoom | null; host: LooksHost | undefined; canEdit: boolean;
@@ -80,7 +67,7 @@ export function useFrameLooks(o: {
   const { host, room: canvas } = o, team = !!host && !!canvas && canvas.scope.kind !== "personal";
   const h = useRef(o);
   h.current = o;
-  const room = useLooksRoom(team ? o.collab : undefined, canvas), state = useCollabRoom<LookValue, never>(room);
+  const room = useBesideRoom<LookValue>(team ? o.collab : undefined, canvas, LOOKS_ROOM, lookProblem), state = useCollabRoom<LookValue, never>(room);
   const live = !!room && state.room === room && (state.status === "live" || state.status === "offline");
   const entries = (live ? state.entries : []) as unknown as readonly LookEntry[], chat = host?.chat, items = chat?.items;
   const self: Person = { id: canvas?.scope.self?.id ?? "me", name: canvas?.scope.self?.name ?? "" };
@@ -165,14 +152,30 @@ export function useFrameLooks(o: {
   };
 
   // ---- answering
+  const tellAnswer = async (r: Round, note: string, says: Says, line: string): Promise<Person | null> => {
+    const to = tellsOf(r, self.id);
+    return to && (await send(note, answerNotice({ to: to.id, frame: h.current.nameOf(r.frame), board: h.current.host?.board ?? "team", says, line }))) ? to : null;
+  };
+  /** What this person answered without a connection: whoever asked is told once the room has it. */
+  const kept = useRef(new Map<string, { frame: ShapeId; note: string; says: Says; line: string }>());
+  useEffect(() => {
+    if (!canTell || state.status !== "live") return;
+    for (const [id, k] of [...kept.current]) {
+      const e = entries.find((x) => x.id === id), r = all.get(k.frame);
+      if (e?.pending) continue;
+      kept.current.delete(id);
+      if (r && (e?.value as { note?: unknown } | undefined)?.note === k.note) void tellAnswer(r, k.note, k.says, k.line).then((to) => { if (to) h.current.host?.tell(`Your answer went out, and ${to.name} was told.`); });
+    }
+  }, [entries, all, canTell, state.status]);
   const answer = async (r: Round, says: Says | null, line: string): Promise<boolean> => {
     if (!room) return false;
     const at = h.current, id = answerId(self.id, r.frame), print = at.print(r.frame), note = crypto.randomUUID();
     if (says && !print) return false;
+    kept.current.delete(id);
     try {
       if (says && print) {
         const saved = await room.update(id, answerValue(self, says, line, print, note));
-        if (saved.pending) { h.current.host?.tell("Your answer is kept, and goes out when you are back online."); return true; }
+        if (saved.pending) { kept.current.set(id, { frame: r.frame, note, says, line }); h.current.host?.tell("Your answer is kept, and goes out when you are back online."); return true; }
       } else {
         // Said once more from the inbox before, that does not come back in its place: it was all taken back.
         const had = room.get(id), told = (had?.value as { note?: unknown } | undefined)?.note;
@@ -182,17 +185,16 @@ export function useFrameLooks(o: {
     // Taking an answer back calls nobody.
     if (!says) return true;
     at.did(says === "good" ? "said a frame looks good" : "said a frame needs changes");
-    const to = tellsOf(r, self.id);
-    if (!to) return true;
-    const told = await send(note, answerNotice({ to: to.id, frame: at.nameOf(r.frame), board: at.host?.board ?? "team", says, line }));
-    h.current.host?.tell(told ? `${to.name} was told.` : "Your answer is on the board.");
+    if (!tellsOf(r, self.id)) return true;
+    const told = await tellAnswer(r, note, says, line);
+    h.current.host?.tell(told ? `${told.name} was told.` : "Your answer is on the board.");
     return true;
   };
 
   const [asking, setAsking] = useState<{ frame: ShapeId; canvas: CanvasRoom | null } | null>(null);
   /** What is being typed about a frame, kept while its card is closed. */
   const drafts = useRef(new Map<ShapeId, string>());
-  useEffect(() => { drafts.current.clear(); sent.current.clear(); meant.current.clear(); }, [room]);
+  useEffect(() => { drafts.current.clear(); sent.current.clear(); meant.current.clear(); kept.current.clear(); }, [room]);
   const canAsk = !!live && o.canEdit && !state.readOnly && !!host?.asks && !!canTell;
   if (!team || !host || !live) return null;
   return {

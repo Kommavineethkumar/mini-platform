@@ -130,7 +130,9 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
    */
   miniMoved: r`function miniMoved(s, m) {
   const find = () => document.querySelector("[data-mini-toast]"), had = find(), run = m.key && s.run && s.run.id === m.id && s.run.el === had && had ? s.run : null;
-  const back = m.go(), now = find(), on = document.activeElement;
+  let back;
+  try { back = m.go(); } catch (e) { if (!e || !e.check) throw e; s.run = null; return undoToast(e.message); }
+  const now = find(), on = document.activeElement;
   if (m.key && on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   s.run = null;
   if ((now && now !== had) || m.stays()) return;
@@ -143,7 +145,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden]{display:none}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-lot .mk-file,.mk-lot .mk-drop{min-height:52px}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-draft[hidden]{display:none}.mk-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 6px 6px 12px;border-radius:var(--radius,8px);background:var(--accent-soft);color:var(--text);font-size:13px}.mk-draft .button{min-height:32px;padding:0 10px;font-size:13px}.mk-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -159,19 +161,21 @@ const css = {
 export const BLOCKS: Readonly<Record<string, string>> = {
   fields: r`function fields(el, tableName, values, skip) {
   miniCss("fields", ${css.fields});
-  const host = typeof mini === "undefined" ? null : mini, from = values || {}, all = [];
+  const host = typeof mini === "undefined" ? null : mini, all = [];
   const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {};
   const find = (n) => spec[Object.keys(spec).find((k) => k.toLowerCase() === String(n).trim().toLowerCase())];
   const words = (n) => n.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().trim();
   const t = find(tableName);
   if (!t) throw new Error('This app has no table called "' + tableName + '".');
+  const table = host && host.table ? host.table(tableName) : {}, given = values || {}, id = given.id, from = !id && table.start ? table.start(given) : given;
+  const draft = host && host.draft ? host.draft(tableName, id, given) : null;
   let box = [...el.children].find((n) => n.hasAttribute("data-mini-fields"));
   if (!box) el.prepend(box = miniEl("div", "form-grid whole", null, { "data-mini-fields": "" }));
   const form = el.closest("form"), foot = miniEl("p", "form-error whole", "", { role: "alert" }), nodes = [];
   if (form) form.noValidate = true;
   foot.hidden = true;
   const mark = (f, message) => {
-    f.err.textContent = message;
+    if (f.err.textContent !== message) f.err.textContent = message;
     f.err.hidden = !message;
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
   };
@@ -182,9 +186,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
-    const id = "mini-field-" + fields.count, f = { name, label, type, had, file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
+    const id = "mini-field-" + fields.count, rule = (table.limits && table.limits[name]) || {}, f = { name, label, type, had, file: many ? [].concat(had || []) : had || null, far: Boolean(far && far.pick) };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
-    const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
+    const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, min: rule.min, max: rule.max, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
     let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : type === "record" ? had.name : String(had);
     if (pick) {
       let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, o]);
@@ -199,7 +203,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (type === "yesno") input.checked = had === true; else if (type !== "file" && !f.far) input.value = type === "datetime" ? value.slice(0, 16) : value;
     f.raw = () => type === "yesno" ? input.checked : type === "file" || f.far ? f.file : input.value;
     f.was = f.raw();
-    f.err = miniEl("span", "form-error", "", { id: id + "-e" });
+    f.set = (v) => { if (type === "yesno") input.checked = v === true; else if (type === "file" || f.far) { f.file = v; f.paint(); } else input.value = v; };
+    f.err = miniEl("span", "form-error", "", { id: id + "-e", "aria-live": "polite" });
     f.err.hidden = true;
     const text = label.charAt(0).toUpperCase() + label.slice(1);
     const row = miniEl("div", "label" + (type === "long" ? " whole" : many ? " whole mk-lot" : type === "yesno" ? " mk-yes" : ""));
@@ -225,6 +230,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
           paint();
           input.dispatchEvent(new Event("change", { bubbles: true }));
         });
+        f.paint = paint;
         paint();
       }
       if (type !== "file") row.append(input);
@@ -244,7 +250,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
             const line = miniEl("div", "mk-file"), what = miniEl("span", "grow"), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + (many ? "file " + k.name : label) });
             what.append(miniFile(k, true, many ? kept : undefined));
             off.hidden = Boolean(f.busy);
-            off.addEventListener("click", () => { mark(f, ""); set(list().filter((o) => o !== k)); said.textContent = k.name + " removed"; paint(); input.focus(); });
+            off.addEventListener("click", () => { mark(f, ""); set(list().filter((o) => o !== k)); said.textContent = k.name + " removed"; paint(); keep(); input.focus(); });
             line.append(what, off);
             return line;
           }));
@@ -265,7 +271,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
           f.busy = "";
           paint();
           if (why) mark(f, why);
+          keep();
         };
+        f.paint = paint;
         input.addEventListener("change", () => { const chosen = [...input.files]; input.value = ""; take(chosen); });
         const over = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); row.classList.toggle("mk-over", e.type === "dragover"); };
         row.addEventListener("dragover", over);
@@ -277,43 +285,124 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       }
       row.append(f.err);
     }
-    input.addEventListener("input", () => mark(f, ""));
+    if (type === "url") input.addEventListener("change", () => { if (/^[^\s:\/@]+\.[^\s:\/@]{2,}(\/\S*)?$/.test(input.value.trim())) input.value = "https://" + input.value.trim(); });
+    const typed = () => {
+      f.typed = true;
+      f.said = "";
+      keep();
+      if (f.err.textContent || ((type === "text" || type === "long") && input.value.length > 400)) look();
+    };
+    input.addEventListener("input", typed);
+    input.addEventListener("change", typed);
+    if (type !== "file") input.addEventListener("focusout", () => { if (f.typed) later(look); });
     all.push(f);
     nodes.push(row);
   }
+  const half = (f) => /^date/.test(f.type) && f.input.validity && f.input.validity.badInput;
+  const asked = () => {
+    const out = {};
+    for (const f of all) {
+      const v = f.raw();
+      if (f.type === "file" || f.type === "yesno" || f.far) out[f.name] = v;
+      else if (v === f.was && f.had !== undefined && !half(f)) out[f.name] = f.had;
+      else if (f.type === "number") out[f.name] = v !== "" ? Number(v) : f.input.validity && f.input.validity.badInput ? NaN : null;
+      else if (f.type === "list") out[f.name] = v.split(/[,\n]/).map((i) => i.trim()).filter(Boolean);
+      else out[f.name] = half(f) ? "unfinished" : v.trim() === "" ? null : v;
+    }
+    return out;
+  };
+  const wrong = () => {
+    const out = table.check ? { ...table.check(asked(), id) } : {};
+    for (const f of all) if (half(f)) out[f.name] = "Finish the " + f.label + ", or clear it.";
+    return out;
+  };
+  const look = () => {
+    const no = wrong();
+    for (const f of all) if (f.typed || f.err.textContent) mark(f, no[f.name] || f.said || "");
+    if (!foot.hidden && !all.some((f) => f.err.textContent)) foot.hidden = true;
+  };
+  const later = (fn) => {
+    if (!fields.down) { fn(); return; }
+    document.addEventListener("pointerup", () => setTimeout(() => { if (box.isConnected) fn(); }, 60), { once: true, capture: true });
+  };
+  if (!fields.heard) {
+    fields.heard = true;
+    document.addEventListener("pointerdown", () => { fields.down = true; }, true);
+    for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { fields.down = false; }, true);
+  }
+  const keep = () => {
+    const shut = el.closest("dialog");
+    if (!draft || (shut && !shut.open)) return;
+    const v = {}, w = {};
+    for (const f of all) if (JSON.stringify(f.raw()) !== JSON.stringify(f.was)) { v[f.name] = f.raw(); w[f.name] = f.was; }
+    if (Object.keys(v).length) draft.keep(v, w); else draft.drop();
+  };
+  const back = miniEl("div", "whole mk-draft", null, { role: "status" });
+  back.hidden = true;
+  const bring = (v, w, at) => {
+    for (const f of all) {
+      if (!(f.name in v)) continue;
+      const now = f.raw(), moved = f.name in w && JSON.stringify(w[f.name]) !== JSON.stringify(f.was) && JSON.stringify(v[f.name]) !== JSON.stringify(f.was);
+      f.set(v[f.name]);
+      if (f.input.tagName === "SELECT" && f.input.value !== v[f.name]) f.set(now);
+      if (moved) f.err.after(f.note = miniEl("span", "sub", "Changed meanwhile" + (f.type === "yesno" || f.type === "link" ? "" : f.type === "file" || f.far ? (f.was && f.was.name ? " to " + '"' + f.was.name + '"' : "") : f.was ? " to " + '"' + String(f.was).slice(0, 80) + '"' : ". It is empty there") + ". Saving puts yours back."));
+      f.typed = true;
+    }
+    if (!all.some((f) => JSON.stringify(f.raw()) !== JSON.stringify(f.was))) { draft.drop(); return; }
+    const day = new Date(at), ago = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(at).setHours(12, 0, 0, 0)) / 864e5), time = day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const off = miniEl("button", "button quiet", "Start over", { type: "button" });
+    back.hidden = false;
+    back.replaceChildren(miniEl("span", "", "Your draft from " + (ago < 1 ? time : ago < 2 ? "yesterday, " + time : day.toLocaleDateString([], { day: "numeric", month: "long" })) + " is back. Only you see it."), off);
+    off.addEventListener("click", () => {
+      const had = {}, undo = miniEl("button", "button quiet", "Undo", { type: "button" });
+      for (const f of all) {
+        if (f.raw() !== f.was) had[f.name] = f.raw();
+        f.set(f.was);
+        f.typed = false;
+        if (f.note) f.note.remove();
+        mark(f, "");
+      }
+      foot.hidden = true;
+      draft.drop();
+      back.replaceChildren(miniEl("span", "", "The draft is gone."), undo);
+      undo.addEventListener("click", () => { bring(had, {}, at); keep(); all[0].input.focus(); });
+      undo.focus();
+    });
+  };
   box.classList.toggle("mk-many", nodes.length > 5);
-  miniKeep(el, () => box.replaceChildren(...nodes, foot));
+  miniKeep(el, () => box.replaceChildren(back, ...nodes, foot));
+  if (draft && draft.kept) bring(draft.kept.v, draft.kept.w, draft.kept.at);
   return {
     read: () => {
-      const out = {};
-      for (const f of all) {
-        if (f.busy) throw new Error("Wait a moment: the " + f.label + " is still being added.");
-        const v = f.raw();
-        if (f.type === "file" || f.type === "yesno" || f.far) out[f.name] = v;
-        else if (v === f.was && f.had !== undefined) out[f.name] = f.had;
-        else if (f.type === "number") out[f.name] = v !== "" ? Number(v) : f.input.validity && f.input.validity.badInput ? NaN : null;
-        else if (f.type === "list") out[f.name] = v.split(/[,\n]/).map((i) => i.trim()).filter(Boolean);
-        else out[f.name] = v.trim() === "" ? null : v;
-      }
-      return out;
+      const slow = all.find((f) => f.busy);
+      if (slow) throw new Error("Wait a moment: the " + slow.label + " is still being added.");
+      if (draft) draft.given(true);
+      return asked();
     },
     focus: () => { if (all[0]) all[0].input.focus(); },
-    dirty: () => all.some((f) => f.busy || f.raw() !== f.was),
+    dirty: () => all.some((f) => f.busy || JSON.stringify(f.raw()) !== JSON.stringify(f.was)),
+    drop: () => { if (draft) draft.drop(); },
+    keep,
+    drafts: Boolean(draft),
     error: (message) => {
-      for (const f of all) mark(f, "");
+      if (draft) draft.given(false);
+      for (const f of all) { f.said = ""; mark(f, ""); }
       const text = message ? String(message.message || message) : "";
       const flat = (v) => " " + v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ", line = flat(text.replace(/"[^"]*"/g, " "));
       let to = null, at = Infinity;
-      for (const f of all) {
+      const no = message ? wrong() : {}, bad = all.filter((f) => no[f.name]);
+      for (const f of bad) mark(f, no[f.name]);
+      if (!bad.some((f) => no[f.name] === text)) for (const f of all) {
         const i = line.indexOf(flat(f.label));
         if (i >= 0 && (i < at || (i === at && f.label.length > to.label.length))) { to = f; at = i; }
       }
-      foot.textContent = to ? "" : text;
-      foot.hidden = Boolean(to) || !text;
-      if (to) {
-        mark(to, text);
-        to.input.focus();
-        to.input.closest(".label").scrollIntoView({ block: "nearest" });
+      if (to && !no[to.name]) { to.said = text; mark(to, text); bad.push(to); }
+      const alone = text && !to && !bad.some((f) => half(f) || no[f.name] === text), first = all.find((f) => bad.includes(f));
+      foot.textContent = alone ? text : bad.length > 1 ? "Look at the " + bad.length + " fields marked above." : "";
+      foot.hidden = !foot.textContent;
+      if (first) {
+        first.input.focus();
+        first.input.closest(".label").scrollIntoView({ block: "nearest" });
       }
     },
   };
@@ -323,7 +412,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const first = !el.miniBoard, s = el.miniBoard = el.miniBoard || {}, records = options.records || [];
   const inLane = (x) => String(x[options.by] === null || x[options.by] === undefined ? "" : x[options.by]);
   const name = (x) => String((options.title ? options.title(x) : x.title || x.name) || "Untitled");
-  const columns = (options.columns || []).map(String), lanes = [...new Set([...columns, ...records.map(inLane)])];
+  const columns = (options.columns || []).map(String), byLane = new Map();
+  for (const x of records) {
+    const lane = inLane(x), had = byLane.get(lane);
+    if (had) had.push(x); else byLane.set(lane, [x]);
+  }
+  const lanes = [...new Set([...columns, ...byLane.keys()])];
+  s.most = s.most || {};
   const fixed = (x) => !options.onMove || Boolean(options.fixed && options.fixed(x));
   s.columns = columns;
   s.records = records;
@@ -331,14 +426,18 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const x = records.find((v) => String(v.id) === id), from = x && x[options.by];
     if (!x || fixed(x) || to === undefined || inLane(x) === to) return;
     const stays = () => s.records !== records && s.records.some((v) => String(v.id) === id && inLane(v) !== to);
+    s.moved = id;
     miniMoved(s, { id, key, stays, text: name(x) + " moved to " + to, go: () => options.onMove(x.id, to), undo: () => options.onMove(x.id, from) });
   };
   el.classList.add("lanes", "mk-lanes");
   miniKeep(el, () => el.replaceChildren(...lanes.map((lane) => {
-    const mine = records.filter((x) => inLane(x) === lane), title = lane || "Not set";
+    const mine = byLane.get(lane) || [], title = lane || "Not set";
     const part = miniEl("section", "lane", null, { "aria-label": title + ", " + mine.length, "data-lane": lane }), head = miniEl("header", "mk-top"), list = miniEl("ul", "list");
     head.append(miniEl("h2", "", title), miniEl("span", "tag", mine.length));
-    for (const x of mine) {
+    // A long lane is drawn a part at a time: every card is drawn again at each change.
+    const most = s.most[lane] || 50, moved = mine.length > most ? mine.findIndex((x) => String(x.id) === s.moved) : -1;
+    const some = mine.slice(0, most).concat(moved >= most ? [mine[moved]] : []), left = mine.length - some.length;
+    for (const x of some) {
       const id = String(x.id), moves = !fixed(x), li = miniEl("li", "tile mk-card", null, { "data-id": id, "data-move": moves ? "" : null }), foot = miniEl("div", "mk-foot"), sub = options.sub ? options.sub(x) : "";
       const open = options.onOpen ? miniEl("button", "mk-open", name(x), { type: "button", "data-k": "o:" + id, "aria-keyshortcuts": moves ? "[ ] Alt+ArrowLeft Alt+ArrowRight" : null }) : miniEl("span", "mk-open", name(x));
       if (options.onOpen) open.addEventListener("click", () => options.onOpen(x.id));
@@ -355,6 +454,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       list.append(li);
     }
     part.append(head, mine.length ? list : miniEl("p", "sub", options.empty || "Nothing here"));
+    if (left > 0) {
+      const more = miniEl("button", "button quiet", "Show " + Math.min(left, 50) + " more of " + left, { type: "button", "data-k": "more:" + lane });
+      more.addEventListener("click", () => { s.most[lane] = most + 50; board(el, options); });
+      part.append(more);
+    }
     return part;
   })));
   if (!first) return;
@@ -455,10 +559,14 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const from = add(first, -((date(first).getDay() - starts + 7) % 7)), last = add(add(first, 32).slice(0, 7) + "-01", -1), days = s.days = new Map();
     let until = from;
     while (until <= last) until = add(until, 7);
-    for (const x of [...records].sort((a, b) => String(a[field]).localeCompare(String(b[field])))) {
+    const inMonth = records.filter((x) => { const v = x[field]; return v && (!/^\d{4}-\d\d-\d\d/.test(v) || (v < until && (options.end || v >= from))); });
+    for (const x of inMonth.sort((a, b) => String(a[field]).localeCompare(String(b[field])))) {
       const a = miniDay(x[field]), b = options.end ? miniDay(x[options.end]) : "";
       if (!a) continue;
-      for (let k = a < from ? from : a; k < until && k <= (b > a ? b : a); k = add(k, 1)) days.set(k, [...(days.get(k) || []), x]);
+      for (let k = a < from ? from : a; k < until && k <= (b > a ? b : a); k = add(k, 1)) {
+        const had = days.get(k);
+        if (had) had.push(x); else days.set(k, [x]);
+      }
     }
     const bar = miniEl("div", "toolbar mk-bar"), jump = (label, n, path) => {
       const b = miniEl("button", "button icon mk-turn", null, { type: "button", "aria-label": label, "data-k": label }), v = miniEl("svg", "", null, { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -749,6 +857,96 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   if (seen[v.id]) show(seen[v.id]); else host.fileUrl(v).then(show, () => undefined);
   return el;
 }`,
+  /** A date or a number as this computer writes it. Each way of writing one is made once: with thousands of records, making it is the slow part. */
+  written: r`function written(value, how) {
+  if (isNaN(value)) return String(value);
+  // The person may pick another language or place while the app is open.
+  if (written.home !== window.miniHome) { written.home = window.miniHome; written.ways = null; }
+  const ways = written.ways = written.ways || {}, key = typeof value + JSON.stringify(how);
+  return (ways[key] = ways[key] || (typeof value === "number" ? new Intl.NumberFormat(undefined, how) : new Intl.DateTimeFormat(undefined, how))).format(value);
+}`,
+  /** What is read while a page is drawn, read once: `whileRead(draw)`, and in it `once(key, read)`. Outside a drawing it is read each time. */
+  readsOnce: r`function readsOnce() {
+  let seen = null;
+  return {
+    once: (key, read) => {
+      if (!seen) return read();
+      if (!seen.has(key)) seen.set(key, read());
+      return seen.get(key);
+    },
+    whileRead: (work) => {
+      seen = new Map();
+      try { work(); } finally { seen = null; }
+    },
+  };
+}`,
+  /** The kinds of money apps offer, and that of where the person is. */
+  placeMoney: r`function placeMoney() {
+  const all = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
+  return { all: Object.values(all), here: all[window.miniHome?.country || (navigator.language || "").slice(-2)] || "USD" };
+}`,
+  /** Gives an element the colour of a word that has one, or, without `known`, of a name. */
+  tintsBy: r`function tintsBy(hues) {
+  return (el, words, known) => {
+    const has = Object.hasOwn(hues, words);
+    if (known && !has) return el;
+    const hue = has ? hues[words] : ([...String(words)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % 12) * 30;
+    el.classList.add("tint");
+    el.style.setProperty("--hue", hue ?? 0);
+    if (hue === null) el.style.setProperty("--chroma", 0);
+    return el;
+  };
+}`,
+  /** How far along something is: a share from 0 to 1, drawn as a line. */
+  shareBar: r`function shareBar(share) {
+  const part = Math.round(Math.max(0, Math.min(1, share)) * 100), el = miniEl("span", "bar-track", "", { role: "img", "aria-label": part + "% done" });
+  el.append(miniEl("i"));
+  el.firstChild.style.width = part + "%";
+  return el;
+}`,
+  /** A person's initials in a round mark. Everyone keeps one colour, also when only their first name was typed. */
+  faceOf: r`function faceOf(name, mine) {
+  const words = (name || "").trim().split(/\s+/), el = miniEl("span", "face", name ? words.map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "?", { "aria-hidden": "true" });
+  el.toggleAttribute("data-me", !!mine);
+  el.toggleAttribute("data-none", !name);
+  el.style.setProperty("--hue", [...words[0].toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 200));
+  return el;
+}`,
+  /** A row of tabs, each with the view it opens in data-view: pressed, or gone through with the arrow keys. */
+  tabsBy: r`function tabsBy(tabs, show) {
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => show(tab.dataset.view));
+    tab.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: tabs.length - 1, ArrowRight: 1 }[e.key];
+      if (!step) return;
+      const next = tabs[(i + step) % tabs.length];
+      show(next.dataset.view);
+      next.focus();
+    });
+  });
+}`,
+  /** Long lists drawn a hundred at a time: `const upTo = inParts(redraw)`, then `list.replaceChildren(...upTo("people", all, row))`. The button for more ends the list. */
+  inParts: r`function inParts(again) {
+  const drawn = {};
+  return (key, all, draw) => {
+    const left = all.length - (drawn[key] = drawn[key] || 100), parts = all.slice(0, drawn[key]).flatMap((x) => draw(x));
+    if (left <= 0) return parts;
+    const item = miniEl(parts[0].tagName === "LI" ? "li" : "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
+    more.addEventListener("click", () => { drawn[key] += 100; again(); });
+    item.append(more);
+    return [...parts, item];
+  };
+}`,
+  /** Records by what `of` says of each, in the order they come: a Map from that to its records. */
+  partsBy: r`function partsBy(records, of) {
+  const out = new Map();
+  for (const one of records) {
+    const key = of(one), some = out.get(key);
+    if (some) some.push(one);
+    else out.set(key, [one]);
+  }
+  return out;
+}`,
   tableFields: r`function tableFields(name, say) {
   const all = tableFields.all = tableFields.all || {}, had = all[name];
   if (had) return had;
@@ -811,6 +1009,9 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl", "miniFile"],
   savedViews: VIEWS_NEEDS,
+  shareBar: ["miniEl"],
+  inParts: ["miniEl"],
+  faceOf: ["miniEl"],
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

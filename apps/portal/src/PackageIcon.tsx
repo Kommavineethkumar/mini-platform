@@ -8,16 +8,16 @@ import { avatarLook, initialsOf } from "./avatar";
 const asImage = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 
 /** Where an app's picture can come from, best first. The host answers for an app it does not know with a plain grey box,
- *  so it is asked only about Mini's own apps. An icon drawn in the text colour (`currentColor`) is a mask, not a picture. */
-export function packageIconSource(id: string, svg: string | null | undefined): { kind: "image" | "mask"; src: string } | { kind: "letter" } {
+ *  so it is asked only about Mini's own apps, and about one that is known to be installed here (`here`). An icon drawn in the text colour (`currentColor`) is a mask, not a picture. */
+export function packageIconSource(id: string, svg: string | null | undefined, here = false): { kind: "image" | "mask"; src: string } | { kind: "letter" } {
   const markup = typeof svg === "string" && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(svg) ? svg : "";
   if (markup) return { kind: /currentColor/i.test(markup) ? "mask" : "image", src: asImage(markup) };
-  if (/^dev\.mini\.[a-z0-9-]+$/.test(id)) return { kind: "image", src: `/api/v1/apps/${id}/icon` };
+  if (/^dev\.mini\.[a-z0-9-]+$/.test(id) || (here && /^[a-z0-9][a-z0-9.-]*$/i.test(id))) return { kind: "image", src: `/api/v1/apps/${id}/icon` };
   return { kind: "letter" };
 }
 
-export function PackageIcon({ id, name, svg, size = 26 }: { id: string; name: string; svg?: string | null | undefined; size?: number }) {
-  const from = packageIconSource(id, svg);
+export function PackageIcon({ id, name, svg, here, size = 26 }: { id: string; name: string; svg?: string | null | undefined; here?: boolean; size?: number }) {
+  const from = packageIconSource(id, svg, here);
   const [failed, setFailed] = useState("");
   if (from.kind === "letter" || failed === from.src) {
     const { bg, fg } = avatarLook(name);

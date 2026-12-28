@@ -292,7 +292,7 @@ function drawAfter() {
   drawWhose($("whose"));
   const all = rows("todos").filter((t) => forMe(t.who)).sort((a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9")), left = all.filter((t) => !t.done).length;
   $("after-name").textContent = left ? `${count(left, "thing")} to do` : "Nothing to do";
-  $("after").replaceChildren(...all.map((t) => todoRow(t, true)));
+  $("after").replaceChildren(...upTo("after", all, (t) => todoRow(t, true)));
   $("after-none").hidden = all.length > 0;
   $("after-none").textContent = mine ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "What you decide to do after an incident is listed here until it is done.";
 }
@@ -302,7 +302,7 @@ function drawPast() {
   const all = past(), quarter = all.filter((i) => daysTo(dayIn(i.start)) > -90), sum = (value, words) => make("div", "", make("strong", "digits", value), make("span", "sub", words));
   $("sums").hidden = !all.length;
   $("sums").replaceChildren(sum(String(quarter.length), "in the last 90 days"), sum(quarter.length ? lasts(quarter.reduce((n, i) => n + took(i), 0) / quarter.length) : "None", "each took, on average"), sum(all.length ? count(Math.max(0, Math.floor((Date.now() - ms(endOf(all[0]))) / 86400000)), "day") : "", "since the last one"));
-  $("past").replaceChildren(...all.map((i) => {
+  $("past").replaceChildren(...upTo("past", all, (i) => {
     const left = todosOf(i).filter((t) => !t.done).length;
     return make("li", "item", make("div", "grow", button(i.title, "press", () => openIncident(i.id), `past ${i.id}`), make("p", "sub", line(dateWords(dayIn(i.start)), i.level, left ? `${left} still to do` : !isHeld(i) && (i.review ? `look back ${whenIn(i.review)}` : "no look back yet")))), make("span", "digits", lasts(took(i))));
   }));

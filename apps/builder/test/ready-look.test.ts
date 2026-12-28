@@ -127,6 +127,23 @@ it("keeps the list beside the open record in a wide window, and closes it again"
   expect(p.el("#open").hidden).toBe(true);
 });
 
+it("ticks guests off at the door, by heads, and nowhere else", async () => {
+  const p = open(spec("guests"), [["tb:guests:g1", rec("g1", { name: "The Moreau family", howMany: 4, reply: "Coming" })], ["tb:guests:g2", rec("g2", { name: "Paul Weber", howMany: 1, reply: "Not coming" })], ["tb:guests:g3", rec("g3", { name: "Old Town Choir", howMany: 9, reply: "No answer yet" })]]);
+  const lists = () => [...p.el("main").querySelectorAll<HTMLElement>("li")].filter((l) => !l.closest("[hidden]")).map((l) => l.textContent ?? "");
+  const box = (name: string) => p.el(`[aria-label="Here: ${name}"]`) as HTMLInputElement | null;
+  await wait(() => expect(lists().join()).toContain("The Moreau family"));
+  expect(box("The Moreau family")).toBeNull();
+  [...p.el("main").querySelectorAll<HTMLElement>("[role=tab]")].find((t) => t.textContent === "At the door")?.click();
+  await wait(() => expect(box("The Moreau family")).not.toBeNull());
+  // Who said no is not waited for.
+  expect(lists().join()).not.toContain("Paul Weber");
+  box("The Moreau family")?.click();
+  await wait(() => expect(p.el("main").textContent).toContain("4 here"));
+  // Somebody who never answered and is here comes after all.
+  box("Old Town Choir")?.click();
+  await wait(() => expect(p.el("main").textContent).toContain("13 coming \u00b7 13 here"));
+});
+
 describe("a list of one's own", () => {
   const made = ownApp({ name: "House jobs", one: "job", fields: [{ label: "Job", type: "text" }, { label: "Status", type: "choice", options: ["New", "Doing", "Waiting", "Done", "Cancelled"] }, { label: "Urgency", type: "choice", options: ["Urgent", "Low", "New"] }] });
   it("gives each word of a choice a colour by what it means, and none to a word two of them share", () => {

@@ -16,7 +16,7 @@ import { CORE } from "./layout";
 import { BOOK_KEY, begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
 import { madeThing, meetingsToday, moreThings, type Meeting } from "./newHereMore";
 import { workLine } from "./onNow";
-import { lookOnNow, placeOnNow } from "./onNowStore";
+import { dayWords, lookOnNow, placeOnNow } from "./onNowStore";
 import { goToPerson, peopleHere } from "./peopleHere";
 import { openShared } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
@@ -136,7 +136,6 @@ export function crewCameHere(ev: MiniEvent): void {
 }
 
 export interface NewHere { scope: CollabScope; /** A guest of the organisation, who is told what that means. */ guest: boolean; description: string; past: boolean; started: Started | null; people: { shown: (Face & { /** What they are on, from their work. */ on: string })[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
-const day = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
 
 const clock = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** "Tomorrow at 10:00 AM". */
@@ -151,7 +150,7 @@ export const newHere = computed<NewHere | null>(() => {
   if (!f || !scope || !me || scope.key !== f.key) return null;
   const here = peopleHere.value, boardHere = canBring(STARTER_APPS.task.id);
   const from = new Map(f.hellos.flatMap((h) => (h.task ? [[h.task.id, h.by.name] as const] : []))), now = Date.now();
-  const work = thingsFirst(boardHere ? f.board : { tasks: [], done: null }, rowsOf(scope).filter((r) => !r.blocked), me, scope.capabilities.canWrite, day, from);
+  const work = thingsFirst(boardHere ? f.board : { tasks: [], done: null }, rowsOf(scope).filter((r) => !r.blocked), me, scope.capabilities.canWrite, dayWords, from);
   const meets = appById.value.get(STARTER_APPS.event.id)?.enabled !== true ? [] : f.meets.filter((m) => m.end > now).sort((a, b) => a.start - b.start).slice(0, 2)
     .map((m): Thing => ({ kind: "hello", key: `hello:${m.id}`, eventId: m.id, title: m.title, sub: `${whenMeet(m.start, now)}, set by ${m.by}` }));
   const shelf = new Set([...(shelfOf(scope)?.entries.values() ?? [])].map((e) => `${e.app} ${e.key}`));

@@ -6,8 +6,8 @@ import { dateInput, minuteOfInput, timeInput, type Draft } from "./form";
 import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type Repeat, type ScheduleEvent, type Stored, type WeekStart } from "./model";
 import { cutTo } from "./origin";
 import { CLOCK_WORDS, DAY_WORDS, bare, plainDates, spokenTimes, type Sent } from "./sentIn";
-import { readStretch } from "./stretch";
-import { readLine, type Typed } from "./typeEvent";
+import { numbersRead, readSeries, readStretch } from "./stretch";
+import { UNREAD, daySaid, readLine, type Typed } from "./typeEvent";
 import { wholeSpan } from "./wholeDays";
 
 /** Events offered at once; more than this is a calendar, which has its own import. */
@@ -39,7 +39,7 @@ export interface ManyRow {
   /** How it comes back, when the page says so. */
   repeat?: Repeat; every?: number; until?: string; count?: number;
 }
-export interface Many { rows: ManyRow[]; /** Lines whose day is over. */ past: number; /** Lines past the first {@link MANY_MAX}. */ rest: number; /** Most of the text is such lines: a list, and not a text that mentions days. */ list: boolean }
+export interface Many { rows: ManyRow[]; /** Lines whose day is over. */ past: number; /** Lines past the first {@link MANY_MAX}. */ rest: number; /** Most of the text is such lines: a list, and not a text that mentions days. */ list: boolean; /** Lines of the person's own plan with a number or a day in them of which nothing was made. */ unread?: string[] }
 
 /** "6pm: Light", "10:00: Check in": the colon is no part of the time. */
 const AFTER_TIME = /(\d\s*[ap]\.?m\.?|\d[:.]\d\d)\s*:(?=\s)/gi;
@@ -74,41 +74,63 @@ const names = (s: string): boolean => /\p{L}{2}/u.test(s);
 /** "Day 3", "Week 2", "Date": words that count the days and name nothing. */
 export const COUNTS = /^(?:day|week|session|lesson|round|matchday|date|when)\s*\d*$/i;
 
-/** The events the words of `s` name, line by line, soonest as they are written. */
-export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: number; weekStart: WeekStart; stored: readonly Stored[] }): Many {
+/**
+ * The events the words of `s` name, line by line, soonest as they are written. `dayFirst` is for a plan the person pasted themselves:
+ * "5/2" is then a date, and "every Tuesday 7pm" comes back. In words from elsewhere neither is taken for a plan.
+ */
+export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: number; weekStart: WeekStart; stored: readonly Stored[]; dayFirst?: { is: boolean; /** Nothing in the text says so: it is how this person writes dates. */ guess: boolean } }): Many {
   const none: Many = { rows: [], past: 0, rest: 0, list: false };
   if (!s.reads || !s.text) return none;
   const lines = spokenTimes(s.text).split("\n").slice(0, MAX_LINES)
     // A row of a table is its cells side by side; the line under its head is nothing.
     .map((l) => bare((/^\s*\|/.test(l) || l.includes("\t") ? l.split(/[|\t]/).map((c) => c.trim()).filter((c) => c && !/^:?-+:?$/.test(c)).join(", ") : l).slice(0, MAX_LINE)))
     .filter((l) => /[\p{L}\p{N}]/u.test(l));
-  const reading = { now: o.now, weekStart: o.weekStart, names: [] };
+  const own = o.dayFirst, reading = { now: o.now, weekStart: o.weekStart, names: [], ...(own ? { dayFirst: own.is, several: true } : {}) };
   const read = lines.map((line): Line => {
     if (!DAY_WORDS.test(line) && !CLOCK_WORDS.test(line)) return { line, typed: null, last: null };
     // "Jan 5 to 9: Lisbon" is one event over those days.
-    const several = readStretch(line, reading);
-    return { line, typed: several?.typed ?? readLine(plainDates(line).replace(AFTER_TIME, "$1 "), reading), last: several?.last ?? null };
+    const words = own ? numbersRead(line, own.is) : line, several = readStretch(words, reading), clear = plainDates(words).replace(AFTER_TIME, "$1 ");
+    return { line, typed: several?.typed ?? (own ? readSeries(clear, reading) : readLine(clear, reading)), last: several?.last ?? null };
   });
   oneWeek(read, o.weekStart);
   // "9 Gym" under a day is at 9 where other lines there have times that can be nothing else.
   const clocks = read.some(({ line, typed }) => typed?.start !== null && CLOCK_WORDS.test(line));
   const today = startOfDay(o.now), taken = new Set(o.stored.map((x) => `${x.value.title.trim().toLowerCase()}@${x.value.start}`));
-  const rows: ManyRow[] = [];
+  const rows: ManyRow[] = [], took = new Set<number>();
   let under: { day: number; name: string; line: string; /** The time of the line above, under the same day. */ at: number } | null = null, past = 0, rest = 0, used = 0;
   for (const [i, { line, typed: plain, last }] of read.entries()) {
     const hour: Typed | null = clocks && under && plain?.start === null && !plain.dayNamed && HOUR_FIRST.test(line) ? readLine(line.replace(HOUR_FIRST, "at $1 "), reading) : null;
     // The lines of a day follow each other: "2 bags to check" under 15:00 is no time.
     const bareHour: boolean = typeof hour?.start === "number" && under !== null && hour.start >= under.at, typed: Typed | null = bareHour ? hour : plain;
+    if (own && typed && typed.repeat !== "none") {
+      const title = nameOf(typed) || s.title, first = typed.day;
+      if (first === null || !names(title)) continue;
+      used++; took.add(i); under = null;
+      if (typed.until && typed.until < dateInput(today)) { past++; continue; }
+      // On several weekdays it is a row for each: every one is an event that comes back by itself (weekdays.ts).
+      for (const on of typed.on ?? `${new Date(first).getDay()}`) {
+        const day = typed.repeat === "weekly" ? addDays(first, (Number(on) - new Date(first).getDay() + 7) % 7) : first, start = typed.start === null ? day : atMinute(day, typed.start);
+        if (typed.until && typed.until < dateInput(day)) continue;
+        if (rows.length >= MANY_MAX) { rest++; continue; }
+        const there = taken.has(`${title.toLowerCase()}@${start}`);
+        rows.push({
+          key: rows.length + 1, line, under: "", title: cutTo(title, LIMITS.title), date: dateInput(day), last: "", start: typed.start === null ? "" : timeInput(start), length: typed.length, include: !there, there,
+          repeat: typed.repeat, every: typed.every, ...(typed.until ? { until: typed.until } : {}),
+        });
+      }
+      continue;
+    }
     if (typed?.repeat !== "none") continue;
     const named = typed.dayNamed && typed.day !== null && (last !== null || DAY_WORDS.test(line));
     const timed = typed.start !== null && (bareHour || CLOCK_WORDS.test(line));
-    if (!named && !(timed && under)) continue;
+    // A date that could not be read is a day of its own, and not that of the line above.
+    if (!named && (!(timed && under) || UNREAD.test(line))) continue;
     const name = nameOf(typed), next = read[i + 1]?.typed;
     if (named && !timed && typed.day !== null) {
       // "Mon 28 Dec", or "Day 1: Mon 28 Dec, Lisbon" with times under it: the day of the lines that follow.
-      const heads = !names(name) || COUNTS.test(name) || !!next && !next.dayNamed && next.start !== null && CLOCK_WORDS.test(read[i + 1]?.line ?? "");
+      const heads = !names(name) || COUNTS.test(name) || !!next && !next.dayNamed && next.start !== null && next.repeat === "none" && CLOCK_WORDS.test(read[i + 1]?.line ?? "") && !UNREAD.test(read[i + 1]?.line ?? "");
       under = heads ? { day: typed.day, name: COUNTS.test(name) ? "" : name, line, at: 0 } : null;
-      if (heads) { used++; continue; }
+      if (heads) { used++; took.add(i); continue; }
     }
     const day = named ? typed.day : under?.day ?? null;
     if (day === null) continue;
@@ -116,14 +138,38 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     // "Sat 9 Jan 15:00" with nothing beside it: called what the text or its part is called.
     const title = names(name) && !COUNTS.test(name) ? name : under?.name || s.title;
     if (!title) continue;
-    used++;
+    used++; took.add(i);
     const start = timed && typed.start !== null ? atMinute(day, typed.start) : day;
     if (timed ? start <= o.now : (last ?? day) < today) { past++; continue; }
     if (rows.length >= MANY_MAX) { rest++; continue; }
     const there = taken.has(`${title.toLowerCase()}@${start}`);
-    rows.push({ key: rows.length + 1, line, under: named ? "" : under?.line ?? "", title: cutTo(title, LIMITS.title), date: dateInput(day), last: last === null ? "" : dateInput(last), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there });
+    rows.push({ key: rows.length + 1, line, under: named ? "" : under?.line ?? "", title: cutTo(title, LIMITS.title), date: dateInput(day), last: last === null ? "" : dateInput(last), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there,
+      ...(own?.guess && eitherWay(line) ? { check: `Read as ${daySaid(day, o.now)}.` } : {}) });
   }
-  return { rows, past, rest, list: rows.length + rest >= 3 && used * 2 >= lines.length };
+  const unread = own ? read.filter((l, i) => l.typed && !took.has(i)).map((l) => l.line) : [];
+  return { rows, past, rest, list: rows.length + rest >= 3 && used * 2 >= lines.length, ...(unread.length ? { unread } : {}) };
+}
+
+/** A date in figures that is a day whichever number is the month, with no weekday to say which. */
+const eitherWay = (line: string): boolean => [...line.matchAll(FIGURES)].some(([, w, a, b]) => !w && a !== b && Number(a) <= 12 && Number(b) <= 12);
+const FIGURES = /(?:\b((?:mon|tue|wed|thu|fri|sat|sun)[a-z]*),?\s+)?(?<![\w:.,/$€£#+-])(?!24\/7\b)(\d{1,2})\/(\d{1,2})(?:\/(?:20)?\d\d)?(?![\w/])/gi;
+/**
+ * Whether the dates in figures of a plan are the day first: one that is a day only one way round says it for all of them, and so does
+ * one whose weekday fits only one way ("Fri 5/2"). Null when none does.
+ */
+export function daysFirst(text: string, now: number): boolean | null {
+  const all = [...text.matchAll(FIGURES)];
+  for (const [, , a, b] of all) if (Number(a) > 12 !== Number(b) > 12) return Number(a) > 12;
+  const fits = (words: string, dayFirst: boolean, weekday: string): boolean => {
+    const day = readLine(words, { now, weekStart: 1, names: [], dayFirst }).day;
+    return day !== null && WEEKDAYS[new Date(day).getDay()] === weekday;
+  };
+  for (const [said, w] of all) {
+    if (!w) continue;
+    const weekday = w.slice(0, 3).toLowerCase(), figures = said.slice(said.search(/\d/)), day = fits(figures, true, weekday);
+    if (day !== fits(figures, false, weekday)) return day;
+  }
+  return null;
 }
 
 /** Whether there is more than one event in it. */
@@ -160,6 +206,7 @@ export function manySaid(m: Many, from = "what was sent"): string {
   return [
     m.rows.every((r) => r.there) && m.rest === 0 ? "All of these are on your schedule already." : `Each line that names a day, read from ${from}. Change or leave out any of them.`,
     m.past > 0 ? `${words(m.past, "line is", "lines are")} over and left out.` : "",
+    m.unread?.length ? `Left out, with no day that could be read: ${m.unread.slice(0, 3).map((l) => `“${cutTo(l, 60)}”`).join(", ")}${m.unread.length > 3 ? ` and ${m.unread.length - 3} more` : ""}.` : "",
     m.rest > 0 ? `${words(m.rest, "more line does", "more lines do")} not fit here.` : "",
   ].filter(Boolean).join(" ");
 }

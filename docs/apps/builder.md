@@ -239,12 +239,12 @@ HTML apps built in Builder can publish live shared data sets to other Mini apps 
 
 Mini's Agent can inspect what Builder can make (`builder.capabilities.list.v1`), inspect and rename kept apps (`builder.app.get.v1`, `builder.app.rename.v1`), draft or build a working HTML app (`builder.draft.create.v1`, `builder.app.build.v1`), ask for a change (`builder.app.change.v1`), manage portable board kits (`builder.kit.list.v1`, `builder.kit.create.v1`, `builder.kit.undo.v1`), and scaffold installable add-ons (`builder.addon.create.v1`), custom Agent setups (`builder.setup.create.v1`, optionally from a structured `WorkBlueprint` exported by Canvas or Creative) and colour theme packs (`builder.theme.create.v1`). Everything stays a draft or saved theme pack until the person reviews and publishes or applies it (`apps/builder/src/core/builderActions.ts`). For drafts with a `.bot.json` pack, **Export a copy** also offers `Add to Agent` (`agent.bot.import.v1`), falling back cleanly to `Download .bot.json` when Agent is absent or turned off.
 
-## Copy an app to another workspace (Labs)
+## Move or copy an app to another workspace
 
-With **Copy an app to another workspace** on in Settings › Advanced › Labs, `Copy to another workspace…` is under More and in an app's menu under
-Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
-to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
-offers to put both together where that works ([how it works](../design/builder-carry.md)).
+When you have another workspace, `Move or copy to another workspace…` is under More and in an app's menu under Your apps. Mini asks where
+it goes and says what goes along and what stays. Copy the same app again to bring that copy to your newest version, or a copy to bring
+your changes back to the app it came from. When both were changed, Mini offers to put both together where that works. A move puts the app
+away here once it is there, and Start offers `Bring back` ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

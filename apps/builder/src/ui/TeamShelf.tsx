@@ -1,5 +1,5 @@
 // "Shown in <team>" on Start: the apps that people in this workspace or project are making and want a look at.
-import { ago, LinkButton } from "@mini/kit";
+import { ago, Button } from "@mini/kit";
 import { faceFrom } from "../core/appIcon";
 import type { TeamApp } from "../core/teamApps";
 import { FaceTile } from "./AppFace";
@@ -38,7 +38,7 @@ export function TeamShelf({ team, apps, said, waits, built, canWrite, onOpen, on
     <section class="bd-apps bd-team-shelf" aria-labelledby="bd-team-shelf-h">
       <div class="bd-apps-head">
         <h2 id="bd-team-shelf-h" class="bd-apps-h">Shown in {team}</h2>
-        {onAll && <LinkButton size="sm" title={`All the apps made in ${team}, with those that are ready to add`} onClick={onAll}>See all</LinkButton>}
+        {onAll && <Button size="sm" kind="ghost" title={`All the apps made in ${team}, with those that are ready to add`} onClick={onAll}>See all</Button>}
       </div>
       <ul class="bd-apps-grid">
         {apps.map((a) => {

@@ -212,7 +212,7 @@ const guests: ReadySpec = {
   id: "guests", name: "Guest list", icon: "ticket", style: STYLES.guests,
   description: "Who is invited, who is coming, what they eat and where they sit.",
   tables: {
-    guests: { one: "guest", many: "guests", title: "name", fields: { name: "text!", howMany: "number", reply: "choice: No answer yet | Coming | Not coming", table: "link: tables", food: "text", contact: "text", notes: "long" } },
+    guests: { one: "guest", many: "guests", title: "name", fields: { name: "text!", howMany: "number", reply: "choice: No answer yet | Coming | Not coming", table: "link: tables", food: "text", contact: "text", notes: "long", arrived: "yesno" }, labels: { arrived: "they are here" } },
     tables: { one: "table", many: "tables", title: "name", fields: { name: "text!", seats: "number" } },
   },
   main: "guests",
@@ -220,6 +220,8 @@ const guests: ReadySpec = {
     guests: { kind: "list", label: "Guests", top: js('() => mixBar("guests", "reply", people)'), about: "everyone invited, with search and a filter by reply", table: "guests", search: js('(r) => [r.name, r.food, r.notes, nameOf("tables", r.table)]'),
       filters: { Reply: js("(r) => r.reply"), Table: js('(r) => nameOf("tables", r.table) || "No table"') }, order: { Reply: ["Coming", "No answer yet", "Not coming"] }, sort: js('byName("name")'), empty: ["Nobody invited yet", "Add the first guest. A family can be one, with how many they are."] },
     tables: { kind: "list", label: "Tables", cards: true, about: "each table with who sits there and the seats left", table: "tables", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No tables yet", "Add a table with its seats, then choose it for a guest."] },
+    door: { kind: "list", label: "At the door", about: "on the day: everyone who may come, ticked off when they are here", table: "guests", keep: js('(r) => r.arrived || r.reply !== "Not coming"'), search: js('(r) => [r.name, nameOf("tables", r.table)]'),
+      group: js('(r) => (r.arrived ? "Here" : r.reply === "Coming" ? "Not here yet" : "Did not answer")'), sort: js('(a, b) => a.arrived - b.arrived || (a.reply !== "Coming") - (b.reply !== "Coming") || byName("name")(a, b)'), empty: ["Nobody to wait for yet", "Everyone who is invited stands here on the day, to tick off as they come in."] },
     replies: { kind: "summary", label: "Replies", about: "how many come, what they eat and who has not answered", table: "guests", of: js(`() => {
       const by = (reply) => heads(rows("guests").filter((r) => r.reply === reply));
       const coming = rows("guests").filter(isComing);
@@ -234,25 +236,27 @@ const guests: ReadySpec = {
     }`) },
   },
   show: {
-    guests: { lead: js("(r) => face(r.name)"), sub: js('(r, from) => line(people(r) > 1 && `${people(r)} people`, from !== "tables" && nameOf("tables", r.table), r.food)'), tag: js("(r) => r.reply") },
+    guests: { lead: js("(r) => face(r.name)"), sub: js('(r, from) => line(people(r) > 1 && `${people(r)} people`, from !== "tables" && nameOf("tables", r.table), r.food)'), tag: js('(r) => (view === "door" ? "" : r.reply)'),
+      done: js("(r) => r.arrived"), tick: js('(r) => ({ arrived: !r.arrived, ...(r.arrived ? {} : { reply: "Coming" }) })'), tickWord: "Here", tickOn: "door" },
     tables: { lead: js("(r) => (r.seats ? ring(heads(seated(r)) / r.seats) : mark(\"\", r.name))"), sub: js('(r) => seated(r).map((g) => g.name).join(", ") || "Nobody yet"'), tag: js('(r) => (r.seats === null ? "" : heads(seated(r)) > r.seats ? "Too many" : heads(seated(r)) === r.seats ? "Full" : "")'), side: js('(r) => (r.seats === null ? "" : `${heads(seated(r))} of ${r.seats} seats`)') },
   },
   pages: {
-    guests: { quick: ["reply"], facts: ["howMany", "table", "food", "contact"], texts: ["notes"] },
+    guests: { quick: ["reply"], facts: ["howMany", "table", "food", "contact", "arrived"], texts: ["notes"] },
     tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
   },
   tones: { "Too many": "hot" },
   hues: { Coming: HUE.green, "No answer yet": HUE.amber, "Not coming": HUE.grey, Full: HUE.green },
   headline: js(`() => {
   const waiting = heads(rows("guests").filter((r) => r.reply === "No answer yet"));
-  return line(\`\${heads(rows("guests").filter(isComing))} coming\`, waiting > 0 && \`\${waiting} still to answer\`);
+  const here = heads(rows("guests").filter((r) => r.arrived));
+  return line(\`\${heads(rows("guests").filter(isComing))} coming\`, here > 0 && \`\${here} here\`, waiting > 0 && \`\${waiting} still to answer\`);
 }`),
   helpers: js(`const people = (r) => r.howMany || 1;
 /** People, not lines on the list: a family of four counts four. */
 const heads = (records) => total(records, people);
 const isComing = (r) => r.reply === "Coming";
 const seated = (table) => linked("guests", "table", table.id).filter((r) => r.reply !== "Not coming");`),
-  fresh: { guests: js("() => ({ howMany: 1 })"), tables: js("() => ({ seats: 8 })") },
+  fresh: { guests: js('() => ({ howMany: 1, ...(view === "door" ? { reply: "Coming", arrived: true } : {}) })'), tables: js("() => ({ seats: 8 })") },
   widget: js(`(own) => {
   const all = own("guests");
   return { label: "Coming", progress: { value: heads(all.filter(isComing)), max: Math.max(1, heads(all)) }, caption: \`\${heads(all.filter((r) => r.reply === "No answer yet"))} still to answer\` };
@@ -275,9 +279,9 @@ const seated = (table) => linked("guests", "table", table.id).filter((r) => r.re
   },
   plan: {
     who: "Someone who plans a wedding, a birthday, a dinner or an open day.",
-    features: ["Add, edit and remove guests and tables, with Undo; a family can be one line with how many they are", "Search guests and filter them by reply or table", "See who sits at each table and the seats left", "See how many are coming, what they eat, who has not answered and who has no table"],
-    rules: ["Counts are people, not lines: the sum of How many", "Seats left: a table's seats less the people there who have not said no", "A table with more people than seats says Too many"],
-    widget: "how many of the people invited are coming", doneWhen: ["Setting a guest of two to Coming raises Coming by 2"],
+    features: ["Add, edit and remove guests and tables, with Undo; a family can be one line with how many they are", "Search guests and filter them by reply or table", "See who sits at each table and the seats left", "See how many are coming, what they eat, who has not answered and who has no table", "On the day, tick guests off at the door; two people can do it at once"],
+    rules: ["Counts are people, not lines: the sum of How many", "Seats left: a table's seats less the people there who have not said no", "A table with more people than seats says Too many", "Whoever is ticked off at the door is coming; a guest added there is here"],
+    widget: "how many of the people invited are coming", doneWhen: ["Setting a guest of two to Coming raises Coming by 2", "Ticking a family of four off at the door says 4 here"],
   },
 };
 

@@ -26,7 +26,19 @@ export interface Twins {
 export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[]) {
   /** Kinds a person can set here. Any other (a file, one worked out from others, one newer than this) is only shown. */
   const CAN = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"];
-  const canSet = (f: TableField) => CAN.includes(f.type);
+  const canSet = (f: TableField) => CAN.includes(f.type) && !f.works;
+  /** Records with what works itself out filled in, for as long as each is the same one. */
+  const whole = new WeakMap<AppRecord, AppRecord>();
+  /** What a record has in a field, also in one that works itself out. */
+  const value = (t: TableSpec, r: AppRecord, f: TableField): unknown => {
+    if (!f.works) return r[f.name];
+    let full = whole.get(r);
+    if (!full) {
+      full = tools.work(t, r);
+      whole.set(r, full);
+    }
+    return full[f.name];
+  };
   /** Small letters, no accents, single spaces: how two people write one name. */
   const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const specOf = (name: string | undefined) => tables.find((t) => t.name === name);
@@ -76,7 +88,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     if (out === undefined) {
       const parts: string[] = [];
       for (const f of t.fields) {
-        const v = r[f.name];
+        const v = value(t, r, f);
         const words = show(f, v);
         if (words) parts.push(words);
         // "1200" and "2026-03" find what is shown as "1,200" and "Mar 1, 2026".
@@ -106,8 +118,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   /** Empty ones last, whichever way round. */
   const sort = (rows: AppRecord[], f: TableField, down: boolean) => {
     const order = new Map((f.options ?? []).map((o, i) => [o, i] as const));
+    const t = tables.find((x) => x.fields.includes(f));
     const key = (r: AppRecord): string | number | null => {
-      const v = r[f.name];
+      const v = t ? value(t, r, f) : r[f.name];
       if (f.type === "choice") return order.get(String(v)) ?? (tools.blank(v) ? null : order.size);
       if (typeof v === "number") return v;
       if (typeof v === "boolean") return v ? 0 : 1;
@@ -150,7 +163,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       const from = now.get(id);
       if (!from) continue;
       try {
-        const next = tools.make([...tables], t, { [f.name]: to }, from, over, true);
+        const next = tools.rules(t, tools.make([...tables], t, { [f.name]: to }, from, over, true), from);
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
         else {
@@ -212,7 +225,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return digits.length < 6 ? "" : digits.slice(-9);
   };
   const twins = (t: TableSpec): Twins[] => {
-    const rows = rowsOf(t.name);
+    // One that comes back is there once for each time: only the newest can be the same one as another.
+    const rows = tools.newest(t, rowsOf(t.name));
     const up = rows.map((_, i) => i);
     const top = (i: number): number => {
       while (up[i] !== i) i = up[i] = up[up[i] as number] as number;
@@ -302,5 +316,5 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled };
   };
 
-  return { canSet, fold, show, text, changed, search, sort, change, remove, marks, twins, best, join };
+  return { canSet, value, fold, show, text, changed, search, sort, change, remove, marks, twins, best, join };
 }

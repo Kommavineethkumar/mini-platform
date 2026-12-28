@@ -474,7 +474,7 @@ describe("in the page", () => {
 describe("comments on a record", () => {
   const words = { deals: { one: "deal", title: "name" } };
   const on: Partial<TeamState> = { shared: true, using: "team", talk: true };
-  type Said = { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number };
+  type Said = { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number; meet?: string };
   function talkTeam(first: Partial<TeamState> = {}, said: Said[] = []) {
     const f = fakeTeam({ ...on, ...first }), records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "Beta" }, at: 3 }, { table: "deals", id: "c", value: { name: "Acorn" }, at: 2 }];
     const comment = vi.fn(async (table: string, id: string, text: string) => { said.push({ key: `k${said.length}`, table, id, by: "Kim Park", mine: true, text, at: Date.now() }); f.to({}); });
@@ -770,6 +770,19 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Someone removed this record.");
     await press("History");
     expect(history).toHaveBeenLastCalledWith({ table: "deals", id: "a" });
+  });
+
+  it("offers a meeting as soon as there is one to start or join, and says which words were decided in one", async () => {
+    const { team } = talkTeam({}, [ben("Buy it", { meet: "m-1" }), ben("Nice")]), run = vi.fn();
+    let now: { label: string; run(): void } | null = null, tell = () => {};
+    off = mountTeamBar(team, document, undefined, { words, meet: () => now, onMeet: (cb) => { tell = cb; } }); await tick();
+    expect(bar()?.textContent).not.toContain("meeting");
+    now = { label: "Join the meeting", run }; tell(); await tick();
+    await press("Join the meeting");
+    expect(run).toHaveBeenCalledOnce();
+    await press("2 comments"); await press("Acme");
+    expect(rows().join(" ")).toMatch(/Decided in a meeting, Ben/);
+    expect(rows().join(" ").match(/Decided/g)).toHaveLength(1);
   });
 
   it("opening the record leaves the keyboard where the app puts it", async () => {

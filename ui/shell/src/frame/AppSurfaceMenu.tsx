@@ -16,6 +16,7 @@ import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from ".
 import { newLabel } from "../state/teamWrites";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
 import { asksLabel, canAskAbout, openAppAsks } from "../state/appAsksOpen";
+import { hasTour, showAround, TOUR_LABEL } from "../state/appTour";
 import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
@@ -40,10 +41,12 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
-  const customise = canCustomiseApp(a) && (!mine || !hasLocalHome(a.id));
+  const customise = canCustomiseApp(a);
   const asks = canAskAbout(a);
+  // Whoever makes the app sees its tour in Builder, where they can change it.
+  const tour = hasTour(a) && !hasLocalHome(a.id);
   const pinned = isPinned(a.id);
-  const core = 4 + (mine ? 2 : 0) + (asks ? 1 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const core = 4 + (mine ? 2 : 0) + (asks ? 1 : 0) + (tour ? 1 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -64,7 +67,8 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuSep />
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
-      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>{mine ? "Customise a copy…" : "Customise in Builder…"}</MenuItem>}
+      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>Make a copy…</MenuItem>}
+      {tour && <MenuItem icon="map" onClick={() => { onClose(); showAround(a.id); }}>{TOUR_LABEL}</MenuItem>}
       {asks && <MenuItem icon="chat" onClick={() => { onClose(); openAppAsks(a.id); }}>{asksLabel(a.id)}</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
       <TileMoves a={a} onClose={onClose} />

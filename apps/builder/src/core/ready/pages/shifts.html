@@ -39,7 +39,7 @@ td:hover > .plus, .plus:focus-visible { opacity: 1; }
 <main class="page wide">
   <header class="toolbar"><div class="grow"><h1>Branch shifts</h1><p class="sub">Who works where and when, and who can step in</p></div><button class="button primary" type="button" id="new" data-mini-needs="add shifts">New shift</button></header>
   <div data-mini-team></div>
-  <p class="examples" id="examples" hidden>These are examples. They go when you add a branch or a shift of your own.</p>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a branch of your own.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" data-view="week">Week</button>
     <button type="button" role="tab" data-view="open">Needs somebody</button>
@@ -193,7 +193,7 @@ function drawWeek() {
   for (const s of some) if (s.who && Math.abs(daysTo(dayIs(s)) - daysTo(shown)) < 28) { const k = s.who.trim().toLowerCase(); if (!names.has(k)) names.set(k, s.who.trim()); }
   const people = [...(mine.some((s) => !s.who) ? [""] : []), ...[...names.values()].sort((x, y) => x.localeCompare(y))];
   if (!people.length) people.push("");
-  $("sheet-head").replaceChildren(make("th", "", "Who"), ...dates.map((d) => make("th", d === today() ? "now" : "", asDate(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }))));
+  $("sheet-head").replaceChildren(make("th", "", "Who"), ...dates.map((d) => make("th", d === today() ? "now" : "", written(asDate(d), { weekday: "short", day: "numeric" }))));
   $("sheet").replaceChildren(...people.map((who) => {
     const own = mine.filter((s) => same(s.who, who));
     return make("tr", "", make("td", "", person(who), who && own.length > 0 && make("span", "sub hours", hours(own))), ...dates.map((d) => make("td", "", ...own.filter((s) => dayIs(s) === d).map(block), planner(who, d))));

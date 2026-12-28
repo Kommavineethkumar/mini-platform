@@ -204,7 +204,7 @@ const css = JSON.stringify(
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
  * makes it so without drawing, `keys()` names the filters there are, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
  * filters off. A ready-made page gives its `list` and `bar` in their place. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
- * `shown(records)` tells what the list shows, for "Select several" (`more`), which opens Mini's window with just those.
+ * `shown(records)` tells what the list shows, for "Select several" (`more`), which opens Mini's window with just those, and for a meeting about them.
  */
 export const VIEWS_BLOCK = r`function savedViews(o) {
   miniCss("views", ${css});
@@ -326,7 +326,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   if (api) api.onChange(() => o.draw());
   return {
     select, keys, more,
-    shown: (records) => { if (several) several.look(records); },
+    shown: (records) => { if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement); },
     leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();

@@ -130,6 +130,8 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
   since the words beside them say the same.
 - **People and things can be cards** (`cards` on a view), a week can show who is on each day (`weekStrip`), and a summary can show the parts of a
   whole (`mixBar`).
+- **A line is ticked off** with `tick`. `tickOn` keeps the box to one view, where the line isn't struck through either: guests are ticked off
+  under "At the door" of Guest list, and people who are here aren't done with.
 - **A wide window keeps the list** and opens a record beside it. A narrow one opens it in place of the list, with a way back.
 - **An empty screen** has a picture, one line on what goes there, and the button that adds the first one.
 - A person's own list, made from a sheet or in words (`own.ts`), gets the same: colours for the words of its choices, and a picture from its fields.
@@ -141,7 +143,8 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 Most apps can be shared; fifteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
-after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
+after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
+the rest, and what went wrong and well) and **Access desk** (who asks for a system,
 who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
@@ -177,6 +180,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **One goes on where another stops.** New starters asks once whether it may look at the candidates of an app that keeps them
   (`mini.records("candidate")`, [made-app-records](made-app-records.md)). Whoever is hired there and is not on the list yet is offered at the
   top, and one press opens the form with the name and the job. It only reads: Interviews and the Hiring tracker stay as they are.
+  Event day does the same with guests (`mini.records("guest")`): how many come stands with the event that is next, how many are here on its day,
+  and that number can be written down in the look back.
+- **What is over helps the next one.** A new event in Event day starts with the plan, the list and the suppliers of the last one, each on its new
+  date and to be asked again, and shows what went wrong until somebody puts it on the list or leaves it. What is due after the day stands under After.
 - **They look soft, like the icons of apps.** White cards with round corners and a gentle shadow on Mini's own page, one pale shade where the
   eye should go first, bars and rings a little lighter than their colour, and a pale colour for each person that stays the same everywhere.
   Words keep their contrast: a shade behind them is pale and the words on it are darker.

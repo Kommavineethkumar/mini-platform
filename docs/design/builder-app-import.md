@@ -63,6 +63,11 @@ adds what is missing or replaces everything; both can be undone. Every value in 
 - A file is a stranger's: 10 MB, 48 MB for one unpacked part (counted while it unpacks), 5,000 rows, 60 columns, no document type, no
   entities, no addresses. An old `.xls` and a file with a password are refused with what to do.
 
+## With what else an app can do
+
+- A column under a name a field had before goes to that field, and an import can be taken back after a rename.
+- Together with work that comes back, currencies, photos and views: `apps/builder/test/app-mixed.test.ts`. A new feature of made apps adds its pair there.
+
 ## For the Agent and other apps
 
 `<app>.<table>.import.v1` (`local`) takes up to 500 `records` and answers `{ added, updated, skipped, problems: [{ row, message }] }`. With `match`,

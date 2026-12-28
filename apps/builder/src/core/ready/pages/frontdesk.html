@@ -146,7 +146,7 @@ function drawWeek() {
   const dates = [-6, -5, -4, -3, -2, -1, 0].map(inDays), all = jobs().filter((j) => dates.some((d) => isFor(j, d))), open = dates.map((d) => d === today() || all.some((j) => ticksOf(j, d).length));
   $("sheet-box").hidden = !all.length;
   $("sheet-none").hidden = all.length > 0;
-  $("sheet-head").replaceChildren(make("th", "", "Daily job"), ...dates.map((d) => make("th", "", named(button(asDate(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
+  $("sheet-head").replaceChildren(make("th", "", "Daily job"), ...dates.map((d) => make("th", "", named(button(written(asDate(d), { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
   $("sheet").replaceChildren(...all.map((j) => make("tr", "", make("td", "", j.job), ...dates.map((d, i) => {
     const [first] = ticksOf(j, d);
     if (first) { const el = face(first.who); el.removeAttribute("aria-hidden"); el.setAttribute("role", "img"); if (!first.who) { el.textContent = "\u2713"; el.removeAttribute("data-none"); } return make("td", "", named(el, line(`Done${first.who ? ` by ${first.who}` : ""}`, at(d, first.time)))); }
@@ -180,11 +180,11 @@ function drawNotes() {
   const all = notes(), open = all.filter((n) => !n.done), some = open.filter((n) => !mine || !n.who || isMe(n.who)), fresh = all.filter(isFresh), past = all.filter((n) => n.done && Date.now() - n.updatedAt < 7 * 86400000).reverse();
   document.querySelector('[data-view="notes"]').textContent = open.length ? `Messages (${open.length})` : "Messages";
   $("notes-name").textContent = open.length ? `${count(open.length, "message")} open` : "No messages";
-  $("notes").replaceChildren(...some.map((n) => noteRow(n, "all")));
+  $("notes").replaceChildren(...upTo("notes", some, (n) => noteRow(n, "all")));
   $("notes-none").hidden = some.length > 0;
   $("notes-none").textContent = open.length ? "None of these is for you." : "What somebody rang about, what to give to whom, or what the next one should know. It stays here until it is done.";
   $("past-box").hidden = !past.length;
-  $("past").replaceChildren(...past.map((n) => noteRow(n, "past")));
+  $("past").replaceChildren(...upTo("past", past, (n) => noteRow(n, "past")));
   $("fresh").hidden = !fresh.length;
   $("fresh-name").textContent = `${count(fresh.length, "message")} for you to read`;
   $("fresh-list").replaceChildren(...fresh.map((n) => noteRow(n, "fresh")));

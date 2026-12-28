@@ -59,6 +59,8 @@
 .ha-in { display: flex; align-items: center; gap: var(--sp-15); }
 .ha-in > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ha-in > :first-child { flex: none; }
+/* Who did what is lighter than the thing it is about: "asked you in Pick the palette" would read as one sentence. */
+.ha-lead { color: var(--ink2); font-weight: var(--fw-regular); }
 .ha-due { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-due[data-late] { color: var(--warn-ink); font-weight: var(--fw-medium); }
 @container home (max-width: 420px) { .ha-work .home-row-title { white-space: normal; overflow-wrap: anywhere; } }
