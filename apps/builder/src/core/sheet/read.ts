@@ -229,7 +229,12 @@ export function sheetReader(limits: SheetLimits) {
     const packed = bytes.slice(part.at, part.at + part.size);
     if (!part.packed) return new TextDecoder().decode(packed);
     if (typeof DecompressionStream !== "function") throw no("other");
-    const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    // Written by hand, not through a Blob: this file is also in Builder's worker, which has none.
+    const inflate = new DecompressionStream("deflate-raw");
+    const writer = inflate.writable.getWriter();
+    // A damaged part is said by the reader below; the same refusal arrives here too.
+    writer.write(packed).then(() => writer.close()).catch(() => {});
+    const reader = inflate.readable.getReader();
     const words = new TextDecoder();
     let out = "";
     let size = 0;
