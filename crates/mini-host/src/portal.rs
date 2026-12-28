@@ -1611,6 +1611,12 @@ fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
         if let Some(rollout) = it.get("rollout") {
             entry["rollout"] = rollout.clone();
         }
+        // The maker's own words, for the offer of an update. Only text, and no longer than a package may write it.
+        let said = |key: &str, max: usize| it["listing"][key].as_str().map(|t| t.chars().take(max).collect::<String>());
+        let (summary, whats_new) = (said("summary", crate::listing::SUMMARY_MAX), said("whatsNew", crate::listing::WHATS_NEW_MAX));
+        if summary.is_some() || whats_new.is_some() {
+            entry["listing"] = json!({ "summary": summary, "whatsNew": whats_new });
+        }
         // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
         let blocked: Vec<Value> = it["blockedVersions"]
             .as_array()

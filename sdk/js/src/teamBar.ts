@@ -21,7 +21,8 @@ export interface BarView { icon: "mine" | "team"; text: string; more?: string; c
 export interface NewsRow { /** Which change it is, also when it is drawn again. */ key: string; text: string; when: string; /** What it is now, field by field: "Status: Done". */ more?: string; open?: () => void; /** A press opens the comments on this record. */ on?: BarAt["on"];
   /** What can be done about it, beside it: something to do, or the comments to open. `puts`: goes back in the box once it is done. */ act?: { label: string; about: string; run?: () => Promise<void>; on?: BarAt["on"]; puts?: string } }
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
-export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string }[] }>;
+export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string }[]; /** A record as the app reads it: a teammate's version may keep a field under another name or as another kind. Null: not a record. */ read?(value: unknown): Record<string, unknown> | null }>;
+const readAs = <V extends Record<string, unknown> | undefined>(w: TableWords[string] | undefined, value: V): V => (value && ((w?.read?.(value) ?? value) as V));
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void;
@@ -87,7 +88,8 @@ function fieldsWith(person: string, w: TableWords[string] | undefined, now: Team
   const name = plainName(person);
   if (!name || !w?.fields) return [];
   const has = (v: unknown) => (Array.isArray(v) ? v.some((x) => plainName(x) === name) : plainName(v) === name);
-  return w.fields.filter((f) => f.name !== w.title && has(now[f.name]) && !has(was?.[f.name])).map((f) => f.name);
+  const is = readAs(w, now), had = readAs(w, was);
+  return w.fields.filter((f) => f.name !== w.title && has(is[f.name]) && !has(had?.[f.name])).map((f) => f.name);
 }
 /** The teammates whose names are on a record, each name once. */
 function peopleOn(team: Pick<TeamRecords, "people" | "me">, w: TableWords[string] | undefined, now: TeamChange["value"], was?: TeamChange["value"]): Named[] {
@@ -117,8 +119,8 @@ export function titleOfAll(tables: readonly string[], words: TableWords | undefi
 /** What a record of another table is called, or "" where it is not there. */
 type Linked = (table: string, id: unknown) => string;
 /** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them, one's own name first. */
-function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string, linked: Linked): string {
-  const { was } = c, mine = fieldsNaming(c, w, me);
+function fieldsOf(kept: TeamChange, w: TableWords[string] | undefined, me: string, linked: Linked): string {
+  const c = { ...kept, value: readAs(w, kept.value) }, was = readAs(w, kept.was), mine = fieldsNaming(c, w, me);
   if (!w?.fields || c.gone || c.back) return "";
   const to = (f: { name: string; type: string; table?: string }) => (f.type === "link" && f.table ? linked(f.table, c.value[f.name]) : "");
   const own = w.fields.filter((f) => mine.includes(f.name));
@@ -129,7 +131,7 @@ function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string, 
 }
 /** What a record is called, or what the app calls one. */
 export function titleOf(table: string, value: TeamChange["value"], words: TableWords | undefined): string {
-  const w = words?.[table], v = w ? value[w.title] : undefined, one = w?.one || "record";
+  const w = words?.[table], v = w ? readAs(w, value)?.[w.title] : undefined, one = w?.one || "record";
   return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
 const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);

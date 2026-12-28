@@ -106,6 +106,8 @@ export const hasLocalHome = (appId: string): boolean => homeOf(appId) !== undefi
 /** An app made by describing it in the Builder: its id ends in the six hex digits it got when it was first added, and it came from a file. */
 export const madeInBuilder = (a: { id: string; source?: string; manifest: { publisher?: { id?: string } } }): boolean =>
   a.source === "file" && a.manifest.publisher?.id === "acme" && /^[a-z0-9.-]+-[0-9a-f]{6}$/.test(a.id);
+/** The same for an app that reached this Mini another way too: a teammate who has it from the workspace. */
+export const sharedFromBuilder = (a: Parameters<typeof madeInBuilder>[0]): boolean => madeInBuilder({ ...a, source: "file" });
 /** Whether the Builder can be asked to change this app: it made it, and it is here. It says so itself when it no longer keeps the app. */
 export const canChangeApp = (a: Parameters<typeof madeInBuilder>[0]): boolean => builderInstalled() && (madeInBuilder(a) || homeOf(a.id) !== undefined);
 /** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can customise a copy in any workspace. */

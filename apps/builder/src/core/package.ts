@@ -35,6 +35,12 @@ const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fo
  */
 export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
 
+/** A listing's own line about the app: at most 140 characters, cut between words. */
+const summaryLine = (text: string): string => {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length <= 140 ? one : `${one.slice(0, 139).replace(/\s+\S*$/, "")}…`;
+};
+
 export function installPackage(draft: Draft): Uint8Array {
   if (draft.app) return appPackage(draft, draft.app);
   if (draft.addon) return zipFiles(addonPackageFiles(draft, draft.addon));
@@ -77,13 +83,17 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const watch = Boolean(surfaces.tables) || jobs;
   const uses = { kv: caps.includes("storage.kv") || use.length > 0 || !!surfaces.recordsRead, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead || surfaces.recordsRead || caps.includes("shared.data") ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
-  const notes = caps.includes("storage.kv") ? draft.sent?.find((x) => x.version === draft.version)?.news ?? [] : [];
+  const told = draft.sent?.find((x) => x.version === draft.version)?.news ?? [], notes = caps.includes("storage.kv") ? told : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
   const worker = appWorkerSource(draft, app, reach.sites);
   const source = builderSourceJson(draft, app, page);
   const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
+  // The same words where Mini offers the update, before anyone takes it (docs/CONTRACT.md "Listing material").
+  // Only this version's: what came before it is told inside the app, to those who missed it.
+  const isNew = told.find((n) => n.version === draft.version)?.text;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
+    ...(isNew ? { "listing/listing.json": JSON.stringify({ summary: summaryLine(draft.description), whatsNew: isNew.slice(0, 600) }) } : {}),
     "icon.svg": faceSvg(faceOf(draft)),
     // Each layer of a drawn icon on its own too, which is what lets Mini move them apart (developer/app-icons.md).
     ...iconLayerFiles(draft),

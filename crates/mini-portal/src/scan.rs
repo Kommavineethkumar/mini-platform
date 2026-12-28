@@ -12,6 +12,10 @@ pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 10_000;
 const MAX_ICON_BYTES: u64 = 64 * 1024;
+/// The words of a listing that the catalogue passes on: as much as a publisher may write (Mini checks the same on its side).
+const MAX_LISTING_JSON_BYTES: u64 = 32 * 1024;
+const MAX_SUMMARY_CHARS: usize = 140;
+const MAX_WHATS_NEW_CHARS: usize = 600;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +41,9 @@ pub struct ScanResult {
     /// The manifest's `orgSettings` as declared (checked by the scan). `mini_contract::Manifest` does not model
     /// them, so the portal keeps them next to it and puts them back into the stored manifest.
     pub org_settings: Option<Value>,
+    /// The words of the package's own `listing/listing.json`: `summary` and `whatsNew`, cleaned. The catalogue passes them on, so
+    /// someone offered an update reads what is new before taking it.
+    pub words: Option<Value>,
     pub findings: Vec<Finding>,
 }
 
@@ -45,7 +52,11 @@ impl ScanResult {
         self.manifest.is_some() && !self.findings.iter().any(|f| f.level == Level::Block)
     }
     pub fn to_json(&self) -> Value {
-        json!({ "ok": self.ok(), "findings": self.findings })
+        let mut v = json!({ "ok": self.ok(), "findings": self.findings });
+        if let Some(w) = &self.words {
+            v["listing"] = w.clone();
+        }
+        v
     }
     fn add(&mut self, level: Level, code: &str, message: impl Into<String>) {
         self.findings.push(Finding { level, code: code.into(), message: message.into() });
@@ -77,6 +88,26 @@ fn is_native_magic(head: &[u8]) -> bool {
         || head.starts_with(b"\0asm")
 }
 
+/// One text of `listing.json`: no control characters but line breaks, trimmed, cut at `max` characters. `None` when nothing is left.
+fn listing_text(raw: &Value, max: usize) -> Option<String> {
+    let clean: String = raw.as_str()?.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let cut: String = clean.trim().chars().take(max).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_string())
+}
+
+/// What `listing/listing.json` says, for the catalogue. A file that can't be read says nothing: it never stops a package.
+fn listing_words(bytes: &[u8]) -> Option<Value> {
+    let raw: Value = serde_json::from_slice(bytes).ok()?;
+    let mut out = serde_json::Map::new();
+    for (key, max) in [("summary", MAX_SUMMARY_CHARS), ("whatsNew", MAX_WHATS_NEW_CHARS)] {
+        if let Some(t) = listing_text(&raw[key], max) {
+            out.insert(key.into(), json!(t));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
 pub fn scan(bytes: &[u8]) -> ScanResult {
     let mut r = ScanResult {
         sha256: sha256_hex(bytes),
@@ -84,6 +115,7 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
         manifest: None,
         icon_svg: None,
         org_settings: None,
+        words: None,
         findings: Vec::new(),
     };
     if bytes.len() > MAX_PACKAGE_BYTES {
@@ -181,6 +213,7 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
             }
         }
     }
+    r.words = read_entry(&mut zip, "listing/listing.json", MAX_LISTING_JSON_BYTES).as_deref().and_then(listing_words);
     for (label, path) in [("entry.ui", &manifest.entry.ui), ("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
         if let Some(p) = path {
             let p = p.trim_start_matches("./");
@@ -375,6 +408,21 @@ mod tests {
         let m = manifest(json!({"entry": {"ui": "ui/missing.html"}}));
         let r = scan(&build_package(&[("manifest.json", &m)]).unwrap());
         assert!(r.findings.iter().any(|f| f.code == "missing_entry"));
+    }
+
+    #[test]
+    fn the_words_of_the_listing_are_kept_and_never_stop_a_package() {
+        let m = manifest(json!({}));
+        let words = |listing: &[u8]| {
+            let r = scan(&build_package(&[("manifest.json", &m), ("ui/index.html", b"x"), ("listing/listing.json", listing)]).unwrap());
+            assert!(r.ok(), "{:?}", r.findings);
+            r.to_json()["listing"].clone()
+        };
+        let full = json!({ "summary": "Visits", "whatsNew": "  The phone is called mobile now.\nVisits show the day.\u{7} ", "screenshots": ["a.png"] });
+        assert_eq!(words(full.to_string().as_bytes()), json!({ "summary": "Visits", "whatsNew": "The phone is called mobile now.\nVisits show the day." }));
+        assert_eq!(words(json!({ "whatsNew": "x".repeat(5000) }).to_string().as_bytes())["whatsNew"].as_str().unwrap().len(), MAX_WHATS_NEW_CHARS);
+        assert_eq!(words(b"{ not json"), Value::Null);
+        assert_eq!(words(json!({ "whatsNew": ["a"], "summary": "  " }).to_string().as_bytes()), Value::Null);
     }
 
     #[test]

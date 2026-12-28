@@ -16,7 +16,7 @@ import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
 import { useKeepFocus } from "./keepFocus";
 import { AppHero } from "./AppHero";
-import { LossNote } from "./LossNote";
+import { LossNote, type MoveField, moveInto } from "./LossNote";
 import type { ScreenPicture } from "./ScreenPictures";
 
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
@@ -102,6 +102,8 @@ export interface PublishMenuProps {
   onOut?: (version: string, to: SentTo) => void;
   /** Write this in the chat box. Nothing is sent. */
   onAsk?: (ask: string) => void;
+  /** Shows what people put in a field that is gone in one of the new ones, as a step in the chat (LossNote.tsx). */
+  onMove?: MoveField;
   /** Put a published version on screen again. */
   onPutBack?: (version: string) => Promise<void> | void;
   /** Opens Name and icon for the app. */
@@ -382,7 +384,7 @@ export function PublishMenu(p: PublishMenuProps) {
                 onPutBack={(version) => { void Promise.resolve(p.onPutBack?.(version)).then(() => setOlder(false)); }} />
             ) : (
               <>
-                {losses.length > 0 && <LossNote losses={losses} />}
+                {losses.length > 0 && <LossNote losses={losses} onMove={app && p.onMove && !p.busy && !working ? (l, to) => { if (p.onMove) moveInto(app.html, l, to, p.onMove); } : undefined} />}
                 {have && !mine?.same && <p>{mine && app ? (mine.n === app.head + 1 ? "Its name or icon has changed since you added it." : `Version ${app.head + 1} replaces version ${mine.n}.`) : "This version replaces the one you have."}</p>}
                 {since && (
                   <div class="bd-pub-since">
