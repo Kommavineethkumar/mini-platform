@@ -54,7 +54,8 @@ export async function madePackages(ids, dir, pages = []) {
     for (const { id, read } of all) {
       const { html, header } = await read(), app = `local.live${id}`;
       const file = join(dir, `${app}.minipkg`);
-      writeFileSync(file, installPackage(withApp({ ...draftOf("focus"), id: app, name: header.name }, { html, header, turns: [], head: -1, snapshots: {} })));
+      // The key stays the same, so that what the team shared is still there in the app that is made and installed again.
+      writeFileSync(file, installPackage({ ...withApp({ ...draftOf("focus"), id: app, name: header.name }, { html, header, turns: [], head: -1, snapshots: {} }), teamKey: `live${id}`.slice(0, 16) }));
       made.push({ id: app, name: header.name, file });
     }
     return made;

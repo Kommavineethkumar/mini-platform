@@ -10,7 +10,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Only you can see these records**, with **Share**. This is how every app starts.
 - The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
-  whether their own records go along.
+  whether their own records go along. Where the app is open in a project it says so first: "Everyone in the workspace, not only the people of Hiring, can see…".
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
   sent, moved or deleted by someone else's choice.
 - **Manage**: report a problem or ask for a change, use only my own records again, or, for the person who shared and for admins, stop

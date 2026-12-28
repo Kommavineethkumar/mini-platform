@@ -134,6 +134,12 @@ export function titleOf(table: string, value: TeamChange["value"], words: TableW
   const w = words?.[table], v = w ? readAs(w, value)?.[w.title] : undefined, one = w?.one || "record";
   return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
+/** What a record is called in Mini's own places. "Second interview" says too little in an inbox: what it belongs to, as the candidate, is named with it. */
+export function itemTitle(records: readonly { table: string; id: string; value: TeamChange["value"] }[], table: string, value: TeamChange["value"], words: TableWords | undefined): string {
+  const t = titleOf(table, value, words), of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table);
+  const up = of && records.find((r) => r.table === of.table && r.id === value[of.name]);
+  return t.charAt(0).toUpperCase() + t.slice(1) + (up ? ` · ${titleOf(up.table, up.value, words)}` : "");
+}
 const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 /**
@@ -332,7 +338,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   };
   if (panel === "share" && s.canShare) return {
     icon: "team", text: `Share this app's records with ${s.workspace}?`,
-    more: `Everyone in the workspace can see and change them${mine && team.files ? ", with the pictures and files in them" : ""}. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
+    more: `Everyone in the workspace${s.project ? `, not only the people of ${s.project},` : ""} can see and change them${mine && team.files ? ", with the pictures and files in them" : ""}. Guests and viewers can only look.${s.kept ? " Records shared before come back too." : ""}`,
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => share(true) }, { label: "Share without them", run: () => share(false) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => share(false) }]),

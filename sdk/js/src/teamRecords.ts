@@ -38,6 +38,8 @@ export interface TeamState {
   available: boolean;
   /** The workspace's name, as people know it. */
   workspace: string;
+  /** The project the app is open in. Records are shared with the whole workspace all the same, which is said before they are. */
+  project?: string;
   shared: boolean;
   sharedBy?: string;
   using: "mine" | "team";
@@ -935,7 +937,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const canWrite = !!team && !removed && known.canWrite === true;
     const open = using === "team" && rooms ? [...rooms.values()] : [];
     return {
-      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", shared,
+      available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", ...(host.scope().label.project ? { project: host.scope().label.project } : {}), shared,
       ...(shared && s.by.name ? { sharedBy: s.by.name } : {}),
       using, undecided: shared && !barred() && known.choice?.round !== s.at,
       readOnly: open.length > 0 && open.every((r) => r.readOnly), offline: offline || open.some((r) => r.status === "offline"), removed, opening: using === "team" && !rooms,
