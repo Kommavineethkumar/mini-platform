@@ -5,6 +5,7 @@
 // Two functions, serialised into the page with `toString()` (records.ts `recordBootSource`): neither may reference anything outside
 // its own body. `yourRecords` decides what is whose and when it is due, from the tables' declaration; `yourPage` draws it.
 // Pure: no DOM at module level, no Preact.
+import { doneOptions, saysDropped } from "@mini/types/recordLinks";
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
 
 /** One record that is this person's, or that they asked for. */
@@ -46,8 +47,25 @@ export interface YoursPage {
   viewing(on: boolean): void;
 }
 
+/**
+ * By table and field, the options that end it in words that `yourRecords` does not know: a finished one that a person gave another word.
+ * Worked out when the app is packed, so most apps carry nothing of it.
+ */
+export function yourEnds(tables: readonly TableSpec[]): Record<string, Record<string, string[]>> {
+  const known = yourRecords(null as unknown as ReturnType<typeof recordTools>).ends;
+  return Object.fromEntries(tables.flatMap((t) => {
+    const over = Object.fromEntries(t.fields.flatMap((f) => {
+      if (f.type !== "choice") return [];
+      // The last of several that say so: "paid" is not the end while "delivered" is to come.
+      const said = [...doneOptions(f).slice(-1), ...(f.options ?? []).filter(saysDropped)].filter((o) => !known(o));
+      return said.length ? [[f.name, said]] : [];
+    }));
+    return Object.keys(over).length ? [[t.name, over]] : [];
+  }));
+}
+
 /** Whose a record is, whether it is finished and when it is due, from the names and types of its fields. */
-export function yourRecords(tools: ReturnType<typeof recordTools>) {
+export function yourRecords(tools: ReturnType<typeof recordTools>, ends: Record<string, Record<string, string[]>> = {}) {
   const split = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
   const plain = (v: unknown) => (typeof v === "string" ? v.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase() : "");
   // The person who wants it, not the one who does it.
@@ -103,7 +121,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       return [{ name: f.name, as: ANSWERS.test(n) ? "answers" : "does", ...from }];
     });
     const status = t.fields.filter((f) => f.type === "choice" && STATUS.test(split(f.name)));
-    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && f.options?.some((o) => OVER.test(split(o))));
+    const said = status.length ? status : t.fields.filter((f) => f.type === "choice" && (!!ends[t.name]?.[f.name] || f.options?.some((o) => OVER.test(split(o)))));
     const at = {
       who,
       due: due?.name ?? "",
@@ -120,6 +138,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;
     return k.ticks.some((f) => r[f] === true) || k.days.some((f) => !!r[f]) || k.status.some((f) => {
+      if (ends[t.name]?.[f]?.includes(String(r[f] ?? ""))) return true;
       const v = split(String(r[f] ?? "")), all = options(t, f);
       return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(v) + 1).some((o) => END.test(o)));
     });
@@ -223,7 +242,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     // What has no day comes after what has one, the oldest first.
     return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.r.createdAt - b.r.createdAt);
   };
-  return { list, when, away, of };
+  return { list, when, away, of, ends: (word: string): boolean => OVER.test(split(word)) };
 }
 
 const CSS = [
@@ -277,8 +296,9 @@ const CSS = [
  */
 const PAGE_CSS = "[data-mini-yours=mine]~:not(script,style,dialog,[popover],[role=dialog],[role=status],[role=alert],[aria-live],[data-mini-toast],[data-mini-team],[data-mini-team-bar],[data-mini-samples]){display:none!important}";
 
+const more = (ends: Record<string, unknown>): string => (Object.keys(ends).length ? `,${JSON.stringify(ends).replace(/</g, "\\u003c")}` : "");
 /** What draws the page, as an expression for `recordBootSource`: `(io) => YoursPage`. */
-export const yoursSource = (): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools),${JSON.stringify({ own: CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
+export const yoursSource = (tables: readonly TableSpec[]): string => `(io)=>(${yourPage.toString()})(window,io,(${yourRecords.toString()})(io.tools${more(yourEnds(tables))}),${JSON.stringify({ own: CSS, page: PAGE_CSS }).replace(/</g, "\\u003c")})`;
 
 export function yourPage(win: Window, io: YoursIo, records: ReturnType<typeof yourRecords>, css: { own: string; page: string }): YoursPage {
   const doc = win.document;
