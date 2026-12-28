@@ -30,6 +30,8 @@ for oneself or for everyone who shares the records.
 - **The lists of ready-made apps** (`core/ready/app.txt`), with what is typed and picked there.
 - An app made earlier gets it when it is published or updated again, like every block.
 
+An order given by hand, and pins, belong to the records and not to a view: builder-app-order.md.
+
 A board, calendar or chart that is drawn from what the finder found follows the view too. One drawn from all records does not.
 
 Where the app shows its records as a list, a board or a calendar (`recordViews`, builder-app-kit.md), a view opens the way it was saved. Switching is not

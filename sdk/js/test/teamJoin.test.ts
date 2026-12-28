@@ -13,6 +13,8 @@ describe("taking two changes apart", () => {
     expect(takeApart(base, { ...base, stage: "Won" }, { ...base, stage: "Lost" })).toEqual({ fields: ["stage"] });
     expect(takeApart(base, { ...base, stage: "Won" }, { ...base, stage: "Won" })).toEqual({ fields: [] });
     expect(takeApart(base, { ...base, owner: "Kim" }, { ...base, stage: "Lost" })).toEqual({ send: { name: "Acme", stage: "Lost", owner: "Kim" }, fields: [] });
+    // Two people moved or pinned the same one: the first one stays, and nobody is asked about it.
+    expect(takeApart(base, { ...base, "~:at": "k", stage: "Won" }, { ...base, "~:at": "b", "~:pin": true })).toEqual({ send: { ...base, stage: "Won", "~:at": "b", "~:pin": true }, fields: [] });
   });
   it("keeps the photos both added to one field, without what either took away", () => {
     const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 }));

@@ -63,6 +63,16 @@ describe("the past of a record", () => {
     expect(s.did).toHaveBeenCalledWith("deals", 1);
     expect(root?.querySelector(".say")?.textContent).toBe("Put back.");
   });
+  it("says that one was moved by hand or pinned, with nothing to put back", async () => {
+    const was = { name: "Acme", stage: "New" }, moved = { ...was, "~:at": "k" }, pinned = { ...moved, "~:pin": true };
+    const s = setup({ a: pinned }, [ben(1, { before: was, after: moved }), ben(2, { before: moved, after: pinned }), ben(3, { before: pinned, after: { ...moved, "~:pin": null } })]);
+    s.win.open({ table: "deals", id: "a" }); await settle();
+    expect(text()).toContain("Moved in the order the team gave by hand.");
+    expect(text()).toContain("Pinned to the top.");
+    expect(text()).toContain("Unpinned.");
+    expect(text()).not.toContain("does not show here");
+    expect(root?.querySelectorAll("[data-key^='put ']")).toHaveLength(0);
+  });
   it("tells two files with one name apart, and says when an old one may be gone", async () => {
     const photo = (id: string) => ({ id, name: "door.jpg", type: "image/jpeg", size: 9 }), week = 8 * 86_400_000;
     const words = { deals: { ...WORDS.deals, fields: [...WORDS.deals.fields, { name: "photo", type: "file" }] } };

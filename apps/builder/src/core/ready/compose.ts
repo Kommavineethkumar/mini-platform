@@ -112,7 +112,7 @@ const RECORD = `
   </section>`;
 
 const EDITOR = `
-<!-- The one form for adding and editing. Its fields come from the tables below. -->
+<!-- The form for adding and editing. Its fields come from the tables below. -->
 <dialog class="dialog" id="editor" aria-labelledby="editor-name">
   <form id="editor-form">
     <div><h2 id="editor-name"></h2><p class="sub" id="editor-why"></p></div>
@@ -182,11 +182,11 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
     part("A record in a list: its picture (lead), second line, label, due date, and what ticking it changes.", "SHOW", spec.show),
     part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
-    part("The colour of a word, 0 to 359 on the colour wheel; null is grey. Any other has the accent, or as TONES says.", "HUES", spec.hues ?? {}),
+    part("A word's colour, 0 to 359 on the wheel; null is grey. Any other has the accent, or as TONES says.", "HUES", spec.hues ?? {}),
     ...(spec.marks ? [part('The picture of a kind of thing: the symbols "mark-…" at the end of the page.', "MARKS", spec.marks)] : []),
     part("The views, in the order of their tabs.", "VIEWS", views),
     part("A record's page. A table that is not here opens in the form.", "PAGES", pages),
-    part("By table: what a new record starts with, what cannot be right, what else changes with a change.", "FRESH", spec.fresh ?? {}),
+    part("By table: what a new record starts with, what is wrong, what else changes.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
     ...(spec.own ? [part("What the app fills in itself.", "OWN", spec.own)] : []),
@@ -204,7 +204,7 @@ const said = (r: object) => Object.fromEntries(Object.entries(r).filter(([, v]) 
 /** Examples come in the order of the tables, so one that a link points at is there first. */
 const examples = (spec: ReadySpec) => [
   "// ---- Examples ----",
-  "// They show until the person adds a first record of their own, and are never saved.",
+  "// They show until the person adds a record of their own; never saved.",
   ...Object.entries(spec.examples).map(([t, all]) => `TABLES.${t}.examples(${print(all.map(said))});`),
 ].join("\n");
 
