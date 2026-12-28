@@ -3,14 +3,14 @@
 //
 //   const BILLS = sharedSet({ app: "dev.mini.bills", set: "upcoming", fields: { name: "text", date: "date", amount: "number" } });
 //   const stop = mini.sharedData.watch(BILLS, (d) => show(d.rows), { onProblem: (says) => tell(says) });   // rows[0].amount: number | null
-import type { MiniEvent, SharedFieldKind } from "@mini/types";
+import type { MiniEvent, SharedFieldKind, SharedRecordDef } from "@mini/types";
 import type { CapCaller } from "./caps";
 
 export type { SharedFieldKind } from "@mini/types";
 interface Values { text: string; number: number; date: string; time: number; flag: boolean }
 export type SharedFields = Record<string, SharedFieldKind>;
 /** A value the offering app left out, or that is not of its kind, is null. */
-export type SharedRow<F extends SharedFields> = { [K in keyof F]: Values[F[K]] | null };
+export type SharedRow<F extends SharedFields> = { [K in keyof F]: Values[F[K]] | null } & { /** The record's own id, in a set that says what its rows are. */ _id?: string | null };
 export interface SharedSet<F extends SharedFields = SharedFields> { app: string; set: string; /** The fields this app uses, with their kinds. */ fields: F }
 /** Names a set and the fields used of it, so that its rows have types. */
 export const sharedSet = <const F extends SharedFields>(s: SharedSet<F>): SharedSet<F> => s;
@@ -19,13 +19,15 @@ export interface SharedDataAnswer<F extends SharedFields = SharedFields> {
   app: string; appName: string; set: string; title: string; rows: SharedRow<F>[];
   /** When it was read, and since when it has been the same (ms). */ at: number; changedAt: number;
 }
-export interface SharedDataListed { app: string; appName: string; set: string; title: string; description: string; fields: { id: string; name: string; kind: SharedFieldKind }[]; /** This app may read it. */ allowed: boolean }
+export interface SharedDataListed { app: string; appName: string; set: string; title: string; description: string; fields: { id: string; name: string; kind: SharedFieldKind; /** It holds a record of another app of this kind: `<app>/<set>/<id>`. */ ref?: string }[]; /** What its rows are, when the app says. */ record?: SharedRecordDef; /** This app may read it. */ allowed: boolean }
 /** `stopped`: the person took it back. `said_no`: they said no just now. `not_offered`: the app is not here or does not share it. */
 export type SharedProblem = "stopped" | "said_no" | "not_offered" | "failed";
 
 export interface SharedDataReader {
   /** What this app may read. */
   list(): Promise<SharedDataListed[]>;
+  /** Which of the person's apps keep records of the `kinds` this app's `shared.data` names, also those it may not read yet. Asks nothing. */
+  find(): Promise<SharedDataListed[]>;
   /** The rows now. The first time, the person is asked, so call it from a press. */
   read<F extends SharedFields>(set: SharedSet<F>): Promise<SharedDataAnswer<F>>;
   /**
@@ -45,7 +47,7 @@ function typed<F extends SharedFields>(set: SharedSet<F>, a: Raw): SharedDataAns
   const have = new Map(a.fields.map((f) => [f.id, f.kind])), ids = Object.keys(set.fields);
   const off = ids.find((id) => have.get(id) !== set.fields[id]);
   if (off) throw Object.assign(new Error(`${a.appName} does not share “${off}” the way this app reads it. Updating both apps may help.`), { code: "invalid_input", detail: { reason: "fields" } });
-  return { app: a.app, appName: a.appName, set: a.set, title: a.title, at: a.at, changedAt: a.changedAt, rows: a.rows.map((r) => Object.fromEntries(ids.map((id) => [id, r[id] ?? null])) as SharedRow<F>) };
+  return { app: a.app, appName: a.appName, set: a.set, title: a.title, at: a.at, changedAt: a.changedAt, rows: a.rows.map((r) => ({ ...("_id" in r ? { _id: r._id } : {}), ...Object.fromEntries(ids.map((id) => [id, r[id] ?? null])) }) as SharedRow<F>) };
 }
 const why = (e: unknown): SharedProblem => {
   const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason, code = (e as { code?: unknown } | null)?.code;
@@ -57,6 +59,7 @@ export function makeSharedData(c: CapCaller, events: (type: "app.event", cb: (e:
   const read: SharedDataReader["read"] = async (set) => typed(set, await c.cap<Raw>(CAP, "read", { app: set.app, set: set.set }));
   return {
     async list() { return (await c.cap<{ sets?: SharedDataListed[] }>(CAP, "list", {})).sets ?? []; },
+    async find() { return (await c.cap<{ sets?: SharedDataListed[] }>(CAP, "find", {})).sets ?? []; },
     read,
     watch(set, onRows, { onProblem } = {}) {
       let id: string | null = null, over = false, done = false, starting = false, turn = 0, timer: ReturnType<typeof setTimeout> | undefined;

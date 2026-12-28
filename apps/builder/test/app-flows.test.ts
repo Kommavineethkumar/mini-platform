@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type EverydayMode, everydayLine, everydayProblems, readEveryday, withKept } from "../src/core/app/flows";
-import { runSmoke, type SmokePass } from "../src/core/app/smoke";
+import { everydayLine, everydayProblems, readEveryday, withKept } from "../src/core/app/flows";
+import { type FrameMode, runSmoke, type SmokePass } from "../src/core/app/smoke";
 import { runApp } from "./smokeRun";
 
 // A small list app that does everything right. Each test breaks one thing in it, the way made apps do.
@@ -56,7 +56,7 @@ const without = (part: string, by = "") => {
   expect(APP).toContain(part);
   return APP.replace(part, by);
 };
-const pass = (html: string) => (seed: Record<string, string>, _signal: AbortSignal, everyday?: EverydayMode): Promise<SmokePass> => runApp(html, seed, undefined, everyday);
+const pass = (html: string) => (seed: Record<string, string>, _signal: AbortSignal, everyday?: FrameMode): Promise<SmokePass> => runApp(html, seed, undefined, everyday);
 /** Both frames of everyday use, as `runSmoke` puts them together, without the button run. */
 async function used(html: string) {
   const first = await runApp(html, {}, undefined, { kind: "use" });

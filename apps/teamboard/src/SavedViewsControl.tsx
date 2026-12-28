@@ -24,7 +24,7 @@ function NameDialog({ title, sub, keeps, given, button, taken, onName, onClose }
   };
   return (
     <Dialog title={title} sub={sub} width={400} onClose={onClose} first="input"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !clean || used} onClick={() => void go()}>{button}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !clean || used} onClick={() => void go()}>{button}</Button></>}>
       <Field label="Name" value={name} placeholder="Weekly review" error={used ? "There is a view with this name. Choose another." : undefined} onInput={(t) => setName(t.slice(0, NAME_MAX))} onEnter={() => void go()} />
       {keeps && <p class="sv-keeps">{keeps.shows}</p>}
       {keeps?.own && <p class="sv-keeps muted">{keeps.own}</p>}

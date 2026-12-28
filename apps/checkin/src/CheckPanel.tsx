@@ -2,6 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { resolveZone } from "@mini/types/zones";
 import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, TimeField, textPx, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
@@ -142,7 +143,9 @@ function ScopedCheckPanel({ project }: { project: string }) {
   // Checks whose older runs are shown; by default a card lists the newest 6 plus any run that still needs something.
   const [allRuns, setAllRuns] = useState<ReadonlySet<string>>(new Set());
   const renderedRevision = edits.current;
-  const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
+  // "Berlin" is as good as "Europe/Berlin"; the zone it stands for shows under the box.
+  const named = resolveZone(tz)?.zone;
+  const input = { weekday: Number(weekday), time, timeZone: named ?? tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
   useListMotion(panel, mine.map((l) => l.check.id), { view: project });
   return <section ref={panel} class="stack" aria-label="Recurring project check">
@@ -236,7 +239,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <div class="actions">
         <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
         <TimeField label="Time" value={time} onInput={v => { setTime(v); invalidateReview(); }} width={textPx(130)} />
-        <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
+        <Field label="City or time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Berlin" hint={named && named !== tz.trim() ? named.replace(/_/g, " ") : undefined} />
       </div>
       <div class="actions"><Button kind={preview ? undefined : "primary"} disabled={busy} onClick={() => {
         const revision = renderedRevision;

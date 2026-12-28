@@ -164,11 +164,17 @@ describe("ListRow: slots and truncation", () => {
     expect(both.querySelector(".mini-lr-lead")!.hasAttribute("aria-hidden")).toBe(false);
   });
 
-  it("gives a truncating string title a tooltip; tip overrides; wrap drops it", () => {
-    expect(mount({ title: "A long name" }).getAttribute("title")).toBe("A long name");
-    expect(mount({ title: "A long name", tip: "Full path" }).getAttribute("title")).toBe("Full path");
+  it("lets a cut title show whole on hover, on the name and not on the row, which would be read out twice", () => {
+    const name = (el: HTMLElement) => el.querySelector(".mini-lr-title")!;
+    const plain = mount({ title: "A long name" });
+    expect(plain.hasAttribute("title")).toBe(false);
+    expect(name(plain).hasAttribute("data-cut-tip")).toBe(true);
+    const tipped = mount({ title: "A long name", tip: "Full path" });
+    expect(tipped.getAttribute("title")).toBe("Full path");
+    expect(name(tipped).hasAttribute("data-cut-tip")).toBe(false);
     const wrapped = mount({ title: "A long name", wrap: true });
     expect(wrapped.title).toBe(""); // Preact clears the title property on a re-render, leaving an empty attribute
+    expect(name(wrapped).hasAttribute("data-cut-tip")).toBe(false);
     expect(wrapped.hasAttribute("data-wrap")).toBe(true);
     expect(mount({ title: <b>Rich</b> }).title).toBe("");
   });

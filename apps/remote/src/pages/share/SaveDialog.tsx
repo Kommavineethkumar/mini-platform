@@ -20,7 +20,7 @@ export function SaveDialog({ ctl, page, all, onClose }: { ctl: RemoteCtl; page: 
   return (
     <Dialog title="Save to a file" width={520} onClose={onClose} class="pg-dialog ps-dialog" first=".ps-dialog .df .btn:last-child"
       sub="Keep the file as a copy, or give it to someone who uses Mini."
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" disabled={out.tooLarge} onClick={save}>Save file</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" disabled={out.tooLarge} onClick={save}>Save file</Button></>}>
       <div class="pg-form">
         {all.length > 1 && <Segmented kind="choice" label="What to save" value={what} onChange={setWhat} items={[{ value: "one", label: "This page" }, { value: "all", label: `All ${all.length} pages` }]} />}
         <p class="ps-file"><Icon name="doc" size={16} /><span><strong>{out.name}</strong><span class="muted">{what === "all" ? `${plural(out.pages, "page")}, ` : ""}{plural(out.buttons, "button")}</span></span></p>

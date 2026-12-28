@@ -55,7 +55,8 @@ import { windowDrag } from "./windowDrag";
 import { windowChromePlatform } from "../state/windowOps";
 import { WindowCaption } from "./WindowCaption";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
-import { CollabStatusPill } from "@mini/kit";
+import { CollabStatusPill, textScaleOf } from "@mini/kit";
+import { textSizePref } from "../state/looks";
 import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabScope";
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -476,7 +477,7 @@ export function TopBand() {
       <RecdoPill />
       {collab && (
         <span class="tb-collab nodrag">
-          <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} waiting={collab.waiting} compact={winW.value < 1100} personalCopy={collab.personalCopy}
+          <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} waiting={collab.waiting} compact={winW.value < 1100 * textScaleOf(textSizePref.value)} personalCopy={collab.personalCopy}
             readOnly={collab.report.readOnly} workspaceLabel={workspaceNamed ? "icon" : "name"}
             onWho={alone.value ? undefined : () => openWhoSees(collab.scope)}
             onCanDo={sharedPlace.value ? () => openCanDo() : undefined}

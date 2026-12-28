@@ -8,7 +8,7 @@
 //! The schema permits unknown fields. The host checks top-level fields at third-party install,
 //! and `mini app check` reports them as warnings.
 
-use crate::shared_data::{DESCRIPTION_MAX, FIELDS_MAX, FIELD_KINDS, ID as SET_ID, SETS_MAX, TITLE_MAX};
+use crate::shared_data::{DESCRIPTION_MAX, FIELDS_MAX, FIELD_KINDS, ID as SET_ID, SETS_MAX, TABLE, TITLE_MAX};
 use crate::desktop::{APPS_MAX, BUNDLE_ID_MAX};
 use crate::{AppKind, CAPABILITIES, INTRO_BADGE_MAX, INTRO_BODY_MAX, INTRO_MAX_NOTES, INTRO_TITLE_MAX, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
@@ -222,8 +222,17 @@ pub fn manifest_json_schema() -> Value {
                     "description": { "type": "string", "minLength": 1, "maxLength": DESCRIPTION_MAX, "description": "One plain sentence that says what is in it." },
                     "fields": { "type": "array", "minItems": 1, "maxItems": FIELDS_MAX, "items": {
                         "type": "object", "required": ["id", "name", "kind"],
-                        "properties": { "id": { "type": "string", "pattern": SET_ID }, "name": { "type": "string", "minLength": 1, "maxLength": TITLE_MAX }, "kind": { "enum": FIELD_KINDS } }
-                    } }
+                        "properties": { "id": { "type": "string", "pattern": SET_ID }, "name": { "type": "string", "minLength": 1, "maxLength": TITLE_MAX }, "kind": { "enum": FIELD_KINDS },
+                            "ref": { "type": "string", "pattern": SET_ID, "description": "The field names a record of another app, of this kind." } }
+                    } },
+                    "record": {
+                        "type": "object", "required": ["kind", "one", "name"], "description": "What each row is, so that other apps find the set by kind. The rows then carry the record's id as _id.",
+                        "properties": {
+                            "kind": { "type": "string", "pattern": SET_ID, "description": "One word both sides agree on, for example customer." },
+                            "one": { "type": "string", "minLength": 1, "maxLength": TITLE_MAX }, "name": { "type": "string", "pattern": SET_ID, "description": "The field that names a record." },
+                            "table": { "type": "string", "pattern": TABLE }
+                        }
+                    }
                 }
             } },
             "consumes": { "type": "array", "maxItems": LINKS_MAX, "items": {

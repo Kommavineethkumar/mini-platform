@@ -95,7 +95,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     id: "shared.data", title: "Data from other apps", does: "Rows another app offers, such as bills to come or the days being counted down to, live as they change.",
     when: "Use it to show another app's data beside your own and keep it up to date. The person says yes once for each app and set, and can stop it at any time. To change something in another app, use its actions.",
     tools: [],
-    build: '{"id":"shared.data","reason":"…"}; mini.sharedData.list(); mini.sharedData.read(sharedSet({app,set,fields})); mini.sharedData.watch(set,(d)=>…,{onProblem}). To offer data: "sharedData" in the manifest and offerData({<set>: (ctx)=>rows}) in the worker. See developer/shared-data.md.',
+    build: '{"id":"shared.data","reason":"…"}; mini.sharedData.list(); to find apps by what they keep, "kinds":["customer"] in the capability and mini.sharedData.find(); mini.sharedData.read(sharedSet({app,set,fields})); mini.sharedData.watch(set,(d)=>…,{onProblem}). To offer data: "sharedData" in the manifest and offerData({<set>: (ctx)=>rows}) in the worker. See developer/shared-data.md.',
   },
   "collab.room": {
     id: "collab.room", title: "Its own team rooms", does: "Reads and watches live Portal collaboration rooms that belong to this app in a team workspace or project.",

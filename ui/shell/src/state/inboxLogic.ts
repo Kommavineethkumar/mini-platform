@@ -48,6 +48,8 @@ export interface InboxView {
   /** What they wrote, for a mention or a hand-over. */
   said?: string | undefined;
   where: string;
+  /** `where` as the row shows it: without what the reader can see from where they are. */
+  away: string;
   /** The date of a task that waits on the reader, in words, and whether it is past. */
   due?: { day: string; words: string; late: boolean } | undefined;
   when: string;
@@ -197,15 +199,27 @@ export const dayOf = (at: number): string => { const d = new Date(at); return `$
 export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v);
 
 /** Where it happened, from the connected tree: "Project X in Workspace Y", "Workspace Y", or the organisation's name. */
-export function placeText(tree: ContextsTree | null, item: InboxItem): string {
+export const placeText = (tree: ContextsTree | null, item: InboxItem): string => placeNames(tree, item).words;
+function placeNames(tree: ContextsTree | null, item: InboxItem): { words: string; project?: string } {
   const { workspaceId, projectId } = item.note;
   const org = tree?.accounts.find((a) => a.id === item.account)?.orgs.find((o) => o.id === item.org || bare(o.id) === bare(item.org));
   const ws = workspaceId ? org?.workspaces.find((w) => bare(w.id) === bare(workspaceId)) : undefined;
   const wsName = ws?.name ?? null;
   const project = projectId ? ws?.projects.find((p) => bare(p.id) === bare(projectId)) : undefined;
-  if (project && wsName) return `${project.name} in ${wsName}`;
-  if (wsName) return wsName;
-  return item.orgName;
+  if (project && wsName) return { words: `${project.name} in ${wsName}`, project: project.name };
+  return { words: wsName ?? item.orgName };
+}
+
+/** A place as the ids it is made of, `null` where it is the team's or the workspace's own. */
+export interface PlaceIds { account?: string | null | undefined; org?: string | null | undefined; workspace?: string | null | undefined; project?: string | null | undefined }
+/**
+ * What of a place a row still has to say to someone who is at `at`: nothing of the place they are in, a project's own name in their
+ * workspace, and `words` in full from anywhere else.
+ */
+export function placeFrom(at: PlaceIds | undefined, to: PlaceIds, words: string, project?: string): string {
+  const same = (k: keyof PlaceIds) => bare(at?.[k]) === bare(to[k]);
+  if (!at?.account || !to.workspace || !same("account") || !same("org") || !same("workspace")) return words;
+  return same("project") ? "" : to.project && project ? project : words;
 }
 
 /** An app nobody here can name is left out of the button's words. */
@@ -240,7 +254,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const via = action === "handed you" ? words?.via?.(item)?.trim() : n.kind === "task_assigned" && typeof n.via === "string" ? n.via.trim() : undefined, by = via ? `${who} via ${via}` : who;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = request?.what ?? noteTitle(item, words);
-  const where = placeText(tree, item);
+  const place = placeNames(tree, item), where = place.words;
+  const away = placeFrom(tree?.active, { account: item.account, org: item.org, workspace: n.workspaceId, project: n.projectId }, where, place.project);
   const when = whenText(n.createdAt, now);
   const unreadCount = fresh.length;
   const unread = unreadCount > 0;
@@ -249,7 +264,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
-    who, by, what: action, title, said, where, when, due, unread,
+    who, by, what: action, title, said, where, away, when, due, unread,
     label: `${unread ? "Unread. " : ""}${by} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${due ? `${due.words}. ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };

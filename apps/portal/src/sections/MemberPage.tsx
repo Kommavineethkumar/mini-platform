@@ -1,7 +1,7 @@
 // One person opened from the Members table: the same sheet People shows, over the table it was opened from, with what an admin
 // decides about them: their role, when they were last active, their devices and Offboard. The directory it needs (who reports to
 // whom, teams) is read when somebody is opened, not with the page.
-import { Button, KV, LinkButton, Section, Select, Sheet, ago } from "@mini/kit";
+import { Button, KV, LinkButton, Section, Select, Sheet, ago, agoInline } from "@mini/kit";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "../portal";
 import { osName } from "../adminWords";
@@ -118,7 +118,7 @@ function Access({ org, person, row, role, manage }: { org: string; person: Perso
             <div key={d.id} class="portal-row">
               <span class="ell" style={{ flex: 1 }}>{d.name}</span>
               {d.status !== "approved" && <StatusPill status={d.status} />}
-              <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}</span>
+              <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{osName(d.os)}{d.lastSeenAt ? ` · seen ${agoInline(d.lastSeenAt)}` : ""}</span>
             </div>))} />
         </div>}
       </Async>

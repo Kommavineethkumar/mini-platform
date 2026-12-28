@@ -26,6 +26,7 @@ import { openPolls, shownPolls } from "../state/pollsStore";
 import { openLooks, shownLooks } from "../state/lookBackStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
+import { openWhatsNew, whatsNew } from "../state/whatsNew";
 import { shareable } from "./discussionCommands";
 
 export const STARTER_PREFIX = "starter.";
@@ -45,12 +46,17 @@ STARTER_COMMANDS.weekRecap = () => { paletteOpen.value = false; openWeek(); };
 STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
 STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
+// The offer after an update is a message that goes by itself: until the note is put away, it can still be opened from here.
+STARTER_COMMANDS.whatsNew = () => { paletteOpen.value = false; openWhatsNew(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
 }, {
   name: "canDo", get title() { return canDoWords.value.title; }, get sub() { return canDoWords.value.sub; },
   keywords: ["what can my team do", "what can we do", "what can i do", "guest", "viewer", "view only", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
+}, {
+  name: "whatsNew", title: "What’s new in Mini…", sub: "What the last update brought, for your team and in your apps",
+  keywords: ["what's new", "whats new", "what is new", "new", "update", "updated", "changes", "release", "version", "news"], icon: "download", available: () => whatsNew.value != null,
 }, {
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,

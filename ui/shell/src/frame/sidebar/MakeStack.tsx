@@ -78,7 +78,7 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
   const full = chosen.length >= MAKE_STACK_MAX;
   return (
     <Dialog title="Make a group" sub="Name it and pick its tabs. Pinned, private and grouped tabs stay where they are." width={440} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={sending || !chosen.length} onClick={() => void go()}>{chosen.length > 1 ? `Group ${chosen.length} tabs` : "Make group"}</Button></>}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={sending || !chosen.length} onClick={() => void go()}>{chosen.length > 1 ? `Group ${chosen.length} tabs` : "Make group"}</Button></>}>
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setTyped(v); setErr(""); }} autoFocus onEnter={() => void go()} /></div>
       <fieldset class="mk-stack-tabs" aria-label="Tabs in the group">
         {choices.map((e) => {

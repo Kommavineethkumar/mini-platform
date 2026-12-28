@@ -9,7 +9,7 @@ Start asks one question, `What do you want to make?`, with one box and `Make it`
 Enter makes the app; Shift+Enter starts a new line.
 
 `Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
-project, or Mini's own four. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
+project, or Mini's own four. Mini standard gives each app a colour, headings and corners that suit what it is about; another style gives all its apps the same ones. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
 checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
 [vibe check](../design/builder-styles.md) before it is shared. Working alone, the styles there are your own.
 
@@ -119,6 +119,9 @@ they are saved.
 Press the version in the header (or `H`, or More, `History`) for every version of the app: a picture of each by day, a large look at
 the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
 versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
+
+A change leaves the rest of the app as it was. When one takes away more than you asked for, Builder puts it back by itself; if it
+can't, the chat says what went, with `Put it back` ([more](../design/builder-keeps-the-rest.md)).
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An

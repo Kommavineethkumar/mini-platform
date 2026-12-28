@@ -82,7 +82,8 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-people > div:hover { background: var(--c-row-hov-c, var(--hover)); }
 .idisc-people > div[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .idisc-hand h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.idisc-pick { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 190px; overflow-y: auto; padding: var(--sp-05); }
+/* The room above and below holds the reach of the first and the last row, so three names don't bring a scroll bar. */
+.idisc-pick { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 190px; overflow-y: auto; padding: var(--sp-1) var(--sp-05); }
 .idisc-pick :is(.mini-radio, .mini-check) { min-height: var(--hit-sm); align-items: center; }
 
 /* A question: its answers one under the other, each with a quiet bar behind its words, how many picked it, and a tick on one's own. */

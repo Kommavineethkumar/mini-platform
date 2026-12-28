@@ -90,7 +90,7 @@ function Sheet({ team, g, quiet }: { team: TeamGoals; g: Goal; quiet: { current:
   return (
     <Dialog title={<bdi>{g.title}</bdi>} label={g.title} width={480} onClose={close}
       sub={writes ? `Everyone in ${team.place()} sees it move, and who moved it.` : "You can view this. Only members can move it on."}
-      footer={writes ? <><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{g.target !== null ? "Save" : g.reached ? "Mark not done" : "Mark done"}</Button></>
+      footer={writes ? <><Button onClick={close}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{g.target !== null ? "Save" : g.reached ? "Mark not done" : "Mark done"}</Button></>
         : <Button kind="primary" onClick={close}>Close</Button>}>
       <div class="nd gp" ref={box}>
         <div class="gp-way"><GoalWords g={g} now={now} id="gp-where" long /><GoalBar g={g} /></div>

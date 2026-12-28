@@ -40,6 +40,10 @@ const { values: argv } = parseArgs({
     replay: { type: "string" },
     // No Ollama: each request is written to <app dir>/calls/NNN.request.md, and the reply is read from NNN.reply.txt when it is there.
     "by-file": { type: "boolean", default: false },
+    // Start from this finished app in place of building one (its header.json beside it, when there is one).
+    from: { type: "string" },
+    // The changes to ask for afterwards, one after another: "Add a due date | Make it teal | Remove the search box".
+    then: { type: "string" },
   },
 });
 if (!argv.label || !/^[\w.-]+$/.test(argv.label)) {
@@ -71,6 +75,9 @@ const { runTurn } = await vite.ssrLoadModule("/src/core/app/engine.ts");
 const { hostModel } = await vite.ssrLoadModule("/src/core/app/model.ts");
 const { buildAppDoc } = await vite.ssrLoadModule("/src/core/preview.ts");
 const smokeMod = await vite.ssrLoadModule("/src/core/app/smoke.ts");
+const { commit } = await vite.ssrLoadModule("/src/core/app/history.ts");
+// Older checkouts have no comparison: a run of theirs still says what was asked and what came out.
+const kept = await vite.ssrLoadModule("/src/core/app/kept.ts").catch(() => null);
 const { checkApp } = await vite.ssrLoadModule("/src/core/app/check.ts");
 const { DEFAULT_BLUEPRINT, draftOf } = await vite.ssrLoadModule("/src/core/blueprints.ts");
 const { uniqueId } = await vite.ssrLoadModule("/src/core/visual.ts");
@@ -214,6 +221,16 @@ async function evaluateApp(rec, html, header, dir) {
   rec.score = score(rec, all.find((p) => p.id === rec.id)?.wants);
 }
 
+/** The app to start from (--from), as a draft with one version. */
+async function startFrom(file, fresh, ask) {
+  const html = readFileSync(file, "utf8"), beside = join(dirname(resolve(file)), "header.json");
+  const header = existsSync(beside) ? JSON.parse(readFileSync(beside, "utf8")) : { name: /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "App", description: "", icon: "check", permissions: ["storage.kv"] };
+  return { status: "done", committed: true, problems: [], notes: [], draft: { ...fresh, name: header.name, app: await commit(undefined, { html, header, ask, status: "done" }) } };
+}
+
+/** What the app had at the start of a chain that none of its changes asked to lose: the measure of the whole chain. */
+const lostSince = (before, after, asks) => (kept ? kept.lostBetween(before, after, { said: asks.join("\n") }).map((l) => l.told) : null);
+
 async function recheck(p, sample, dir, recordFile) {
   const key = `${p.id}-s${sample}`;
   if (!existsSync(recordFile) || !existsSync(join(dir, "app.html"))) { console.log(`[eval] ${key}: nothing to recheck`); return; }
@@ -266,9 +283,9 @@ async function runOne(p, sample) {
   // persist.ts Store.create(""): a fresh project from the default blueprint, empty name (App.tsx startApp).
   const projectId = uniqueId();
   const fresh = { ...draftOf(DEFAULT_BLUEPRINT), projectId, id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`, name: "" };
-  const turn = (clarify) => runTurn({
-    draft: fresh,
-    ask: p.ask,
+  const turn = (clarify, draft = fresh, ask = p.ask) => runTurn({
+    draft,
+    ask,
     model: host.complete,
     plan: true,
     clarify,
@@ -280,7 +297,7 @@ async function runOne(p, sample) {
     smoke: async (html, signal) => {
       const r = await runSmokeInChrome(html, signal);
       inTurnSmokes.push({ bytes: Buffer.byteLength(html), problems: r.problems });
-      return r.problems;
+      return { problems: r.problems, seen: r.seen };
     },
     // A person answering Allow (logged); App.tsx waits for the person here.
     approve: async (added, asks) => { approvals.push({ kind: "caps", added, asks }); return true; },
@@ -290,15 +307,26 @@ async function runOne(p, sample) {
   });
   const started = Date.now();
   let result, error, question;
+  const chain = [];
   if (argv.selftest) result = { status: "done", committed: true, problems: [], notes: [], draft: { app: { html: readFileSync(argv.selftest, "utf8"), header: { icon: "" } } } };
   else try {
     // App.tsx runAsk: first turn has clarify: !answered = true.
-    result = await turn(true);
+    result = argv.from ? await startFrom(argv.from, fresh, p.ask) : await turn(true);
     if (result.question) {
       // The planner asked one question: mirror the person pressing Skip (App.tsx:1256 runAsk(..., {})) -> clarify false.
       question = result.question;
       console.log(`[eval] ${key}: planner asked "${question}" -> skipping, as a person pressing Skip`);
       result = await turn(false);
+    }
+    // The changes, each on what the one before left. One that fails is noted, and the next goes on from the last good version.
+    const first = result.draft?.app?.html, asks = (argv.then ?? "").split("|").map((a) => a.trim()).filter(Boolean);
+    for (const [i, ask] of (first ? asks : []).entries()) {
+      const was = result.draft, from = calls.length, next = await turn(false, was, ask);
+      const html = next.draft?.app?.html ?? "", file = `change-${i + 1}.html`;
+      if (next.committed) result = next;
+      writeFileSync(join(dir, file), html);
+      chain.push({ ask, status: next.status, committed: next.committed, calls: calls.length - from, said: next.draft?.app?.turns.at(-1)?.gone ?? [], lost: lostSince(was.app.html, html, [ask]), lostSinceStart: lostSince(first, html, asks.slice(0, i + 1)), problems: next.problems, app: file });
+      console.log(`[eval] ${key}: change ${i + 1} "${ask}" -> ${next.status}, ${chain.at(-1).lost?.length ?? "?"} lost, ${chain.at(-1).lostSinceStart?.length ?? "?"} since the start`);
     }
   } catch (e) { error = String(e?.stack ?? e); }
   const seconds = (Date.now() - started) / 1000;
@@ -308,6 +336,7 @@ async function runOne(p, sample) {
     id: p.id, set: p.set, ask: p.ask, sample, label: argv.label, variant: argv.variant, model, baseUrl, numCtx: numCtx ?? null,
     contextWindowPassed: modelStatus?.contextWindow ?? null, at: new Date(started).toISOString(),
     status: result?.status ?? "error", committed: result?.committed ?? false, problems: result?.problems ?? [], notes: result?.notes ?? [],
+    ...(chain.length ? { chain } : {}),
     question: question ?? null, error: error ?? null, approvals, inTurnSmokes, replayedFrom: argv.replay ?? null,
     calls: calls.length, seconds,
     tokens: { output: calls.reduce((s, c) => s + (c.eval_count ?? 0), 0), input: calls.reduce((s, c) => s + (c.prompt_eval_count ?? 0), 0) },

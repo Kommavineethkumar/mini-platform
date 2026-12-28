@@ -2,7 +2,7 @@
 // name it, delete it, go to its original. On top, when a copy is selected, what that copy has of its own and how to give it back.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Badge, Button, Dialog, EmptyState, Field, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
+import { agoInline, Badge, Button, Dialog, EmptyState, Field, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
 import { cleanTitle, TITLE_MAX } from "./boards";
 import { hintText } from "./CommandMenu";
 import type { ShapeId } from "./model";
@@ -28,7 +28,7 @@ export function MakePartDialog({ given, drawing, shapes, left, large, wrap, stor
   const ready = !busy && !large && !!name && store.state === "ready" && store.live, make = () => { if (ready) onMake(name); };
   return (
     <Dialog title="Make a part" sub={store.team ? `Everyone in ${store.where} can place copies of it on any board.` : "Place copies of it on any board. They all follow this one."} width={400} onClose={onClose} first="input" class="canvas-make-part"
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} busy={busy} onClick={make}>Make part</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} busy={busy} onClick={make}>Make part</Button></>}>
       <div class="part-well part-well-wide"><PartPicture drawing={drawing} w={340} h={148} palette={palette} /></div>
       <Field label="Name" value={title} placeholder="Button, card, header…" onInput={(t) => setTitle(t.slice(0, TITLE_MAX))} onEnter={make} hint={taken ? "Another part has this name already." : undefined} />
       <p class="part-note">{wrap ? `${shapes === 1 ? "This shape gets" : "These shapes get"} a see-through frame, which is the original. ` : "This frame is the original. "}Change it and every copy follows.</p>
@@ -92,7 +92,7 @@ function Pane(p: PartsPanelProps & { leaving: boolean }) {
   };
   const sub = (part: Part): string => {
     const n = p.counts(part.key), mine = part.home?.board === p.board;
-    return n ? `${n} on this board` : !mine && part.home ? p.boardName(part.home.board) ?? "Another board" : `Changed ${ago(part.at)}`;
+    return n ? `${n} on this board` : !mine && part.home ? p.boardName(part.home.board) ?? "Another board" : `Changed ${agoInline(part.at)}`;
   };
   return (
     <section ref={root} class="layers-pane parts-pane" aria-label="Parts" tabIndex={-1} {...leavingProps(p.leaving)} onKeyDown={(e) => {

@@ -139,7 +139,7 @@ export function GoBackDialog({ c, itemId, text, label, locked, onClose }: GoBack
       sub={text ? `“${shownMasked(clip(text, 100))}”` : undefined}
       footer={<>
         <span style={{ flex: 1 }} />
-        <Button kind="ghost" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button disabled={busy} onClick={cancel}>Cancel</Button>
         <Button kind="primary" icon="history" disabled={!scope || busy || locked} onClick={() => void go()}>{busy ? "Going back…" : "Go back"}</Button>
       </>}>
       {check.failed ? (

@@ -11,7 +11,7 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
-    const name = /\/([a-z.-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    const name = /\/([a-z0-9.-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
     portal.rooms[name] ??= {};
     const room = portal.rooms[name];
     if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
@@ -68,11 +68,13 @@ import { already, alreadyWords, doForThese, idFor, saidOn } from "./teamRulesAlr
 import { looksOf } from "@mini/types/lookBacks";
 import { goalId, goalValue } from "@mini/types/teamGoals";
 import { parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf } from "@mini/types/teamPolls";
+import { fitHere } from "./ruleElsewhere";
 import { forgetRules } from "./teamRulesStore";
-import { mayEnd, mayJoin, ruleMayStart } from "./teamRulesOpen";
+import { ROWS_KEY, mayEnd, mayJoin, mayRow, ruleMayStart } from "./teamRulesOpen";
 import { END_SETTLE_MS, endHeard, lookForEnds, resetEndsForTests } from "./teamRulesEnds";
 import { JOIN_SETTLE_MS, joinHeard, lookForJoined, resetJoinedForTests } from "./teamRulesJoined";
 import { OWED_KEY } from "./teamRulesOwed";
+import { ROW_OTHERS_MS, ROW_REST_MS, lookForRows, resetRowsForTests, rowsAnew, rowsHeard } from "./teamRulesRows";
 import { resetShelfForTests } from "./teamShelf";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" };
@@ -93,7 +95,7 @@ const REVIEW = { id: "review", name: "Review" };
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
-  localStorage.clear(); resetRulesForTests(); resetShelfForTests(); resetEndsForTests(); resetJoinedForTests();
+  localStorage.clear(); resetRulesForTests(); resetShelfForTests(); resetEndsForTests(); resetJoinedForTests(); resetRowsForTests();
   Object.assign(portal, { people: [], members: [], inProject: null, rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
   Object.assign(talk, { said: [], no: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
@@ -753,6 +755,109 @@ describe("somebody who joins", () => {
     expect(made()).toEqual([]);
     await wait(13_000);
     expect(made()).toEqual([["Read how we work: Zoe", "user:u_zoe"]]);
+  });
+});
+
+describe("a row that is written in a table", () => {
+  const T = "orders1", ORDERS = { id: T, name: "Orders" }, STATUS = { id: "c3", name: "Status" };
+  const ANY: RuleWords = { when: { on: "row", table: ORDERS }, does: [{ do: "task", title: "Pack it", to: "who" }] };
+  const PAID: RuleWords = { when: { on: "row", table: ORDERS, where: { ...STATUS, is: "Paid" } }, does: [{ do: "task", title: "Pack it", to: "none" }] };
+  const put = (room: string, id: string, value: unknown, by: string, at: number) => { portal.rooms[room] = { ...portal.rooms[room], [id]: { value, seq: ++portal.seq, by, at } }; };
+  const row = (id: string, cells: Record<string, string>, by = "u_ben", at = Date.now()) => put(`table-${T}`, `r:${id}`, { o: 1, ...cells }, by, at);
+  const look = async () => { const p = lookForRows(); await wait(1200); await p; };
+  const made = () => portal.bodies.map((b) => [b.title, b.assignee]);
+  beforeEach(() => {
+    portal.people = [BEN, PRIYA];
+    put("tables", `t:${T}`, { name: "Orders", columns: [{ id: "c1", name: "Customer" }, { id: "c2", name: "Item" }, STATUS] }, "u_priya", Date.now());
+  });
+
+  it("learns which rows are there first, then sees to each new one a minute after it was written, once", async () => {
+    row("aaaa", { c1: "Ada" }); rule("r", ANY, true, 5); await look();
+    await wait(1000); row("bbbb", { c1: "Lin", c2: "A blue  lamp" }); await look();
+    expect(made()).toEqual([]);
+    await wait(ROW_REST_MS); await look();
+    expect(portal.bodies).toEqual([{ title: "Pack it: Lin, A blue lamp", notes: expect.stringMatching(/^A row in Orders: \S+\nCustomer: Lin\nItem: A blue lamp$/), via: "Team rule", assignee: "user:u_ben" }]);
+    expect(runs()[0]).toMatchObject({ day: "row", who: BEN, item: { app: "dev.mini.tables", key: T, title: "Lin, A blue lamp" }, words: "When a row is added to Orders, add a task “Pack it” for whoever wrote it" });
+    // Changing it later, or an older one, makes neither new. An empty one is not written yet.
+    row("bbbb", { c1: "Lin", c2: "Two lamps" }); row("aaaa", { c1: "Ada B" }); row("cccc", { c1: " " }); await wait(200_000); await look();
+    expect(made()).toHaveLength(1);
+  });
+  it("leaves a teammate's row to their own Mini for a while, and does not do what another Mini did", async () => {
+    rule("r", ANY, true, 5); await look();
+    row("bbbb", { c1: "Lin" }, "u_priya"); await wait(ROW_REST_MS + 1000); await look();
+    expect(made()).toEqual([]);
+    await wait(ROW_OTHERS_MS); expect(made()).toEqual([["Pack it: Lin", "user:u_priya"]]);
+    localStorage.setItem(ROWS_KEY, (localStorage.getItem(ROWS_KEY) ?? "").replace("bbbb", "")); await look(); await wait(200_000);
+    expect(made()).toHaveLength(1);
+  });
+  it("runs only for a row that says so, however it is written, and when it says so later", async () => {
+    row("aaaa", { c1: "Ada", c3: "Open" }); row("bbbb", { c1: "Bo", c3: "Paid" }); rule("r", PAID, true, 5); await look();
+    row("cccc", { c1: "Cy", c3: "Unpaid" }); row("aaaa", { c1: "Ada", c3: " paid" }); await wait(ROW_REST_MS + 1000); await look();
+    expect(made()).toEqual([["Pack it: Ada, paid", undefined]]);
+    expect(runs()[0]?.words).toBe("When a row in Orders says “Paid” under Status, add a task “Pack it”");
+  });
+  it("takes many rows of one moment as brought in, and sees to a busy table over a few looks", async () => {
+    rule("r", ANY, true, 5); await look();
+    for (let i = 0; i < 11; i++) row(`imp${i}x`, { c1: `I${i}` });
+    await wait(ROW_REST_MS + 1000); await look();
+    expect(made()).toEqual([]);
+    for (let i = 0; i < 13; i++) { row(`own${i}x`, { c1: `O${i}` }); await wait(2000); }
+    await wait(ROW_REST_MS); const p = lookForRows(); await wait(3000); await p;
+    expect(made()).toHaveLength(10);
+    await wait(130_000);
+    expect(new Set(made().map(([t]) => t)).size).toBe(13);
+  });
+  it("leaves alone what was written before the rule was set or changed, or while rules were off, and a table that is gone", async () => {
+    rule("r", ANY, true, 5); await look();
+    row("bbbb", { c1: "Lin" }); await wait(1000); rule("r", ANY, true, Date.now()); await wait(ROW_REST_MS); await look();
+    expect(made()).toEqual([]);
+    put("rules", "off-u_priya", { v: 1, off: true }, "u_priya", Date.now()); forgetRules();
+    row("cccc", { c1: "Cy" }, "u_priya"); await wait(300_000); await look();
+    expect(made()).toEqual([]);
+    row("dddd", { c1: "Di" }); rowsAnew(activeTeamScope.value as never); await wait(200_000);
+    expect(made()).toEqual([]);
+    put("tables", `t:${T}`, { name: "Orders", columns: [{ id: "c1", name: "Customer" }] }, "u_priya", Date.now()); rule("r", PAID, true, Date.now()); await look();
+    row("ffff", { c1: "Flo", c3: "Paid" }); await wait(ROW_REST_MS + 1000); await look();
+    expect(made()).toEqual([]);
+    portal.rooms.tables = {}; row("eeee", { c1: "Ed" }); await wait(ROW_REST_MS + 1000); await look();
+    expect(runs()).toEqual([]);
+  });
+  it("is found by name in another place", () => {
+    const there = { columns: [], done: null, people: [], tables: [{ id: "elsewhere", name: "orders", columns: [{ id: "c9", name: "status" }] }] };
+    expect(fitHere(PAID, there, [], "workspace").words?.when).toEqual({ on: "row", table: { id: "elsewhere", name: "orders" }, where: { id: "c9", name: "status", is: "Paid" } });
+    expect(fitHere(ANY, { ...there, tables: [] }, [], "workspace")).toMatchObject({ why: "There is no table Orders here." });
+  });
+  it("does nothing for a row of somebody who may no longer change things here", async () => {
+    portal.people = [BEN]; rule("r", ANY, true, 5); await look();
+    row("bbbb", { c1: "Lin" }, "u_priya"); await wait(300_000); await look();
+    expect(runs()).toEqual([]);
+    portal.people = [BEN, PRIYA]; row("cccc", { c1: "Cy" }, "u_priya"); await wait(300_000); await look();
+    expect(made()).toEqual([["Pack it: Cy", "user:u_priya"]]);
+  });
+  it("does nothing for somebody who may only look, and tries again when the Portal did not answer", async () => {
+    rule("r", ANY, true, 5); await look(); row("bbbb", { c1: "Lin" }); await wait(ROW_REST_MS + 1000);
+    contexts.value = tree("viewer"); await look(); contexts.value = tree();
+    expect(made()).toEqual([]);
+    portal.down = true; await look(); portal.down = false; await look();
+    expect(made()).toEqual([["Pack it: Lin", "user:u_ben"]]);
+  });
+  it("is heard from a table a rule waits for, and from such a rule", async () => {
+    const heardOf = (target: string, ops: object[] = []) => ({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: target }, data: { head: 9, ops } }) as never;
+    const set = heardOf("core/rules", [{ op: "set", id: "rule-1", value: { when: { on: "row" } }, seq: 9, by: "u_priya", at: 1 }]), wrote = heardOf(`dev.mini.tables/table-${T}`);
+    expect([set, wrote, heardOf("core/rules", [{ op: "set", id: "rule-1", value: { when: { on: "done" } }, seq: 9, by: "u_priya", at: 1 }])].map(mayRow)).toEqual([true, false, false]);
+    rule("r", ANY, true, 5); rowsHeard(set); await wait(6000);
+    expect([wrote, heardOf("dev.mini.tables/table-other1"), heardOf(`dev.mini.notes/table-${T}`)].map(mayRow)).toEqual([true, false, false]);
+    row("bbbb", { c1: "Lin" }); rowsHeard(wrote); await wait(ROW_REST_MS + 3000);
+    expect(made()).toEqual([["Pack it: Lin", "user:u_ben"]]);
+    // A row from a phone while this computer slept: no word of it came, only that some may be missing.
+    const back = (account: string) => ({ type: "portal.resync", account }) as never;
+    row("cccc", { c1: "Cy" }, "u_priya"); await wait(200_000); rowsHeard(back("other")); await wait(6000);
+    expect(made()).toHaveLength(1);
+    rowsHeard(back("acc")); await wait(6000);
+    expect(made()).toEqual([["Pack it: Lin", "user:u_ben"], ["Pack it: Cy", "user:u_priya"]]);
+    expect(mayRow(back("acc"))).toBe(true);
+    localStorage.removeItem(ROWS_KEY);
+    expect(mayRow(back("acc"))).toBe(false);
   });
 });
 

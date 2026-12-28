@@ -596,7 +596,8 @@ pub fn revoke(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResu
     }
     let changed = tx.revoke_snapshot(&s.id, now_ms(), &user.id)?;
     if changed {
-        audit(tx, Some(&org.id), Some(user), "snapshot.revoke", "snapshot", &s.id, json!({"title": s.title, "createdBy": s.created_by}))?;
+        let detail = json!({"title": s.title, "createdBy": s.created_by, "workspaceId": s.workspace_id, "projectId": s.project_id});
+        audit(tx, Some(&org.id), Some(user), "snapshot.revoke", "snapshot", &s.id, detail)?;
     }
     Ok(json!({"ok": true, "revoked": true, "alreadyRevoked": !changed}))
 }

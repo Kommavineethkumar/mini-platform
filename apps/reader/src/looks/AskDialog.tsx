@@ -64,7 +64,7 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
     // The panel's own Escape closes the panel; in here it closes this.
     <div role="none" style={{ display: "contents" }} onKeyDown={(e) => e.stopPropagation()}>
       <Dialog title={changing ? "Change who is asked" : "Ask teammates to look"} width={440} onClose={p.onClose} footer={<>
-        <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
+        <Button onClick={p.onClose}>Cancel</Button>
         <Button kind="primary" busy={busy} disabled={!n || past || !room.canWrite} onClick={() => void send()}>{changing ? "Save who is asked" : n > 1 ? `Ask ${n} teammates` : "Ask teammate"}</Button>
       </>}>
         <div class="look-ask" ref={box}>

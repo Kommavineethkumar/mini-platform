@@ -1,5 +1,5 @@
 // "Shown in <team>" on Start: the apps that people in this workspace or project are making and want a look at.
-import { ago } from "@mini/kit";
+import { ago, LinkButton } from "@mini/kit";
 import { faceFrom } from "../core/appIcon";
 import type { TeamApp } from "../core/teamApps";
 import { FaceTile } from "./AppFace";
@@ -18,6 +18,8 @@ export interface TeamShelfProps {
   /** False for someone who may only look: nothing is asked of them that they can't do. */
   canWrite: boolean;
   onOpen: (app: TeamApp) => void;
+  /** Mini's page of all the apps this team made, the shared ones too. Absent outside Mini. */
+  onAll?: () => void;
 }
 
 /** What a card says under the name: who shows it and when, then what was said about it. What is new since the person last looked is said to be,
@@ -28,12 +30,13 @@ export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, 
   return [a.by, `${since?.version ? "new version " : ""}${since?.version ? agoInside(a.at) : ago(a.at)}`, versions && !news ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good && !news ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
 }
 
-export function TeamShelf({ team, apps, said, waits, canWrite, onOpen }: TeamShelfProps) {
+export function TeamShelf({ team, apps, said, waits, canWrite, onOpen, onAll }: TeamShelfProps) {
   if (!apps.length) return null;
   return (
     <section class="bd-apps bd-team-shelf" aria-labelledby="bd-team-shelf-h">
       <div class="bd-apps-head">
         <h2 id="bd-team-shelf-h" class="bd-apps-h">Shown in {team}</h2>
+        {onAll && <LinkButton size="sm" title={`All the apps made in ${team}, with those that are ready to add`} onClick={onAll}>See all</LinkButton>}
       </div>
       <ul class="bd-apps-grid">
         {apps.map((a) => {

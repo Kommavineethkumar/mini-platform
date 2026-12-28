@@ -117,7 +117,7 @@ export function TeamMarks(p: {
       {asking?.kind === "stop" && <StopDialog st={st} share={asking.share} onClose={close} onDone={(now) => { close(); p.tell(now ? `No longer shared with ${st.where}.` : `You are offline. ${st.where} can see your highlights until you are back online, then they go away.`); }} />}
       {asking?.kind === "list" && (
         <Dialog title="Documents you share highlights in" sub={`Everyone in ${st.where} who has the same file sees your highlights in it.`} width={460} onClose={close}
-          footer={<Button kind="ghost" onClick={close}>Close</Button>}>
+          footer={<Button onClick={close}>Close</Button>}>
           <ul class="team-docs">
             {st.others.map((d) => (
               <li key={d.doc} class="team-doc"><span class="team-doc-title">{d.title || "Untitled PDF"}</span>
@@ -148,7 +148,7 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
   };
   return (
     <Dialog title={`Share highlights with ${st.where}`} width={460} onClose={() => { if (!busy) onClose(); }}
-      footer={<><Button kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>{busy ? "Sharing…" : "Share highlights"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>{busy ? "Sharing…" : "Share highlights"}</Button></>}>
       <div class="team-ask">
         <p class="team-line">Teammates in {st.where} will see:</p>
         <ul class="team-sees">
