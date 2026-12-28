@@ -2,7 +2,7 @@ import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs, formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs, formatShortcut, MenuItem, MenuSep, Popover, textScaleNow } from "@mini/kit";
 import { type Located, readLocated, readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
@@ -813,7 +813,7 @@ export function CompareLayer({ before, theme, kv, sandbox, onClose, words }: {
   const { glide, stop } = useCompareGlide(earlier, line);
   /** A press that puts the line somewhere else: it travels there. */
   const slide = (to: number) => { glide(x, to); setX(to); };
-  const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
+  const doc = useMemo(() => buildAppDoc(before.html, { theme, textScale: textScaleNow(), ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
     const opener = document.activeElement;

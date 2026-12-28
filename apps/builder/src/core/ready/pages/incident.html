@@ -27,6 +27,7 @@
 .stages [data-past]::before { background: color-mix(in srgb, var(--tone) 65%, var(--card)); }
 .stages :is(:hover, [aria-pressed="true"]) { color: var(--text); }
 .stages [aria-pressed="true"] { font-weight: 600; }
+@media (max-width: 300px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .calm { display: grid; justify-items: center; gap: 6px; padding: 36px 24px; text-align: center; }
 .calm .ok { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 6px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
 .calm svg { width: 28px; }
@@ -53,7 +54,7 @@
 .item .press { font-weight: 600; }
 .item[data-done] .press { color: var(--muted); font-weight: 400; text-decoration: line-through; }
 .when.bad { font-weight: 600; }
-.sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 12px; }
 .sums strong { display: block; font-size: 24px; line-height: 1.2; }
 @media (max-width: 480px) {
   .now { padding: 18px; }
