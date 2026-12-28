@@ -13,6 +13,8 @@ export const madePaletteCommands = () => {
     ...(mayAddHere.value ? [{ name: ADD, title: "Add to an app…", sub: "Something new for an app made in Builder, without opening it", keywords: ["add", "new", "record", "entry", "item", "made", "builder"], icon: "plus", available: () => true }] : []),
   ];
 };
+/** One of them, on its own page. */
+export const openMadeApp = (packageId: string) => openCore("library", "made", { made: packageId, at: Date.now() });
 export function runMadeCommand(name: string): boolean {
   if (name === ADD) { paletteOpen.value = false; return openAdd(); }
   if (name !== ALL || !activeTeamScope.peek()) return false;

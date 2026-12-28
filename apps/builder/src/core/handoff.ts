@@ -132,6 +132,9 @@ export function nameAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.nameApp === "string" && INSTALLED.test(p.nameApp) ? p.nameApp : null;
 }
 
+/** `thenShare` beside `nameApp`: Mini's Share window sent the person here, since the name is taken where the app was going. */
+export const thenShareParam = (params: unknown): boolean => rec(params)?.thenShare === "yes";
+
 /** `{ teamApp }` in the view params: an app shown to the team while it is being made, by the key of its card (core/teamApps.ts), from Mini's page of the apps this team made. */
 const TEAM_APP = /^app~[A-Za-z0-9_-]{1,80}~[A-Za-z0-9_-]{1,80}$/;
 export function teamAppParam(params: unknown): string | null {
