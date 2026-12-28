@@ -18,12 +18,23 @@ export interface Clash {
   at: number;
 }
 
+/** How an app reads what is stored. A field that was renamed is stored under its older names too, with a mark beside it. */
+export interface TeamReads {
+  /** The field that a stored value belongs to. */
+  field(name: string): string;
+  /** The record as the app shows it. */
+  read(value: RecordValue): RecordValue;
+}
+const AS_STORED: TeamReads = { field: (name) => name, read: (value) => value };
+
 /** One question: the same field, or one removed what the other changed. */
 export interface TeamClash {
   key: string; table: string; id: string;
   /** `field`: both changed it. `gone`: they removed what this person changed. `removed`: they changed what this person removed. */
   kind: "field" | "gone" | "removed";
   field?: string;
+  /** It is stored under older names too, so one of the two stays: what both wrote is not put together. */
+  one?: true;
   /** The value of the field here and there; for `gone`, the record as this person made it. */
   mine?: unknown; theirs?: unknown;
   /** The record as it is to be named: as it is now, or as this person has it. */
@@ -100,9 +111,20 @@ export const wantedIn = (base: RecordValue | undefined, mine: RecordValue): stri
  * What is to be asked about one record as it is now, or nothing any more: somebody made it what this person wanted, or it is gone
  * as they wanted.
  */
-export function asksOf(c: Clash, now: RecordValue | undefined, name: string): TeamClash[] {
+export function asksOf(c: Clash, now: RecordValue | undefined, name: string, as: TeamReads = AS_STORED): TeamClash[] {
+  const shown = (names: readonly string[]) => [...new Set(names.map(as.field))];
   const at = { table: c.table, id: c.id, by: name || c.name, at: c.at };
-  if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: changedIn(c.mine, now) }] : [];
-  if (!now) return c.fields.length ? [{ ...at, key: keyOf(c), kind: "gone", value: c.mine, mine: c.mine, changed: c.fields }] : [];
-  return c.fields.filter((f) => !sameData(now[f] ?? null, c.mine[f] ?? null)).map((field) => ({ ...at, key: `${keyOf(c)}/${field}`, kind: "field" as const, field, mine: c.mine[field], theirs: now[field], value: now }));
+  if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: shown(changedIn(c.mine, now)) }] : [];
+  if (!now) return c.fields.length ? [{ ...at, key: keyOf(c), kind: "gone", value: c.mine, mine: c.mine, changed: shown(c.fields) }] : [];
+  const mine = as.read(c.mine), theirs = as.read(now), stored = Object.keys({ ...now, ...c.mine });
+  return shown(c.fields).filter((f) => !sameData(theirs[f] ?? null, mine[f] ?? null)).map((field) => ({
+    ...at, key: `${keyOf(c)}/${field}`, kind: "field" as const, field, mine: mine[field], theirs: theirs[field], value: now,
+    ...(stored.some((n) => n !== field && as.field(n) === field) ? { one: true as const } : {}),
+  }));
+}
+
+/** The record as it is now, with this person's own value of a field, under every name it is stored under. */
+export function withMine(now: RecordValue, mine: RecordValue, field: string, as: TeamReads = AS_STORED): RecordValue {
+  const of = (v: RecordValue, yes: boolean) => Object.entries(v).filter(([n]) => (as.field(n) === field) === yes);
+  return { ...Object.fromEntries([...of(now, false), ...of(mine, true)]), ...(mine[field] === undefined && now[field] !== undefined && as.read(mine)[field] === undefined ? { [field]: null } : {}) };
 }
