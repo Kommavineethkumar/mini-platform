@@ -149,6 +149,8 @@ export interface EventDialogProps {
   apps?: AppHere[] | null;
   /** Opens the thing the event was made from. */
   onOpenOrigin?: (origin: Origin) => void;
+  /** The meeting this one follows, as everyone here has it: said where the event itself does not say where it is from. It may be known only after the dialog opened. */
+  follows?: Origin | undefined;
   /** What the event leads to (doing.ts): how it stands, and what can be done about it. */
   doing?: Doing | undefined;
   /** The words it was filled in from name several days: how many, and the list of them as events of their own. */
@@ -184,7 +186,7 @@ export interface Doing {
   next?: { said: string; press: string; run: () => void } | undefined;
   /** Once it is over: the form for one that goes on from it, and sending what came of it ("After a meeting", Labs). */
   followUp?: (() => void) | undefined;
-  /** Its next steps as tasks on the Board, when there is more than one that is none yet. */
+  /** Its next steps as tasks on the Board, when there is one that is none yet. */
   makeTasks?: { count: number; busy: boolean; run: () => void } | undefined;
   sendLeft?: (() => void) | undefined;
   /** A focus block for it. `offered`: in the row too, and not only in the menu. */
@@ -226,7 +228,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -591,7 +593,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     ...(onToProject ? { toProject: { icon: "folder", label: ADD_TO_PROJECT, run: onToProject } } : {}),
     ...(doing?.focus ? { focus: { icon: "clock", label: "Focus on this", sub: doing.focus.hint, off: doing.focus.off, run: () => void startFocus() } } : {}),
     ...(doing?.followUp ? { followUp: { icon: "cal", label: "Plan a follow-up", title: "Opens the New event form with the same people", run: doing.followUp } } : {}),
-    ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Make ${doing.makeTasks.count} tasks`, title: "Everyone here can see the Board", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
+    ...(doing?.makeTasks ? { makeTasks: { icon: "kanban", label: `Put ${doing.makeTasks.count} next ${doing.makeTasks.count === 1 ? "step" : "steps"} on the Board`, title: "Each becomes a task for whoever does it", busy: doing.makeTasks.busy, run: doing.makeTasks.run } } : {}),
     ...(doing?.sendLeft ? { sendLeft: { icon: "send", label: "Send what came of it…", run: doing.sendLeft } } : {}),
     ...(links && links.urls.length > 0 ? { links: { icon: "link", waits: opening, asking: !!asking, run: askLinks,
       label: opening ? "Opening…" : linksTogether && links.urls.length > 1 ? openLinksLabel(links.urls.length) : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group` } } : {}),
@@ -728,6 +730,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
             still={followsSaid(draft.from) !== null && (mode === "new" || changed)}
             onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
+          {!draft.from && follows && <OriginLine origin={follows} apps={apps} beside={draft.title} still={changed} onOpen={(o) => onOpenOrigin?.(o)} />}
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly

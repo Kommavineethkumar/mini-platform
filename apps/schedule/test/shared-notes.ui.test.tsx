@@ -77,6 +77,22 @@ it("tells the team's other Schedules that they were begun, once, and goes by a t
   expect([marks().length, lab.openView.mock.calls.length]).toEqual([1, 2]);
 });
 
+it("offers who can only look the shared notes once there are some, and never to start them", async () => {
+  lab.shared.readOnly = true;
+  await openEvent("Workshop");
+  await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
+  await settle();
+  expect([start(), button("Open shared notes")]).toEqual([undefined, undefined]);
+  expect(line()).toBe("Only you see these notes.");
+  await press("Close");
+  // A teammate began them, and Notes has not heard of it yet.
+  lab.talk.rows.push({ id: "sn~a", value: { name: "Asha", at: on(5, 7) }, by: asha.id, seq: 1 } as never);
+  await openEvent("Workshop");
+  await vi.waitFor(() => expect(button("Open shared notes")).toBeTruthy());
+  await press("Open shared notes");
+  expect(lab.openView).toHaveBeenCalledTimes(1);
+});
+
 it("takes its own marks away once the event is gone or long over", () => {
   const mark = (id: string, by: string, at: number) => ({ id, value: { name: "Rico", at }, by, seq: 1 }), now = on(5, 7), old = now - 31 * 86_400_000;
   const entries = [mark("sn~a", me.id, now), mark("sn~gone", me.id, now), mark("sn~w@2024-01-02", me.id, old), mark("sn~gone2", asha.id, old)];

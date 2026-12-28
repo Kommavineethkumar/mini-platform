@@ -17,6 +17,8 @@ import { activityId } from "../state/teamActivityLogic";
 import { resetActivityForTests } from "../state/teamActivity";
 import { resetShelfForTests } from "../state/teamShelf";
 import { must } from "../testSupport";
+import { outcomeId } from "../../../../apps/schedule/src/cameOfIt";
+import { resetDecidedForTests } from "../state/decidedStore";
 import { handlePaletteDispatch } from "./commands";
 import { Palette } from "./Palette";
 
@@ -30,9 +32,9 @@ const ACTIONS = [{ id: "platform.team.screen.v1", appId: "dev.mini.platform", ap
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string) => {
-    const room = /\/(shelf|items|activity|people)(\/\w+)?\?/.exec(path);
+    const room = /\/(shelf|items|activity|people|schedule-talk|schedule|asked)(\/\w+)?\?/.exec(path);
     if (!room || room[1] === "people") return {};
-    portal.asked.push(`${method} ${room[1]}`);
+    if (!["schedule-talk", "schedule", "asked"].includes(room[1] ?? "")) portal.asked.push(`${method} ${room[1]}`);
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "Could not reach the portal" } as never);
     return JSON.parse(JSON.stringify({ head: 9, entries: portal.rooms[room[1] ?? ""] ?? {} }));
   };
@@ -94,7 +96,7 @@ afterEach(async () => {
   act(() => render(null, root)); root.remove(); paletteOpen.value = false;
   __resetPeopleHereForTests();
   for (const id of [...sharedViews.value.keys()]) sharedForgot(id);
-  await act(async () => { closeDiscussions(); resetShelfForTests(); resetDiscussionsForTests(); resetActivityForTests(); contexts.value = null; });
+  await act(async () => { closeDiscussions(); resetShelfForTests(); resetDiscussionsForTests(); resetActivityForTests(); resetDecidedForTests(); contexts.value = null; });
   apps.value = []; layout.value = { mode: 1, items: [] };
   (window as unknown as { ipc?: unknown }).ipc = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
@@ -172,6 +174,26 @@ describe("a decision", () => {
     await pick("Ship on Friday"); await key("Enter");
     expect(opened()).toEqual([[CANVAS, "a"]]);
     expect(discussionSheet.value).toMatchObject({ mode: "item", item: { key: "a", title: "Launch plan" } });
+  });
+});
+
+describe("what a meeting or a poll decided", () => {
+  const start = Date.now() - 26 * HOUR;
+  const met = () => {
+    put("schedule", "e1", { title: "Design review", kind: "meeting", start, end: start + HOUR, host: { id: "u_priya", name: "Priya" }, attendees: [], by: "u_priya" });
+    put("schedule-talk", outcomeId("p~aaaaaaaa~u_priya", start), { event: "e1", start, of: start, text: "We open on a Tuesday", at: start + HOUR, name: "Priya", by: "u_priya" });
+    apps.value = [...apps.value, app("dev.mini.schedule", "Schedule")] as never;
+  };
+  it("is found by its words and by a phrase, and Return opens the meeting on its day", async () => {
+    met(); await show(); await search("we open on");
+    expect(words(only("We open on a Tuesday")).all).toContain("Schedule · decided in Design review");
+    await pick("We open on a Tuesday"); await key("k", { ctrlKey: true });
+    expect(menu()).not.toContain("Discuss");
+    await key("Escape"); await search("what did we decide about open");
+    expect(words(only("We open on a Tuesday")).all).toContain("Decided in Design review, written down by Priya");
+    await key("Enter"); await flush(20);
+    expect(layout.value.items.map((i) => [i.appId, i.params])).toEqual([["dev.mini.schedule", expect.objectContaining({ eventId: "e1" })]]);
+    expect(discussionSheet.value).toBeNull();
   });
 });
 
