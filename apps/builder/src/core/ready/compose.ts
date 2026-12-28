@@ -165,6 +165,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
       lists: p.lists,
     }];
   }));
+  const others = Object.entries(spec.pages).flatMap(([t, p]) => (p.others ? [[t, p.others] as const] : []));
   const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
   const cash = tables.filter((t) => t.fields.some((f) => f.name === "currency")).map((t) => t.name);
@@ -189,6 +190,8 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     part("By table: what a new record starts with, what cannot be right, what else changes with a change.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
+    ...(spec.hands ? [part("Whose a record is. It follows a hand-over in Mini.", "HANDS", Object.fromEntries(Object.entries(spec.hands).map(([t, f]) => [t, field(t, f).name])))] : []),
+    ...(others.length ? [part("What another app keeps about a record, on its page. Mini asks the person first.", "OTHERS", Object.fromEntries(others.map(([t, { kind, ...o }]) => [t, { from: { js: `mini.records(${JSON.stringify(kind)})` }, ...o }])))] : []),
     ...(spec.own ? [part("What the app fills in itself.", "OWN", spec.own)] : []),
     ...(Object.keys(first).length ? [part("What has to be there first, and the field that points at it.", "FIRST", first)] : []),
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
@@ -221,6 +224,8 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   if (spec.own) uses.add("own");
+  if (spec.hands) uses.add("hands");
+  if (Object.values(spec.pages).some((p) => p.others)) uses.add("others");
   if (Object.values(spec.pages).some((p) => p.acts)) uses.add("acts");
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.stays))) uses.add("stays");
   // Helpers an app's own words call.

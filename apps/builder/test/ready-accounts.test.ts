@@ -54,3 +54,66 @@ it("adds next year's renewal once one is renewed, and keeps one the customer sai
   await p.save();
   expect(p.list().join("|")).toContain("Northside School");
 }));
+
+type Kept = { add(v: object): { id: string }; get(id: string): Record<string, unknown>; update(id: string, v: object): void };
+/** The app with its tables, its hand-overs and another app's records within reach of the test. */
+async function within(run: (at: { kept: Record<string, Kept>; give(table: string, id: string, to: string | null): void; found(rows: object[], info: object): Promise<void>; opened: unknown[]; looked(): number; page(): string; press(words: string): Promise<void> }) => Promise<void>) {
+  const html = (await makeReady("accounts")).html.replace("const MAIN =", "window.kept = TABLES;\nconst MAIN =").replace("mini.handed?.(", "((fn) => { window.give = fn; })(")
+    .replace('mini.records("request")', "({ watch(f) { window.found = f; }, choose() { window.looked = (window.looked || 0) + 1; }, open(v) { (window.opened ||= []).push(v); return Promise.resolve(''); } })");
+  const { win, close } = await openApp(html, {});
+  const w = win as unknown as { kept: Record<string, Kept>; give(table: string, id: string, to: string | null): void; found(rows: object[], info: object): void; opened?: unknown[]; looked?: number };
+  try {
+    await run({
+      kept: w.kept, give: w.give, get opened() { return w.opened ?? []; }, looked: () => w.looked ?? 0,
+      found: async (rows, info) => { w.found(rows, { says: "", more: false, sample: false, sources: [{ appName: "Support" }], ...info }); await drawn(); },
+      page: () => win.document.querySelector("#record-lists")?.textContent ?? "",
+      press: async (words) => { const el = [...win.document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(words) && !b.closest("[hidden]")); if (!el) throw new Error(`Nothing to press: ${words}`); (el as unknown as HTMLElement).click(); await drawn(); },
+    });
+  } finally { await close(); }
+}
+const asked = (id: string, title: string, from: string, state = "To answer", came = "2026-12-01T09:00") => ({ ref: `local.support/requests/${id}`, id, name: title, app: "local.support", appName: "Support", values: { title, from, state, came, topic: "How to", who: "Priya Nair" }, fields: [] });
+
+it("shows on an account what that customer asked for in Support, and opens it there", () => within(async (p) => {
+  const accounts = p.kept.accounts as Kept;
+  accounts.add({ name: "Alder Books", owner: "Asha", contact: "Noor Haddad, 555 0100" });
+  accounts.add({ name: "Alder", owner: "Ben" });
+  await p.found([asked("1", "Cannot print", "Alder Books", "Done"), asked("2", "Add two people", "noor haddad"), asked("3", "The bill is wrong", "Ed at ALDER BOOKS"), asked("4", "Other firm", "Alder"), asked("5", "Nobody we know", "Noor")], { state: "ready" });
+  await p.press("Alder Books");
+  expect(p.page()).toContain("RequestsSupport");
+  for (const words of ["Cannot print", "Add two people", "The bill is wrong"]) expect(p.page()).toContain(words);
+  for (const words of ["Other firm", "Nobody we know"]) expect(p.page()).not.toContain(words);
+  // What is done stands last.
+  expect(p.page().indexOf("Cannot print")).toBeGreaterThan(p.page().indexOf("The bill is wrong"));
+  await p.press("Add two people");
+  expect(p.opened).toEqual([{ ref: "local.support/requests/2", name: "Add two people" }]);
+}));
+
+it("asks before it looks in the other app, takes a no, and says nothing when no app keeps requests", () => within(async (p) => {
+  (p.kept.accounts as Kept).add({ name: "Alder Books" });
+  await p.found([], { state: "none", sources: [] });
+  await p.press("Alder Books");
+  expect(p.page()).not.toMatch(/request|Support/i);
+  await p.found([], { state: "asks" });
+  expect(p.page()).toContain("Do your customers ask for help in Support?");
+  await p.press("Look there");
+  expect(p.looked()).toBe(1);
+  await p.found([], { state: "ready" });
+  expect(p.page()).toContain("They have not asked for anything.");
+  await p.found([], { state: "asks" });
+  await p.press("No, thanks");
+  expect(p.page()).not.toContain("Support");
+}));
+
+it("gives an account handed over in Mini its new owner, whoever had it, and takes that back", () => within(async (p) => {
+  const accounts = p.kept.accounts as Kept, { id } = accounts.add({ name: "Alder Books", owner: "Asha" }), owner = () => accounts.get(id).owner;
+  p.give("accounts", id, "Priya Nair");
+  expect(owner()).toBe("Priya Nair");
+  p.give("accounts", id, null);
+  expect(owner()).toBe("Asha");
+  // Somebody else was written in meanwhile: that stays.
+  p.give("accounts", id, "Priya Nair"); accounts.update(id, { owner: "Ben" }); p.give("accounts", id, null);
+  expect(owner()).toBe("Ben");
+  const todo = (p.kept.followups as Kept).add({ what: "Send the price", who: "Ben" });
+  p.give("followups", todo.id, "Vic Lund");
+  expect((p.kept.followups as Kept).get(todo.id).who).toBe("Vic Lund");
+}));
