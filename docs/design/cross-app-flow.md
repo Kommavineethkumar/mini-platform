@@ -1920,6 +1920,18 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 
 An app that is not in someone's Mini, or whose records are not shared with them, is named in one line above the list and the rest is shown. Tested in `apps/tables/test/appsView.ui.test.tsx`, `appsModel.test.ts` and `ui/shell/src/state/appRecords.test.ts`.
 
+## Apps made in Builder to a project's page in Portal
+
+"From the team's apps" on a project's Home ([made-app-pins.md](made-app-pins.md)). Only the person's press on "Add" puts one there.
+
+| Where | Who asks | What crosses |
+|---|---|---|
+| `apps/portal/src/sections/AppPins.tsx`, `mini.appPins` (CONTRACT § 5) | a project's Home that is open | the first five titles of a list with their date and stage, how many there are, or one number, from records the person may see in that app |
+| the same, `add` and `remove` | a press on an offer, or on the card's cross | which list or number, kept in the app's own room `<key>.pins`; nothing from a record |
+| `mini.shared.openItem`, `mini.ui.openView` | a press on a record or on the card's name | `{ app, key: "record:<table>:<id>" }`, or the app alone |
+
+Tested in `apps/portal/src/app-pins.ui.test.tsx`, `ui/shell/src/state/projectPins.test.ts` and `projectPinsModel.test.ts`.
+
 ## Browser, Tables and Notes: a log of a watched page
 
 "Keep a log" on a page the person watches ([page-watch.md](page-watch.md#a-log)). The Browser's worker sends a row after a check, with no
