@@ -10,11 +10,12 @@ import { announce } from "../state/announce";
 import { QUESTION_MAX, askedOf, closeChoices, closesWords, endChoices, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
 import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, moveEnd, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
+import { withInstead } from "../state/itemThreadLogic";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
 import { useMentions } from "./MentionList";
 import { AnswerFields, Answers, useEnd } from "./QuestionAnswers";
-import { StatusHint } from "./StatusHint";
+import { CoverInstead, StatusHint } from "./StatusHint";
 
 // ---------------------------------------------------------------- at the top, while it waits
 
@@ -177,7 +178,8 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? (draft.closes ?? "") : ""} disabled={busy} onChange={(v) => change({ closes: v || undefined })} options={[{ value: "", label: "When I close it" }, ...times.map((c) => ({ value: c.id, label: c.label }))]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
-      <StatusHint scope={t.item.scope} item={t.item} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={t.item.scope} item={t.item} people={at.named.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <CoverInstead scope={t.item.scope} people={at.named} does="Ask" disabled={busy} onChoose={(cover, was) => { const d = withInstead({ text: draft.text, picked: draft.people }, was, cover); change({ text: d.text, people: d.picked }); field.current?.focus(); }} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>

@@ -354,7 +354,9 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   days ahead, Home and one notice offer the same on the first of them ("Your days away have begun", `state/awayDays.ts`), until it is said or
   "Not now". A status counts as soon as it is written, so it cannot be said ahead, and Mini says nothing in anybody's name.
 * **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
-  Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
+  Ben covers". When somebody who is away is about to be asked, written to, handed a discussion or given
+  a task on the Board, the form says so before it is sent, and "Choose Ben instead" is one press; nothing changes by itself. The Board knows
+  only the days shared in Schedule, not a status. It goes by itself as the day begins.
 * **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
   changes hands; "Hand over your work instead…" is there for whoever wants that.
 * **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
@@ -368,7 +370,7 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
 * **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
   person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
   keeps the cover while its end stays the same. Which tasks were due is `gone-tasks~<who is away>` in the `starters` room, by id alone, so any
-  computer can say what came of them. "I’ll cover" is `yes-<them>~<who covers>`. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  computer can say what came of them; after "Got it" it stays without tasks until that day, so that nobody is asked to say the same absence again. "I’ll cover" is `yes-<them>~<who covers>`. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,

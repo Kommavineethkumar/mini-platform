@@ -18,7 +18,7 @@ import { doneWords, listRows, unreadIn, withWords, type Decision, type Discussed
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withLinks, withMention } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withInstead, withLinks, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
@@ -32,11 +32,10 @@ import { useFirstNew } from "../pages/common/firstNew";
 import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
-import { StatusHint } from "./StatusHint";
+import { CoverInstead, StatusHint } from "./StatusHint";
 import { TellMe } from "./TellMe";
 import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
-import { coverFor } from "../state/teamStatus";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { isAway, waitingAt } from "../state/waitingComments";
 import "./itemDiscussion.css";
@@ -397,7 +396,8 @@ function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; ite
         <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment. Type @ for a teammate, # for a team item." value={draft.text} readOnly={sending}
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={onKey} {...at.field} />
       </div>
-      <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={item.scope} item={item} people={at.named.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <CoverInstead scope={item.scope} people={at.named} does="Write to" disabled={sending} onChoose={(cover, was) => { change(withInstead(draft, was, cover)); field.current?.focus(); }} />
       <div class="idisc-send">
         {asks && !nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
@@ -427,8 +427,6 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
   useEffect(() => { if (known) { setWho((w) => w ?? known); if (document.activeElement === search.current && !search.current?.value) noteField.current?.focus(); } }, [known?.address]);
   // The person picked stays in the list while another name is looked for, so the choice is always in view.
   const people = who && !found.people.some((p) => p.address === who.address) ? [who, ...found.people] : found.people;
-  // Somebody who is away may have said who looks after things until then.
-  const covers = who ? coverFor(item.scope, who.address.slice(5)) : undefined;
   // The people come a moment after the press that opened this: they fade in, and the form grows up to hold them. Not while a name is typed.
   const pick = useRef<HTMLDivElement>(null);
   useMakesRoom(pick, people.length ? "people" : "");
@@ -458,7 +456,7 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
-      {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
+      <CoverInstead scope={item.scope} people={who ? [who] : []} does="Hand it to" disabled={busy} onChoose={(cover) => { setWho(cover); noteField.current?.focus(); }} />
       <div class="idisc-write">
         {at.list}
         <textarea ref={noteField} class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note.text}

@@ -16,6 +16,7 @@
 .rf-others > li { margin-inline: calc(-1 * var(--sp-2)); }
 .rf-no .mini-lr { cursor: default; }
 .rf-note { font-size: var(--fs-sm); }
+.rf-away { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* Its radio rows are styles.css's `.mini-dialog fieldset > label`. The legend floats for the reason controls.css gives. */
 .rf-pick { min-width: 0; margin: 0; padding: 0; border: 0; }
 .rf-pick > legend { float: left; width: 100%; padding: 0; }

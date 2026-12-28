@@ -2,3 +2,4 @@
 .idisc-says { font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 .idisc-says:empty { position: absolute; }
 .idisc-says p { margin: 0; }
+.idisc-covers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }

@@ -5,7 +5,8 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanStatus, dayAfter, dayOf, dayStart } from "@mini/types/teamStatus";
-import { readTeamRoom, roomClosed } from "./coreRooms";
+import { readTeamRoom, roomClosed, startersIn } from "./coreRooms";
+import { parseLeft } from "./cover";
 import { awaySheet, openAway } from "./coverStore";
 import { activeTeamScope, bareId, eventIn } from "./itemDiscussions";
 import { STARTER_APPS } from "./starterApps";
@@ -87,13 +88,16 @@ export const begunWords = (d: Days): string => (d.cover ? `${d.cover.name} is no
 export const sayDays = (d: Days): void => openAway(d);
 export function notNow(): void { const f = found.peek(); if (f) { keep(keyOf(f.place, f.days)); found.value = null; } }
 
+/** They said it on any computer of theirs, for days that these are among: also when they are back sooner than Schedule says. */
+const saidAlready = async (scope: CollabScope, d: Days): Promise<boolean> => (await startersIn(scope)).some((e) => { const l = e.by === scope.self?.id ? parseLeft(e) : null; return !!l && l.day > d.from; });
+
 let turn = 0, askedFor = "";
 /** Look once a day in each place, and when the days change. `tell`: say it wherever they are in Mini, once. */
 async function look(scope: CollabScope, tell: boolean): Promise<void> {
   const mine = ++turn, place = placeOf(scope);
   let days: Days | null;
   // Asked again when the Portal is back in reach.
-  try { days = await readMyDays(scope, Date.now(), 0); } catch { if (mine === turn) askedFor = ""; return; }
+  try { days = await readMyDays(scope, Date.now(), 0); if (days && (await saidAlready(scope, days))) days = null; } catch { if (mine === turn) askedFor = ""; return; }
   if (mine !== turn || place !== placeOf(statusScope.peek())) return;
   if (!days || answered().includes(keyOf(place, days))) { found.value = null; return; }
   found.value = { place, days };

@@ -9,11 +9,11 @@ import type { FormEntry } from "../src/forms";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), collab: undefined as unknown, messages: undefined as unknown, who: vi.fn(), toast: vi.fn(), toastError: vi.fn(), command: new Set<(c: unknown) => void>(), shared: new Set<(key: string) => void>(), params: undefined as unknown }));
+const h = vi.hoisted(() => ({ request: vi.fn(), schedule: null as object | null, collab: undefined as unknown, messages: undefined as unknown, who: vi.fn(), toast: vi.fn(), toastError: vi.fn(), command: new Set<(c: unknown) => void>(), shared: new Set<(key: string) => void>(), params: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
   get collab() { return h.collab && Object.assign(h.collab, { who: h.who }); }, get messages() { return h.messages; },
-  kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, call: async () => h.schedule ?? {}, cap: async () => ({ actions: [{ id: "schedule.events.list.v1" }] }), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (name: string, cb: (c: unknown) => void) => { if (name === "command") h.command.add(cb); return () => { h.command.delete(cb); }; },
   shared: { onOpen: (cb: (key: string) => void) => { h.shared.add(cb); return () => { h.shared.delete(cb); }; } },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({}),
@@ -22,6 +22,9 @@ vi.mock("../src/live", async (original) => ({ ...(await original<object>()), use
 vi.mock("../src/sidebar", () => ({ syncSidebar: vi.fn(async () => {}), onSidebarActivate: () => () => {} }));
 
 import { Board } from "../src/Board";
+import { dayString } from "../src/core";
+import { addDays } from "../src/plan";
+import { forgetAway } from "../src/useAway";
 
 const ANA = { id: "ana", name: "Ana" }, ASHA = { id: "asha", name: "Asha" }, PRIYA = { id: "priya", name: "Priya" };
 const FORMS = "board.forms", REQUESTS = "board.requests", ID = "form.design-1", SHARED: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
@@ -35,7 +38,7 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
-  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; left = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
+  h.schedule = null; forgetAway(); net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; left = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
   tasks = [task("a")];
   h.collab = device(net, teamScope(ANA)); h.messages = portal.api("ana");
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
@@ -178,6 +181,26 @@ it("makes a task of the answers, that whoever asked follows until it is done", a
   await press(button("Make a request"));
   expect(dialog()?.textContent).toMatch(/Your requests.*A logo for the launch.*Design request.*To do/);
   expect(dialog()?.textContent).toContain("1 open");
+});
+
+it("says that whoever gets it is away before it is sent, and gives it to the one who covers only when the person chooses so", async () => {
+  const today = dayString(new Date());
+  h.schedule = { events: [], away: [{ person: "Priya", id: "priya", from: today, to: addDays(today, 3), cover: "Asha", coverId: "asha" }], truncated: false };
+  await mount(); await keep(); await press(button("Make a request"));
+  const fill = async () => { await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request"))); await type("What do you need?", "A logo"); await pick("Small"); };
+  await fill();
+  expect(dialog()?.querySelector(".rf-away")?.textContent).toMatch(/^Priya is away through .+\. Asha covers\.Choose Asha instead$/);
+  await press(labelled("Choose Asha, who covers for Priya"));
+  expect(dialog()?.textContent).toContain("Asha covers for Priya, who is away.");
+  expect(dialog()?.textContent).toContain("It goes to To do and Asha gets it.");
+  expect(document.activeElement?.textContent).toBe("Asha covers for Priya, who is away.");
+  await press(button("Choose Priya again"));
+  expect(dialog()?.textContent).toContain("Priya gets it");
+  expect(made()).toEqual([]);
+  await press(button("Send request"));
+  await press(button("Ask for something else")); await fill();
+  await press(labelled("Choose Asha, who covers for Priya")); await press(button("Send request"));
+  expect(made().map((t) => t.assignee)).toEqual(["user:priya", "user:asha"]);
 });
 
 it("keeps the answers when the task could not be made, and says why", async () => {

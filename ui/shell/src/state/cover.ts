@@ -37,16 +37,17 @@ export const LEFT_MAX = 100;
 const ids = (v: unknown): string[] => [...new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ID.test(x)) : [])].slice(0, LEFT_MAX);
 /**
  * `gone-tasks~<who is away>`: the tasks that were due while they are away, by id alone, since a title may be of a project that not
- * everybody here can open. They write it with the press that asks somebody to cover, and any computer of theirs reads it on return.
+ * everybody here can open. They write it with the press that says they are away, and any computer of theirs reads it on return. With no
+ * tasks it says only that the absence until `day` was said, so that Mini does not offer to say it again.
  */
-export interface Left { id: string; seq: number; /** When it was last said. */ at: number; day: string; cover: { id: string; name: string }; tasks: string[] }
+export interface Left { id: string; seq: number; /** When it was last said. */ at: number; day: string; cover: { id: string; name: string } | null; tasks: string[] }
 export const leftId = (who: string): string => `gone-tasks~${who}`;
-export const leftValue = (day: string, cover: { id: string; name: string }, tasks: readonly string[]): Record<string, unknown> => ({ v: 1, day, cover: { id: cover.id, name: cleanStatus(cover.name) }, tasks: ids(tasks) });
+export const leftValue = (day: string, cover: { id: string; name: string } | null, tasks: readonly string[]): Record<string, unknown> => ({ v: 1, day, ...(cover ? { cover: { id: cover.id, name: cleanStatus(cover.name) }, tasks: ids(tasks) } : {}) });
 export function parseLeft(e: CoreEntry): Left | null {
   const v = e.value;
-  if (e.id !== leftId(e.by) || !isObj(v) || v.v !== 1 || typeof v.day !== "string" || dayStart(v.day) === null || !isObj(v.cover)) return null;
-  const { id } = v.cover, name = cleanStatus(v.cover.name);
-  return typeof id === "string" && ID.test(id) && id !== e.by && name ? { id: e.id, seq: e.seq, at: e.at, day: v.day, cover: { id, name }, tasks: ids(v.tasks) } : null;
+  if (e.id !== leftId(e.by) || !isObj(v) || v.v !== 1 || typeof v.day !== "string" || dayStart(v.day) === null) return null;
+  const { id, name: said } = isObj(v.cover) ? v.cover : { id: "", name: "" }, name = cleanStatus(said), cover = typeof id === "string" && ID.test(id) && id !== e.by && name ? { id, name } : null;
+  return { id: e.id, seq: e.seq, at: e.at, day: v.day, cover, tasks: cover ? ids(v.tasks) : [] };
 }
 
 /** `yes-<who is away>~<who covers>`: they said that they do, for the absence that ends on `day`. `tasks`: what they saw then, more of which may have come since. */

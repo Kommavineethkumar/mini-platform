@@ -14,7 +14,7 @@ import { learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, type NameOf } from "./ItemOutcomes";
 import { usePeople } from "./MentionList";
-import { StatusHint } from "./StatusHint";
+import { CoverInstead, StatusHint } from "./StatusHint";
 
 /** What the form is opened with: nobody yet, or those a look was asked of before. */
 export interface LookAsk { people: Person[]; instead?: Asked }
@@ -108,6 +108,7 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
         {people.length > Math.max(PEOPLE_SHOWN, picked.length) && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={picked.map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <CoverInstead scope={item.scope} people={picked} does="Ask" disabled={busy} onChoose={(cover, was) => { setPicked(picked.map((p) => (p.address === was.address ? cover : p))); search.current?.focus(); }} />
       <textarea class="inp" rows={2} aria-label="Note" placeholder="What to look at (optional)" maxLength={LOOK_NOTE_MAX} value={note} readOnly={busy} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <p class="idisc-quiet">{full ? `You can ask ${LOOK_PEOPLE_MAX} people at most.` : `They get a notification. Everyone in ${placeOf(t)} sees who says it looks good and who has not looked.`}</p>

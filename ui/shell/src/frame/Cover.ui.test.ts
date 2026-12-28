@@ -182,9 +182,12 @@ describe("said once, in Schedule", () => {
     await click("Ask Ben to cover");
     expect(mine()).toMatchObject({ text: "On holiday", day: inDays(3), cover: ben });
     expect(cards()).toEqual(["Ben covers for you"]);
-    // Back sooner than Schedule says: these days were dealt with.
+    // Back sooner than Schedule says: these days were dealt with, on every computer.
     await click("I am back");
     expect(cards()).toEqual([]);
+    stop(); await act(async () => { render(null, root); }); localStorage.clear(); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); toasts.value = [];
+    await show(); await flush(30);
+    expect([cards(), toasts.value]).toEqual([[], []]);
   });
 
   it("stays away after Not now, for days that have not begun, for a viewer, and when it cannot be read", async () => {
@@ -384,7 +387,7 @@ describe("back again", () => {
     await click("Back to work…");
     expect(JSON.stringify(layout.value)).toContain('"tasks":["t1","t2"]');
     await click("Got it: what came of your tasks");
-    expect([cards(), Object.keys(room("starters"))]).toEqual([[], []]);
+    expect([cards(), room("starters")[leftId("u_me")]?.value, Object.keys(room("starters"))]).toEqual([[], { v: 1, day, cover: { id: "u_ben", name: "Ben" }, tasks: [] }, [leftId("u_me")]]);
   });
 
   it("says nothing of somebody else's list, or of an absence with nobody to cover", async () => {
@@ -394,6 +397,7 @@ describe("back again", () => {
     expect(portal.asked.filter((p) => p.startsWith("tasks/"))).toEqual([]);
     portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))];
     await act(async () => { openAway(); }); await flush(); await fill("Back on", day); await click("Say you are away");
-    expect(room("starters")[leftId("u_me")]?.by).toBe("u_ben");
+    expect(room("starters")[leftId("u_me")]?.value).toEqual({ v: 1, day });
+    expect(cards()).toEqual([]);
   });
 });

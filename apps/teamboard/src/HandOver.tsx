@@ -5,6 +5,7 @@
 // Giving a task and sending the note are two writes. The task goes first, and only from the person it was with. If the note
 // then fails it stays here with "Send the note again", and nothing says that it was sent.
 import { useAway } from "./useAway";
+import { AwayInstead } from "./AwayInstead";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { AskLeave, Avatar, Button, Dialog, ErrorNote, Icon, Listbox, TextArea } from "@mini/kit";
@@ -147,6 +148,8 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   const leave = () => { if (busy.current) return; if (written(formNow.current) && wordsIn(formNow.current) !== start.current && !asking) setAsking(true); else { setAsking(false); setForm(null); setError(null); } };
   const change = (part: Partial<Form>) => { if (formNow.current && !busy.current) setForm({ ...formNow.current, ...part }); };
 
+  /** The one who covers may be the one who has it. */
+  const mayTake = (p: Person | null) => (p && p.id !== holder ? p : null);
   const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name, ...(away.beside(p.id, task.due) ? { sub: away.beside(p.id, task.due) } : {}) }] : []; });
   const canHand = on && canEdit && !unsent && task.column !== boardDoneColumn(data.board) && options.length > 0;
   const first = picked && options.some((o) => o.value === picked) ? picked : "";
@@ -225,6 +228,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
             <TextArea label="What is next (optional)" rows={2} maxLength={LINE} placeholder="The first thing to do" value={form.next} disabled={sending} onInput={(v) => change({ next: v })} />
           </> : <TextArea label="Why (optional)" rows={2} maxLength={LINE} placeholder="What stands in the way" value={form.why} disabled={sending} onInput={(v) => change({ why: v })} />}
           {to && form.mode === "over" && away.line(to.id, task.due) && <p class="ho-note">{away.line(to.id, task.due)}.</p>}
+          {to && form.mode === "over" && <AwayInstead cover={mayTake(away.cover(to.id, task.due))} name={names.get(to.id) ?? to.name} disabled={sending} onChoose={(p) => { change({ to: p.id }); document.querySelector<HTMLElement>(".ho-form .mini-listbox")?.focus(); }} />}
           {to && <p class="ho-note" role="status">{names.get(to.id) ?? to.name} will be told. Everyone on this board can read the note in the comments.</p>}
           {unsaved && <p class="ho-note">Your other changes to this task are not saved. They stay open here, and {to?.name ?? "others"} will not see them until you save.</p>}
           <ErrorNote error={form.mode === "back" && gone && !sending ? `${hasIt(base)} this task now, so there is nothing to give back.` : error} />

@@ -53,7 +53,9 @@ describe("what was left, and what came of it", () => {
   const ben = { id: "u_ben", name: "Ben" }, left = (over: object = {}) => ({ id: leftId("u_asha"), by: "u_asha", seq: 4, at: 9, value: leftValue("2026-12-28", ben, ["t1", "t2", "t1"]), ...over });
   it("keeps ids alone, and counts only when the person who was away wrote it", () => {
     expect(parseLeft(left())).toEqual({ id: "gone-tasks~u_asha", seq: 4, at: 9, day: "2026-12-28", cover: ben, tasks: ["t1", "t2"] });
-    for (const value of [null, "x", { v: 2 }, { v: 1, day: "soon", cover: ben }, { v: 1, day: "2026-12-28" }, { v: 1, day: "2026-12-28", cover: { id: "u_asha", name: "Me" } }]) expect(parseLeft(left({ value }))).toBeNull();
+    for (const value of [null, "x", { v: 2 }, { v: 1, day: "soon", cover: ben }]) expect(parseLeft(left({ value }))).toBeNull();
+    // Nobody to cover, or nobody who can: only that it was said.
+    for (const value of [leftValue("2026-12-28", null, ["t1"]), { v: 1, day: "2026-12-28", cover: "Ben", tasks: ["t1"] }, { v: 1, day: "2026-12-28", cover: { id: "u_asha", name: "Me" }, tasks: ["t1"] }]) expect(parseLeft(left({ value }))).toMatchObject({ day: "2026-12-28", cover: null, tasks: [] });
     for (const e of [left({ by: "u_ben" }), left({ id: "gone-tasks~u_ben" }), left({ id: "back-u_asha~u_asha" })]) expect(parseLeft(e)).toBeNull();
     expect(parseLeft(left({ value: { v: 1, day: "2026-12-28", cover: ben, tasks: [5, "", "a b", "t9", ...Array.from({ length: 300 }, (_, n) => `n${n}`)] } }))?.tasks).toHaveLength(LEFT_MAX);
     expect(parseLeft(left({ value: { v: 1, day: "2026-12-28", cover: ben, tasks: "t1" } }))?.tasks).toEqual([]);

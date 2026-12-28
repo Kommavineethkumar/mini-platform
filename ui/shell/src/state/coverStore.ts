@@ -52,12 +52,11 @@ export async function goAway(scope: CollabScope, words: string, end: End, cover:
 /** What is due until then is kept by id, so that any computer can say what came of it. They are away either way, so nobody is stopped when it fails. */
 async function keepLeft(scope: CollabScope, back: string | undefined, cover: Cover | null, already: boolean): Promise<void> {
   const me = scope.self?.id;
-  if (!me) return;
+  if (!me || !back) return;
   try {
     const was = (await startersIn(scope)).flatMap((e) => (e.by === me ? parseLeft(e) ?? [] : []))[0];
-    if (!cover || !back) { if (was) await writeCoreRoom(scope, "starters", session, [{ op: "del", id: was.id }]); return; }
     // The same absence, changed: what was finished meanwhile stays in the count.
-    const due = await readMyDue(scope, back), tasks = [...(already && was ? was.tasks : []), ...due.map((t) => t.id)];
+    const due = cover ? await readMyDue(scope, back) : [], tasks = [...(already && was ? was.tasks : []), ...due.map((t) => t.id)];
     await writeCoreRoom(scope, "starters", session, [{ op: "set", id: leftId(me), value: leftValue(back, cover, tasks) }]);
   } catch { /* the list on return is a help, not a promise */ }
 }
@@ -78,7 +77,7 @@ const storeList = (key: string, list: readonly string[]): void => { try { ls?.se
 const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const read = signal<{ place: string; scope: CollabScope; /** Written for this person. */ backs: Back[]; /** Written by them, by whom it is for. */ mine: ReadonlyMap<string, Back>; due: ReadonlyMap<string, DueTask[]>; extra: ReadonlyMap<string, readonly Extra[]>; yes: readonly Yes[]; came: Returned | null } | null>(null);
 /** What came of the tasks that were due while they were away: read once they are back, until they say "Got it". `yes`: what the one who covered saw besides. */
-export interface Returned { left: Left; came: Came[] }
+export interface Returned { left: Left; cover: { id: string; name: string }; came: Came[] }
 const here = computed(() => { const r = read.value; return r && r.place === placeOf(statusScope.value) ? r : null; });
 /** This person's own absence, while somebody covers it. */
 export const awayNow = computed(() => { const s = myStatus.value; return s?.cover ? { ...s, cover: s.cover } : null; });
@@ -105,12 +104,14 @@ let askedAt = 0, turn = 0, askedFor = "";
 const AGAIN_MS = 10 * 60_000;
 /** What came of the tasks of an absence that is over. A task that cannot be opened any more is left out. */
 async function readCame(scope: CollabScope, left: Left, yes: readonly Yes[]): Promise<Returned | null> {
-  const me = scope.self?.id ?? "", seen = yes.find((y) => y.to === me && y.by === left.cover.id && y.day === left.day), all = [...new Set([...left.tasks, ...(seen?.tasks ?? [])])].slice(0, LEFT_MAX), out: Stands[] = [];
+  const me = scope.self?.id ?? "", { cover } = left;
+  if (!cover || !left.tasks.length) return null;
+  const seen = yes.find((y) => y.to === me && y.by === cover.id && y.day === left.day), all = [...new Set([...left.tasks, ...(seen?.tasks ?? [])])].slice(0, LEFT_MAX), out: Stands[] = [];
   for (let i = 0; i < all.length; i += AT_ONCE) {
     out.push(...(await Promise.all(all.slice(i, i + AT_ONCE).map((id) => api.portal<unknown>(scope.account ?? "", "GET", `tasks/${encodeURIComponent(id)}`)
       .then(standsOf, (e: unknown) => { if (roomClosed(e)) return null; throw e; })))).flatMap((t) => t ?? []));
   }
-  return out.length ? { left, came: cameOfTasks(out, me, left.cover, STARTER_APPS.task.id) } : null;
+  return out.length ? { left, cover, came: cameOfTasks(out, me, cover, STARTER_APPS.task.id) } : null;
 }
 const AT_ONCE = 6;
 
@@ -200,7 +201,7 @@ export async function sayYes(a: Covering): Promise<boolean> {
 export async function gotCame(scope: CollabScope, r: Returned, note: Back | null): Promise<boolean> {
   if (note && !(await gotBack(scope, note))) return false;
   try {
-    await writeCoreRoom(scope, "starters", session, [{ op: "del", id: r.left.id, ifSeq: r.left.seq }, { op: "del", id: yesId(scope.self?.id ?? "", r.left.cover.id) }]);
+    await writeCoreRoom(scope, "starters", session, [{ op: "set", id: r.left.id, value: leftValue(r.left.day, r.cover, []), ifSeq: r.left.seq }, { op: "del", id: yesId(scope.self?.id ?? "", r.cover.id) }]);
     await lookCover(true);
     return true;
   } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); return false; }

@@ -33,7 +33,7 @@ export function CoverCard({ quiet }: { quiet: boolean }) {
   const whom = all.map((a) => `${a.id}@${a.status.day}`).join();
   useEffect(() => { void lookCover(); }, [place, online, whom, amAway.value]);
   // What came of the tasks and what the same person wrote is one card.
-  const note = came ? written?.backs.find((b) => b.by.id === came.left.cover.id) ?? null : null, said = written && { ...written, backs: written.backs.filter((b) => b !== note) };
+  const note = came ? written?.backs.find((b) => b.by.id === came.cover.id) ?? null : null, said = written && { ...written, backs: written.backs.filter((b) => b !== note) };
   // A note that is being written stays up when the other is back meanwhile, or names somebody else: it can still be kept for them.
   const at = statusScope.value?.key, [writing, setWriting] = useState<readonly { at: string | undefined; a: Covering }[]>([]);
   const over = writing.filter((w) => w.at === at && !all.some((a) => a.id === w.a.id)).map((w) => w.a);
@@ -86,7 +86,7 @@ function Mine() {
 
 /** Back again: what came of the tasks that were due meanwhile, and what whoever covered wrote. */
 function Came({ scope, r, note }: { scope: CollabScope; r: Returned; note: Back | null }) {
-  const [busy, setBusy] = useState(false), who = r.left.cover;
+  const [busy, setBusy] = useState(false), who = r.cover;
   return (
     <section class="cover" data-home-card="cover" data-flip-key="came" aria-labelledby="cover-came">
       <div class="cover-top">

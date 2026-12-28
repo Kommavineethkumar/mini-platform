@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { userAddress } from "@mini/types";
 import { itemLink } from "@mini/types/itemLink";
 import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
@@ -18,6 +19,8 @@ import { OtherTeams } from "./OtherTeams";
 import { RefusedRow } from "./RefusedRow";
 import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
+import { AwayInstead } from "./AwayInstead";
+import { useAway } from "./useAway";
 import { onlyHere } from "./offlineBoard";
 import { APP_ID, type NewTask } from "./portal";
 import type { FormPlace, FormStore } from "./useForms";
@@ -201,12 +204,16 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
   // The keyboard starts in the first answer, past the words above it on who will see them.
   useEffect(() => { box.current?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])")?.focus(); }, []);
   useEffect(() => () => { alive.current = false; }, []);
+  // Whom the form gives it to may be away; whoever asks can choose the one who covers. Another team's days away are not known here.
+  const away = useAway(p.people, p.meId, p.today, !elsewhere && !!form?.give), [instead, setInstead] = useState<Person | null>(null), backTo = useRef<HTMLParagraphElement>(null);
   if (!form) return (
     <Dialog title="This form is not here" width={420} onClose={p.onClose} footer={<><Button onClick={onBack}>See the other forms</Button><Button kind="primary" onClick={p.onClose}>Close</Button></>}>
       <p>It was removed, or it is on another board.</p>
     </Dialog>
   );
-  const { task, column, give } = requestTask(form, answers, { columns: p.addTo, people: p.people });
+  const { task: asked, column, give: named } = requestTask(form, answers, { columns: p.addTo, people: p.people });
+  const other = named && p.people.find((x) => x.id === instead?.id), give = other ?? named, to = other && userAddress(other.id), task = to ? { ...asked, assignee: to } : asked;
+  const gone = named && named.id !== p.meId ? away.line(named.id, asked.due ?? null) : "";
   const wrong = answerProblems(form, answers, p.today), missing = p.required.filter((d) => { const v = fields[d.id]; return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length); });
   const long = tooLong(task.notes ?? ""), open = now && !now.shut ? now : undefined, may = p.canWrite && !!open;
   // While the forms are read again nothing is known of this one: it cannot be sent, and nobody is told that it is gone.
@@ -231,6 +238,11 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
         {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
         <p class="rf-seen" data-tells><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
+        {may && named && gone && <div class="rf-away">
+          <p ref={backTo} class="rf-note" role="status" tabIndex={-1}>{other ? `${other.name} covers for ${named.name}, who is away.` : `${named.name} is ${gone.charAt(0).toLowerCase()}${gone.slice(1)}.`}</p>
+          {other ? <div><Button size="sm" kind="ghost" disabled={busy} onClick={() => { setInstead(null); backTo.current?.focus(); }}>Choose {named.name} again</Button></div>
+            : <AwayInstead cover={away.cover(named.id, asked.due ?? null)} name={named.name} disabled={busy} onChoose={(x) => { setInstead(x); backTo.current?.focus(); }} />}
+        </div>}
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (
           <div class="quick-f" key={d.id} data-wrong={bad ? "" : undefined}>
