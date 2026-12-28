@@ -7,6 +7,7 @@ import type { TeamLevel } from "@mini/sdk/team-roles";
 import { SaidWhenSettled } from "../pages/common/said";
 import { LEVEL, LEVELS_FOR_ALL, LEVELS_FOR_ONE, LEVELS_TO_LOOK, forProject, maySay, mineSays, outOfReach, personRows, roleDone, type AppRoles, type ForProject, type PersonRow } from "../state/appRoles";
 import { closeWhoCanDo, readApp, readProject, rolesSheet, sayLevels, sayRole, type RolesSheet } from "../state/appRolesStore";
+import { openHand, type Left } from "../state/handWorkStore";
 import { connection, toast } from "../state/store";
 import { namesOf, type Lists } from "../state/whoCanSee";
 import { accessTurn, readLists } from "../state/whoCanSeeStore";
@@ -29,7 +30,7 @@ const option = (l: TeamLevel) => ({ value: l, ...LEVEL[l] });
 function AppRolesFor({ it }: { it: RolesSheet }) {
   const { scope, name, project } = it, names = namesOf(scope), me = scope.self ?? null, offline = connection.value !== "online";
   const [got, setGot] = useState<{ lists: Lists; app: AppRoles; inside: ReadonlyMap<string, string> | null } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
-  const [saving, setSaving] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [q, setQ] = useState("");
+  const [saving, setSaving] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [q, setQ] = useState(""), [left, setLeft] = useState<readonly Left[]>([]);
   const live = useRef(true), busy = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   // The list shows what the Portal holds: it is read again after every change, and when somebody comes back to this window.
@@ -39,6 +40,13 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
     return () => { last = false; };
   }, [turn, accessTurn.value]);
   useEffect(() => { const again = () => setTurn((n) => n + 1); addEventListener("focus", again); return () => removeEventListener("focus", again); }, []);
+
+  // Who left with records still theirs. It is one more thing to do here, so the window does not wait for it.
+  const manages = got?.app.can === "manage" && got.app.shared;
+  useEffect(() => {
+    if (!manages || !scope.self) return;
+    void import("../state/handWorkDo").then((m) => m.readLeftIn(scope, it.appId)).then((l) => { if (live.current) setLeft(l); }, () => { /* the rest of the window is not about it */ });
+  }, [manages]);
 
   const again = async () => { try { const app = await readApp(it); if (live.current) setGot((g) => g && { ...g, app }); return app; } catch { return null; } };
   /** `person` null: everybody. `can` null: the person goes with everybody. Undo says what was said before, over what this wrote. */
@@ -76,7 +84,7 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
   const rows = got ? personRows(got.lists, names, me, got.app) : [], may = !!got && maySay(got.app) && !!me;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), found = rows.filter((p) => { const t = `${p.name} ${p.how}`.toLowerCase(); return words.every((w) => t.includes(w)); });
   const all = got?.app.roles?.all ?? "edit", keeper = got?.app.keeper;
-  const kept = may && got?.inside ? forProject(rows, got.inside, all) : null;
+  const kept = may && got?.inside ? forProject(rows, got.inside, all) : null, leftHere = left.reduce((n, g) => n + g.n, 0);
   const beyond = got?.inside ? outOfReach(rows, got.inside) : [];
   const old = got && got.app.can === null, shut = got?.app.can === "none";
   return (
@@ -103,6 +111,11 @@ function AppRolesFor({ it }: { it: RolesSheet }) {
           <Button onClick={() => void keepTo(got.app, kept)} disabled={!!saving || offline}>{kept.without.length ? "Let them see it" : `Only ${project.name}`}</Button>
         </div>}
         {project && beyond.length > 0 && <p class="who-sees-note">{`${andOf(beyond)} ${beyond.length === 1 ? "is" : "are"} in ${project.name} but not in ${names.workspace}, so these records are not shown to them.`}</p>}
+        {!!left.length && <div class="who-do-project">
+          <span class="who-sees-text"><span>{andOf(left.map((g) => g.name || "Someone"))} left, and {leftHere === 1 ? "1 record here is" : `${leftHere} records here are`} still theirs</span>
+            <small>You choose who takes {leftHere === 1 ? "it" : "them"} on</small></span>
+          <Button onClick={() => { closeWhoCanDo(); openHand(scope, left[0].id); }} disabled={!!saving || offline}>Give to a teammate…</Button>
+        </div>}
         {error && <ErrorNote error={error} />}
         {may && offline && <p class="who-sees-note">You are offline. You can change this when you are connected.</p>}
         {rows.length > LONG && <Field ariaLabel="Find a person" placeholder="Find a person" icon="search" value={q} onInput={setQ} />}
