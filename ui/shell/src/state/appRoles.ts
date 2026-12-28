@@ -110,7 +110,7 @@ export interface ForProject {
 export function forProject(rows: readonly PersonRow[], inside: ReadonlySet<string>, all: TeamLevel): ForProject | null {
   const here = rows.filter((p) => inside.has(p.id)), kept = all === "none";
   if (here.length < 2 || !rows.some((p) => !inside.has(p.id) && !p.fixed)) return null;
-  const people = rows.filter((p) => !p.fixed).flatMap((p) => {
+  const people = rows.filter((p) => !p.fixed).flatMap((p): ForProject["people"] => {
     const row = { id: p.id, name: p.name, was: p.own ?? null };
     if (!inside.has(p.id)) return !kept && p.own ? [{ ...row, can: null }] : [];
     // What was said of somebody stays, also that they are left out.
