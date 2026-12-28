@@ -694,7 +694,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     for (const [t, room] of opened) {
       const had = [...shown.keys()].filter((k) => k.startsWith(`${t}/`)).map((k) => k.slice(t.length + 1));
       track(t, room, new Set([...had, ...room.entries().map((e) => e.id)]));
-      room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") call(tableSubs.get(t) ?? []); look(); });
+      // One that went, or took in another, can be the one whose comments are open: that is told also when it is no news.
+      room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") { call(tableSubs.get(t) ?? []); if (e.removed.length || e.entries.some((x) => joinedFrom(x.value).length)) call(stateSubs); } look(); });
       room.subscribe("presence", () => { look(); meets.came(); });
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
