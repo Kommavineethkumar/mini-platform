@@ -33,7 +33,7 @@ const DRAWS = [
   'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
-export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Average", "Back", "Choose a name", "Comment", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
+export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Average", "Back", "Choose a name", "Comment", "Currency", "Does not repeat", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
@@ -59,6 +59,7 @@ function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: T
   if (f.name === t.title) return `It names each ${t.one}`;
   if (f.type === "link") return `It joins ${t.many} to ${tables.find((x) => x.name === f.table)?.many ?? "another list"}`;
   if (new RegExp(`\\b(?:by|date|end|sum): "${f.name}"`).test(html)) return "A screen goes by it";
+  if (f.name === t.repeats?.date || f.name === t.repeats?.status) return `It says when the next ${t.one} comes`;
   // The app's own script was written for a value that is always there.
   if (f.required && !added) return "The app needs it";
   return undefined;
@@ -70,6 +71,8 @@ function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: Tabl
   const side = (s: WorkSide): RowSide => ("number" in s ? { typed: String(s.number) } : s);
   // What people typed in a field is still there: it never becomes one that is worked out, nor the other way round.
   if (f.works) return { id: f.name, label: f.label ?? plainName(f.name), type: "worked", kinds: ["worked"], work: { a: side(f.works.a), op: f.works.op, b: side(f.works.b) } };
+  // Its words are Mini's own (sdk/types/recordRepeat.ts): it has another name, or it goes.
+  if (f.repeat) return { id: f.name, label: f.label ?? plainName(f.name), type: "choice", kinds: [], fixed: true, kindWords: "How often it comes back" };
   const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
   const stays = staysFor(html, tables, t, f, added);
   return {
@@ -209,11 +212,11 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
       if (!old) added.push(key);
       const label = tidy(r.label);
       if (label && label !== plainName(key)) labels[key] = label; else delete labels[key];
-      const choice = r.type === "choice" ? wordChange(old, r) : undefined;
+      const choice = r.type === "choice" && !old?.repeat ? wordChange(old, r) : undefined;
       if (choice?.problem) return { problem: choice.problem };
       if (choice && Object.keys(choice.before).length) was[key] = choice.before; else delete was[key];
       const kind = typeText(r, choice?.words ?? [], old, keyOf);
-      fields[key] = old && kind === typeText(rowOf(html, tables, t, old, false), old.options ?? [], old, (id) => id) ? (def.fields[key] as string) : kind;
+      fields[key] = old && (old.repeat || kind === typeText(rowOf(html, tables, t, old, false), old.options ?? [], old, (id) => id)) ? (def.fields[key] as string) : kind;
       for (const [from, word] of choice?.renamed ?? []) {
         const got = old && followWord(page, tables, old, from, word);
         if (!got) return { problem: `“${from}” cannot be changed by hand in this app: something else in it has the same name. Ask for the change in the chat.` };

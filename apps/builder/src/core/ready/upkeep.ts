@@ -63,7 +63,7 @@ const visits: ReadySpec = {
   tables: {
     places: { one: "place", many: "places", title: "place", fields: { place: "text!", address: "text", contact: "text", checkEvery: "number", notes: "long" } },
     visits: { one: "visit", many: "visits", title: "result", fields: { place: "link!: places", date: "date!", by: "text", result: "choice: All fine | Something to fix | Not safe", whatISaw: "long", photo: "file", secondPhoto: "file" } },
-    fixes: { one: "repair", many: "repairs", title: "what", fields: { what: "text!", place: "link!: places", who: "text", due: "date", fixed: "yesno" } },
+    fixes: { one: "repair", many: "repairs", title: "what", fields: { what: "text!", place: "link!: places", who: "text", due: "date", repeats: "repeat: due", fixed: "yesno" } },
   },
   main: "visits",
   views: {
@@ -76,7 +76,7 @@ const visits: ReadySpec = {
   show: {
     places: { sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => lastOf(r)?.result || ""'), due: js("nextVisit") },
     visits: { title: js('(r, from) => (from === "places" ? dateWords(r.date) : nameOf("places", r.place))'), sub: js('(r, from) => line(from !== "places" && dateWords(r.date), r.by, (r.photo || r.secondPhoto) && "with photos")'), tag: js("(r) => r.result") },
-    fixes: { sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who)'), due: js("(r) => r.due"), done: js("(r) => r.fixed"), tick: js("(r) => ({ fixed: !r.fixed })"), tickWord: "Fixed" },
+    fixes: { sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.fixed"), tick: js("(r) => ({ fixed: !r.fixed })"), tickWord: "Fixed" },
   },
   pages: {
     places: { sub: js("(r) => r.address"), facts: ["contact", ["Next visit", js("dateWords(nextVisit(r))")]], texts: ["notes"],
@@ -124,14 +124,14 @@ function nextVisit(place) {
     fixes: [
       { what: "Change the chain of the left swing", place: "v1", who: "Liam", due: on(2), fixed: false },
       { what: "Screw the stair rail back on", place: "v3", who: "Tomasz", due: on(-1), fixed: false },
-      { what: "New bulb over the back door", place: "v2", who: "Amara", due: on(9), fixed: false },
+      { what: "Test the smoke alarms", place: "v2", who: "Amara", due: on(9), repeats: "Every month", fixed: false },
       { what: "Cut the hedge by the gate", place: "v1", who: "Liam", due: on(-8), fixed: true },
     ],
   },
   plan: {
     who: "Someone who checks places regularly: buildings, playgrounds, rented homes, machines or shops.",
-    features: ["Add, edit and remove places, visits and things to fix, with Undo", "Write down a visit with its result and up to two photos", "See what still has to be fixed everywhere, late ones first, and tick it off", "See when each place needs its next visit", "Open a place for its visits and what is still to fix there"],
-    rules: ["The next visit: the last one plus the days under Check every", "A place that was never visited is due today"],
+    features: ["Add, edit and remove places, visits and things to fix, with Undo", "Write down a visit with its result and up to two photos", "See what still has to be fixed everywhere, late ones first, and tick it off", "See when each place needs its next visit", "Open a place for its visits and what is still to fix there", "Let work come back every week, month or year"],
+    rules: ["Work that comes back: when it is fixed, the next one is added with its next date", "The next visit: the last one plus the days under Check every", "A place that was never visited is due today"],
     widget: "what still has to be fixed, soonest first", doneWhen: ["Adding a visit today to a place that is checked every 14 days moves its next visit to 14 days from now"],
   },
 };

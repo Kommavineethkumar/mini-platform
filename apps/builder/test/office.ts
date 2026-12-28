@@ -55,12 +55,16 @@ export function office(d: Draft) {
         return json(200, {});
       }
       if (!canWrite) return json(403, { error: { code: "forbidden", message: "No." } });
-      const applied = (a.ops as { op: string; id: string; value: unknown }[]).map((op, i) => {
+      const rejected: object[] = [];
+      const applied = (a.ops as { op: string; id: string; value: unknown; ifSeq?: number }[]).flatMap((op, i) => {
+        // Two people at once: whoever comes second is told what is there now.
+        const had = room.entries[op.id];
+        if (op.ifSeq !== undefined && op.ifSeq !== (had && !had.tomb ? had.seq : 0)) { rejected.push({ i, code: "conflict", ...(had ? { current: { id: op.id, ...had } } : {}) }); return []; }
         room.entries[op.id] = { ...(op.op === "del" ? { tomb: true as const } : { value: op.value }), seq: ++room.head, at: Date.now(), by: id };
-        return { i, seq: room.head, at: Date.now() };
+        return [{ i, seq: room.head, at: Date.now() }];
       });
       for (const p of people) p.send({ type: "host.event", event: { type: "portal.collab.ops", orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `acme.deals/${name}` }, data: { head: room.head, roomGeneration: "initial", session: a.session } } });
-      return json(200, { head: room.head, roomGeneration: "initial", applied, rejected: [] });
+      return json(200, { head: room.head, roomGeneration: "initial", applied, rejected });
     };
     const send = (data: Record<string, unknown>) => win.dispatchEvent(new win.MessageEvent("message", { source: shell as never, data: { mini: 1, ...data } }));
     const files = unzipStored(installPackage(d)), page = files["ui/index.html"] ?? "", scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((s) => !/json/.test(s[1] ?? "")).map((s) => s[2] ?? "");

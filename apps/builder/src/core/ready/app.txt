@@ -42,6 +42,15 @@ function nearWords(date) {
   if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
   return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
 }
+//#often
+/** "every week", for work that comes back. */
+const often = (repeats) => (!repeats || repeats === "Does not repeat" ? "" : repeats.toLowerCase());
+/** When a finished one comes back. Mini has added that one already, and Undo takes it away again. */
+function nextWords(table, r) {
+  const next = TABLES[table].next(r.id);
+  return next ? `. Next: ${dateWords(SHOW[table].due(next))}` : "";
+}
+//#end
 /** The heading a date goes under. Lists that use it are in date order, so the headings are too. */
 function dueGroup(date) {
   if (!date) return "No date";
@@ -103,7 +112,7 @@ function tick(table, r) {
   const was = SHOW[table].done(r);
   const before = { ...r };
   change(table, r.id, SHOW[table].tick(r));
-  if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
+  if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`/*#often*/ + nextWords(table, r)/*#end*/, () => TABLES[table].update(r.id, before));
 }
 
 // ---- One record in a list -------------------------------------------------------------
