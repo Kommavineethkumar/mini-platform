@@ -150,7 +150,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
       const from = now.get(id);
       if (!from) continue;
       try {
-        const next = tools.make([...tables], t, { [f.name]: to }, from, over, true);
+        const next = tools.rules(t, tools.make([...tables], t, { [f.name]: to }, from, over, true), from);
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
         else {
