@@ -5,7 +5,7 @@
 import { BLOCKS } from "./blocks";
 import { type Minded, notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
-import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer, withoutNext } from "./planread";
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
@@ -40,7 +40,7 @@ export interface PlanHistory {
  * without a plan (an old draft, a small-memory model, a plan that failed).
  */
 export function storedBrief(app: PlanHistory | undefined): string | undefined {
-  const brief = app?.turns[0]?.plan?.trim();
+  const brief = withoutNext(app?.turns[0]?.plan ?? "").trim();
   if (!app || !brief) return undefined;
   // A change made without a plan is told in the person's words: the next planner has to know what the app has become.
   const changes = app.turns

@@ -11,6 +11,7 @@ import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, t
 import type { OwnFiles } from "./teamFiles";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
@@ -92,6 +93,8 @@ export interface PageStore {
   /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
   put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
+  /** The record after one that comes back (sdk/types/recordRepeat.ts). Settled when it is there, whoever made it. */
+  follow?(table: string, record: PageRecord): Promise<void>;
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
   stored?(): Promise<void>;
@@ -110,6 +113,8 @@ export interface PageStore {
   /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
+  /** The saved views the workspace shares on these records. Null while they are private or still opening. */
+  views?(): TeamKept | null;
   sharing?(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   /** Whether this person may do that now, to a table's records or to one of them; `manage`: say who can do what. Private records: always. */
   may?(what: "add" | "edit" | "remove" | "manage", table?: string, id?: string): boolean;
@@ -167,7 +172,10 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
     const { mine, ...rest } = valueIn(record);
     const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
-    return seen(t).has(record.id) ? value : signed(value, team.me());
+    const was = seen(t).get(record.id);
+    if (!was) return signed(value, team.me());
+    // The page changes a record it has just added before it hears that it was signed: who added it stays.
+    return "addedById" in was && !("addedById" in value) ? { ...value, addedBy: was.addedBy, addedById: was.addedById } : value;
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
@@ -199,6 +207,16 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const hand = byHand();
       team.store(t).remove(id).then(() => { if (hand && team.sent(t, id)) did("removed", t); }, (e) => undo(e));
     },
+    async follow(t, record) {
+      if (!shared()) { own.put(t, record); mineNow(); return; }
+      const value = outgoing(t, record);
+      seen(t).set(record.id, value);
+      try { await team.store(t).set(record.id, value); } catch (e) {
+        // Two people finished the same record: the first one's next is everybody's.
+        if (!team.records().some((r) => r.table === t && r.id === record.id)) { undo(e); throw e; }
+        tell();
+      }
+    },
     flush: () => own.flush(),
     teamFile: (note) => (shared() && team.files ? team.files.url(note) : null),
     async saveAll(moves, saved) {
@@ -223,6 +241,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
       return { workspace: s.workspace, rows: team.room, me: team.me(), ...(problem ? { problem } : {}) };
     },
+    views: () => (shared() && !team.state().opening ? team.views : null),
     may: (what, t, id) => team.may(what, t, id),
     reports: () => (shared() ? team.reports : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
