@@ -361,7 +361,8 @@ describe("sync", () => {
     const first = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
     const room = await createCollabRoom<Card>(first.host, "board", { presenceMs: 0 });
     portal.up = false;
-    await room.update("a", { title: "mine" });
+    const long = `mine ${"and all the rest of it ".repeat(20)}`.trim();
+    await room.update("a", { title: "mine", note: long } as Card);
     room.close();
     portal.up = true;
     portal.reject = () => ({ code: "forbidden" });
@@ -370,7 +371,7 @@ describe("sync", () => {
     const told: unknown[] = [];
     again.subscribe("refused", (e) => told.push(e));
     await vi.waitFor(() => expect(told).toHaveLength(1));
-    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”." });
+    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”.", words: `mine\n${long}` });
     again.close();
   });
 
