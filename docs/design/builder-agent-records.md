@@ -57,5 +57,5 @@ organization's admins answer.
 ## Limits
 
 - An app made before this gets it the next time it is changed and added again.
-- Without the app open, shared records are read from the copy on the device, as `builder-team-data.md` says.
+- Without the app open, the workspace is asked for shared records, and the copy on the device answers while it can't be reached (`builder-team-data.md`).
 - The Agent can't make a table, or change what a table keeps: that is Builder's.
