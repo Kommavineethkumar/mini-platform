@@ -7,6 +7,10 @@
 .meet-team-text strong { font-weight: var(--fw-semibold); }
 .meet-team-text small { color: var(--muted); font-size: var(--fs-sm); }
 .meet-team-text small[data-here] { color: var(--ok-ink); }
+.meet-team-on { color: var(--ink2); }
+.meet-team-work { display: flex; flex-direction: column; margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+/* The words stand under "On now"; the row's own edge, which shows under the pointer, goes past them. */
+.meet-team-work .home-row { width: calc(100% + var(--sp-35) * 2); margin-inline: calc(var(--sp-35) * -1); border-radius: var(--r-md); }
 .meet-team-me > .btn { flex: none; }
 .meet-team-do { display: flex; gap: var(--sp-1); }
 .meet-team-list dl { display: flex; flex-direction: column; grid-column: 2 / -1; gap: var(--sp-25); margin: 0; }

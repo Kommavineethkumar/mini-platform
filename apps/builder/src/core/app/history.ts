@@ -62,6 +62,8 @@ export interface TurnInput {
   took?: { from: NonNullable<Turn["took"]>; page: string };
   /** The page came from the person's own ask here. The turn is marked so only when every one before it is (`Turn.mine`). */
   mine?: boolean;
+  /** What the change took away that its ask did not name (`Turn.gone`). */
+  gone?: readonly string[];
   at?: number;
 }
 
@@ -122,6 +124,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     ...(input.naming ? { naming: input.naming } : {}),
     ...(input.took ? { took: input.took.from } : {}),
     ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
+    ...(input.gone?.length ? { gone: [...input.gone] } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -284,6 +287,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     ...(took ? { took } : {}),
     ...(raw.mine === true ? { mine: true as const } : {}),
     ...(called ? { called } : {}),
+    ...(Array.isArray(raw.gone) && raw.gone.some(isString) ? { gone: raw.gone.filter(isString).slice(0, 8).map((g) => g.slice(0, 200)) } : {}),
   };
 }
 

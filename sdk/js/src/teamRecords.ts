@@ -13,6 +13,7 @@ import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabRole, typ
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
+import { ownWords } from "./ownWords";
 import { isRecord, sameData } from "./protocol";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
 import { atLeast, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
@@ -781,6 +782,22 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }
     return kept;
   }
+  /**
+   * The records are not this person's to see any more, and changes of theirs still wait. They stay on the device and go out if
+   * the records are shared with them again, but no screen shows them until then: the words are given back now.
+   */
+  function sayWaiting() {
+    const say = (what: string) => `These records are not shared with you any more, so your ${what} was not sent. It goes out if you can see them again.`, why = say("change");
+    const waits = [...rooms ?? []].flatMap(([t, room]) => room.entries().filter((e) => e.pending).map((e) => ({ t, e }))), said = (talk?.entries() ?? []).filter((e) => e.pending);
+    if (removed) {
+      // Mini leaves the workspace, and this app with it: the window says it, where the person is by then.
+      const self = team?.self?.id ?? "", words = [...waits.filter(({ e }) => isOwn(e.value, self, self)).map(({ e }) => e.value), ...said.map((e) => e.value)].map((v) => ownWords(v)).filter(Boolean).join("\n\n");
+      if (waits.length || said.length) host.post?.("toast", { tone: "error", text: `You can no longer see the records shared in ${team?.label.workspace || "that workspace"}, so your ${waits.length ? "change" : "comment"} was not sent. It goes out if you can see them again.`, ...(words ? { copy: words } : {}) });
+      return;
+    }
+    if (said.length) notice = say("comment");
+    for (const { t, e } of waits) lost.push([t, e.id, e.value, why]);
+  }
   const wanted = () => !!team && !removed && !barred() && known.sharing?.on === true && known.choice?.round === known.sharing.at && known.choice.using === "team";
   async function settle() {
     const was = using, sharing = known.sharing;
@@ -799,6 +816,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       using = "team";
     } else {
       const over = was === "team" && !removed && known.seen && sharing?.on === false && sharing.stopped?.id !== team?.self?.id ? await takeBack() : null;
+      if (was === "team" && (removed || barred())) sayWaiting();
       using = "mine";
       closeRooms();
       if (over !== null) notice = `${sharing?.stopped?.name || "Someone"} stopped sharing these records, so you see your own again.${over ? ` What you added and nobody got is with them.` : ""}`;

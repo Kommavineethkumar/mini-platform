@@ -22,6 +22,10 @@ Options:
   everyday things it calls for (`wants`). `varied` has short, long and vague requests, another language, and apps that keep nothing.
 - `--by-file` writes each request to `<app dir>/calls/NNN.request.md` and waits for the reply in `NNN.reply.txt` beside it.
   Write the reply under another name and rename it, so a half-written one is never read. A label run again picks up the replies it has.
+- `--then "Add a due date | Make it teal | Remove the search box"` asks for these changes one after another once the app is there.
+  `record.json` then has a `chain`: for each change what it lost that it was not asked to (`core/app/kept.ts`), since the change
+  before and since the start, and what the person was told of. Each version is kept as `change-N.html`.
+- `--from app.html` starts from a finished app in place of building one, so a chain needs no first build.
 - `--samples N` runs each prompt N times.
 - `--concurrency K` sets how many run at once (default 1). Stellar is a shared box, so keep it low.
 - `--model` (env `BUILDER_EVAL_MODEL`, default `qwen4:35b-a3b`).

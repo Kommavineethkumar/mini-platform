@@ -4,12 +4,13 @@ import { type FrameMode, readSmokePass, smokeDoc, type SmokePass } from "../src/
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
-export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void, everyday?: FrameMode): Promise<SmokePass> {
+/** Puts an app in a window and runs its script. `settleMs` is how long it is left alone before the run presses everything. */
+async function play(html: string, seed: Record<string, string>, settleMs: number, everyday?: FrameMode) {
   const win = new Window({ url: "http://localhost:7561/" });
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
   Object.defineProperty(win, "parent", { configurable: true, value: { postMessage: (message: unknown) => sent.push(message) } });
-  const doc = smokeDoc(html, seed, "chan", { settleMs: everyday ? 30 : 0, stepMs: 0 }, undefined, everyday);
+  const doc = smokeDoc(html, seed, "chan", { settleMs, stepMs: 0 }, undefined, everyday);
   win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
   const w = win as unknown as Record<string, unknown>;
   // happy-dom has no Option constructor; every browser does.
@@ -21,6 +22,18 @@ export async function runApp(html: string, seed: Record<string, string>, look?: 
     new Function("window", "document", "localStorage", "navigator", "Option", "scrollTo", "getComputedStyle", "__mb", `${code}`)(win, win.document, undefined, win.navigator, Option, () => {}, win.getComputedStyle.bind(win), w.__mb);
     await Promise.resolve();
   }
+  return { win, sent };
+}
+
+/** An app that is only opened, for a test that uses it step by step. */
+export async function openApp(html: string, seed: Record<string, string>): Promise<{ win: Window; close: () => Promise<void> }> {
+  const { win } = await play(html, seed, 3_600_000);
+  await new Promise((r) => setTimeout(r, 20));
+  return { win, close: () => win.happyDOM.abort() };
+}
+
+export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void, everyday?: FrameMode): Promise<SmokePass> {
+  const { win, sent } = await play(html, seed, everyday ? 30 : 0, everyday);
   // Its records are there a moment after its script ran, and then it draws.
   if (look) await new Promise((r) => setTimeout(r, 20));
   look?.((selector) => win.document.querySelector(selector)?.textContent, win);
