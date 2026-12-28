@@ -167,11 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-<<<<<<< HEAD
-=======
-Most apps can be shared; twenty-one are made for several people from the first minute. Each does a job that a team has together and that no app of
->>>>>>> origin/main
-Most apps can be shared; nineteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; twenty-two are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -198,14 +194,16 @@ when they may be used, and what it brought), for a marketing team. It publishes 
 The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
 and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
 so whatever is written without a connection falls into its place later, and the last thing said holds.
-The sixteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
-product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 
 The sixteenth is **Rooms** (every room with its bookings along the hours, which one is free for the time somebody needs, and what has to be got
 ready), for an office, a practice, a school or a club house. Room planner (`tools.ts`) stays for whoever arranges the furniture of one.
 The seventeenth is **User research** (whom the team talks to and what they said, the findings with how many people said each, and three votes for
 everybody on what to build). A vote is a record of its own, so two people who vote at once, or offline, both count; each person's first three
 for open ideas do. A decision has a reason, and once something is out it says whom to tell: the people who asked for it.
+
+The eighteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
+User research stays the place for conversations, findings and votes.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
@@ -281,13 +279,11 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
-<<<<<<< HEAD
 - **Who asked hears the answer.** In Product roadmap a request and an idea are two records, so ten customers who ask for the same are ten people to
   tell. "It is out" takes what is finished and moves the rest to the next release. After that, and after a "Not now", everybody who asked stands under
   To tell with a message to copy; the app sends nothing, and why it is not now is never in that message. What was told is kept with the answer
   it was, so an idea that comes out after a "Not now" puts its customers back there. An idea can be removed; what the customers said is
   then to sort again.
-=======
 - **What is read is each person's own line.** In Notices a person has one record with a line for each notice: its round and what they answered. So
   people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
   time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
@@ -295,7 +291,6 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **What somebody says about a room is a record of its own.** In Rooms the last word counts, so somebody who may only add can say that a room is
   ready or that something is missing. A second booking at the same time is refused with the rooms that are free then; where two were made at once on
   two computers, the first stays and the other one shows under To get ready with a free room to move to. No booking names a patient or a visitor.
->>>>>>> origin/main
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
