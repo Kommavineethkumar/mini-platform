@@ -107,6 +107,8 @@ export function App() {
   const [joined, setJoined] = useState<{ id: string; ws: string | undefined } | null>(null);
   /** A copy of the team's table that waits for a name: without one it does not stay. */
   const copyOfTeam = useRef<OpenFile | null>(null);
+  /** What still waited in the table of the team that was open last. */
+  const waits = useRef({ id: "", rows: 0 });
   /** How often Mini asked for the first step (`startWith: "first"`): the start screen shows it while nothing is open. */
   const [first, setFirst] = useState(0);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
@@ -384,7 +386,7 @@ export function App() {
 
   if (teamTable && team && scope) return (
     <div ref={root} class="tables" {...drop}>
-      <TeamTable key={`${scope.key}\n${teamTable.id}`} scope={scope} team={team} table={teamTable} onHome={home} onCopy={(from) => void copyTeam(from)} onTakeOff={(t) => void takeOff(t)} say={{ toast: (t) => mini.ui.toast(t), undo: place.undo }} />
+      <TeamTable key={`${scope.key}\n${teamTable.id}`} scope={scope} team={team} table={teamTable} onHome={home} onCopy={(from) => void copyTeam(from)} onTakeOff={(t) => void takeOff(t)} onWaiting={(id, rows) => { waits.current = { id, rows }; }} say={{ toast: (t) => mini.ui.toast(t), undo: place.undo }} />
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
     </div>
   );
@@ -399,7 +401,7 @@ export function App() {
       <div ref={lineBox} class="line">{news}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main ref={work} class="work" data-answer={asked ? "" : undefined} data-rows={asked && view?.chosen !== null ? "" : undefined} data-row={opened.at ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {wantedTable ? <Gone waiting={!!team && !team.tables && !team.unreachable} place={team?.place} onHome={home} />
+        {wantedTable ? <Gone waiting={!!team && !team.tables && !team.unreachable} place={team?.place} kept={waits.current.id === wantedTable.id && waits.current.rows > 0} onHome={home} />
           : !file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} team={team} onTeam={(t) => join(t.id)} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
@@ -446,10 +448,12 @@ export function App() {
 function Checking() { return useDelayed(true, 400) ? <Banner layout="bleed" tone="info" role="status">Looking through the workbook for formulas and charts that use these cells…</Banner> : null; }
 
 /** A table of the team that was asked for and is not on screen: on its way, or not there. */
-function Gone({ waiting, place, onHome }: { waiting: boolean; place?: string; onHome: () => void }) {
+function Gone({ waiting, place, kept, onHome }: { waiting: boolean; place?: string; /** Changes of this person's did not get there before it went. */ kept: boolean; onHome: () => void }) {
   const slow = useDelayed(true, 250);
   if (waiting) return slow ? <div class="center" role="status"><Spinner size={18} label="" /><p>Opening the table…</p></div> : null;
-  return <div class="center" role="status"><Icon name="grid" size={22} /><p>{place ? `This table is not in ${place} any more. Somebody may have taken it off.` : "This table belongs to a team, and it cannot be reached from here."}</p><Button kind="primary" onClick={onHome}>All tables</Button></div>;
+  return <div class="center" role="status"><Icon name="grid" size={22} /><p>{place ? `This table is not in ${place} any more. Somebody may have taken it off.` : "This table belongs to a team, and it cannot be reached from here."}</p>
+    {kept && place && <p>What you changed while you were offline is kept, and is in the table if somebody brings it back from “Recently deleted tables”.</p>}
+    <Button kind="primary" onClick={onHome}>All tables</Button></div>;
 }
 
 function Opening({ file, onStop }: { file: OpenFile; onStop: () => void }) {

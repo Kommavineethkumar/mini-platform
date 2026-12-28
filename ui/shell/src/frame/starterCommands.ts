@@ -1,7 +1,7 @@
 // Starting a place with a set, in the command bar: the dialog at any time (Home offers it only while the place is empty), and for a
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { abouts, openTeam, teamScope } from "../state/aboutStore";
-import { openCanDo } from "../state/canDoStore";
+import { canDoWords, openCanDo } from "../state/canDoStore";
 import { canGetReady, openComing } from "../state/comingStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
@@ -57,8 +57,8 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
 }, {
-  name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",
-  keywords: ["what can my team do", "what can we do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
+  name: "canDo", get title() { return canDoWords.value.title; }, get sub() { return canDoWords.value.sub; },
+  keywords: ["what can my team do", "what can we do", "what can i do", "guest", "viewer", "view only", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
 }, {
   name: "whatsNew", title: "What’s new in Mini…", sub: "What the last update brought, for your team and in your apps",
   keywords: ["what's new", "whats new", "what is new", "new", "update", "updated", "changes", "release", "version", "news"], icon: "download", available: () => whatsNew.value != null,

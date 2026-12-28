@@ -9,6 +9,8 @@ describe("one date", () => {
   it("comes through as it was, without what the spec does not name", () => {
     expect(parseDateItem(date({ until: "2027-05-21", detail: "Florence", secret: 1 }))).toEqual(date({ until: "2027-05-21", detail: "Florence" }));
     expect(parseDateItem(date({ time: "09:40", minutes: 95 }))).toEqual(date({ time: "09:40", minutes: 95 }));
+    expect(parseDateItem(date({ yours: true }))).toEqual(date({ yours: true }));
+    for (const no of [false, "yes", 1]) expect(parseDateItem(date({ yours: no }))).toEqual(date());
   });
   it("is dropped, never mended, when it would stand on the wrong day or open the wrong thing", () => {
     for (const bad of [{ day: "2027-02-30" }, { day: "14 May" }, { day: undefined }, { until: "2027-05-13" }, { until: "2029-05-14" }, { until: "soon" }, { time: "25:00" }, { time: 9 }, { time: "09:00", until: "2027-05-15" }, { id: "" }, { id: " a " }, { id: "x".repeat(129) }, { title: "  " }, { open: {} }, { open: { view: "main", params: { a: () => 1 } } }]) {

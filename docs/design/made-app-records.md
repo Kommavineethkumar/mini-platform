@@ -20,6 +20,10 @@ Every table of a made app is offered, with nothing to write (`readOfferedSharedD
 
 Offering shares nothing. The person is asked per app that reads and per set, and the question names the fields.
 
+When the records are shared with a team, another app gets what the person sees in the app itself: the team's records once they opened
+them, their own before that and after sharing stops, and the copy on their device, with what they still have to send, when the Portal
+cannot be reached.
+
 ## What an app finds
 
 ```js

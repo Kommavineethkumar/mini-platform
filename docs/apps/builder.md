@@ -124,6 +124,11 @@ versions that a later change replaced stay there too ([more](../design/builder-v
 A change leaves the rest of the app as it was. When one takes away more than you asked for, Builder puts it back by itself; if it
 can't, the chat says what went, with `Put it back` ([more](../design/builder-keeps-the-rest.md)).
 
+An app that keeps records comes with what people expect of one, asked for or not: a form to add and change a record, `Remove` with
+`Undo`, and search, filters and sorting over a list that can grow. Before you get the app, Builder uses it as you would: it adds
+something, opens the app again, changes it, looks for it, removes it and takes that back. What does not work is put right and tried
+again. When something still fails, the chat says so under the version, such as `One thing doesn't work yet: …`, with `Fix it`.
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all

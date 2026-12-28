@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { encodeBundle } from "@mini/types/layoutBundle";
 import { Frame } from "./Frame";
 import { apps, contexts, layout, sidebarCollapsed, winW } from "../state/store";
+import { api } from "../api/client";
 import { emptyLayout } from "../state/layout";
 import { SAVED_LAYOUTS_KEY, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { decodeHere, openShare, shareDialog, sharedWithMe, team, type Bundle } from "../state/sharedLayouts";
@@ -97,6 +98,25 @@ describe("the layout picker with shareable layouts", () => {
     click(picker()!.querySelector('[aria-label="Make Mine a team layout"]'));
     expect(shareDialog.value?.mode).toBe("team");
     expect($('[role="dialog"][aria-labelledby="sl-t"]')!.textContent).toContain("Eng");
+  });
+
+  it("says which team layout Publish replaces, and asks again when somebody changed it meanwhile", async () => {
+    contexts.value = tree("admin");
+    let name = "Focus";
+    const layoutNow = () => ({ values: { shellLayout: encodeBundle({ name, parts: b.parts }), shellLayoutMode: "suggested" }, sources: { shellLayout: "workspace" } });
+    const portal = vi.mocked(api.portal).mockImplementation(async (_a, method) => (method === "GET" ? layoutNow() : {}) as never);
+    mount();
+    act(() => { openShare(b, "team"); });
+    const review = $('[role="dialog"][aria-labelledby="sl-t"]'), publish = () => click(review?.querySelector("button.primary") ?? null);
+    await vi.waitFor(() => expect(review?.textContent).toContain("This replaces “Focus”, the team layout Eng has now."));
+    name = "Quiet";
+    publish();
+    await vi.waitFor(() => expect(review?.textContent).toContain("so nothing was published. It is “Quiet” now."));
+    expect(review?.textContent).toContain("This replaces “Quiet”, the team layout Eng has now.");
+    expect(portal.mock.calls.some((c) => c[1] === "PUT")).toBe(false);
+    publish();
+    await vi.waitFor(() => expect(portal.mock.calls.some((c) => c[1] === "PUT")).toBe(true));
+    portal.mockImplementation(() => new Promise(() => {}));
   });
 
   it.each([
