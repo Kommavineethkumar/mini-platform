@@ -71,7 +71,7 @@ async function make(where = HOME, out?: SentTo[], id = "p1"): Promise<void> {
 const settle = () => act(async () => { for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0)); });
 const text = () => document.body.textContent ?? "";
 async function open(from = HOME, over: Partial<CarryParcel> = {}, id = "p1"): Promise<void> {
-  const parcel = readParcel(await parcelHere(at[from]!.kv, { app: id }));
+  const parcel = readParcel({ ...(await parcelHere(at[from]!.kv, { app: id })) });
   if (!parcel) throw new Error("no parcel");
   act(() => { builderCarryRequest.value = { parcel: { ...parcel, ...over }, from }; render(h(BuilderDialog, {}), root); });
   await settle();

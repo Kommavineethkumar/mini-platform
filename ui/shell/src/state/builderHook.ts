@@ -91,7 +91,7 @@ const homes = (): Record<string, Home> => {
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Home>) : {};
   } catch { return {}; }
 };
-export function noteHome(appId: unknown, at: Context | null = activeContext.peek()): void {
+export function noteHome(appId: unknown, at: Context | null | undefined = activeContext.peek()): void {
   if (typeof appId !== "string" || !APP_ID.test(appId) || !at?.workspace) return;
   const { [appId]: _was, ...rest } = homes();
   const kept = Object.entries(rest).slice(-(HOMES_KEPT - 1));
