@@ -167,7 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; seventeen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; nineteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -188,11 +188,17 @@ answered, and after it is signed the last day to cancel and what was promised), 
 "Suppliers and contracts" (`trade.ts`) stays for whoever only wants a list of what is paid for and when it renews.
 The thirteenth is **Front desk** (what is done every day at opening, during the day and at closing, messages with who has read them, and what was
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
-The fourteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
+The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
+when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
+
+The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
+and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
+so whatever is written without a connection falls into its place later, and the last thing said holds.
+The sixteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
-what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
 with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
@@ -225,6 +231,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   many said yes, who has not answered, and why it was decided so. That is a courtesy on the screen and no lock: the page says that everybody who
   uses the app can read what is written.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
+  for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
+  a time (`upTo`, or `firstOf` where a list stands in groups). `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
@@ -246,6 +256,11 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   at once. For somebody who is not in the team whoever looks after contracts writes the answer down, and it says so. Mini signs and sends
   nothing. The page says that everybody who can open the app reads every contract in it, and that a second copy of it, shared with fewer people, is the
   place for the others.
+- **A yes is for exactly one draft.** In Campaigns each yes keeps a short mark of the words, the picture and the files it was given to. When
+  any of them changes, also by somebody who was offline or in the same moment, the piece asks for the yes again and says why. Every draft and
+  every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. A yes
+  asked for in the inbox counts the same way, for the words the draft had when it was asked. Nobody is
+  offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both

@@ -176,6 +176,11 @@ describe("what a shared record is called", () => {
       { key: "record:leads:a", title: "Acme", kind: "Lead", state: { label: "Talking", tone: "progress" }, facts: [{ label: "Follow up", value: "2027-03-04" }] },
       { key: "record:trips:t", title: "Oslo", kind: "Trip", facts: [{ label: "Start", value: "2027-02-27" }] },
     ], live: true });
+    // One that was made one with another says what that one is called now, by the key that was asked.
+    const one = answers({ ...ROWS, leads: { a: { company: "Acme", stage: "Won", "~:joined": ["old"] } } });
+    expect(await one.call("linked.items", { keys: ["record:leads:old"] })).toMatchObject({ items: [{ key: "record:leads:old", title: "Acme", state: { label: "Won" } }], live: true });
+    expect(((await one.call("linked.items", { keys: ["record:leads:old", "record:leads:a"] })) as { items: { key: string }[] }).items.map((i) => i.key)).toEqual(["record:leads:a", "record:leads:old"]);
+    expect(((await one.call("linked.items", { query: "acme" })) as { items: { key: string }[] }).items.map((i) => i.key)).toEqual(["record:leads:a"]);
     expect(await a.call("linked.items", { query: "bir" })).toMatchObject({ items: [{ key: "record:leads:b", state: { label: "Won", tone: "ok" } }] });
     expect(await a.call("linked.items", { query: "private" })).toEqual({ items: [], live: true });
     await expect(a.call("linked.items", {})).rejects.toMatchObject({ code: "invalid_input" });

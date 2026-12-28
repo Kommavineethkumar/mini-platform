@@ -371,7 +371,11 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
       }
       if (words && !maker) {
         note.textContent = words;
-        win.setTimeout(() => holder.remove(), 8000);
+        // An app's own message, with its Undo, comes up in the same place.
+        const room = new win.MutationObserver(() => { if (doc.querySelector(".toast[data-open]")) away(); });
+        const away = () => { room.disconnect(); holder.remove(); };
+        room.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-open"] });
+        win.setTimeout(away, 8000);
       } else holder.remove();
       o.end();
     };

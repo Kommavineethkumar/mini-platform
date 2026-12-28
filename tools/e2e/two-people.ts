@@ -40,6 +40,11 @@ const binaryOf = (version: Version) => {
 };
 /** A module as that version has it, by its path in the checkout. */
 export const moduleOf = async <T>(version: Version, path: string): Promise<T> => (await import(/* @vite-ignore */ pathToFileURL(join(rootOf(version), path)).href)) as T;
+/** Who has which version where a test does not say, one after the other: `MINI_E2E_MIX="newer,older"` (mixed-teams.mjs). */
+const MIX = (process.env.MINI_E2E_MIX ?? "newer").split(",") as Version[];
+const versions = new WeakMap<object, Version>();
+/** The version of whoever has this `mini`. */
+export const versionOf = (mini: object): Version | undefined => versions.get(mini);
 type Person = string | {
   name: string;
   /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. An "org-admin" runs
@@ -158,8 +163,8 @@ export async function team({ people, apps, project, portal: portalVersion = "new
 
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
-    const join1 = async (who: Person) => {
-      const { name, role, elsewhere, window, zone, mini: has = "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+    const join1 = async (who: Person, place = 0) => {
+      const { name, role, elsewhere, window, zone, mini: has = MIX[place % MIX.length] ?? "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
       const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
@@ -287,13 +292,14 @@ export async function team({ people, apps, project, portal: portalVersion = "new
           } as never);
           await m.ready();
           tell.set(m, say);
+          versions.set(m, version);
           return m;
         },
         /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
         rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
-    const all = await Promise.all(people.map(join1));
+    const all = await Promise.all(people.map((who, i) => join1(who, i)));
     /** Somebody who joins once the others are at it. */
     const joinLate = async (who: Person) => { const p = await join1(who); all.push(p); return p; };
     return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end,
