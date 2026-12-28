@@ -23,6 +23,7 @@ export function madeTitle(action: Pick<MadeAction, "id" | "appId">, tables: read
     case "remove.v1": return `Remove ${an(t.one)}`;
     case "import.v1": return `Add many ${t.many} at once`;
     case "change-shared.v1": return `Add or change a shared ${t.one}`;
+    case "change-many-shared.v1": return `Add or change many shared ${t.many}`;
     case "remove-shared.v1": return `Remove a shared ${t.one}`;
     default: return undefined;
   }
