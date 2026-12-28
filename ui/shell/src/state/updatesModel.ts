@@ -108,6 +108,9 @@ export function updatedLine(name: string, to?: string, whatsNew?: string): strin
   const head = to ? `${name} is now ${to}` : `${name} updated`;
   return line ? `${head}: ${line.length > NOTE_MAX ? `${line.slice(0, NOTE_MAX - 1).trimEnd()}…` : line}` : head;
 }
+/** What is new, as lines of a notice over the app: the first few, each kept short. */
+export const newLines = (whatsNew?: string, max = 2): string[] =>
+  [...new Set((whatsNew ?? "").split("\n").map((l) => l.replace(/^[\s#*•-]+/, "").trim()).filter(Boolean))].slice(0, max).map((l) => (l.length > 160 ? `${l.slice(0, 159).trimEnd()}…` : l));
 /** The toast after a try that failed: why, and that the version the person has still works. */
 export function notUpdatedLine(o: Pick<UpdateOffer, "name" | "from">, why: string): string {
   return [`${o.name} did not update.`, why.trim(), o.from ? `You still have ${o.from}.` : ""].filter(Boolean).join(" ");

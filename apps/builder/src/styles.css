@@ -458,6 +458,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-share-next :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
 .bd-share-next .muted ul { margin-top: var(--sp-1); padding-inline-start: var(--sp-4); }
 .mini-banner-body ul.bd-loss { margin: 0 0 var(--sp-1); padding: 0; list-style: none; overflow-wrap: anywhere; }
+.bd-loss-move { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-1) 0; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn { justify-content: center; }

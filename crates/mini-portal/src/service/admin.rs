@@ -287,8 +287,13 @@ pub fn effective_template(tx: &mut Tx<'_>, user: &User, org_key: &str, ws: Optio
         }
     }
     let catalog = packages::catalog_items(tx, user, Some(&org.id), ws.as_ref().map(|w| w.id.as_str()), None, None)?;
+    // A retired app is put on nobody's Mini, whoever once asked for it.
+    for id in tx.app_retired_in(&org.id)? {
+        merged.remove(&id);
+    }
+    let catalog = catalog.into_iter().filter(|c| c["retired"].is_null());
     let by_pkg: BTreeMap<String, Value> =
-        catalog.into_iter().map(|c| (c["packageId"].as_str().unwrap_or_default().to_string(), c)).collect();
+        catalog.map(|c| (c["packageId"].as_str().unwrap_or_default().to_string(), c)).collect();
     // required listings count as required template items
     for (pid, c) in &by_pkg {
         let required = c["availability"] == "required";

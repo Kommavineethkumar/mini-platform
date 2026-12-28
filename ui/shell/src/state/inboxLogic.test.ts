@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
-import type { AnnouncementNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
+import type { AnnouncementNotification, AppKeepingNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
@@ -337,6 +337,14 @@ describe("rows about shared apps", () => {
     const [t] = toItems("acc", "org_1", "Acme", [app("a", "app_shared")]).map(targetOf);
     expect(t).toMatchObject({ appId: "core", viewId: "library", params: { tab: "apps", add: "com.asha.lunch", from: "Asha" } });
     expect(t?.context).toMatchObject({ account: "acc", org: "org_1" });
+  });
+  it("says who looks after an app now, and puts what is asked of the reader first", () => {
+    const kept = (kind: AppKeepingNotification["kind"], over: object = {}): AppKeepingNotification => ({ ...base, id: kind, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, workspaceId: null, kind, packageId: "com.asha.lunch", ...over });
+    const at = (n: AppKeepingNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0)[0];
+    expect(at(kept("app_offer"))).toMatchObject({ id: "yours", items: [{ who: "Asha", what: "asks you to look after", title: "Team lunch", openLabel: "Answer" }] });
+    expect(at(kept("app_alone"))).toMatchObject({ id: "yours", items: [{ what: "left, so who looks after", openLabel: "Choose someone" }] });
+    expect(at(kept("app_passed"))).toMatchObject({ id: "new", items: [{ what: "now looks after" }] });
+    expect(at(kept("app_retired"))).toMatchObject({ id: "new", items: [{ what: "retired", openLabel: "See what changes" }] });
   });
   it("reading about one app does not read what is asked about it", () => {
     const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);

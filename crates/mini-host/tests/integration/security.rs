@@ -2740,7 +2740,7 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
         &with_src,
         &[
             ("manifest.json", manifest("com.acme.standup", "acme", json!([]), json!([])).to_string().into_bytes()),
-            ("ui/index.html", b"<p>runtime</p>".to_vec()),
+            ("ui/index.html", br#"<script>boot((host),{"kv":true,"notify":false,"team":"k3y9k3y9"});</script><p>,{"kv":true,"notify":true,"team":"other"}</p>"#.to_vec()),
             ("worker.js", b"export default {}".to_vec()),
             ("builder-source.json", source.to_string().into_bytes()),
         ],
@@ -2766,6 +2766,8 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
     let (st, got) = t.get("/api/v1/apps/com.acme.standup/source", &t.shell).await;
     assert_eq!(st, 200, "{got}");
     assert_eq!(got["source"]["html"], source["html"]);
+    // With what its shared records are kept under, for whoever goes on with the app.
+    assert_eq!(got["teamKey"], "k3y9k3y9");
     let (st, miss) = t.get("/api/v1/apps/dev.test.plain/source", &t.shell).await;
     assert_eq!(st, 404, "{miss}");
 

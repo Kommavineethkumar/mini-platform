@@ -10,7 +10,7 @@ const tree = (over: Record<string, unknown> = {}, orgRole = "member") => ({
     ws("ws_1", "Sales", "member", [{ id: "prj_1", name: "Launch", role: "manager" }]), ws("ws_2", "Design", "admin"), ws("ws_3", "Finance", "viewer")] }] }],
   active: { account: "acc", org: "org_1", workspace: "acc/ws_1", ...over },
 }) as never;
-const place: SharePlace = { key: "k", account: "acc", me: "me", orgName: "Acme", kind: "workspace", id: "ws_1", workspace: "acc/ws_1", workspaceName: "Sales", name: "Sales", decides: false };
+const place: SharePlace = { key: "k", account: "acc", me: "me", org: "org_1", orgName: "Acme", kind: "workspace", id: "ws_1", workspace: "acc/ws_1", workspaceName: "Sales", name: "Sales", decides: false };
 const listing = (id: string, version: string, status: string, at: number, over: object = {}) => ({ id, version, status, scopeKind: "workspace", scopeId: "ws_1", requestedBy: { id: "me" }, requestedAt: at, ...over });
 const versions = (...rows: [string, object[]][]) => rows.map(([version, listings]) => ({ version, sha256: `sha-${version}`, listings }));
 afterEach(() => { vi.restoreAllMocks(); });
