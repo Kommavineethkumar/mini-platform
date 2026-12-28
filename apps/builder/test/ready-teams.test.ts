@@ -596,6 +596,14 @@ describe("the ready-made apps for a team", () => {
       await drawn();
       expect(by.text("#one-stage")).toBe("No answer yet \u00b7 Round 1");
       expect(counts()).toEqual([1, 1, 1, 1]);
+      // A teammate writes the answer down while somebody else is still writing: the first one stays.
+      await by.press("They signed it off");
+      const r = kept.rounds?.all()[0] as { id: string };
+      (kept.rounds as unknown as { update(id: string, v: object): void }).update(r.id, { state: "Changes", saidBy: "Ines Roth" });
+      await by.fill({ "say-who": "Ines" });
+      expect(by.text("#say-error")).toBe("Somebody wrote it down first: Changes, Ines Roth.");
+      expect(by.text("#one-stage")).toBe("Changes to make \u00b7 Round 1");
+      (win.document.getElementById("say-cancel") as unknown as HTMLElement).click();
       await by.press("Clients"); await by.press("Change Corner Cafe"); await by.press("Remove");
       expect(counts().slice(1)).not.toContain(undefined);
       expect((kept.rounds?.all() as { demo?: boolean }[]).every((r) => r.demo)).toBe(true);

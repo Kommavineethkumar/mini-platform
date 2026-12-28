@@ -256,6 +256,8 @@ $("say-form").addEventListener("submit", (e) => {
   const { p, r, what } = asking, text = $("say-text").value.trim(), saidBy = $("say-who").value.trim(), wants = text.split("\n").map((x) => x.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").trim()).filter(Boolean);
   if (what === "changes" && !wants.length) return sayError("Write at least one thing they want changed.");
   if (what === "yes" && !saidBy) return sayError("Write who said so.");
+  const now = TABLES.rounds.get(r.id);
+  if (now?.state !== r.state) return sayError(now ? `Somebody wrote it down first: ${now.state}${now.saidBy ? `, ${now.saidBy}` : ""}.` : "This round was removed in the meantime.");
   try {
     if (what === "sent") { TABLES.rounds.update(r.id, { state: "With the client", answer: $("say-day").value || null, sentOn: r.sentOn || today(), sentBy: r.sentBy || me() }, r); redraw(); }
     else if (what === "yes") change(r, { state: "Signed off", said: text, saidBy, saidOn: today() }, "Signed off");
