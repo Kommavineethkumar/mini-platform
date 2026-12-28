@@ -2438,7 +2438,7 @@ describe("Bot · studio-profile", () => {
       Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
       await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
       await h.settle(60);
-      expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).not.toBeNull();
+      await vi.waitFor(() => expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).toBeTruthy());
       expect(data.get(K.botPicture(scout))).toBeUndefined(); // not kept until Save
       expect(said("status")).toContain("Unsaved changes");
       await h.click(save());
