@@ -225,7 +225,11 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     } else {
       const cap = miniEl("label", "", text, { for: id });
       if (need) cap.append(miniEl("span", "", " (required)", { "aria-hidden": "true" }));
-      row.append(cap);
+      if (type === "long" && host && host.long) {
+        const top = miniEl("div", "mini-write");
+        top.append(cap, host.long(input, ["Heading", "List", "Numbered list", "Link", "Name a teammate", "Paste a web address", "Add", "Text style"]));
+        row.append(top);
+      } else row.append(cap);
       if (f.far) {
         const paint = () => {
           input.textContent = f.file ? f.file.name : "Choose";
@@ -1000,6 +1004,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
       return row;
     }
     if (k === "record") return plain ? v.name : other(after(f)[0], v);
+    if (k === "long" && !plain && host && host.long) return host.long(v);
     return k === "url" && !plain ? say.link(v) : String(v);
   };
   // One that cannot be worked out says what is in the way ("Amount is empty"). An older Mini has no words for it.

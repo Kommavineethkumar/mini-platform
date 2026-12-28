@@ -417,19 +417,20 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts: write neither.
 In the script (not async; Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too.
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, say theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as the form opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}, shown on the row. When one is finished, Mini adds the next and the finished one stays: write no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
-- leads.onChange(render): after every change, by anyone: never call render() after one. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw, not once a row.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
+- leads.onChange(render): after every change, by anyone: never call render() after one. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw.
+- Show a long text with el.append(mini.long(lead.notes)): headings, lists, links, names.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids; log lines too, never with add().
 ${FILES_BUILD_TEXT}
-- Mini's Records button imports, exports, backs up and adds sample records: write none of that.
+- Mini's Records button imports, exports, backs up and adds samples: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
 - Never store a total. Worked out in a record: "total": "worked: price times amount" (or plus, minus, divided by, joined with; "today days until due"; "terms days after sent" is a date). Of a list: leads.total("value", list) -> { sum, average, text: "1,240 (2 have no value)" }. leads.reason(lead, "total") -> why it is empty: show that. No settings in a table, no records in localStorage. When another copy changes a setting, window gets "storage": load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename one, change it in "fields" and add beside that "moved": {"mobile": "phone: text"} (new name: old name and type): its values stay. Another type keeps what fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
-- mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
+- mini.people() -> [{ name, me }], who uses the shared records, or []. Suggest these (<datalist>) for who does something, as text.
 - A record's page has the buttons of mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?() }: "Add to the Board", "Ask for approval", beside task.column and approval.state ("asked", "approved", "changes"); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 ${MADE_LINKS_BUILD_TEXT}`;
 
@@ -1293,6 +1294,8 @@ export interface RecordsIo {
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
+  /** What shows a long text (longText.ts), for an app that keeps some. */
+  long?(text: string): HTMLElement | undefined;
   /** The reports on these records (reports.ts): the person's own, and the workspace's while the records are shared. */
   reports: { own: ReportStore; shared(): ReportStore | null };
   /** The sample records (sampleRecords.ts), which are in none of the above. */
@@ -1461,7 +1464,7 @@ interface RecordBootConfig {
   together: number;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
-type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
+type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown>; long?(text: string): HTMLElement }) => Record<string, unknown>;
 
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
@@ -2086,6 +2089,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           handOver: (name, ids, to) => store?.handOver?.(name, ids, to),
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
+          long: (text) => mini().long?.(text),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           samples: {

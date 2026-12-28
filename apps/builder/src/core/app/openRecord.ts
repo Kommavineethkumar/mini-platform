@@ -116,7 +116,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -229,7 +229,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const holder = doc.createElement("mini-record");
   const root = holder.attachShadow({ mode: "closed" });
   const style = doc.createElement("style");
-  style.textContent = CSS;
+  style.textContent = CSS + (mini().long?.css ?? "");
   const dialog = doc.createElement("dialog");
   dialog.setAttribute("aria-labelledby", "title");
   root.append(style, dialog);
@@ -338,7 +338,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (!v) continue;
       if (f.type === "long") {
         const s = el("section");
-        s.append(el("h3", words.label(f)), el("p", v));
+        s.append(el("h3", words.label(f)), mini().long?.(v) ?? el("p", v));
         long.push(s);
         continue;
       }
@@ -583,7 +583,12 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       } else {
         const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : f.type === "record" ? String((v as Other)?.name ?? "") : String(v);
         field.value = text;
-        box.append(name, field);
+        const long = f.type === "long" ? mini().long : null, bar = long?.(field, long.words.map((w) => say(w)));
+        if (bar) {
+          const top = el("div", "", "mini-write");
+          top.append(name, bar);
+          box.append(top, field);
+        } else box.append(name, field);
         if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
         take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }

@@ -48,6 +48,15 @@ describe("a spreadsheet of records", () => {
     expect(back[0]).toMatchObject({ company: LEADS[0]?.company, stage: "Won", value: -5.25, followUp: "2026-03-31", call: "2026-03-31T09:30", hot: true, tags: ["x, y"] });
     expect(back[1]).toMatchObject({ company: "=1+1", value: 0, followUp: "1899-12-31", tags: ["a", "b, c"] });
   });
+  it("keeps a long text as it was typed, with its headings in bold", async () => {
+    const notes = "# Visit <1>\r\nAll well.\n## Next\n- [the menu](https://example.com/menu)\n\n@Jo Park #3";
+    // Nothing makes the file smaller, so what is in it can be read.
+    vi.stubGlobal("CompressionStream", undefined);
+    const file = await writer.xlsx([part(leads, [kept("a", { company: "# Not one", notes })])]).finally(() => vi.unstubAllGlobals());
+    const { rows } = await (await openSheet(file)).sheet(0);
+    expect([rows[1]?.[0], rows[1]?.at(-1)]).toEqual(["# Not one", notes.replace("\r", "")]);
+    expect([...new TextDecoder().decode(file).matchAll(/<b\/>.*?<t[^>]*>([^<]*)</g)].map((m) => m[1]).filter((x) => x?.startsWith("#"))).toEqual(["# Visit &lt;1&gt;", "## Next"]);
+  });
   it("gives every sheet a name that a spreadsheet takes", async () => {
     const named = (many: string) => ({ ...part(people, PEOPLE), t: { ...people, many } });
     const long = "customers of the northern region and beyond";
