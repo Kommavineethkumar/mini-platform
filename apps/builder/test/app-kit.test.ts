@@ -174,6 +174,8 @@ describe("what the big test apps showed", () => {
     const box = ':where(input[type="checkbox"],input[type="radio"])';
     const size = Number(/width:(\d+)px/.exec(rule(box))?.[1]);
     expect(size + 2 * Number(/inset:-(\d+)px/.exec(rule(`${box}::before`))?.[1])).toBe(28);
+    // An empty one is drawn in the app's colours: some browsers draw it white, also in the dark.
+    expect(rule(':where(input[type="checkbox"]:not(:checked,:indeterminate),input[type="radio"]:not(:checked))')).toContain("appearance:none;border:1.5px solid var(--muted)");
   });
 
   it("an app made before styles gets none of it", () => {
