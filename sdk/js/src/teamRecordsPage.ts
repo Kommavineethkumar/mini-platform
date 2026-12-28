@@ -326,9 +326,10 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       let due = false;
       const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
       for (const t of tables) team.store(t).subscribe(look);
-      // What this person may do is part of what the page draws.
-      let had = team.state().can;
-      team.onState(() => { const { can } = team.state(); if (can !== had) { had = can; look(); } });
+      // What this person may do is part of what the page draws, and so are the names it offers: its own comes a moment after the records.
+      const drawn = () => JSON.stringify([team.state().can, team.people().map((p) => p.name), team.me().id]);
+      let had = drawn();
+      team.onState(() => { const now = drawn(); if (now !== had) { had = now; look(); } });
     },
   };
 }
