@@ -20,6 +20,7 @@ import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { launcherUndoId } from "./launch";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
+import { NEEDS_BUILD_TEXT, needsMarks } from "./needs";
 import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
 
 /** The attribute that marks the declaration block. */
@@ -282,7 +283,7 @@ export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
-export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. There are no roles and no hidden records, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
+export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. The team says in Mini who only looks, who adds and changes their own, who changes everything and who does not see the records at all, for the whole app: plan no roles, permissions or admin page of your own. Nobody sees some records and not others, so never plan pay, health or other private facts about people in such an app, and do not promise that a step is only for some. It has to work just as well for one person before anything is shared.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
@@ -303,6 +304,7 @@ ${FILES_BUILD_TEXT}
 ${OPEN_RECORD_BUILD_TEXT}
 - Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
 - A person can share the records with their workspace: Mini draws that at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
+${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
 - mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
 
@@ -669,9 +671,14 @@ export interface RecordStore {
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; rows: number; problem?: string } | null;
+  /** Whether this person may do that now, to a table's records or to one of them. A store without it holds only their own: always. */
+  may?(what: May, table?: string, id?: string): boolean;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
+
+/** What a person may do with shared records: `manage` is to say who can do what (docs/design/builder-team-data.md). */
+export type May = "add" | "edit" | "remove" | "manage";
 
 /** One record of a change of many: how it was, and how it will be. Null: it is not there. */
 export interface Move {
@@ -690,6 +697,7 @@ export interface RecordsIo {
   /** Records a table takes. */
   limit(): number;
   sharing(): { workspace: string; rows: number; problem?: string } | null;
+  may(what: May, table: string, id?: string): boolean;
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
@@ -818,7 +826,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},(${needsMarks.toString()}));${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -827,7 +835,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, needs: typeof needsMarks) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1082,6 +1090,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         tell(t.name);
       });
 
+      /** One's own examples can be tried out, whatever is shared. `record`: one of the table's, or its id. */
+      const may = (what: unknown, t?: TableSpec, record?: unknown): boolean => {
+        if (what !== "add" && what !== "edit" && what !== "remove" && what !== "manage") throw new Error('Ask mini.can("add", "edit", "remove" or "manage").');
+        const id = record && typeof record === "object" ? (record as { id?: unknown }).id : record;
+        return store?.may?.(what, t?.name, id === undefined || id === null || id === "" ? undefined : String(id)) ?? true;
+      };
+      needs(win.document, (what, name, id) => may(what, name === undefined ? undefined : byName(name), id), (fn) => {
+        const before = drawn;
+        drawn = () => {
+          before();
+          fn();
+        };
+      });
+
       const apply = async (moves: Move[]) => {
         const show = (m: Move, r: AppRecord | null) => {
           if (r) keep(m.table, r);
@@ -1125,6 +1147,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           any: (name) => (rows.get(name)?.size ?? 0) > 0,
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
           sharing: () => store?.sharing?.() ?? null,
+          may: (what, name, id) => store?.may?.(what, name, id) ?? true,
           apply,
           ...(files ? { file: { url: files.url, put: files.put } } : {}),
           onChange: (fn) => {
@@ -1145,6 +1168,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl: files.url } : {}),
         people: () => store?.people?.() ?? [],
+        can: (what: unknown, name?: unknown, record?: unknown) => {
+          const t = name === undefined || name === null ? undefined : byName(String(name));
+          if (t === undefined && name !== undefined && name !== null) throw new Error(`This app has no table called "${String(name)}".`);
+          return may(what, t, record);
+        },
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);

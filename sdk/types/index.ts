@@ -1220,6 +1220,9 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
+  | { mini: 1; type: "shared.roles"; key: string }
+  | { mini: 1; type: "shared.rolesOpen"; key: string }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   | { mini: 1; type: "shared.gone"; key: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.

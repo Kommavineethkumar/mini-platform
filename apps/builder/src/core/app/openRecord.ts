@@ -87,7 +87,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
+type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -142,6 +142,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "dialog[open]{display:flex;flex-direction:column}",
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "footer{flex-wrap:wrap}",
+    "footer:empty{display:none}",
     "header,footer{display:flex;align-items:center;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px)}",
     "header{align-items:flex-start;padding-top:var(--sp-4,16px)}",
     "header>div{flex:1;min-width:0}",
@@ -284,7 +285,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
     if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
-    foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
+    if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };
 
