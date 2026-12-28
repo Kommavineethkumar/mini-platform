@@ -74,6 +74,21 @@ pub fn is_table(p: &RoomPath) -> bool {
     parts(p).is_some_and(|(_, what)| what.starts_with("t-"))
 }
 
+/// What an app's levels are called among the store's permission versions, by any of the app's rooms.
+pub fn version_key(p: &RoomPath) -> Option<String> {
+    parts(p).map(|(key, _)| level_version(&p.app_id, &format!("{key}.{SHARING}")))
+}
+
+/// The same for a write to a room: none where it changes nobody's level.
+pub fn changed_levels(app_id: &str, room: &str, entry: Option<&str>) -> Option<String> {
+    let control = room.strip_suffix(SHARING).is_some_and(|key| key.ends_with('.'));
+    (control && entry.is_none_or(|e| !e.starts_with(PERSON))).then(|| level_version(app_id, room))
+}
+
+fn level_version(app_id: &str, control: &str) -> String {
+    format!("levels {app_id}/{control}")
+}
+
 /// The room beside a table of shared records in which people talk about them, and what they call the table there.
 pub fn talk(p: &RoomPath) -> Option<(RoomPath, &str)> {
     let (key, what) = parts(p)?;
