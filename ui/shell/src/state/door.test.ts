@@ -94,7 +94,7 @@ describe("the door's lists", () => {
   it("a guest gets the word Guest and a shorter list, dropping only what the matrix says does not apply to guests", () => {
     const member = doorModel({ portalUrl: PORTAL, preview: preview() });
     const guest = doorModel({ portalUrl: PORTAL, preview: preview({ role: "guest" }) });
-    expect(guest).toMatchObject({ guest: true, roleLabel: "Guest", roleBlurb: "Limited access to the workspaces they are added to." });
+    expect(guest).toMatchObject({ guest: true, roleLabel: "Guest", roleBlurb: "Sees the workspaces they are added to, and changes nothing there." });
     const count = (m: typeof member) => m.lists.reduce((n, l) => n + l.items.length, 0);
     expect(count(guest)).toBeLessThan(count(member));
     expect(ids(guest.lists[0].items)).toEqual(["membership", "workspaces", "policy", "agent", "skills"]);

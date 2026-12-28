@@ -424,6 +424,22 @@ it.each([false, true])("labels same-name invitation workspaces and project paren
   expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test", workspaceIds: ["internal-b"], projectIds: ["pilot-b"] });
 });
 
+it("says what a guest will see as soon as Guest and a workspace are chosen, and nothing of it for a member", async () => {
+  fx.workspaces = [{ id: "bakery", name: "Harbour Bakery", projects: [{ id: "sign", name: "Shop sign" }, { id: "menu", name: "Menu" }] }];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => route === `/orgs/${fx.org}/workspaces` ? { workspaces: fx.workspaces } : fallback(route));
+  await act(() => render(el(), root));
+  await text("Harbour Bakery");
+  const press = (find: (b: HTMLButtonElement) => boolean) => act(() => need([...root.querySelectorAll("button")].find(find), "button").click());
+  await press((b) => b.querySelector("b")?.textContent === "Guest");
+  expect(root.textContent).not.toContain("A guest sees everything");
+  await act(() => need(root.querySelector<HTMLInputElement>('input[type="checkbox"]'), "Harbour Bakery").click());
+  expect(root.textContent).toContain("A guest sees everything in a workspace you tick, with all its projects. If two clients should not see each other's work, make a workspace for each of them.");
+  expect(root.textContent).toContain("They see every project of a workspace you ticked, also the ones you leave out here.");
+  await press((b) => b.querySelector("b")?.textContent === "Member");
+  expect(root.textContent).not.toContain("A guest sees");
+  expect(root.textContent).toContain("They join the projects you tick as a member when they accept.");
+});
+
 it("does not invent a workspace short name when labels would expose an id or collide", async () => {
   const rows = [
     { id: "private-id", name: "Design", slug: "studio" }, { id: "other-id", name: "Design", slug: "private-id" },
