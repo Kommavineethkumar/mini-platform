@@ -146,6 +146,11 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Undo of a change is `restore(was, saved)`: it puts the record back only while the fields that were changed still read as saved, and is null
   when a teammate changed one of them since or removed the record. The ready-made apps then say "What somebody changed since stays".
+- An act on many records (an import, a change of the ticked ones, taking one back, an Undo) names for each record what it was when the act was
+  worked out, and the Portal refuses only the ones a teammate changed since. Those stay as the teammate has them, the rest is done, the
+  page says how many stayed, and Undo leaves them alone. An act that only makes sense whole (joining two records, deleting one and emptying
+  the links to it) is taken back instead, with "Nothing was changed". `store.many()` answers with the places that were refused.
+  No removal goes out without the revision the person last saw. `apps/builder/test/app-at-once.test.ts` plays two people in any order.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
   The Portal takes a change whole or not at all. So one it refuses because a teammate changed the same field is taken apart on this device
   (`sdk/js/src/teamJoin.ts`): the fields nobody else touched are sent again from what is there now, and the rest is kept as a question,
